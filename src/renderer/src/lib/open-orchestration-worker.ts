@@ -26,6 +26,7 @@ import {
   activateAndRevealWorktree
 } from './workspace/activation/worktree-activation'
 import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
+import { useAppStore } from '@/store'
 import type { RuntimeClientTarget } from '../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { OrchestrationSessionWorker } from '../../../shared/orchestration-session-workers'
 
@@ -81,6 +82,7 @@ function revealWorkspaceOfGoneTerminal(worker: OpenableWorker, target: RuntimeCl
  *  a terminal that is gone for good (its workspace removed, say) shows the conversation's log instead,
  *  and with no log to show, the worker's workspace. */
 export function openOrchestrationWorker(worker: OpenableWorker, target: RuntimeClientTarget): void {
+  recordWorkerVisit(worker.worktreeId)
   if (worker.chatSessionId && worker.worktreeId) {
     void activateAiVaultStructuredSession(
       { structuredSession: { workspaceId: worker.worktreeId, sessionId: worker.chatSessionId } },
@@ -101,6 +103,18 @@ export function openOrchestrationWorker(worker: OpenableWorker, target: RuntimeC
       lookupFailure: (failure: LookupFailure) => showLookupFailure(failure, worker.title)
     }
   })
+}
+
+/** A worker opened in the workspace the history already shows: activating it again records no visit, so
+ *  Back from the item that links here still steps to the worker instead of skipping it. */
+function recordWorkerVisit(worktreeId: string | null): void {
+  if (!worktreeId) {
+    return
+  }
+  const state = useAppStore.getState()
+  if (!state.isNavigatingHistory && state.activeWorktreeId === worktreeId) {
+    state.recordWorktreeVisit(worktreeId)
+  }
 }
 
 /** The worker's conversation log, read only; `noLog` when there is none to show (the dead-pane notice by default). */

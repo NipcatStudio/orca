@@ -192,6 +192,7 @@ export function openBotSession(
     sessionId
   )
   if (shown) {
+    recordShownChatVisit(resolved?.workspaceId ?? folderWorkspaceKey(bot.folderWorkspaceId))
     cancelPendingBotThreadOpen()
     cancelPendingChatOpen()
     targetBotChatLatest(sessionId)
@@ -240,5 +241,14 @@ export function openWorkspaceChatRow(bot: Bot, chat: BotChatTreeChat, workspaceI
     void openWorkspaceHomeChatRow(resolved.agent, chat.chatId, resolved.workspaceId)
   } else {
     openBotSession(resolved.agent, chat.chatId, resolved.workspaceId)
+  }
+}
+
+/** The chat is already the tab on screen, so activation records no visit; Back from the item that
+ *  linked here still steps to this chat rather than skipping it. */
+function recordShownChatVisit(workspaceId: string): void {
+  const state = useAppStore.getState()
+  if (!state.isNavigatingHistory) {
+    state.recordWorktreeVisit(workspaceId)
   }
 }

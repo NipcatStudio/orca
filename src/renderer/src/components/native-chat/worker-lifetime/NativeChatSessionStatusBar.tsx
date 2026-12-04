@@ -6,11 +6,14 @@ import { workerAutoCloseBannerProps } from '../../terminal-pane/worker-lifetime/
 import type { NativeChatStructuredViewProps } from '../native-chat-view-types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 
-/** A temporary orchestration worker chat's banner, as a terminal worker shows it, above the messages. */
-export function NativeChatWorkerAutoCloseBanner({
-  pane: { sessionId, target: chatTarget, isVisible }
+/** A chat's top status bar: the item it belongs to (`leading`), and a temporary orchestration worker's
+ *  notice, as a terminal worker shows it. The bar stays for the item whether or not the notice shows. */
+export function NativeChatSessionStatusBar({
+  pane: { sessionId, target: chatTarget, isVisible },
+  leading = null
 }: {
   pane: Pick<NativeChatStructuredViewProps, 'sessionId' | 'target' | 'isVisible'>
+  leading?: React.ReactNode
 }): React.JSX.Element | null {
   const t = useTranslate()
   const environmentId = chatTarget.kind === 'local' ? null : (chatTarget.environmentId ?? null)
@@ -31,7 +34,19 @@ export function NativeChatWorkerAutoCloseBanner({
   const banner = workerAutoCloseBannerProps(state, nowMs, keepOpen, t, environmentId)
   // In flow, so messages start below it. Not `font-sans`: chat maps that to its font, which can be monospace.
   // px-2 lines it up with the chat's pane header, which has no floating controls to clear.
-  return banner ? (
-    <PaneTopBanner {...banner} className="shrink-0 px-2 font-(family-name:--font-sans)" />
+  if (banner) {
+    return (
+      <PaneTopBanner
+        {...banner}
+        leading={leading}
+        className="shrink-0 px-2 font-(family-name:--font-sans)"
+      />
+    )
+  }
+  // No worker notice: the bar still stands for the item the chat belongs to.
+  return leading ? (
+    <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2 font-(family-name:--font-sans) text-xs">
+      {leading}
+    </div>
   ) : null
 }
