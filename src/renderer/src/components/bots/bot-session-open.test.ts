@@ -9,6 +9,8 @@ type StoreState = {
   activePendingCreationId: string | null
   unifiedTabsByWorktree: Record<string, readonly string[]>
   fetchFolderWorkspaces: (args: unknown) => Promise<void>
+  isNavigatingHistory: boolean
+  recordWorktreeVisit: (worktreeId: string) => void
 }
 /** Called as zustand calls its listeners, with the state after and before the write. */
 type StoreListener = (state: StoreState, previous: StoreState) => void
@@ -22,7 +24,9 @@ const mocks = vi.hoisted(() => {
     activeWorkspaceExecutionHostId: null,
     activePendingCreationId: null,
     unifiedTabsByWorktree: {},
-    fetchFolderWorkspaces: async () => {}
+    fetchFolderWorkspaces: async () => {},
+    isNavigatingHistory: false,
+    recordWorktreeVisit: vi.fn()
   }
   const write = (change: () => void): void => {
     const previous = { ...state }
@@ -158,6 +162,7 @@ function reset(): void {
   mocks.state.activeWorktreeId = 'folder:elsewhere'
   mocks.state.activePendingCreationId = null
   mocks.state.unifiedTabsByWorktree = {}
+  mocks.state.isNavigatingHistory = false
   mocks.state.fetchFolderWorkspaces = mocks.fetchFolderWorkspaces
   mocks.fetchFolderWorkspaces.mockResolvedValue(undefined)
   mocks.activate.mockResolvedValue(true)
@@ -175,6 +180,8 @@ describe('openBotChatTab', () => {
     try {
       openBotSession(serverBot, 'chat-1')
       expect(older.moved()).toBe(true)
+      // Why: the chat is already on screen, so activation records no visit; Back must still reach it.
+      expect(mocks.state.recordWorktreeVisit).toHaveBeenCalledWith('folder:home-1')
       expect(mocks.listeners.size).toBe(0)
     } finally {
       older.stop()
