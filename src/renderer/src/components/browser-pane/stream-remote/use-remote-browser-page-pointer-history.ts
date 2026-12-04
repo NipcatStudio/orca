@@ -30,6 +30,8 @@ export function useRemoteBrowserPagePointerHistory({
     const handleMouseUp = (event: MouseEvent): void => {
       const method = claimSideButton(event)
       if (method) {
+        // Why: the page steps its own history; the workspace's Back chord must not also run behind it.
+        event.stopPropagation()
         void runRemoteNavigation(method)
       }
     }
