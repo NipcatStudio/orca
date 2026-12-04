@@ -7,6 +7,7 @@ import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
 import { useAppStore } from '@/store'
+import { setWorktreeNavBotItemActivator } from '@/store/slices/ui/workspace-navigation-bot-item'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { botOfHomeWorkspace } from '../../../../../shared/bots/bot-homes'
@@ -23,6 +24,15 @@ function announce(): void {
 }
 
 export function openBotItem(bot: BotRef, uid: string, ownerBotId?: string): void {
+  if (!useAppStore.getState().isNavigatingHistory) {
+    // Why: the item detail is a page Back/Forward steps through, like a workspace's list.
+    useAppStore.getState().recordViewVisit({
+      kind: 'bot-item',
+      botId: bot.id,
+      hostId: bot.hostId,
+      itemUid: uid
+    })
+  }
   request = { bot: botRefKey(bot), uid, ownerBotId }
   useAppStore.getState().setRightSidebarTab('bot-activity')
   useAppStore.getState().setRightSidebarOpen(true)
@@ -38,6 +48,11 @@ export function openBotItemInHome(uid: string, ownerBotId?: string): void {
     openBotItem(home, uid, ownerBotId)
   }
 }
+
+// Why: registered here (not in the history slice) so Back reaches the same request a chip's click makes.
+setWorktreeNavBotItemActivator((entry) =>
+  openBotItem({ id: entry.botId, hostId: entry.hostId }, entry.itemUid)
+)
 
 /** How an item link's open ended: `unreachable` when its computer didn't answer, as opposed to
  *  answering that it has no such item; `cancelled` when a newer navigation took over meanwhile. */

@@ -39,6 +39,10 @@ export function applyWorktreeNavViewEntry(entry: WorktreeNavHistoryViewEntry): v
     }))
     return
   }
+  // A bot item's entry opens through its own registered activator, never a task page.
+  if (typeof entry !== 'object' || entry.kind !== 'task-detail') {
+    return
+  }
   if (entry.source === 'github') {
     useAppStore.setState((state) => ({
       activeView: 'tasks',
