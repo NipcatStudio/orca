@@ -137,6 +137,8 @@ export type PaneTopBannerProps = {
   icon?: LucideIcon
   /** A short label set before the title, e.g. what kind of pane this is. */
   badge?: string
+  /** Quiet tone only: what the pane is about, drawn before the title (a chat's item pill). */
+  leading?: React.ReactNode
   primaryAction: React.ReactNode
   /** Quiet tone only: `start` sets the action right after the title, clear of controls over the pane's top-right corner. */
   actionPlacement?: 'start' | 'end'
@@ -178,6 +180,7 @@ function BannerLiveRegion({ announcement }: { announcement: string }): React.JSX
 /** The pane-top banner's look without the terminal's height reservation, for panes that lay it out in flow. */
 export function PaneTopBanner({
   title,
+  leading,
   announcement,
   body,
   tone = 'warning',
@@ -214,6 +217,7 @@ export function PaneTopBanner({
         )}
       >
         {announcement === undefined ? null : <BannerLiveRegion announcement={announcement} />}
+        {leading}
         <p
           className={cn(
             'min-w-0 truncate text-muted-foreground',

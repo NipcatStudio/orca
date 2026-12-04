@@ -24,6 +24,8 @@ import {
 } from '../../../../../shared/bots/bot-items'
 import { BotItemLinkChips } from './BotItemLinkChips'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
+import { BotItemChatLink } from './BotItemChatLink'
+import { botItemChatTarget } from './bot-item-chat-target'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
 import { formatBotItemSnoozeTime } from './bot-item-snooze-time'
 import { botItemPickName, botItemStatusName } from './bot-item-status-name'
@@ -57,6 +59,7 @@ export function BotItemHeader({
   useScrollPaddingBelow(scrollRef, header)
   const now = useNow(60_000)
   const snoozed = isBotItemSnoozed(item, now)
+  const chat = botItemChatTarget(bot, item)
   return (
     <div
       ref={header}
@@ -75,7 +78,7 @@ export function BotItemHeader({
           </span>{' '}
           {item.title}
         </h2>
-        <div className="mt-1 flex min-w-0 items-center gap-2">
+        <div className="mt-1 flex min-w-0 items-center gap-1.5">
           <StatusMenu
             item={item}
             waiting={botHostTakes(bot, BOTS_ITEM_WAITING_CAPABILITY)}
@@ -83,21 +86,25 @@ export function BotItemHeader({
             onStatus={onStatus}
             snoozing={snoozing}
           />
-          {/* The date stays whole; the chat title truncates, and a narrow pane drops it (the title's
-              number and the Chat row already say both). */}
-          <p className="flex min-w-0 gap-1 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate @max-[360px]:hidden">
-              {t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
-                number: item.number,
-                chat: chatTitle
-              })}
-              {Number.isNaN(new Date(item.createdAt).getTime()) ? null : ' ·'}
-            </span>
-            <NativeChatMessageTimestamp
-              timestamp={item.createdAt}
-              className="shrink-0 text-muted-foreground"
-            />
-          </p>
+          {/* The chat stays one click away while the activity scrolls under this bar; the date keeps its
+              width and the title truncates. */}
+          <BotItemChatLink
+            bot={bot}
+            chat={chat}
+            title={chatTitle}
+            appearance="pill"
+            ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
+              number: item.number,
+              chat: chatTitle
+            })}
+          />
+          <span aria-hidden className="shrink-0 text-xs text-muted-foreground">
+            ·
+          </span>
+          <NativeChatMessageTimestamp
+            timestamp={item.createdAt}
+            className="shrink-0 text-xs text-muted-foreground"
+          />
         </div>
         {snoozed && item.snoozedUntil !== null ? (
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
