@@ -5,8 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../../shared/bot-types'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 
-const { openBotSession } = vi.hoisted(() => ({ openBotSession: vi.fn() }))
-vi.mock('../bot-session-open', () => ({ openBotSession }))
+const { openBotSession, openBotLane } = vi.hoisted(() => ({
+  openBotSession: vi.fn(),
+  openBotLane: vi.fn()
+}))
+vi.mock('../bot-session-open', () => ({ openBotSession, openBotLane }))
 
 const { BotItemChatLink } = await import('./BotItemChatLink')
 const { botItemChatTarget } = await import('./bot-item-chat-target')
@@ -34,6 +37,7 @@ const BOT: Bot = {
 afterEach(() => {
   cleanup()
   openBotSession.mockClear()
+  openBotLane.mockClear()
 })
 
 it('opens the item’s chat from the sticky header pill', () => {
@@ -73,5 +77,60 @@ it('falls back to Home Chat for a deleted chat and says so on hover', () => {
   expect(pill.getAttribute('title')).toBe('Original chat was deleted. Opens Home Chat.')
 
   fireEvent.click(pill)
+  expect(openBotSession).toHaveBeenCalledWith(BOT, 'home-1')
+})
+
+it('opens an active lane via openBotLane and offers a history button to the original chat after reset', () => {
+  const item = makeTestBotItem(6, {
+    chat: { id: 'chat-gen1', kind: 'chat', title: 'Gen 1' },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Orca tools', state: 'active' }
+  })
+  const target = botItemChatTarget(BOT, item, [
+    {
+      id: 'lane-tools',
+      botId: 'bot-1',
+      homeOf: 'owner',
+      slug: 'tools',
+      name: 'Orca tools',
+      purpose: 'Tools',
+      charterRevision: 1,
+      currentChatId: 'chat-gen2',
+      currentSessionId: 'chat-gen2',
+      state: 'active',
+      sortOrder: 1,
+      version: 2,
+      createdAt: 1,
+      updatedAt: 2
+    }
+  ])
+  render(<BotItemChatLink bot={BOT} chat={target} title="Orca tools" appearance="pill" />)
+
+  const laneButton = screen.getByRole('button', { name: 'Orca tools' })
+  fireEvent.click(laneButton)
+  expect(openBotLane).toHaveBeenCalledWith(BOT, 'lane-tools')
+  expect(openBotSession).not.toHaveBeenCalled()
+
+  const originalButton = screen.getByRole('button', { name: 'View original chat' })
+  fireEvent.click(originalButton)
+  expect(openBotSession).toHaveBeenCalledWith(BOT, 'chat-gen1')
+})
+
+it('falls back to Home Chat for an archived lane with a clear tooltip', () => {
+  const item = makeTestBotItem(7, {
+    chat: { id: 'chat-gen1', kind: 'chat', title: 'Gen 1' },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Orca tools', state: 'archived' }
+  })
+  render(
+    <BotItemChatLink
+      bot={BOT}
+      chat={botItemChatTarget(BOT, item)}
+      title="Orca tools"
+      appearance="pill"
+    />
+  )
+
+  const laneButton = screen.getByRole('button', { name: 'Orca tools' })
+  expect(laneButton.getAttribute('title')).toBe('Original lane was archived. Opens Home Chat.')
+  fireEvent.click(laneButton)
   expect(openBotSession).toHaveBeenCalledWith(BOT, 'home-1')
 })

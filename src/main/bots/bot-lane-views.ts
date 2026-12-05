@@ -12,14 +12,11 @@ export async function listBotLaneViews(runtime: OrcaRuntimeService, bot: Bot, ho
   )
   return Promise.all(
     lanes
-      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .sort((a, b) => (a.slug === 'home' ? -1 : b.slug === 'home' ? 1 : a.sortOrder - b.sortOrder))
       .map(async (lane) => {
         const view = botLaneView(runtime, bot, lane)
-        const roots = new Set(
-          state.memberships
-            .filter((member) => member.laneId === lane.id)
-            .map((member) => member.chatId)
-        )
+        const memberships = state.memberships.filter((member) => member.laneId === lane.id)
+        const roots = new Set(memberships.map((member) => member.chatId))
         if (view.currentSessionId) {
           roots.add(view.currentSessionId)
         }
@@ -40,6 +37,8 @@ export async function listBotLaneViews(runtime: OrcaRuntimeService, bot: Bot, ho
         })
         return {
           ...view,
+          memberships,
+          itemCounts: counts,
           activeWorkerCount: workers.filter((worker) => !worker.settled).length,
           openItemCount:
             (counts.planned ?? 0) +

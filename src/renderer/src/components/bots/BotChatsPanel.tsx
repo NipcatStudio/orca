@@ -1,6 +1,6 @@
 // A bot page's Chats tab: search (with a person filter on a shared bot) on top, then every chat as one folded row, its workers behind a chevron.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { MessageSquarePlus, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslate } from '@/i18n/use-translate'
@@ -39,10 +39,22 @@ import { BotChatsPersonFilter } from './BotChatsPersonFilter'
 import { botPersonPickName, useBotPeoplePick } from './BotPersonPickItems'
 import {
   botChatPickParam,
+  botChatOfPick,
   botPersonPick,
   sameBotPersonPick,
   type BotChatPersonPick
 } from '../../../../shared/bots/bot-chat-people'
+import type { BotItem } from '../../../../shared/bots/bot-items'
+import { partitionBotChatsByLanes } from '../../../../shared/bots/bot-lane-chat-membership'
+import { BotLaneDialog, type BotLaneDialogMode } from './BotLaneDialog'
+import { EphemeralChatsSection } from './EphemeralChatsSection'
+import { PinnedLanesSection } from './PinnedLanesSection'
+import { useBotItems } from './items/use-bot-items'
+import { useBotLanes } from './use-bot-lanes'
+import { useBotNewChatLaunch } from './use-bot-new-chat-launch'
+import { openBotLane } from './bot-session-open'
+
+const NO_ITEMS: readonly BotItem[] = []
 
 const useBotChatSearch = createBotChatSearchHook({ useCallback, useEffect, useMemo, useState })
 
@@ -87,6 +99,10 @@ export function BotChatsTab({
 }): React.JSX.Element {
   const t = useTranslate()
   const tree = useBotOwnChatTree(bot)
+  const { lanes } = useBotLanes(bot)
+  const items = useBotItems(bot, undefined, false).read?.items ?? NO_ITEMS
+  const { startSideChat } = useBotNewChatLaunch(bot, workspaceId)
+  const [laneDialog, setLaneDialog] = useState<BotLaneDialogMode | null>(null)
   // Its server is down: the last read shows with its actions off until it's back.
   const offline = useBotHostOffline(bot.hostId)
   const connecting = useBotHostDown(bot.hostId) === 'connecting'
@@ -154,6 +170,29 @@ export function BotChatsTab({
       : t('bots.chats.search', 'Search chats and workers')
 
   const searching = query.trim() !== ''
+  const partitioned = useMemo(() => partitionBotChatsByLanes(chats, lanes), [chats, lanes])
+  const scopedEphemeral = useMemo(
+    () =>
+      pick.kind === 'everyone'
+        ? partitioned.ephemeralChats
+        : partitioned.ephemeralChats.flatMap((chat) => botChatOfPick(pick, chat) ?? []),
+    [partitioned.ephemeralChats, pick]
+  )
+  const scopedRetired = useMemo(
+    () =>
+      pick.kind === 'everyone'
+        ? partitioned.retiredChats
+        : partitioned.retiredChats.flatMap((entry) => {
+            const matched = botChatOfPick(pick, entry.chat)
+            return matched ? [{ ...entry, chat: matched }] : []
+          }),
+    [partitioned.retiredChats, pick]
+  )
+  const ephemeralView = useMemo(
+    () => botChatListView(partitioned.ephemeralChats, { steps, query: '', search: null, pick }),
+    [partitioned.ephemeralChats, steps, pick]
+  )
+  const hasLanes = partitioned.activeLanes.length > 0 && own
   // A search lists the chats it found by their own words, then the workers it found by title.
   const chatHits = found.filter((hit) => hit.matches === null)
   const workerHits = found.flatMap(({ chat, matches }) =>
@@ -171,6 +210,31 @@ export function BotChatsTab({
       >
         {/* Outside the fieldset, so its settings open offline too and say what's unavailable. */}
         {offline ? <OfflineHeader bot={bot} /> : null}
+        <div className="flex items-center justify-between gap-1.5 px-0.5 pb-1.5">
+          <div className="text-xs font-semibold text-foreground truncate">{bot.name}</div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={offline}
+              onClick={() => setLaneDialog({ kind: 'create' })}
+            >
+              <Plus />
+              <span>{t('bots.lanes.new', 'New lane')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={offline}
+              onClick={() => startSideChat(bot.agent)}
+            >
+              <MessageSquarePlus />
+              <span>{t('bots.lanes.tempChat', 'Temp chat')}</span>
+            </Button>
+          </div>
+        </div>
         <div className="relative px-0.5 pb-2">
           <div className="relative min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -208,25 +272,69 @@ export function BotChatsTab({
           {searching && chatHits.length > 0 ? (
             <div className={HEADING}>{t('bots.chats.title', 'Chats')}</div>
           ) : null}
-          {noneFromPick && tree.state === 'ready' ? (
-            <p className={NOTE}>
-              {pickName
-                ? t('bots.chats.noneFromPerson', 'No chats from {{name}}.', { name: pickName })
-                : t('bots.chats.noneFromYou', 'No chats from you.')}
-            </p>
-          ) : null}
-          {chatHits.map(({ chat }) => (
-            <BotChatTreeGroup
-              key={chat.chatId}
-              bot={bot}
-              workspaceId={workspaceId}
-              chat={chat}
-              hidePerson={!entries || pick.kind !== 'everyone'}
-              unfolded={searching ? null : unfolded.has(chat.chatId)}
-              onFold={(open) => fold(chat.chatId, open)}
-              loadMore={tree.loadMore}
-            />
-          ))}
+          {!searching && hasLanes ? (
+            <>
+              <PinnedLanesSection
+                bot={bot}
+                workspaceId={workspaceId}
+                lanes={partitioned.activeLanes}
+                chats={chats}
+                items={items}
+                offline={offline}
+                onNewLane={() => setLaneDialog({ kind: 'create' })}
+                onEditLane={(lane) => setLaneDialog({ kind: 'edit', lane })}
+              />
+              <EphemeralChatsSection
+                bot={bot}
+                workspaceId={workspaceId}
+                chats={ephemeralView.found.map((hit) => hit.chat)}
+                retiredChats={scopedRetired}
+                older={ephemeralView.older}
+                steps={steps}
+                onStep={setSteps}
+                hidePerson={!entries || pick.kind !== 'everyone'}
+                unfolded={unfolded}
+                onFold={fold}
+                loadMore={tree.loadMore}
+                onPromoteToLane={(chat) => setLaneDialog({ kind: 'promote', chat })}
+                noneFromPick={ephemeralView.noneFromPick && scopedRetired.length === 0}
+                pickName={pickName}
+                showEmptyHint={
+                  tree.state === 'ready' &&
+                  scopedEphemeral.length === 0 &&
+                  scopedRetired.length === 0 &&
+                  !ephemeralView.noneFromPick
+                }
+              />
+            </>
+          ) : (
+            <>
+              {noneFromPick && tree.state === 'ready' ? (
+                <p className={NOTE}>
+                  {pickName
+                    ? t('bots.chats.noneFromPerson', 'No chats from {{name}}.', { name: pickName })
+                    : t('bots.chats.noneFromYou', 'No chats from you.')}
+                </p>
+              ) : null}
+              {chatHits.map(({ chat }) => (
+                <BotChatTreeGroup
+                  key={chat.chatId}
+                  bot={bot}
+                  workspaceId={workspaceId}
+                  chat={chat}
+                  hidePerson={!entries || pick.kind !== 'everyone'}
+                  unfolded={searching ? null : unfolded.has(chat.chatId)}
+                  onFold={(open) => fold(chat.chatId, open)}
+                  loadMore={tree.loadMore}
+                  onPromoteToLane={
+                    partitioned.activeLanes.length > 0
+                      ? (target) => setLaneDialog({ kind: 'promote', chat: target })
+                      : undefined
+                  }
+                />
+              ))}
+            </>
+          )}
           {workerHits.length > 0 ? (
             <>
               <div className={HEADING}>{t('bots.chats.workers', 'Workers')}</div>
@@ -255,7 +363,7 @@ export function BotChatsTab({
           {moreMatches > 0 ? (
             <p className={NOTE}>{botChatMoreMatchesNote(t, moreMatches)}</p>
           ) : null}
-          {onlyHome ? (
+          {onlyHome && !hasLanes ? (
             <p className={NOTE}>
               {t(
                 'bots.chats.empty',
@@ -263,26 +371,40 @@ export function BotChatsTab({
               )}
             </p>
           ) : null}
-          <BotChatPaging
-            more={
-              older > 0
-                ? [
-                    {
-                      label: botChatTreeStepIsPartial(older)
-                        ? t('bots.chats.olderStep', 'Show 8 more · {{count}} older', {
-                            count: older
-                          })
-                        : t('bots.chats.older', 'Show {{count}} older', { count: older }),
-                      onClick: () => setSteps(steps + 1)
-                    }
-                  ]
-                : []
-            }
-            onFewer={steps > 0 ? () => setSteps(0) : null}
-            className="px-2 py-1 text-xs"
-          />
+          {!hasLanes ? (
+            <BotChatPaging
+              more={
+                older > 0
+                  ? [
+                      {
+                        label: botChatTreeStepIsPartial(older)
+                          ? t('bots.chats.olderStep', 'Show 8 more · {{count}} older', {
+                              count: older
+                            })
+                          : t('bots.chats.older', 'Show {{count}} older', { count: older }),
+                        onClick: () => setSteps(steps + 1)
+                      }
+                    ]
+                  : []
+              }
+              onFewer={steps > 0 ? () => setSteps(0) : null}
+              className="px-2 py-1 text-xs"
+            />
+          ) : null}
         </fieldset>
       </div>
+      {laneDialog ? (
+        <BotLaneDialog
+          bot={bot}
+          mode={laneDialog}
+          onClose={() => setLaneDialog(null)}
+          onCreated={(created) => {
+            if (laneDialog.kind === 'create') {
+              void openBotLane(bot, created.id, { workspaceId })
+            }
+          }}
+        />
+      ) : null}
     </BotUsageLimitStopsContext.Provider>
   )
 }

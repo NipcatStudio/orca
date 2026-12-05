@@ -141,6 +141,10 @@ export async function createBotLane(
           homeOf === 'owner' ? null : [homeOf.accountId]
         )
     }
+    runtime.notifyBotsChanged?.({
+      botIds: [bot.id],
+      kinds: input.migrateOpenItems ? ['bot', 'chats', 'items'] : ['bot', 'chats']
+    })
     return lane
   })
 }
@@ -179,6 +183,7 @@ export async function editBotLane(
       updatedAt: Date.now()
     }
     await save(runtime, next, lane.version)
+    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
     return next
   })
 }
@@ -234,7 +239,7 @@ export async function resetBotLane(
     )
     const oldId = lane.currentChatId
     const oldSessionId = botLaneView(runtime, bot, lane).currentSessionId ?? oldId
-    return commitBotLaneReplacement(
+    const next = await commitBotLaneReplacement(
       lane,
       nextId,
       oldSessionId,
@@ -252,5 +257,7 @@ export async function resetBotLane(
           carryQueuedMessages(await requireStructuredHost(runtime), from, to)
       }
     )
+    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
+    return next
   })
 }
