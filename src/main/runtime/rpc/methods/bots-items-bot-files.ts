@@ -43,7 +43,9 @@ export async function admitBotItemFiles(
         claim: getAgentSessionAttachmentClaimer(),
         chat: async () =>
           targetChat ??
-          (bot ? { sessionId: await botMailSession(runtime, bot, item.chatId), title: null } : null)
+          (bot
+            ? { sessionId: await botMailSession(runtime, bot, item.chatId, item), title: null }
+            : null)
       },
       text,
       [],

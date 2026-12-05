@@ -1,0 +1,25 @@
+import type { BotItemMail } from './bot-items-schema'
+import type { BotItemsHost } from './bot-items-runtime'
+
+export async function botItemMailAdmission(
+  host: Pick<BotItemsHost, 'itemWrites' | 'openedStore'>,
+  owed: BotItemMail
+): Promise<() => boolean> {
+  const revision = host.itemWrites.itemsRevision(owed.changes.map(({ item }) => item.uid))
+  const store = host.openedStore()
+  if (!store) {
+    return () => false
+  }
+  const current = await Promise.all(owed.changes.map(({ item }) => store.get(item.uid)))
+  const matches = current.every((item, index) => {
+    const expected = owed.changes[index]!.item
+    return (
+      item !== null &&
+      item.ownerBotId === expected.ownerBotId &&
+      item.chatId === expected.chatId &&
+      item.laneId === expected.laneId &&
+      JSON.stringify(item.actsForAccounts) === JSON.stringify(expected.actsForAccounts)
+    )
+  })
+  return () => matches && host.itemWrites.itemsUnchanged(revision)
+}

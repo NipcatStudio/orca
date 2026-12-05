@@ -1,6 +1,7 @@
 // What every session in a bot's home is told before its first message: how it works, who it is, and what it remembers.
 import { join } from 'node:path'
 import { isBotAgent, type Bot, type BotAgent } from '../../shared/bot-types'
+import { botLaneCharter, type BotLane } from '../../shared/bots/bot-lanes'
 import {
   BOT_MEMORY_INDEX_LINE_CAP,
   botMemoryOmittedNote,
@@ -145,6 +146,7 @@ export function botNameLine(name: string): string {
 }
 
 export function buildBotPreamble(input: {
+  lane?: BotLane
   name: string
   agent: BotAgent
   soul: string | null
@@ -156,6 +158,7 @@ export function buildBotPreamble(input: {
     `You are ${input.name}, a bot that runs in Orca. Your home is the current folder.`,
     block,
     `## SOUL.md\n\n${soul || '(empty)'}`,
+    ...(input.lane ? [botLaneCharter(input.lane)] : []),
     botNameLine(input.name),
     `## MEMORY.md\n\n${quotedBotMemory(input.memory)}`
   ].join('\n\n')
@@ -219,11 +222,12 @@ export async function readBotPreamble(
   fs: Pick<BotHomeFilesystem, 'readText'>,
   bot: Pick<Bot, 'name' | 'agent'>,
   folder: string,
-  onRead?: (files: BotHomeFiles) => void
+  onRead?: (files: BotHomeFiles) => void,
+  lane?: BotLane
 ): Promise<string> {
   const files = await readBotHomeFiles(fs, folder)
   onRead?.(files)
-  return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files })
+  return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files, lane })
 }
 
 /** The preamble for a session in a bot's home workspace, read from the folder it runs in; null elsewhere. */
@@ -240,7 +244,8 @@ export async function botSessionPreamble<
   },
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
   /** `agent` is the one the preamble was rendered for. */
-  onRead?: (bot: B, files: BotHomeFiles, agent: BotAgent) => void
+  onRead?: (bot: B, files: BotHomeFiles, agent: BotAgent) => void,
+  lane?: BotLane
 ): Promise<string | null> {
   const bot = bots.find(
     (entry) => folderWorkspaceKey(entry.folderWorkspaceId) === session.workspaceId
@@ -249,7 +254,11 @@ export async function botSessionPreamble<
     return null
   }
   const agent = botSessionAgent(bot.agent, session.provider)
-  return readBotPreamble(fs, { name: bot.name, agent }, session.launchDirectory, (files) =>
-    onRead?.(bot, files, agent)
+  return readBotPreamble(
+    fs,
+    { name: bot.name, agent },
+    session.launchDirectory,
+    (files) => onRead?.(bot, files, agent),
+    lane
   )
 }

@@ -151,6 +151,12 @@ function EventBody({
   const by = <b className={BOT_ITEM_ACTOR}>{actorName}</b>
   const { data } = event
   switch (event.kind) {
+    case 'reassigned_lane':
+      return (
+        <>
+          {str(data.from)} → {str(data.to)}
+        </>
+      )
     case 'commented':
       return <>{str(data.text)}</>
     case 'edited':
@@ -280,6 +286,7 @@ function EventIcon({ event }: { event: BotItemEvent }): React.JSX.Element | null
       return <AlarmClock className="size-3" />
     case 'unsnoozed':
       return <AlarmClockOff className="size-3" />
+    case 'reassigned_lane':
     case 'reassigned':
       return <UserRoundPen className="size-3" />
     case 'status': {

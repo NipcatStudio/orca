@@ -3,6 +3,8 @@ import type { GlobalSettings } from '../../../shared/settings/global-settings-ty
 import type { VoiceSettings } from '../../../shared/speech/speech-types'
 
 export type RuntimeStore = {
+  getBotLanes?: Store['getBotLanes']
+  saveBotLane?: Store['saveBotLane']
   getRepos: Store['getRepos']
   getSshTargets?: Store['getSshTargets']
   getRepo: Store['getRepo']

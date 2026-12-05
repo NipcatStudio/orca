@@ -89,6 +89,7 @@ export const BOT_HANDLERS: Record<string, CommandHandler> = {
     const selector = getPresentStringFlag(flags, 'bot')
     const botId = selector ? (await findBot(client, selector)).id : undefined
     const result = await callBots<{ sessionId: string | null }>(client, 'bots.chat.reset', {
+      ...(flags.has('handover') ? { handover: true } : {}),
       ...callerChat(),
       ...(botId ? { botId } : {})
     })
