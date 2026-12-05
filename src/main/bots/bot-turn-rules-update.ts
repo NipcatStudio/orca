@@ -1,3 +1,4 @@
+import { botLaneCharter, type BotLane } from '../../shared/bots/bot-lanes'
 // Orca's Tools and Rules a running bot chat should have, with the bot's name, against what its
 // provider context holds. The block is the host's own: a newer build's reaches a chat on its first
 // turn under that build, and a rename on the next turn of each chat.
@@ -10,18 +11,29 @@ import { botNameLine } from './bot-preamble'
 const KEY_VERSION = 'v2'
 
 /** What an update sends: the launch prompt's name line, then the block. */
-const rulesText = ({ block, name }: { block: string; name: string }): string =>
-  `${botNameLine(name)}\n\n${block}`
+const rulesText = ({
+  block,
+  name,
+  lane
+}: {
+  block: string
+  name: string
+  lane?: BotLane
+}): string =>
+  [botNameLine(name), lane ? botLaneCharter(lane) : null, block].filter(Boolean).join('\n\n')
 
 /** The key a session's receipt stores for what an update sends. */
-export const botRulesKey = (rules: { block: string; name: string }): string =>
-  fingerprint(`${KEY_VERSION}\n${rulesText(rules)}`)
+export const botRulesKey = (rules: { block: string; name: string; lane?: BotLane }): string =>
+  fingerprint(
+    `${KEY_VERSION}\n${rulesText(rules)}${rules.lane ? `\n${rules.lane.id}:${rules.lane.charterRevision}` : ''}`
+  )
 
 const COPY =
   '[Orca rules update: your name and the Tools and Rules below replace the earlier ones in your instructions; nothing else changes.]'
 
 /** What a launch knows of the block. */
 export type BotLaunchedRules = {
+  lane?: BotLane
   /** The Tools and Rules this host renders for the session's agent. */
   block: string
   /** The bot's name the launch prompt states. */
@@ -35,6 +47,7 @@ export type BotLaunchedRules = {
 }
 
 export type BotTurnRules = {
+  lane?: BotLane
   block: string
   /** The bot's name as of the latest turn, or the launch's. */
   name: string
@@ -47,7 +60,14 @@ export type BotTurnRules = {
 
 export function botLaunchedTurnRules(launch: BotLaunchedRules): BotTurnRules {
   const { block, name, delivered, recorded, rebuilt } = launch
-  return { block, name, held: delivered ? botRulesKey(launch) : recorded, recorded, rebuilt }
+  return {
+    block,
+    name,
+    lane: launch.lane,
+    held: delivered ? botRulesKey(launch) : recorded,
+    recorded,
+    rebuilt
+  }
 }
 
 /** What a confirmed open records: the key, and whether any context it opens was given it. */

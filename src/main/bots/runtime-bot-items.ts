@@ -39,6 +39,13 @@ export function runtimeBotItems(runtime: {
       : sessionId
   }
   const host = new BotItemsHost({
+    lane: (id) => {
+      const lane = runtime
+        .store()
+        ?.getBotLanes?.()
+        .lanes.find((entry) => entry.id === id)
+      return lane ? { id: lane.id, slug: lane.slug, name: lane.name, state: lane.state } : null
+    },
     workRuntime: runtime.workRuntime,
     db: runtime.db,
     bots: runtime.bots,

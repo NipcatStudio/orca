@@ -1,9 +1,7 @@
 // A host's structured-session wiring for bots: preambles, own tools, the turn context, and look-around turns.
-import type { Bot, BotAgent } from '../../shared/bot-types'
-import {
-  createBotProviderSwitchWiring,
-  type BotProviderSwitchSyncOptions
-} from './bot-provider-switch-sync'
+import type { Bot } from '../../shared/bot-types'
+import type { BotLaneStore } from '../../shared/bots/bot-lanes'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import type { KnownPairedBotRoster } from './paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
@@ -57,41 +55,39 @@ const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
 /** A bot as the session host's wiring sees it. */
 export type WiredBot = Bot
 
-export function botStructuredSessionWiring(
-  deps: BotProviderSwitchSyncOptions & {
-    /** The host's bots, and its projects, which bots link for skills. */
-    store: () => {
-      getBots?: () => readonly Bot[]
-      getRepos: () => readonly Repo[]
-      getSettings?: () => Parameters<typeof botEffectiveLaunchOptions>[0]
-    } & BotProjectRuntimeEnvStore
-    /** First-run setup's end, each bot's MEMORY.md, and owner Home Chat composer-switch default sync. */
-    bots: Pick<BotController, 'endFirstRun' | 'memory' | 'setHome'>
-    /** The bot's chats as a turn end reads them. */
-    chats: BotChatJournal
-    /** Which worker a turn's conversation handed its code work to. */
-    work: Pick<BotWorkRecord, 'turnNote' | 'handedOver' | 'turnEnded'>
-    lookAround: Pick<BotLookAroundStore, 'botOfLook' | 'botOfTidyUp' | 'lookTurnIsQuiet'>
-    /** A turn ended: one that worked on another bot's request and left it unanswered tells that bot. */
-    requestTurnEnded?: (sessionId: string, turnId: string, ended?: TurnEndedVerdict) => void
-    /** A turn's reply is final, before work it started finishes: a group member's goes to its room. */
-    turnReplied: (sessionId: string, turnId: string) => void
-    /** The bots the host holds when this is installed; none when it has no store yet. */
-    botsAtInstall?: readonly Bot[]
-    /** What the bot's other chats did lately, as a turn of this chat may hear of it. */
-    recentChats?: (botId: string, sessionId: string) => Promise<BotRecentChatsSection | null>
-    /** The every-fifth-turn note on questions an owner chat left unanswered; null on other turns. */
-    unansweredQuestionNote?: BotTurnNoteRead
-    /** A bot's chats on this host, each with whether it takes mail, as `sessionId` asks. */
-    botChats?: (bot: Bot, sessionId: string) => Promise<readonly BotChatRow[]>
-    /** The bots on these paired servers as last read, without waiting on the network. */
-    pairedBotRosters?: (servers: ReadonlySet<string>) => Promise<readonly KnownPairedBotRoster[]>
-    /** A paired computer's name while it is connected; null otherwise. */
-    clientName?: (installationId: string) => string | null
-    /** Moves saved values an older Orca left behind out of reach; a launch waits for it. */
-    scrubToolSecrets?: (bot: Bot, agent?: BotAgent) => Promise<void>
-  }
-): Required<
+export function botStructuredSessionWiring(deps: {
+  /** The host's bots, and its projects, which bots link for skills. */
+  store: () => {
+    getBots?: () => readonly Bot[]
+    getRepos: () => readonly Repo[]
+    getBotLanes?: () => BotLaneStore
+  } & BotProjectRuntimeEnvStore
+  /** First-run setup's end, and each bot's MEMORY.md as Orca last recorded it. */
+  bots: Pick<BotController, 'endFirstRun' | 'memory'>
+  /** The bot's chats as a turn end reads them. */
+  chats: BotChatJournal
+  /** Which worker a turn's conversation handed its code work to. */
+  work: Pick<BotWorkRecord, 'turnNote' | 'handedOver' | 'turnEnded'>
+  lookAround: Pick<BotLookAroundStore, 'botOfLook' | 'botOfTidyUp' | 'lookTurnIsQuiet'>
+  /** A turn ended: one that worked on another bot's request and left it unanswered tells that bot. */
+  requestTurnEnded?: (sessionId: string, turnId: string, ended?: TurnEndedVerdict) => void
+  /** A turn's reply is final, before work it started finishes: a group member's goes to its room. */
+  turnReplied: (sessionId: string, turnId: string) => void
+  /** The bots the host holds when this is installed; none when it has no store yet. */
+  botsAtInstall?: readonly Bot[]
+  /** What the bot's other chats did lately, as a turn of this chat may hear of it. */
+  recentChats?: (botId: string, sessionId: string) => Promise<BotRecentChatsSection | null>
+  /** The every-fifth-turn note on questions an owner chat left unanswered; null on other turns. */
+  unansweredQuestionNote?: BotTurnNoteRead
+  /** A bot's chats on this host, each with whether it takes mail, as `sessionId` asks. */
+  botChats?: (bot: Bot, sessionId: string) => Promise<readonly BotChatRow[]>
+  /** The bots on these paired servers as last read, without waiting on the network. */
+  pairedBotRosters?: (servers: ReadonlySet<string>) => Promise<readonly KnownPairedBotRoster[]>
+  /** A paired computer's name while it is connected; null otherwise. */
+  clientName?: (installationId: string) => string | null
+  /** Moves saved values an older Orca left behind out of reach; a launch waits for it. */
+  scrubToolSecrets?: (bot: Bot) => Promise<void>
+}): Required<
   Pick<
     StructuredAgentSessionRuntimeDeps,
     | 'resolveSessionInstructions'
@@ -112,22 +108,14 @@ export function botStructuredSessionWiring(
   >
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
-  const botById = (botId: string) => lookup.byId(botId)
-  const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
-    lookup.byHome(r.location.workspaceId)
-  const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
-    deps.lookAround.botOfLook(id) !== null
-      ? 'look-around'
-      : deps.lookAround.botOfTidyUp(id) !== null
-        ? 'reply-only'
-        : null
-  const ownSkills = createBotOwnSkillsTurnSync({
-    botById,
-    botOfRecord,
-    isReadOnlySession: (id) => readOnlySession(id) !== null,
-    scrubToolSecrets: deps.scrubToolSecrets,
-    platform: deps.platform ?? process.platform
-  })
+  const botById = (botId: string): Bot | undefined => lookup.byId(botId)
+  const sessionLane = (sessionId: string) => {
+    const state = deps.store().getBotLanes?.()
+    const root = createChatOrcaSessionIdResolver()(sessionId)
+    const member = state?.memberships.find((entry) => entry.chatId === root)
+    return member && state?.lanes.find((lane) => lane.id === member.laneId)
+  }
+  /** The projects & disabled skills each session's launch scanned, so a later change is detected. */
   const launchScans = new Map<
     string,
     { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
@@ -175,7 +163,9 @@ export function botStructuredSessionWiring(
     },
     deps.recentChats,
     deps.unansweredQuestionNote,
-    (botId) => botById(botId)?.name ?? null
+    (botId) => botById(botId)?.name ?? null,
+    undefined,
+    sessionLane
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {
@@ -208,7 +198,9 @@ export function botStructuredSessionWiring(
         bot ? [bot] : [],
         { ...record, instructionsEachStart: eachStart },
         launchDirectory,
-        linkedSkills
+        linkedSkills,
+        undefined,
+        sessionLane(record.sessionId)
       )
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },

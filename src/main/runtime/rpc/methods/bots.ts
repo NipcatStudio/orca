@@ -38,6 +38,10 @@ import { newHomeChatOf } from './bots-caller-home'
 import { createChatOrcaSessionIdResolver } from '../../orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { namedOrCallerBot } from './bots-caller-bot'
 import { deleteBotHandler } from './bots-delete-cleanup'
+import { BOT_LANE_METHODS } from './bot-lanes'
+import { resetBotLane } from '../../../bots/bot-lanes'
+import { releaseDeletedBotLinks } from './bots-home-release'
+import { dropUnreadBotRequests } from './orchestration/messaging/bot-request-outcome'
 import { defineMethod, type RpcContext, notShared } from '../core'
 import { botSkillProjectViews } from '../../../bots/bot-skill-projects'
 import { botOwnSkillsView } from '../../../bots/bot-own-skills'
@@ -60,13 +64,70 @@ async function newHomeChat(params: BotChatResetParams, context: RpcContext) {
     rootOf: createChatOrcaSessionIdResolver()
   })
   // Its old Home's queued messages move over; requests it never read are dropped.
-  const sessionId = await runtimeBotChats(runtime).reset(bot.id, of, caller)
+  const sessionId = params.handover
+    ? (await resetBotLane(runtime, bot, of, 'home', { handover: true })).currentChatId
+    : await runtimeBotChats(runtime).reset(bot.id, of)
   return { sessionId }
 }
 
 // Off, nothing creates a bot or opens its Chat; listing, editing and deleting stay.
 export const BOT_METHODS = [
-  BOT_LIST_METHOD,
+  ...BOT_LANE_METHODS,
+  defineMethod({
+    name: 'bots.list',
+    permission: 'workspace',
+    share: SHARE_SCOPED,
+    params: null,
+    // webhooks: whether this host's Orca Cloud takes them, so a bot can be offered webhook.call;
+    // threadReplies: whether it binds an event's run to its thread, for --results-to thread.
+    // githubEvents2: whether it sends GitHub's newer events and label=, for trigger-options.
+    // githubWorkflows: whether it sends github.workflow_finished, for trigger-options.
+    // githubCiFinished: whether it sends github.ci_finished, for trigger-options and watch-pr.
+    // waits: each bot's active waits; needsYou: its visible Needs you items for this caller.
+    // connectorNeedsSignIn: Orca Cloud refused this host's sign-in, so nothing reaches its bots.
+    // connectorStatus: signed out, needs sign-in (the app is signed in but the connector refuses it),
+    // can't reach Orca Cloud, refused (connectorMessage says why), or ok; absent without Orca Cloud.
+    // signInServer: this host's name when it is a headless server, whose signed-out copy names it;
+    // null with a window (an older host omits it, so the CLI can't tell which).
+    handler: async (_params, context) => {
+      const { runtime } = context
+      const listing = runtime.bots.listing()
+      const share = botShareScopedView(context)
+      const scope = botShareScopeOf(context)
+      const legacy = needsLegacyBotCounts(context)
+      if (share && scope) {
+        // None of this host's own state; the teammate's own Needs you count.
+        return {
+          bots: share['bots.list'](listing.bots),
+          botsEnabled: listing.botsEnabled,
+          ...(await listedNeedsYouFacts(runtime, { legacy, teammate: scope }))
+        }
+      }
+      const viewer = itemsViewerOf(context)
+      const webhooks = runtime.getWebhooks()
+      const signInServer = orcaSignInServer(runtime)
+      return {
+        ...listing,
+        // An empty map, not an absent one, says this host keeps item marks: clients tell it from an older host.
+        bots: listing.bots.map((bot) => ({
+          ...bot,
+          itemsSeen: itemsSeenForViewer(viewer, bot),
+          itemActivityMarks: bot.itemActivityMarks ?? {}
+        })),
+        // The host's Bot options, so a phone lists its bots as this sidebar does.
+        botSidebarView: normalizeBotSidebarView(runtime.getUIState().botSidebarView),
+        ...(listing.bots.length > 0 ? await listedBotsFacts(runtime, legacy) : {}),
+        ...(webhooks ? { webhooks: webhooks.advertised() } : {}),
+        ...(runtime.getConnectorCloud()?.botListFacts() ?? {
+          threadReplies: false,
+          githubEvents2: false,
+          githubWorkflows: false,
+          githubCiFinished: false
+        }),
+        signInServer
+      }
+    }
+  }),
   defineMethod({
     name: 'bots.roster',
     permission: 'workspace',
