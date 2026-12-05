@@ -7,6 +7,10 @@ import { SymmetricWorktreeRemovalPlanner } from './removal'
 import { assertSourcesUnchanged, captureSourceRepositories } from './repository-state'
 
 import { fixture, git, repo, roots, setup } from './creation-test-repositories'
+import { installRealWorkerThreadChildProcesses } from '../worker-thread-child-process/worker-thread-child-process-real.test-fixtures'
+
+installRealWorkerThreadChildProcesses()
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
