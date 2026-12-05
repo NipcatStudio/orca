@@ -68,6 +68,7 @@ export const BotChat = lazyZodSchema(() => z.object({ botId: requiredString('Mis
 /** New Home Chat. `orca bot new-chat` from a bot's own chat names it by that chat instead. */
 export const BotChatReset = lazyZodSchema(() =>
   z.object({
+    handover: OptionalBoolean,
     botId: OptionalString,
     callerSessionId: OptionalString
   })

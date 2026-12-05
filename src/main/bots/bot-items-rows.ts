@@ -116,6 +116,7 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     assigneeKind: row.assignee_kind === 'owner' ? 'owner' : null,
     reassignEvent: optionalInteger(row, 'reassign_event'),
     chatId: text(row, 'chat_id'),
+    laneId: optionalText(row, 'lane_id'),
     source: sourceOf(json(row, 'source')),
     madeBy: madeByOf(json(row, 'made_by')),
     actsForAccounts: accountsOf(json(row, 'acts_for_accounts')),

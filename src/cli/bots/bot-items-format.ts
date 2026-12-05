@@ -205,6 +205,8 @@ function eventLine(event: BotItemEvent): string | null {
         const names = linkedWaitFacts(data).map((facts) => ` (${facts.name})`)
         return `linked ${Array.isArray(data.links) ? data.links.join(', ') : ''}${names.join('')}`
       }
+      case 'reassigned_lane':
+        return `lane ${String(data.from ?? 'none')} → ${String(data.to ?? 'none')}`
       case 'reassigned': {
         const [from, to] = [data.from, data.to].map((v) => {
           const a = botItemEventAssignee(v)

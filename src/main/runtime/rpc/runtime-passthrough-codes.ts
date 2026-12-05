@@ -1,3 +1,4 @@
+import { BOT_LANE_ERROR_CODES } from '../../../shared/bots/bot-lane-errors'
 import { WORKTREE_CREATE_COLLISION_CODE } from '../../../shared/new-workspace/worktree-create-collision'
 import { AGENT_LAUNCH_PANE_ALREADY_LIVE_CODE } from '../../../shared/agent-launch/contracts/agent-launch-pane-already-live'
 import { AGENT_LAUNCH_SESSION_ALREADY_EXISTS_CODE } from '../../../shared/agent-launch/contracts/agent-launch-session-already-exists'
@@ -9,6 +10,7 @@ import { AGENT_SESSION_RPC_ERROR_CODES } from '../../../shared/agent-session/lif
 
 // Runtime plain Error messages are stable codes; changing this allowlist also requires updating the CLI.
 export const RUNTIME_PASSTHROUGH_CODES: ReadonlySet<string> = new Set([
+  ...BOT_LANE_ERROR_CODES,
   WORKTREE_CREATE_COLLISION_CODE,
   AGENT_LAUNCH_PANE_ALREADY_LIVE_CODE,
   AGENT_LAUNCH_SESSION_ALREADY_EXISTS_CODE,

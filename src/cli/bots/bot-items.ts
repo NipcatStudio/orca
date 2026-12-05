@@ -128,11 +128,15 @@ async function linkRefArg(ref: string, cwd: string): Promise<string> {
 export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
   'bot item add': async (ctx) => {
     const { flags, cwd } = ctx
+    if (flags.has('lane') && flags.has('chat')) {
+      throw new RuntimeClientError('invalid_argument', 'Pass --lane or --chat.')
+    }
     const status = getOptionalStringFlag(flags, 'status')
     const links = await Promise.all(
       getRepeatedStringFlag(flags, 'link').map((ref) => linkRefArg(ref, cwd))
     )
     await write(ctx, 'bots.items.add', {
+      ...optional('lane', getOptionalStringFlag(flags, 'lane')),
       title: getRequiredStringFlag(flags, 'title'),
       ...optional('description', await readTextOrFileFlag(flags, cwd, 'description', false)),
       ...optional('doneMeans', await readTextOrFileFlag(flags, cwd, 'done-means', false)),
@@ -155,6 +159,7 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
     const ask = botItemAskFromFlags(ctx, BOT_ITEM_ASK_BOOLEAN_FLAGS)
     const comment = await readTextOrFileFlag(flags, cwd, 'comment', false)
     await write(ctx, 'bots.items.set', {
+      ...optional('lane', getOptionalStringFlag(flags, 'lane')),
       item: itemId(flags),
       ...(expectedVersion === undefined ? {} : { expectedVersion }),
       ...optional('title', getOptionalStringFlag(flags, 'title')),
@@ -224,6 +229,7 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
     const status = getOptionalStringFlag(flags, 'status')
     const limit = getOptionalPositiveIntegerFlag(flags, 'limit')
     const result = await callBots<BotItemListView>(client, 'bots.items.list', {
+      ...optional('lane', getOptionalStringFlag(flags, 'lane')),
       ...callerChat(),
       ...(botId ? { botId } : {}),
       ...(status ? { statuses: status.split(',').map(statusFlag) } : {}),

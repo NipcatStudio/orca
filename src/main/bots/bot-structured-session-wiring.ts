@@ -1,5 +1,7 @@
 // A host's structured-session wiring for bots: preambles, own tools, the turn context, and look-around turns.
 import type { Bot } from '../../shared/bot-types'
+import type { BotLaneStore } from '../../shared/bots/bot-lanes'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import type { KnownPairedBotRoster } from './paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
@@ -56,6 +58,7 @@ export function botStructuredSessionWiring(deps: {
   store: () => {
     getBots?: () => readonly Bot[]
     getRepos: () => readonly Repo[]
+    getBotLanes?: () => BotLaneStore
   } & BotProjectRuntimeEnvStore
   /** First-run setup's end, and each bot's MEMORY.md as Orca last recorded it. */
   bots: Pick<BotController, 'endFirstRun' | 'memory'>
@@ -102,6 +105,12 @@ export function botStructuredSessionWiring(deps: {
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   const botById = (botId: string): Bot | undefined => lookup.byId(botId)
+  const sessionLane = (sessionId: string) => {
+    const state = deps.store().getBotLanes?.()
+    const root = createChatOrcaSessionIdResolver()(sessionId)
+    const member = state?.memberships.find((entry) => entry.chatId === root)
+    return member && state?.lanes.find((lane) => lane.id === member.laneId)
+  }
   /** Only a new bot's Chat runs first run; its automations and threads run in the same home without. */
   const inFirstRun = (botId: string, sessionId: string): boolean => {
     const bot = botById(botId)
@@ -168,7 +177,8 @@ export function botStructuredSessionWiring(deps: {
     },
     deps.recentChats,
     deps.unansweredQuestionNote,
-    (botId) => botById(botId)?.name ?? null
+    (botId) => botById(botId)?.name ?? null,
+    sessionLane
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   const scrub = deps.scrubToolSecrets
@@ -213,7 +223,9 @@ export function botStructuredSessionWiring(deps: {
         bot ? [bot] : [],
         { ...record, instructionsEachStart: eachStart },
         launchDirectory,
-        linkedSkills
+        linkedSkills,
+        undefined,
+        sessionLane(record.sessionId)
       )
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },

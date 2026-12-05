@@ -1,3 +1,4 @@
+import { BOT_ITEMS_LANE_STEP } from './bot-items-lane-migration'
 // The bot items file: forward-only migrations by `user_version`, each one transaction, and its rows'
 // shapes. A newer Orca's file opens read-only unless every step this build lacks left its floor alone.
 import type SyncDatabase from '../sqlite/sync-database'
@@ -164,7 +165,8 @@ export const BOT_ITEMS_MIGRATIONS: readonly SqliteMigration[] = [
   BOT_ITEMS_REASSIGN_STEP,
   BOT_ITEMS_PR_WATCH_STEP,
   SHARING_PREVIEW_CATCHUP_STEP,
-  BOT_ITEMS_NEEDS_YOU_ACCOUNTS_INDEX_STEP
+  BOT_ITEMS_NEEDS_YOU_ACCOUNTS_INDEX_STEP,
+  BOT_ITEMS_LANE_STEP
 ]
 
 // Indexes only, applied on every open rather than as a step: a step would make this file read-only
@@ -286,6 +288,7 @@ export type BotItemRecord = {
   assigneeKind: 'owner' | null
   reassignEvent: number | null
   chatId: string
+  laneId?: string | null
   source: BotItemSource
   madeBy: BotItemMadeBy | null
   /** The teammates it is for, by Orca account, sorted; null: the owner's. */

@@ -316,7 +316,7 @@ export class BotItemsOwner extends BotItemsWrites {
       if (!item) {
         continue
       }
-      const key = `${String(row.action)} ${item.ownerBotId} ${item.chatId}`
+      const key = JSON.stringify([row.action, item.ownerBotId, item.laneId ?? item.chatId])
       const mail = mails.get(key)
       if (mail) {
         mail.changes.push({ event, item })

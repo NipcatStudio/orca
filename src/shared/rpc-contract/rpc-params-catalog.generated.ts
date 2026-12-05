@@ -173,6 +173,7 @@ import {
   BotSlackIconUpload,
   BotSlackIconWanted
 } from './bot-avatar-params'
+import { BotLaneParams, BotLanesParams } from './bot-lanes-params'
 import {
   BotOfferKey,
   BotRemoteOfferReceipt,
@@ -1496,6 +1497,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.set': BotItemsSet,
   'bots.items.show': BotItemsShow,
   'bots.kickoff.retry': BotChat,
+  'bots.lane.archive': BotLaneParams,
+  'bots.lane.create': BotLaneParams,
+  'bots.lane.reset': BotLaneParams,
+  'bots.lane.update': BotLaneParams,
+  'bots.lanes': BotLanesParams,
   'bots.linear.members': BotLinearMembers,
   'bots.linear.setDefaultBot': BotLinearDefaultBot,
   'bots.linear.state': null,

@@ -1,4 +1,8 @@
+import { createChatOrcaSessionIdResolver } from '../../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { Bot } from '../../../../shared/bot-types'
+import type { BotLane, BotLaneStore } from '../../../../shared/bots/bot-lanes'
+import { persistBotLane } from './bot-lane-persistence'
+import { emptyBotLanes, projectBotHomeLanes } from './bot-lane-state'
 import { splitBotsByOlderBuildSupport } from '../../../../shared/bots/bot-older-build-support'
 import {
   removeBotShares,
@@ -17,7 +21,7 @@ import { scheduleSave } from '../profile-writing/write-scheduling'
 import { revokeAgentSessionPublicationFences } from '../../../runtime/agent-session/agent-session-publication-fence'
 import type { BotOfferRows } from '../../../../shared/rpc-contract/bot-remote-offer-params'
 
-type BotRuntime = Pick<StoreRuntimeState, 'state'>
+type BotRuntime = Pick<StoreRuntimeState, 'state' | 'runDurableMutation'>
 
 /** The profile domains a bot write changes. */
 const BOT_SAVE_DOMAINS = [
@@ -25,6 +29,7 @@ const BOT_SAVE_DOMAINS = [
   'botsNewerAgents',
   'botOrder',
   'botShares',
+  'botLanes',
   'botsPermissionDefaultMigrated'
 ] as const
 
@@ -78,6 +83,29 @@ export class BotPersistence {
 
   constructor(runtime: BotRuntime, scheduling: WriteSchedulingOperations) {
     this[botPersistenceContext] = { runtime, scheduling, cached: null }
+  }
+
+  getBotLanes(): BotLaneStore {
+    const { runtime, scheduling } = this[botPersistenceContext]
+    const before = runtime.state.botLanes ?? emptyBotLanes()
+    const next = projectBotHomeLanes(
+      before,
+      this.getBots(),
+      Date.now(),
+      createChatOrcaSessionIdResolver()
+    )
+    if (next !== runtime.state.botLanes) {
+      runtime.state.botLanes = next
+      scheduleSave(scheduling, ['botLanes'])
+    }
+    return structuredClone(next)
+  }
+
+  saveBotLane(lane: BotLane, expectedVersion: number | null): Promise<void> {
+    return persistBotLane(this[botPersistenceContext], lane, expectedVersion, {
+      get: () => this.getBots(),
+      set: (bots) => this.setBots(bots)
+    })
   }
 
   getBotOfferRow<K extends keyof BotOfferRows>(kind: K, key: string): BotOfferRows[K] | undefined {
@@ -230,6 +258,12 @@ export class BotPersistence {
         : [...bots, bot]
     )
     runtime.state.botsPermissionDefaultMigrated = true
+    runtime.state.botLanes = projectBotHomeLanes(
+      runtime.state.botLanes ?? emptyBotLanes(),
+      this.getBots(),
+      Date.now(),
+      createChatOrcaSessionIdResolver()
+    )
     scheduleSave(scheduling, BOT_SAVE_DOMAINS)
   }
 
@@ -248,6 +282,17 @@ export class BotPersistence {
         delete state.botShares
       } else {
         state.botShares = botShares
+      }
+      if (state.botLanes) {
+        const removed = new Set(
+          state.botLanes.lanes.filter((lane) => lane.botId === bot.id).map((lane) => lane.id)
+        )
+        if (removed.size > 0) {
+          state.botLanes = {
+            lanes: state.botLanes.lanes.filter((lane) => lane.botId !== bot.id),
+            memberships: state.botLanes.memberships.filter((entry) => !removed.has(entry.laneId))
+          }
+        }
       }
     }
     this.setBots(remaining)

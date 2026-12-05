@@ -45,6 +45,7 @@ const EVENT_KINDS = hostUnionArms<BotItemEventKind>({
   commented: true,
   linked: true,
   reassigned: true,
+  reassigned_lane: true,
   snoozed: true,
   unsnoozed: true,
   wait_ended: true
@@ -158,6 +159,17 @@ export const BotItemSchema: z.ZodType<BotItem, unknown> = lazyZodSchema(() =>
     description: z.string().nullable(),
     doneMeans: z.string().nullable(),
     status: statusSchema,
+    lane: salvagedOptional(
+      'lane',
+      z
+        .looseObject({
+          id: z.string(),
+          slug: z.string(),
+          name: z.string(),
+          state: z.enum(['active', 'archived'])
+        })
+        .nullable()
+    ),
     chat: z.looseObject({
       id: z.string(),
       kind: openEnum(CHAT_KINDS, 'chat'),

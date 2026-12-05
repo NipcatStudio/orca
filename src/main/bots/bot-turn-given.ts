@@ -1,5 +1,6 @@
 // What a bot chat's agent was given, as far as Orca knows: per session, in memory.
 import type { BotMemoryTopics } from './bot-turn-memory-update'
+import type { BotContextChange } from '../../shared/bots/bot-context-note'
 import { botMemoryKnown, botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
 import type { BotTurnSkills } from './bot-turn-linked-skills'
 import type { BotTurnMemorySnapshot } from './bot-turn-memory-receipt'
@@ -36,6 +37,21 @@ export type BotTurnGiven = BotTurnSkills & {
   scannedThrough: number | null
   /** Orca's Tools and Rules: the host's now, and what the agent holds. */
   orcaRules: BotTurnRules
+}
+
+export function changedBotContext(
+  entry: BotTurnGiven,
+  soul: string | null,
+  memory: string | null,
+  memoryChanged: boolean,
+  topicsChanged: boolean
+): BotContextChange[] {
+  return [
+    ...(soul !== (entry.soul ?? entry.lastHad.soul) ? ['soul' as const] : []),
+    ...((memoryChanged && memory !== (entry.memory ?? entry.lastHad.memory)) || topicsChanged
+      ? ['memory' as const]
+      : [])
+  ]
 }
 
 /** What a launch gave its agent: the files when `delivered`, and nothing yet of memory/ or turns. */

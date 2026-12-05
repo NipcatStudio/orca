@@ -6,6 +6,8 @@ import { botItemEventId, type BotItemActor } from '../../../../shared/bots/bot-i
 import { BOT_ITEM_MAIL_ID_PREFIX } from '../../../../shared/bots/bot-item-note-runs'
 import { BOT_ITEM_MAIL_SENDER } from '../../../../shared/bots/bot-item-mail-sender'
 import { botMailSession, botMailSessionStillCurrent } from '../../../bots/bot-mail-chat'
+import { laneMailTarget, laneMailStillCurrent } from '../../../bots/bot-lane-mail'
+import { botItemMailAdmission } from '../../../bots/bot-item-mail-admission'
 import { ownerCommentAttachmentBody } from '../../../bots/bot-item-comment-attachment-body'
 import { takeAdmittedCommentClaim } from '../../../bots/bot-item-comment-admitted-claims'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
@@ -110,7 +112,10 @@ function isSameBotSelfEcho(botId: string, changes: BotItemMail['changes']): bool
     changes.length > 0 &&
     changes.every(
       ({ event }) =>
-        event.kind !== 'reassigned' && event.actor.kind === 'bot' && event.actor.botId === botId
+        event.kind !== 'reassigned' &&
+        event.kind !== 'reassigned_lane' &&
+        event.actor.kind === 'bot' &&
+        event.actor.botId === botId
     )
   )
 }
@@ -141,7 +146,17 @@ export async function sendBotItemMail(
     return true
   }
   const selfEcho = isSameBotSelfEcho(bot.id, owed.changes)
-  let sessionId = await botMailSession(runtime, bot, owed.chatId)
+  const laneItem = owed.changes[0]?.item
+  const itemStillCurrent = await botItemMailAdmission(runtime.botItems, owed)
+  if (!itemStillCurrent()) {
+    return false
+  }
+  const resolveLane = (targetBot: typeof bot) =>
+    laneItem?.laneId
+      ? laneMailTarget(runtime, targetBot, laneItem.laneId, laneItem.actsForAccounts)
+      : Promise.resolve(null)
+  let laneTarget = await resolveLane(bot)
+  let sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, bot, owed.chatId))
   if (!selfEcho) {
     const expired = new Set<string>()
     const comment = owed.changes.find(
@@ -167,7 +182,11 @@ export async function sendBotItemMail(
           ) {
             await claimItemMailUploads(claim, store.rootDir, sessionId, attachment, expired)
           }
-          if (botMailSessionStillCurrent(runtime, bot.id, owed.chatId, sessionId)) {
+          if (
+            laneTarget
+              ? laneMailStillCurrent(runtime, bot, laneTarget)
+              : botMailSessionStillCurrent(runtime, bot.id, owed.chatId, sessionId)
+          ) {
             break
           }
           const current = runtime.bots.list().find((entry) => entry.id === bot.id)
@@ -177,7 +196,8 @@ export async function sendBotItemMail(
           if (attempt === 1) {
             return false
           }
-          sessionId = await botMailSession(runtime, current, owed.chatId)
+          laneTarget = await resolveLane(current)
+          sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, current, owed.chatId))
         }
       }
     }
@@ -202,6 +222,9 @@ export async function sendBotItemMail(
       // checks it is that chat (conversation-ask-answer.ts).
       ...(asker ? { askedInConversation: asker } : {})
     })
+    if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
+      return false
+    }
     const to = `orca_session_id:${sessionId}`
     db.insertMessage({
       id,
@@ -209,9 +232,13 @@ export async function sendBotItemMail(
       to,
       type: 'status',
       subject: mail.subject,
-      body: expired.size
-        ? `${delivered.body}\n\n[Orca: Some of the owner's attachments expired before delivery.]`
-        : delivered.body,
+      body: [
+        delivered.body,
+        laneTarget?.archivedNote,
+        expired.size ? "[Orca: Some of the owner's attachments expired before delivery.]" : null
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
       payload,
       orcaAuthored: 'item-mail'
     })

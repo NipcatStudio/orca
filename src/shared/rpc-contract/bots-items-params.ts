@@ -37,6 +37,7 @@ const BOT_ITEM_LIST_CHATS_MAX = 5_000
 
 export const BotItemsAdd = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     ...Caller,
     title: requiredString('Missing --title'),
     description: OptionalString,
@@ -52,6 +53,7 @@ export const BotItemsAdd = lazyZodSchema(() =>
 
 export const BotItemsSet = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     ...Caller,
     item: Item,
     /** The item version that informed this write. Older hosts drop this field. */
@@ -128,6 +130,7 @@ export const BotItemsReassign = lazyZodSchema(() =>
 
 export const BotItemsList = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     callerSessionId: OptionalString,
     botId: OptionalString,
     statuses: z.array(z.enum(BOT_ITEM_STATUSES)).optional(),

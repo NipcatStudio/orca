@@ -29,12 +29,22 @@ import {
   type BotItemWriteResult
 } from './bots-items-write-support'
 import { botItemPeopleOfChat } from '../../../bots/bot-item-access'
+import { laneOfChat, requireBotLane } from '../../../bots/bot-lanes'
+import {
+  assertLanePeople,
+  namedLaneMailTarget,
+  laneMailStillCurrent
+} from '../../../bots/bot-lane-mail'
+import { botLaneCallerHome } from './bot-lanes'
 
 export async function addItem(
   params: BotItemsAddParams,
   context: RpcContext
 ): Promise<BotItemWriteResult> {
   const { runtime } = context
+  if (params.lane !== undefined && params.chat !== undefined) {
+    throw new BotItemError('invalid_argument', 'Pass --lane or --chat.')
+  }
   const writer = writerOf(params, context)
   const store = runtime.botItems.store()
   const typed = (params.links ?? []).map((ref) => parseWritableItemLink(ref, '<n>'))
@@ -43,6 +53,12 @@ export async function addItem(
   const target = params.forBot
     ? botNamed(params.forBot, writer.bot, runtime.bots.list())
     : writer.bot
+  const homeOf = botLaneCallerHome(context, target, params.callerSessionId)
+  const lane =
+    params.lane !== undefined ? requireBotLane(runtime, target.id, homeOf, params.lane) : undefined
+  if (lane) {
+    assertLanePeople(lane, target.id, writer.actsForAccounts)
+  }
   const fields = {
     title: params.title,
     ...(params.description !== undefined ? { description: params.description } : {}),
@@ -52,12 +68,22 @@ export async function addItem(
     ...(startedIn ? { startedIn } : {}),
     ...(actsFor ? { actsFor } : {})
   }
-  if (target.id === writer.bot.id && params.chat === undefined) {
+  assertBotItemAddable(fields)
+  const laneTarget = lane
+    ? await namedLaneMailTarget(runtime, target, homeOf, lane.slug, true)
+    : undefined
+  if (
+    target.id === writer.bot.id &&
+    params.chat === undefined &&
+    (params.lane === undefined ||
+      (laneTarget && runtime.botItems.chatRootOf(laneTarget.sessionId) === writer.actor.chatId))
+  ) {
     const outcome = await store.add(
       {
         ...fields,
         ownerBotId: writer.bot.id,
         chatId: writer.actor.chatId,
+        laneId: lane?.id ?? laneOfChat(runtime, writer.actor.chatId)?.id ?? null,
         source: writer.source,
         actsForAccounts: writer.actsForAccounts
       },
@@ -65,14 +91,19 @@ export async function addItem(
     )
     return writeResult(context, outcome, writer)
   }
-  assertBotItemAddable(fields)
   const uid = randomUUID()
-  const to = params.chat
-    ? await botChatAddress(runtime, `bot:${target.name}`, params.chat)
-    : `bot:${target.name}`
+  const to =
+    params.chat || laneTarget
+      ? await botChatAddress(runtime, `bot:${target.name}`, laneTarget?.sessionId ?? params.chat!)
+      : `bot:${target.name}`
   const sent = await sendItemRequest(context, {
     type: 'handoff',
     to,
+    onAdmitted: () => {
+      if (laneTarget && !laneMailStillCurrent(runtime, target, laneTarget)) {
+        throw new Error('lane_version_conflict')
+      }
+    },
     messageId: `msg_item_${uid.replaceAll('-', '')}`,
     ...botItemRequestMail({ uid, ...fields, doneMeans: params.doneMeans ?? null })
   })
@@ -86,6 +117,7 @@ export async function addItem(
         uid,
         ownerBotId: target.id,
         chatId,
+        laneId: lane?.id ?? laneOfChat(runtime, chatId)?.id ?? null,
         source: runtime.botItems.chatSource(
           target,
           chatId,
@@ -150,6 +182,7 @@ export async function sendItemRequest(
     subject: string
     body: string
     chatPicked?: boolean
+    onAdmitted?: () => void
   }
 ): Promise<{ landed: string; nudge: () => void }> {
   const { runtime } = context
@@ -168,7 +201,8 @@ export async function sendItemRequest(
       routing: { run: undefined },
       messageId: mail.messageId,
       holdNudge: true,
-      chatPicked: mail.chatPicked
+      chatPicked: mail.chatPicked,
+      onAdmitted: mail.onAdmitted
     }
   )
   const message = sent ? db.getMessageById(mail.messageId) : undefined

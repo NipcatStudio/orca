@@ -1,9 +1,8 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
 import { join } from 'node:path'
-import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import type { BotLane } from '../../shared/bots/bot-lanes'
 import { botMemoryChange, isEmptyBotMemoryChange } from '../../shared/bot-memory-lines'
 import {
-  type BotMemoryTopics,
   botMemoryTopicsKey,
   botMemoryTopicsUpdateText,
   botMemoryUpdateText,
@@ -12,7 +11,6 @@ import {
   botTurnFingerprint as fingerprint,
   readBotMemoryTopics
 } from './bot-turn-memory-update'
-import type { BotRecentChatsSection } from './bot-recent-chats'
 import { type BotTurnNoteRead, withNoteGiven } from './bot-active-work'
 import {
   type BotTurnLinkedSkills,
@@ -21,10 +19,22 @@ import {
   NO_BOT_TURN_LINKED_SKILLS,
   relinkedSkills
 } from './bot-turn-linked-skills'
-import type { BotTurnContext, BotFirstRun, Held } from './bot-turn-context-types'
+import {
+  NO_FIRST_RUN,
+  type BotTurnContext,
+  type BotFirstRun,
+  type BotTurnWorkNote,
+  type BotTurnFilesystem,
+  type BotTurnRecentChats,
+  type Held
+} from './bot-turn-context-types'
 import type { StructuredAgentSessionTurnContextPlan as TurnPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import { botLaunchedInstructions, withBotRulesUpdate } from './bot-turn-rules-update'
-import { type BotTurnGiven as Given, launchedBotTurnGiven } from './bot-turn-given'
+import {
+  type BotTurnGiven as Given,
+  launchedBotTurnGiven,
+  changedBotContext
+} from './bot-turn-given'
 import { writesHomeFile } from './bot-turn-source'
 import {
   besideTurn,
@@ -33,9 +43,8 @@ import {
   turnOpenedAt,
   turnRows
 } from './bot-turn-rows'
-import { botContextNoteBody, type BotContextChange } from '../../shared/bots/bot-context-note'
+import { botContextNoteBody } from '../../shared/bots/bot-context-note'
 import { readBotHomeFiles } from './bot-preamble'
-import type { BotHomeFilesystem } from './bot-home'
 import { type BotMemoryRecord, createBotMemoryRecord, tagBotMemoryFile } from './bot-memory-record'
 import { readdGuard } from './bot-memory-readd-guard'
 
@@ -45,20 +54,14 @@ export { BOT_MEMORY_UPDATED_NOTE } from '../../shared/bots/bot-memory-updated-no
 
 export type { BotTurnContext, BotFirstRun } from './bot-turn-context-types'
 
-const NO_FIRST_RUN: BotFirstRun = { rules: () => null, ownerTurnEnded: () => {} }
-
 export function createBotTurnContext(
-  fs: Pick<BotHomeFilesystem, 'readText' | 'replaceText' | 'writeText'> &
-    Partial<Pick<BotHomeFilesystem, 'listNames' | 'statFile' | 'makeDirectory'>>,
+  fs: BotTurnFilesystem,
   /** A new bot's first run in a session: its rules ride each turn there, until the owner's turn ends. */
   firstRun: BotFirstRun = NO_FIRST_RUN,
   /** Any conversation's rows, so a turn end hears of outside turns still running beside it. */
   chats = NO_BOT_CHAT_JOURNAL,
   /** Which worker a turn's conversation handed its code work to. */
-  workNote: (
-    sessionId: string,
-    message: AgentJournalMessageItem
-  ) => Promise<string | null> = async () => null,
+  workNote: BotTurnWorkNote = async () => null,
   /** Each bot's MEMORY.md as Orca last recorded it, which Forget also updates. */
   record: Pick<
     BotMemoryRecord,
@@ -66,16 +69,14 @@ export function createBotTurnContext(
   > = createBotMemoryRecord(fs),
   linkedSkills: BotTurnLinkedSkills = NO_BOT_TURN_LINKED_SKILLS,
   /** What the bot's other chats did lately, as this turn's message may hear of it. */
-  recentChats: (
-    botId: string,
-    sessionId: string
-  ) => Promise<BotRecentChatsSection | null> = async () => null,
+  recentChats: BotTurnRecentChats = async () => null,
   /** Idle work for this chat and, outside automation runs, its owner-question reminders. */
   unansweredQuestionNote: BotTurnNoteRead = async () => null,
   /** Current metadata, so a rename also reaches an already-running chat. */
-  currentBotName: (botId: string) => string | null = () => null
+  currentBotName: (botId: string) => string | null = () => null,
+  currentLane: (sessionId: string) => BotLane | undefined = () => undefined
 ): BotTurnContext {
-  const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
+  const readTopics = (folder: string) => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
   const update = (sessionId: string, fields: Partial<Omit<Given, 'botId' | 'folder'>>): void => {
@@ -94,7 +95,11 @@ export function createBotTurnContext(
   }
   /** Orca's Tools and Rules, under the bot's current name, go first, where they outrank memory. */
   const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) => {
-    const known = { ...entry.orcaRules, name: currentBotName(entry.botId) ?? entry.orcaRules.name }
+    const known = {
+      ...entry.orcaRules,
+      lane: currentLane(sessionId),
+      name: currentBotName(entry.botId) ?? entry.orcaRules.name
+    }
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
@@ -189,12 +194,7 @@ export function createBotTurnContext(
       const others = recent && recent.key !== entry.recentChats ? recent.text : null
       const soulNow = soul !== entry.soul ? botSoulUpdateText(files.soul) : null
       // The row names only a file that differs from what the chat last had, not a resume's resend.
-      const hadSoul = entry.soul ?? entry.lastHad.soul
-      const hadMemory = entry.memory ?? entry.lastHad.memory
-      const changed: BotContextChange[] = [
-        ...(soul !== hadSoul ? ['soul' as const] : []),
-        ...((memoryNow && memory !== hadMemory) || topicsNow ? ['memory' as const] : [])
-      ]
+      const changed = changedBotContext(entry, soul, memory, Boolean(memoryNow), Boolean(topicsNow))
       const workNotes = [work, unanswered?.text].filter(Boolean)
       const updates = [soulNow, memoryNow, topicsNow, skillsNow?.text, others].filter(Boolean)
       if (updates.length === 0 && !rules && workNotes.length === 0) {

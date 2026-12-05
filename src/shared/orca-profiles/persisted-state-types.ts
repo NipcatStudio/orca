@@ -1,3 +1,4 @@
+import type { BotLaneStore } from '../bots/bot-lanes'
 import type { WorkspaceSessionPartitionId } from '../workspace-session/teammate-homes-session-partition'
 import type {
   RemovedSshTargetTombstone,
@@ -130,6 +131,7 @@ export type PersistedState = {
   botOrder?: string[]
   /** Each agent's shares by agent id, kept off its record (`bot-share-store.ts`). */
   botShares?: BotShareStore
+  botLanes?: BotLaneStore
   /** Legacy forced 'ask' defaults have been removed; preserve later explicit overrides. */
   botsPermissionDefaultMigrated?: true
   botOfferDrafts?: Record<string, Bot>

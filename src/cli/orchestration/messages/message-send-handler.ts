@@ -1,3 +1,4 @@
+import { assertLaneSendFlags } from './lane-send-flags'
 import type { CommandHandler } from '../../dispatch/dispatch'
 import { printResult } from '../../output/command-result-output'
 import { printOrchestrationResult } from '../agent-view'
@@ -56,6 +57,7 @@ function rejectLifecycleGroupRecipient(type: string | undefined, to: string): vo
 export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
   'orchestration send': async (ctx) => {
     const { flags, client, cwd, json } = ctx
+    assertLaneSendFlags(flags)
     const type = getOptionalStringFlag(flags, 'type')
     const body = await readTextOrFileFlag(flags, cwd, 'body', false)
     // Older runtimes read '' as no body and complete the Task without its report.
@@ -112,6 +114,7 @@ export const ORCHESTRATION_SEND_HANDLER: Record<string, CommandHandler> = {
       from,
       to,
       chat: getOptionalStringFlag(flags, 'chat'),
+      lane: getOptionalStringFlag(flags, 'lane'),
       item: getOptionalStringFlag(flags, 'item'),
       ...(forQuestion !== undefined ? { forQuestion } : {}),
       ...attachedFiles(flags, cwd),

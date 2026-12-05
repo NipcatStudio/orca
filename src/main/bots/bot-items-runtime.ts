@@ -34,6 +34,7 @@ import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
 import { BotItemWriteRevisions } from './bot-item-write-revisions'
 
 export type BotItemsHostDeps = {
+  lane?: BotItemViewDeps['lane']
   workRuntime: BotWorkRuntime
   /** The bots DB worker the store's SQL runs in. */
   db: Pick<BotsDbWorkerClient, 'items' | 'dispose'>
@@ -325,6 +326,7 @@ export class BotItemsHost {
 
   private viewDeps(): BotItemViewDeps {
     return {
+      lane: this.deps.lane,
       join: this.join,
       bots: () => this.deps.bots(),
       owningChat: (item) => this.owningChat(item)

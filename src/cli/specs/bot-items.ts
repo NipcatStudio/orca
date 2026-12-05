@@ -28,7 +28,8 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
       'status',
       'link',
       'for',
-      'chat'
+      'chat',
+      'lane'
     ],
     repeatableFlags: ['link'],
     notes: [
@@ -50,6 +51,7 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
       ...WRITE_FLAGS,
       'id',
       'expected-version',
+      'lane',
       'title',
       'description',
       'description-file',
@@ -159,6 +161,7 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
       'status',
       'all',
       'chat',
+      'lane',
       'here',
       'link',
       'everyone',
