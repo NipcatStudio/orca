@@ -1,7 +1,7 @@
 import { listBotLaneViews } from '../../../bots/bot-lane-views'
 import { BotLaneParams, BotLanesParams } from '../../../../shared/rpc-contract/bot-lanes-params'
 import type { BotHomeOf } from '../../../../shared/bots/bot-home-of'
-import { createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
+import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
 import type { botHomeOfChat } from '../../../bots/bot-conversation-acts-for'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
 import { botItemPeopleOfChat } from '../../../bots/bot-item-access'
@@ -118,17 +118,19 @@ export const BOT_LANE_METHODS = [
     permission: 'workspace',
     share: SHARE_BY_BOT,
     params: BotLaneParams,
-    handler: (params, context) => {
+    handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
-      return resetBotLane(
+      const reset = await resetBotLane(
         context.runtime,
         bot,
         botLaneCallerHome(context, bot, params.callerSessionId),
         params.slug,
         {
-          handover: params.handover
+          handover: params.handover,
+          onlyIfGone: params.onlyIfGone
         }
       )
+      return botLaneView(context.runtime, bot, reset)
     }
   })
 ]

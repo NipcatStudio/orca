@@ -1,14 +1,31 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { Bot } from '../../../../../shared/bot-types'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 import type { BotItemStatus } from '../../../../../shared/bots/bot-items'
 
-const { openBotItem } = vi.hoisted(() => ({ openBotItem: vi.fn() }))
+const { openBotItem, storeItems, storeDispatchId } = vi.hoisted(() => ({
+  openBotItem: vi.fn(),
+  storeItems: { current: [] as ReturnType<typeof makeTestBotItem>[] },
+  storeDispatchId: { current: null as string | null }
+}))
 vi.mock('./bot-item-open', () => ({ openBotItem }))
+vi.mock('./use-bot-items', () => ({
+  useBotItems: () => ({ read: { items: storeItems.current } })
+}))
+vi.mock('@/store', () => ({
+  useAppStore: (selector: (state: unknown) => unknown) => selector({})
+}))
+vi.mock('@/runtime/agent-orchestration/visible-agent-orchestration', () => ({
+  selectVisibleAgentOrchestration: () =>
+    storeDispatchId.current
+      ? { 'agent-session:sess-1': { dispatchId: storeDispatchId.current } }
+      : {}
+}))
 
-const { ItemStatusPill, itemStatusPillTone } = await import('./ItemStatusPill')
+const { ItemStatusPill, itemStatusPillTone, useSessionBotItems } = await import('./ItemStatusPill')
 
 const BOT = { id: 'bot-a', hostId: 'local' } as const
 
@@ -77,4 +94,28 @@ it('draws each status in its own tone, from the shared status tokens', () => {
 it('renders nothing for a chat no item is about', () => {
   const { container } = render(<ItemStatusPill bot={BOT} items={[]} />)
   expect(container.firstChild).toBeNull()
+})
+
+it('aggregates lane items on active lane sessions and restricts retired sessions to provenance', () => {
+  const gen1Item = makeTestBotItem(10, {
+    chat: { id: 'chat-gen1', kind: 'chat', title: 'Gen 1' },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Tools', state: 'active' }
+  })
+  const gen2Item = makeTestBotItem(11, {
+    chat: { id: 'chat-gen2', kind: 'chat', title: 'Gen 2' },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Tools', state: 'active' }
+  })
+  storeItems.current = [gen1Item, gen2Item]
+  storeDispatchId.current = null
+  const bot = { id: 'bot-a', hostId: 'local' } as unknown as Bot
+
+  const active = renderHook(() =>
+    useSessionBotItems(bot, 'chat-gen2', { id: 'lane-tools', status: 'current' })
+  )
+  expect(active.result.current.map((item) => item.number)).toEqual([10, 11])
+
+  const retired = renderHook(() =>
+    useSessionBotItems(bot, 'chat-gen1', { id: 'lane-tools', status: 'retired' })
+  )
+  expect(retired.result.current.map((item) => item.number)).toEqual([10])
 })

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { AppState } from '../../types'
+import { setWorktreeNavBotItemActivator } from './workspace-navigation-bot-item'
 import type { WorktreeNavHistoryBotItemEntry } from './workspace-navigation-bot-item'
 import {
   canGoBackWorktreeHistory,
@@ -8,7 +9,11 @@ import {
   createWorktreeNavHistorySlice,
   setWorktreeNavActivator
 } from './workspace-navigation-history'
-import { setWorktreeNavBotItemActivator } from './workspace-navigation-bot-item'
+import {
+  setWorktreeNavBotLaneActivator,
+  suppressWorktreeVisit,
+  type WorktreeNavHistoryBotLaneEntry
+} from './workspace-navigation-bot-lane'
 
 // Worktree history entries are bare worktree ids; folder workspaces keep their `folder:` key.
 const WORKTREE = 'wt-1'
@@ -21,6 +26,18 @@ const ITEM: WorktreeNavHistoryBotItemEntry = {
 const OTHER_ITEM: WorktreeNavHistoryBotItemEntry = {
   ...ITEM,
   itemUid: 'uid-8'
+}
+const LANE_HOME: WorktreeNavHistoryBotLaneEntry = {
+  kind: 'bot-lane',
+  hostId: 'local',
+  botId: 'bot-a',
+  laneId: 'lane-home'
+}
+const LANE_TOOLS: WorktreeNavHistoryBotLaneEntry = {
+  kind: 'bot-lane',
+  hostId: 'local',
+  botId: 'bot-a',
+  laneId: 'lane-tools'
 }
 
 function createHistoryStore(): StoreApi<AppState> {
@@ -39,11 +56,13 @@ beforeEach(() => {
   // Every page has somewhere to go; the tests that check the wiring replace these.
   setWorktreeNavActivator(() => {})
   setWorktreeNavBotItemActivator(() => {})
+  setWorktreeNavBotLaneActivator(() => {})
 })
 
 afterEach(() => {
   setWorktreeNavActivator(null)
   setWorktreeNavBotItemActivator(null)
+  setWorktreeNavBotLaneActivator(null)
 })
 
 it('steps back from the chat to the item it links and forward to the chat again', () => {
@@ -110,6 +129,44 @@ it('stays put when no activator took the item page', () => {
   store.getState().recordWorktreeVisit(WORKTREE)
   store.getState().goBackWorktree()
   // Why: the item page never opened is worse than staying on the chat — the index must not move.
+  expect(store.getState().worktreeNavHistoryIndex).toBe(1)
+  expect(warn).toHaveBeenCalledOnce()
+  warn.mockRestore()
+})
+
+it('distinguishes bot-lane entries sharing one workspace and replays back/forward cleanly', () => {
+  const store = createHistoryStore()
+  const activated: string[] = []
+  setWorktreeNavBotLaneActivator((entry) => activated.push(`${entry.botId}:${entry.laneId}`))
+
+  store.getState().recordViewVisit(LANE_HOME)
+  // Suppressed worktree activation while opening the shared bot folder must not pollute history.
+  const unsuppress = suppressWorktreeVisit('folder:shared-home')
+  try {
+    store.getState().recordWorktreeVisit('folder:shared-home')
+  } finally {
+    unsuppress()
+  }
+  store.getState().recordViewVisit(LANE_TOOLS)
+  expect(store.getState().worktreeNavHistory).toEqual([LANE_HOME, LANE_TOOLS])
+  expect(store.getState().worktreeNavHistoryIndex).toBe(1)
+
+  store.getState().goBackWorktree()
+  expect(activated).toEqual(['bot-a:lane-home'])
+  expect(store.getState().worktreeNavHistoryIndex).toBe(0)
+
+  store.getState().goForwardWorktree()
+  expect(activated).toEqual(['bot-a:lane-home', 'bot-a:lane-tools'])
+  expect(store.getState().worktreeNavHistoryIndex).toBe(1)
+})
+
+it('stays put when no activator took the bot-lane entry', () => {
+  setWorktreeNavBotLaneActivator(null)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const store = createHistoryStore()
+  store.getState().recordViewVisit(LANE_HOME)
+  store.getState().recordViewVisit(LANE_TOOLS)
+  store.getState().goBackWorktree()
   expect(store.getState().worktreeNavHistoryIndex).toBe(1)
   expect(warn).toHaveBeenCalledOnce()
   warn.mockRestore()

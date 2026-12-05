@@ -18,3 +18,14 @@ export function botItemsLinkedToSession(
     dispatchId === null ? undefined : botItemsByDispatch(items).get(dispatchId)?.uid
   return items.filter((item) => chatUids.has(item.uid) || item.uid === dispatchUid)
 }
+
+/** Items belonging to `laneId`, plus any item linked by the active worker's `dispatchId`. */
+export function botItemsLinkedToLane(
+  items: readonly BotItem[],
+  laneId: string,
+  dispatchId: string | null
+): BotItem[] {
+  const dispatchUid =
+    dispatchId === null ? undefined : botItemsByDispatch(items).get(dispatchId)?.uid
+  return items.filter((item) => item.lane?.id === laneId || item.uid === dispatchUid)
+}

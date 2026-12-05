@@ -12,7 +12,10 @@ import {
   type BotItem,
   type BotItemStatus
 } from '../../../../../shared/bots/bot-items'
-import { botItemsLinkedToSession } from '../../../../../shared/bots/bot-item-session-links'
+import {
+  botItemsLinkedToLane,
+  botItemsLinkedToSession
+} from '../../../../../shared/bots/bot-item-session-links'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { useAppStore } from '@/store'
 import { selectVisibleAgentOrchestration } from '@/runtime/agent-orchestration/visible-agent-orchestration'
@@ -58,14 +61,24 @@ function pillItem(items: readonly BotItem[]): BotItem {
 }
 
 /** The chat session's items, from the bot's live Items read (never only what the tab last showed). */
-export function useSessionBotItems(bot: Bot | null, sessionId: string): readonly BotItem[] {
+export function useSessionBotItems(
+  bot: Bot | null,
+  sessionId: string,
+  lane?: { id: string; status: 'current' | 'retired' } | null
+): readonly BotItem[] {
   const dispatchId = useAppStore(
     (state) => selectVisibleAgentOrchestration(state)[chatPaneKey(sessionId)]?.dispatchId ?? null
   )
   const items = useBotItems(bot).read?.items ?? NO_ITEMS
+  const laneId = lane?.status === 'current' ? lane.id : null
   return useMemo(
-    () => (bot === null ? NO_ITEMS : botItemsLinkedToSession(items, sessionId, dispatchId)),
-    [bot, items, sessionId, dispatchId]
+    () =>
+      bot === null
+        ? NO_ITEMS
+        : laneId !== null
+          ? botItemsLinkedToLane(items, laneId, dispatchId)
+          : botItemsLinkedToSession(items, sessionId, dispatchId),
+    [bot, items, sessionId, dispatchId, laneId]
   )
 }
 

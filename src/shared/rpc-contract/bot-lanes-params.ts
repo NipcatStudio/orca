@@ -22,6 +22,7 @@ export const BotLaneParams = lazyZodSchema(() =>
       .optional(),
     fromChat: OptionalString,
     migrateOpenItems: z.boolean().optional(),
-    handover: z.boolean().optional()
+    handover: z.boolean().optional(),
+    onlyIfGone: z.boolean().optional()
   })
 )
