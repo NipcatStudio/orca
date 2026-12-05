@@ -78,10 +78,12 @@ export function stubBotPanel(
             ? { ok: true, result: { items, counts: {}, seenEventId: 'e0' } }
             : request.method === 'bots.chatTree'
               ? { ok: true, result: { chats, workspaceChats: {} } }
-              : // A host without search, so the list searches the chats read here.
-                request.method === 'bots.chats.search'
-                ? { ok: false, error: { code: METHOD_NOT_FOUND, message: METHOD_NOT_FOUND } }
-                : fallback(request)
+              : request.method === 'bots.lanes'
+                ? { ok: true, result: { lanes: [] } }
+                : // A host without search, so the list searches the chats read here.
+                  request.method === 'bots.chats.search'
+                  ? { ok: false, error: { code: METHOD_NOT_FOUND, message: METHOD_NOT_FOUND } }
+                  : fallback(request)
     })
     withBotConnectorRuntime(window.api)
   }

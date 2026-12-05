@@ -23,9 +23,12 @@ export const EMPTY_SCOPED_BOT_ITEMS_READ: BotItemsListRead = {
 export function scopedBotItemsReadKey(
   bot: BotRef,
   chats: readonly string[] | null,
-  whose: BotItemsWhose
+  whose: BotItemsWhose,
+  laneId: string | null = null
 ): string {
-  return JSON.stringify([botRefKey(bot), chats, whose])
+  return laneId
+    ? JSON.stringify([botRefKey(bot), chats, whose, laneId])
+    : JSON.stringify([botRefKey(bot), chats, whose])
 }
 
 export function compactBotItemsForKeep(read: BotItemsListRead): BotItemsListRead {

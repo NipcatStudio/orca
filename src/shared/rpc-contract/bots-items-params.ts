@@ -166,6 +166,8 @@ const Owner = {
 export const BotItemsOwnerList = lazyZodSchema(() =>
   z.object({
     botId: requiredString('Missing bot'),
+    /** Only this lane's items, counts included. */
+    laneId: OptionalString,
     /** Only this chat's items, counts included. */
     chatId: OptionalString,
     /** Only these chats' items, counts included; a host before it ignores it, so one chat goes as `chatId`. */
