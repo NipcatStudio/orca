@@ -207,7 +207,9 @@ export function BotChatTreeGroup({
   unfolded,
   onFold,
   loadMore,
-  hidePerson = false
+  hidePerson = false,
+  onPromoteToLane,
+  laneTag = null
 }: {
   bot: Bot
   workspaceId?: string
@@ -217,6 +219,8 @@ export function BotChatTreeGroup({
   unfolded: boolean | null
   onFold: (open: boolean) => void
   loadMore: (chatId: string) => void
+  onPromoteToLane?: (chat: BotChatTreeChat) => void
+  laneTag?: string | null
 }): React.JSX.Element {
   const intlLocale = useIntlLocale()
   const t = useTranslate()
@@ -258,6 +262,7 @@ export function BotChatTreeGroup({
         bot={bot}
         chat={chat}
         onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+        onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
       >
         <div className="group/bot-chat relative flex w-full min-w-0 items-start gap-1 rounded-md py-1.5 pr-2 pl-2 hover:bg-accent">
           <button
@@ -325,6 +330,11 @@ export function BotChatTreeGroup({
                   {t('bots.chats.newTag', 'New')}
                 </span>
               ) : null}
+              {laneTag ? (
+                <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
+                  {laneTag}
+                </span>
+              ) : null}
               <span className="flex-1" />
               {/* The ⋯ takes the time's place on hover, flush to the same edge, so nothing moves. */}
               <span className="group/chat-end relative flex h-5 min-w-6 shrink-0 items-center justify-end">
@@ -342,6 +352,7 @@ export function BotChatTreeGroup({
                   bot={bot}
                   chat={chat}
                   onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+                  onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
                   className="absolute top-1/2 right-0 -translate-y-1/2"
                 />
               </span>

@@ -14,6 +14,12 @@ import {
   type WorktreeNavHistoryBotItemEntry
 } from './workspace-navigation-bot-item'
 import {
+  activateBotLaneHistoryEntry,
+  botLaneHistoryEntryKey,
+  isWorktreeVisitSuppressed,
+  type WorktreeNavHistoryBotLaneEntry
+} from './workspace-navigation-bot-lane'
+import {
   taskDetailHistoryEntryKey,
   type WorktreeNavHistoryTaskDetailEntry
 } from './workspace-navigation-task-detail'
@@ -43,6 +49,7 @@ export type WorktreeNavHistoryViewEntry =
   | WorktreeNavHistoryTaskDetailEntry
   | WorktreeNavHistoryAutomationsPageEntry
   | WorktreeNavHistoryBotItemEntry
+  | WorktreeNavHistoryBotLaneEntry
 export type WorktreeNavHistoryEntry = (string & {}) | WorktreeNavHistoryViewEntry
 
 export type WorktreeNavHistorySlice = {
@@ -102,6 +109,9 @@ function getHistoryEntryKey(entry: WorktreeNavHistoryEntry): string {
   }
   if (entry.kind === 'bot-item') {
     return botItemHistoryEntryKey(entry)
+  }
+  if (entry.kind === 'bot-lane') {
+    return botLaneHistoryEntryKey(entry)
   }
   return taskDetailHistoryEntryKey(entry)
 }
@@ -233,7 +243,8 @@ export const createWorktreeNavHistorySlice: StateCreator<
   worktreeNavHistoryIndex: -1,
   isNavigatingHistory: false,
 
-  recordWorktreeVisit: (worktreeId) => set((s) => appendHistoryEntry(s, worktreeId)),
+  recordWorktreeVisit: (worktreeId) =>
+    set((s) => (isWorktreeVisitSuppressed(worktreeId) ? s : appendHistoryEntry(s, worktreeId))),
   recordViewVisit: (entry) => set((s) => appendHistoryEntry(s, entry)),
   goBackWorktree: () => navigateToIndex(get, set, 'back'),
   goForwardWorktree: () => navigateToIndex(get, set, 'forward')
@@ -269,6 +280,14 @@ function navigateToIndex(
       if (!activateBotItemHistoryEntry(targetEntry)) {
         console.warn(
           `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot item activator not registered`
+        )
+        return
+      }
+      set({ worktreeNavHistoryIndex: targetIndex } as Partial<AppState>)
+    } else if (typeof targetEntry === 'object' && targetEntry.kind === 'bot-lane') {
+      if (!activateBotLaneHistoryEntry(targetEntry)) {
+        console.warn(
+          `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot lane activator not registered`
         )
         return
       }

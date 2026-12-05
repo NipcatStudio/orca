@@ -26,6 +26,7 @@ import { BotItemLinkChips } from './BotItemLinkChips'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { BotItemChatLink } from './BotItemChatLink'
 import { botItemChatTarget } from './bot-item-chat-target'
+import { useBotLanes } from '../use-bot-lanes'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
 import { formatBotItemSnoozeTime } from './bot-item-snooze-time'
 import { botItemPickName, botItemStatusName } from './bot-item-status-name'
@@ -34,6 +35,25 @@ import { BOTS_ITEM_WAITING_CAPABILITY } from '../../../../../shared/bot-runtime-
 import { NativeChatMessageTimestamp } from '../../native-chat/messages/rows/NativeChatMessageTimestamp'
 import { cn } from '@/lib/class-names'
 import { BOT_ITEM_GUTTER } from './bot-item-gutter'
+
+export function useBotItemChatLocation(
+  bot: Bot,
+  item: Pick<BotItem, 'chat' | 'lane'>,
+  fallbackChatTitle?: string
+) {
+  const t = useTranslate()
+  const { lanes } = useBotLanes(bot, false)
+  const chat = botItemChatTarget(bot, item, lanes)
+  const title = chat.lane
+    ? chat.lane.name
+    : chat.isHome
+      ? t('bots.items.homeChat', 'Home Chat')
+      : (fallbackChatTitle ?? item.chat.title ?? t('bots.items.chatFallback', 'Chat'))
+  const fieldLabel = chat.lane
+    ? t('bots.items.field.lane', 'Lane')
+    : t('bots.items.field.chat', 'Chat')
+  return { chat, title, fieldLabel }
+}
 
 export function BotItemHeader({
   bot,
@@ -59,7 +79,7 @@ export function BotItemHeader({
   useScrollPaddingBelow(scrollRef, header)
   const now = useNow(60_000)
   const snoozed = isBotItemSnoozed(item, now)
-  const chat = botItemChatTarget(bot, item)
+  const { chat, title: resolvedTitle } = useBotItemChatLocation(bot, item, chatTitle)
   return (
     <div
       ref={header}
@@ -91,11 +111,11 @@ export function BotItemHeader({
           <BotItemChatLink
             bot={bot}
             chat={chat}
-            title={chatTitle}
+            title={resolvedTitle}
             appearance="pill"
             ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
               number: item.number,
-              chat: chatTitle
+              chat: resolvedTitle
             })}
           />
           <span aria-hidden className="shrink-0 text-xs text-muted-foreground">

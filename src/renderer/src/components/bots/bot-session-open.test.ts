@@ -11,6 +11,7 @@ type StoreState = {
   fetchFolderWorkspaces: (args: unknown) => Promise<void>
   isNavigatingHistory: boolean
   recordWorktreeVisit: (worktreeId: string) => void
+  recordViewVisit: (entry: unknown) => void
 }
 /** Called as zustand calls its listeners, with the state after and before the write. */
 type StoreListener = (state: StoreState, previous: StoreState) => void
@@ -26,7 +27,8 @@ const mocks = vi.hoisted(() => {
     unifiedTabsByWorktree: {},
     fetchFolderWorkspaces: async () => {},
     isNavigatingHistory: false,
-    recordWorktreeVisit: vi.fn()
+    recordWorktreeVisit: vi.fn(),
+    recordViewVisit: vi.fn()
   }
   const write = (change: () => void): void => {
     const previous = { ...state }
@@ -93,7 +95,9 @@ vi.mock('@/runtime/rpc/targets/runtime-client-target', () => ({
   runtimeTargetEnvironmentId: (target: { kind: string; environmentId?: string }) =>
     target.kind === 'environment' ? target.environmentId : null
 }))
+vi.mock('@/lib/bots-changed-window-event', () => ({ onBotsChanged: () => () => {} }))
 vi.mock('@/lib/bot-hosts', () => ({
+  botRefKey: (bot: { hostId: string; id: string }) => `${bot.hostId}\u0000${bot.id}`,
   botTarget: (bot: { hostId: string }) =>
     bot.hostId === 'local'
       ? { kind: 'local' }
@@ -107,7 +111,13 @@ import {
 } from '@/lib/agent-session/open/bot-thread-open-lifecycle'
 import { withBotThreadOpenNavigation } from '@/lib/agent-session/open/bot-thread-open-navigation'
 import { watchChatOpenIntent } from '@/lib/agent-session/open/chat-open-intent'
-import { openBotChatTab, openBotSession, startAndOpenBotChat } from './bot-session-open'
+import { isWorktreeVisitSuppressed } from '@/store/slices/ui/workspace-navigation-bot-lane'
+import {
+  openBotChatTab,
+  openBotLane,
+  openBotSession,
+  startAndOpenBotChat
+} from './bot-session-open'
 
 const opened = { opened: {} }
 const missing = { refused: { reason: 'workspace-missing', failureNotified: false } }
@@ -469,5 +479,139 @@ describe('startAndOpenBotChat', () => {
     await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1))
     await vi.waitFor(() => expect(mocks.listeners.size).toBe(0))
     expect(mocks.activate).not.toHaveBeenCalled()
+  })
+})
+
+describe('openBotLane', () => {
+  beforeEach(() => {
+    reset()
+    mocks.admit.mockReturnValue(opened)
+  })
+
+  it('opens the lane active session, suppresses bare folder visit, and records bot-lane visit', async () => {
+    mocks.callBotRpc.mockImplementation(async (_bot: unknown, method: string) => {
+      if (method === 'bots.lanes') {
+        return {
+          lanes: [
+            {
+              id: 'lane-tools',
+              botId: 'bot-1',
+              homeOf: 'owner',
+              slug: 'tools',
+              name: 'Tools',
+              purpose: 'Tools',
+              charterRevision: 1,
+              currentChatId: 'chat-gen2',
+              currentSessionId: 'chat-gen2-live',
+              state: 'active',
+              sortOrder: 1,
+              version: 2,
+              createdAt: 1,
+              updatedAt: 2
+            }
+          ]
+        }
+      }
+      return undefined
+    })
+    let suppressedDuringAdmit = false
+    mocks.admit.mockImplementation(() => {
+      suppressedDuringAdmit = isWorktreeVisitSuppressed('folder:home-1')
+      return opened
+    })
+
+    await expect(openBotLane(serverBot, 'lane-tools')).resolves.toBe(true)
+    expect(suppressedDuringAdmit).toBe(true)
+    expect(isWorktreeVisitSuppressed('folder:home-1')).toBe(false)
+    expect(mocks.state.recordViewVisit).toHaveBeenCalledWith({
+      kind: 'bot-lane',
+      hostId: 'runtime:env-1',
+      botId: 'bot-1',
+      laneId: 'lane-tools'
+    })
+    expect(mocks.activate).toHaveBeenCalledWith(
+      { structuredSession: { sessionId: 'chat-gen2-live', workspaceId: 'folder:home-1' } },
+      expect.any(Object),
+      { kind: 'environment', environmentId: 'env-1' }
+    )
+    expect(mocks.callBotRpc).toHaveBeenCalledWith(serverBot, 'bots.chats.seen', {
+      sessionIds: ['chat-gen2-live']
+    })
+  })
+
+  it('lazily ensures a session via bots.lane.reset with onlyIfGone when currentSessionId is null', async () => {
+    mocks.callBotRpc.mockImplementation(async (_bot: unknown, method: string, params: unknown) => {
+      if (method === 'bots.lanes') {
+        return {
+          lanes: [
+            {
+              id: 'lane-new',
+              botId: 'bot-1',
+              homeOf: 'owner',
+              slug: 'new-lane',
+              name: 'New Lane',
+              purpose: 'New',
+              charterRevision: 1,
+              currentChatId: null,
+              currentSessionId: null,
+              state: 'active',
+              sortOrder: 1,
+              version: 1,
+              createdAt: 1,
+              updatedAt: 1
+            }
+          ]
+        }
+      }
+      if (method === 'bots.lane.reset') {
+        expect(params).toEqual({ botId: 'bot-1', slug: 'new-lane', onlyIfGone: true })
+        return { currentChatId: 'chat-lazy', currentSessionId: 'chat-lazy' }
+      }
+      return undefined
+    })
+
+    await expect(openBotLane({ ...serverBot, hostId: 'local' }, 'lane-new')).resolves.toBe(true)
+    expect(mocks.activate).toHaveBeenCalledWith(
+      { structuredSession: { sessionId: 'chat-lazy', workspaceId: 'folder:home-1' } },
+      expect.any(Object),
+      { kind: 'local' }
+    )
+  })
+
+  it('skips recording history on replay and cancels when the user moves while resolving', async () => {
+    let resolveLanes = (): void => {}
+    mocks.callBotRpc.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLanes = () =>
+            resolve({
+              lanes: [
+                {
+                  id: 'lane-tools',
+                  botId: 'bot-1',
+                  homeOf: 'owner',
+                  slug: 'tools',
+                  name: 'Tools',
+                  purpose: 'Tools',
+                  charterRevision: 1,
+                  currentChatId: 'chat-3',
+                  currentSessionId: 'chat-3',
+                  state: 'active',
+                  sortOrder: 1,
+                  version: 3,
+                  createdAt: 1,
+                  updatedAt: 3
+                }
+              ]
+            })
+        })
+    )
+    const pending = openBotLane(serverBot, 'lane-tools', { fromHistory: true })
+    mocks.show('folder:other')
+    resolveLanes()
+    await expect(pending).resolves.toBe(false)
+    expect(mocks.state.recordViewVisit).not.toHaveBeenCalled()
+    expect(mocks.activate).not.toHaveBeenCalled()
+    expect(mocks.listeners.size).toBe(0)
   })
 })

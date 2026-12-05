@@ -256,7 +256,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
               surface.appearance.colorScheme,
               handOff
             )}
-            <NativeChatBotItemStatusBar pane={activeProps} bot={pageBot} />
+            <NativeChatBotItemStatusBar pane={activeProps} bot={pageBot ?? chatBot} />
             <NativeChatDockTranscript>
               <NativeChatWorkerChipHost chip={subagents.chip}>
                 <NativeChatContextClearFade

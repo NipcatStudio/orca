@@ -37,7 +37,7 @@ import { BotItemClampedText } from './BotItemClampedText'
 import { BotItemCommentBox, type BotItemCommentBoxHandle } from './BotItemCommentBox'
 import { NativeChatSelectionQuote } from '../../native-chat/selection-quotes/NativeChatSelectionQuote'
 import { revealBotItemComment, useScrollToInitialBotItemQuestion } from './bot-item-comment-reveal'
-import { BotItemHeader } from './BotItemHeader'
+import { BotItemHeader, useBotItemChatLocation } from './BotItemHeader'
 import { setBotItemsStatus } from './use-bot-items'
 import { useBotItemSnoozing } from './BotItemSnooze'
 import { useBotItemView, type BotItemViewRead } from './use-bot-item-view'
@@ -53,7 +53,6 @@ import {
   useFollowReassignedItem
 } from './BotItemAssigneeMenu'
 import { BotItemChatLink } from './BotItemChatLink'
-import { botItemChatTarget } from './bot-item-chat-target'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
 
 const NO_FOLDERS: never[] = []
@@ -201,10 +200,7 @@ export function BotItemBody({
       pane.current?.focus({ preventScroll: true })
     }
   }, [takeFocus, deleted])
-  const chat = botItemChatTarget(bot, item)
-  const chatTitle = chat.isHome
-    ? t('bots.items.homeChat', 'Home Chat')
-    : (item.chat.title ?? t('bots.items.chatFallback', 'Chat'))
+  const { chat, title: chatTitle, fieldLabel } = useBotItemChatLocation(bot, item)
   const setStatus = (to: BotItemStatus, reason?: string): void =>
     void setBotItemsStatus(bot, [item.uid], to, reason).catch((error: unknown) =>
       toast.error(botErrorMessage(error))
@@ -350,9 +346,7 @@ export function BotItemBody({
                         ) : null}
                         <dl className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-xs @max-[284px]:grid-cols-[72px_minmax(0,1fr)]">
                           <BotItemAssigneeRow bot={bot} item={item} disabled={deleted} />
-                          <dt className="leading-6 text-muted-foreground">
-                            {t('bots.items.field.chat', 'Chat')}
-                          </dt>
+                          <dt className="leading-6 text-muted-foreground">{fieldLabel}</dt>
                           <dd className="flex h-6 items-center">
                             <BotItemChatLink bot={bot} chat={chat} title={chatTitle} />
                           </dd>

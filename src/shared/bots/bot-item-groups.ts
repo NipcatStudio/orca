@@ -58,9 +58,10 @@ export const BOT_ITEM_GROUPS_FOLDED_BY_DEFAULT: ReadonlySet<BotItemGroupId> = ne
 
 export type BotItemGroups = Record<BotItemGroupId, BotItem[]>
 
-/** The tab's filter: chats and bots (null: all), and only what needs the owner. */
+/** The tab's filter: chats, optional lane, bots (null: all), and only what needs the owner. */
 export type BotItemFilter = {
   chatIds: readonly string[] | null
+  laneId?: string | null
   botIds: readonly string[] | null
   needsYou: boolean
 }
@@ -68,7 +69,9 @@ export type BotItemFilter = {
 export const BOT_ITEM_NO_FILTER: BotItemFilter = { chatIds: null, botIds: null, needsYou: false }
 
 export function isBotItemFilterOn(filter: BotItemFilter): boolean {
-  return filter.chatIds !== null || filter.botIds !== null || filter.needsYou
+  return (
+    filter.chatIds !== null || Boolean(filter.laneId) || filter.botIds !== null || filter.needsYou
+  )
 }
 
 /** The bot's stale setting in days; null: never. */
@@ -104,6 +107,7 @@ export function filterBotItems(items: readonly BotItem[], filter: BotItemFilter)
   return items.filter(
     (item) =>
       (filter.chatIds === null || filter.chatIds.includes(item.chat.id)) &&
+      (!filter.laneId || item.lane?.id === filter.laneId) &&
       (filter.botIds === null || filter.botIds.includes(item.owner.botId)) &&
       (!filter.needsYou || item.status === 'needs_you')
   )
