@@ -28,7 +28,9 @@ const partyLocationResult = z.object({
       z.object({ kind: z.literal('terminal'), handle: z.string().min(1) })
     ])
     .nullable(),
-  lost: z.enum(['chat', 'terminal']).optional()
+  lost: z.enum(['chat', 'terminal']).optional(),
+  pairedServer: z.string().min(1).optional(),
+  pairedServerRuntimeId: z.string().min(1).optional()
 })
 export const structuredOpenLocation = openingRead(
   'orchestration.partyLocation',

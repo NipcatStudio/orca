@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { OrchestrationDb } from '../db/orchestration-db'
+import { openRemoteRunLink } from '../db/remote-owned/remote-run-links'
+import { adoptRemoteAttempt, reserveRemotePlacement } from '../db/remote-owned/remote-placements'
 import '../db/contract-constants'
 import '../db/messages/mailbox-routing-page'
 import '../db/dispatch-row-writer'
@@ -44,5 +46,59 @@ it('locates a starting worker at its placed terminal before hand-over binds its 
   // A start that failed before hand-over never ran there, so the placed terminal no longer names it.
   db.failWorkerStart(dispatch.id, 'agent_readiness', 'never ready')
   expect(locate()).toEqual({ location: null })
+  db.close()
+})
+
+it('includes pairedServerRuntimeId for a remote-owned dispatch when known locally', () => {
+  const db = new OrchestrationDb(':memory:')
+  const run = db.createRun({
+    objective: 'remote worker',
+    coordinatorHandle: null,
+    coordinatorPaneKey: null
+  })
+  const link = openRemoteRunLink(db, run.id, {
+    environmentId: 'env_remote',
+    name: 'Remote',
+    peerFingerprint: 'fp_remote',
+    homePeerFingerprint: 'fp_home',
+    pairingRevision: 1
+  })
+  const taskId = 'task_remote123456'
+  const dispatchId = 'ctx_remote123456'
+  reserveRemotePlacement(db, {
+    link,
+    taskId,
+    requestKey: 'req_1',
+    create: { spec: 'work' },
+    creator: { kind: 'system' }
+  })
+  adoptRemoteAttempt(db, link, { taskId, dispatchId })
+
+  expect(
+    locateOrchestrationParty(`dispatch:${dispatchId}`, {
+      db,
+      records: null,
+      terminalPaneKey: () => null,
+      terminalHandleForPaneKey: () => null,
+      pairedServerRuntimeId: (envId) => (envId === 'env_remote' ? 'rt_remote' : null)
+    })
+  ).toEqual({
+    location: null,
+    pairedServer: 'env_remote',
+    pairedServerRuntimeId: 'rt_remote'
+  })
+
+  expect(
+    locateOrchestrationParty(`dispatch:${dispatchId}`, {
+      db,
+      records: null,
+      terminalPaneKey: () => null,
+      terminalHandleForPaneKey: () => null,
+      pairedServerRuntimeId: () => '   '
+    })
+  ).toEqual({
+    location: null,
+    pairedServer: 'env_remote'
+  })
   db.close()
 })

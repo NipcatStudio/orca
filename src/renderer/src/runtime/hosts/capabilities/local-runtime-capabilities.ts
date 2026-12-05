@@ -4,6 +4,7 @@ type LocalRuntimeCapabilityObservation =
   | { state: 'unlearned' | 'pending' | 'unavailable' }
   | { state: 'known'; capabilities: readonly RuntimeCapability[] }
 let observation: LocalRuntimeCapabilityObservation = { state: 'unlearned' }
+let localRuntimeId: string | null = null
 let localGitBashAvailable: boolean | undefined
 let localGitBashAvailableObservedAt: number | null = null
 let refreshPromise: Promise<readonly RuntimeCapability[]> | null = null
@@ -94,6 +95,9 @@ function startLocalRuntimeCapabilityProbe(): ReturnType<typeof window.api.runtim
 export function refreshLocalRuntimeCapabilities(): Promise<readonly RuntimeCapability[]> {
   refreshPromise ??= startLocalRuntimeCapabilityProbe()
     .then((status) => {
+      if (typeof status.runtimeId === 'string' && status.runtimeId.length > 0) {
+        localRuntimeId = status.runtimeId
+      }
       if (typeof status.gitBashAvailable === 'boolean') {
         localGitBashAvailable = status.gitBashAvailable
         localGitBashAvailableObservedAt = Date.now()
@@ -119,6 +123,22 @@ export function refreshLocalRuntimeCapabilities(): Promise<readonly RuntimeCapab
   return refreshPromise
 }
 
+export function readLocalRuntimeId(): string | null {
+  return localRuntimeId
+}
+
+export async function ensureLocalRuntimeId(): Promise<string | null> {
+  if (localRuntimeId !== null) {
+    return localRuntimeId
+  }
+  await refreshLocalRuntimeCapabilities()
+  return localRuntimeId
+}
+
+export function setLocalRuntimeIdForTests(runtimeId: string | null): void {
+  localRuntimeId = runtimeId
+}
+
 export function readLocalRuntimeGitBashAvailable(): boolean | undefined {
   return localGitBashAvailable
 }
@@ -139,6 +159,9 @@ export function setLocalRuntimeCapabilitiesForTests(
     capabilities === null
       ? { state: 'unlearned' }
       : { state: 'known', capabilities: [...capabilities] }
+  if (capabilities === null) {
+    localRuntimeId = null
+  }
   localGitBashAvailable = gitBashAvailable
   localGitBashAvailableObservedAt =
     typeof gitBashAvailable === 'boolean' ? (gitBashObservedAt ?? Date.now()) : null

@@ -70,7 +70,12 @@ export class RuntimeOrchestrationFederation {
         'Connected-server orchestration is unavailable in this runtime.'
       )
     }
-    return await this.transport.resolve(selector)
+    const server = await this.transport.resolve(selector)
+    const runtimeId =
+      server.runtimeId ??
+      this.contractVerifiedRuntimeIds.get(server.environmentId) ??
+      this.contractVerifiedRuntimeIds.get(selector)
+    return runtimeId && runtimeId !== server.runtimeId ? { ...server, runtimeId } : server
   }
 
   async listWorkerServers(): Promise<readonly { environmentId: string; name: string }[]> {

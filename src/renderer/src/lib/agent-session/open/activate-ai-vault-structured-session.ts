@@ -19,7 +19,11 @@ import type {
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { nativeChatRestartStillStarting } from '@/components/native-chat-recovery/offers/native-chat-restart-runtimes'
 import { showChatOpenUnavailable, type ChatOpenUnavailable } from './chat-open-failure-toast'
-import { openOnPairedServer, pairedServerToAsk } from './paired-server-open'
+import {
+  followPairedServerOpen,
+  needsLocalRuntimeIdToResolvePairedServer,
+  pairedServerToAsk
+} from './paired-server-open'
 import { openingSessionId } from './structured-session-restore'
 import { cancelPendingBotThreadOpen } from './bot-thread-open-lifecycle'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
@@ -177,14 +181,21 @@ export async function openDesktopStructuredSession(
 async function openDesktopStructuredSessionWhileCurrent(
   source: StructuredSessionOpenSource,
   options: DesktopStructuredSessionOpenOptions,
-  current: () => boolean
+  current: () => boolean,
+  allowHop = true
 ): Promise<StructuredSessionOpenResult> {
   const { target, deps, locate, feedback, retry } = options
   // Read when the open starts: the selection may move before it settles.
   const pairedHostId = openingPairedHostId(source, target)
   const retryOpen = retry === 'open' ? () => openDesktopStructuredSession(source, options) : retry
-  let pairedServer: string | undefined
+  const base = feedback ?? deps ?? structuredSessionOpenFeedback
+  const agent = source.kind === 'sender' ? source.displayName : source.agent
+  let pairedTarget: RuntimeClientTarget | undefined
+  let resolvedOwner: RuntimeClientTarget | undefined
+  let deferredLocalIdCheck = false
   let groupMember: LocatedBotGroupMember | undefined
+  const presentAnswer = (answer: StructuredSessionOpenResult, owner: RuntimeClientTarget) =>
+    presentDesktopStructuredSession(answer, source, base, pairedHostId, { owner, retry: retryOpen })
   const result = await openDesktopStructuredSessionInteraction(source, {
     target,
     deps,
@@ -197,44 +208,42 @@ async function openDesktopStructuredSessionWhileCurrent(
       if (groupMember) {
         return
       }
-      pairedServer = pairedServerToAsk(answer, owner)
-      if (!pairedServer) {
-        presentDesktopStructuredSession(
-          answer,
-          source,
-          feedback ?? deps ?? structuredSessionOpenFeedback,
-          pairedHostId,
-          { owner, retry: retryOpen }
-        )
+      resolvedOwner = owner
+      pairedTarget = pairedServerToAsk(answer, owner, { allowHop })
+      deferredLocalIdCheck =
+        !pairedTarget && needsLocalRuntimeIdToResolvePairedServer(answer, owner, allowHop)
+      if (!pairedTarget && !deferredLocalIdCheck) {
+        presentAnswer(answer, owner)
       }
     }
   })
   if (groupMember) {
-    return openLocatedBotGroupMemberRoom(
-      groupMember,
-      source.kind === 'sender' ? source.displayName : source.agent,
-      {
-        current: () => current() && deps?.current?.() !== false,
-        feedback: feedback ?? deps ?? structuredSessionOpenFeedback,
-        retry: retryOpen ?? (() => openDesktopStructuredSession(source, options)),
-        signal: deps?.signal
-      }
-    )
+    return openLocatedBotGroupMemberRoom(groupMember, agent, {
+      current: () => current() && deps?.current?.() !== false,
+      feedback: base,
+      retry: retryOpen ?? (() => openDesktopStructuredSession(source, options)),
+      signal: deps?.signal
+    })
   }
-  if (!pairedServer || !current()) {
-    return pairedServer ? { kind: 'superseded' } : result
-  }
-  // This computer started it on a paired server, which alone knows where it runs: ask there, as
-  // `worker-show --environment` does.
-  const agent = source.kind === 'sender' ? source.displayName : source.agent
-  const base = feedback ?? deps ?? structuredSessionOpenFeedback
-  return openOnPairedServer(pairedServer, agent, base, (host, onServer) =>
-    openDesktopStructuredSessionWhileCurrent(
-      source,
-      { ...options, locate: undefined, target: host, feedback: onServer },
-      current
-    )
-  )
+  const origin = resolvedOwner ?? target ?? { kind: 'local' }
+  return followPairedServerOpen({
+    result,
+    origin,
+    target: pairedTarget,
+    deferredLocalIdCheck,
+    allowHop,
+    current,
+    agent,
+    base,
+    presentOriginal: () => presentAnswer(result, origin),
+    open: (host, onTarget) =>
+      openDesktopStructuredSessionWhileCurrent(
+        source,
+        { ...options, locate: undefined, target: host, feedback: onTarget },
+        current,
+        false
+      )
+  })
 }
 
 function presentDesktopStructuredSession(

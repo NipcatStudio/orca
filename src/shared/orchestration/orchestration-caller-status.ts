@@ -38,4 +38,6 @@ export type OrchestrationPartyLocationResult = {
   /** With a null location: the paired server (environment ID) this host started the party on,
    *  which alone knows where it runs now. */
   pairedServer?: string
+  /** Cross-host runtime ID of `pairedServer`, when the answering host knows it. */
+  pairedServerRuntimeId?: string
 }
