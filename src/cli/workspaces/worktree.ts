@@ -1,3 +1,4 @@
+import { previewWorktreeCreation } from './worktree-creator-preview'
 import { withFolderSetupSupportWarning } from './folder-setup-support-warning'
 import { withWorktreeSelectorRecovery } from './worktree-selector-recovery'
 import { cliCaller } from '../automations/automation-caller-chat'
@@ -154,6 +155,10 @@ export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
     const repoTarget: CliRepoTarget = cwdContext.repoId
       ? { repo: `id:${cwdContext.repoId}` }
       : await getCreateRepoTarget(flags, undefined, client, explicitParentWorkspace)
+    if (flags.get('dry-run') === true) {
+      await previewWorktreeCreation(context, repoTarget, name, branchNameOverride)
+      return
+    }
     await assertGitLabLinkFlagProjectsMatch(flags, client, repoTarget)
     const linkedItems = referenceInputs
       ? await resolveReferenceInputs(context, referenceInputs)

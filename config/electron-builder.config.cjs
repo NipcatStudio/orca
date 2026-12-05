@@ -859,6 +859,10 @@ module.exports = {
         to: 'bin/orca.exe'
       },
       {
+        from: 'native/windows-refs-cow-helper/.build/orca-refs-cow-helper.exe',
+        to: 'bin/orca-refs-cow-helper.exe'
+      },
+      {
         from: 'native/windows-cli-launcher/.build/orca-administrator-restart.exe',
         to: 'bin/orca-administrator-restart.exe'
       },

@@ -37,6 +37,7 @@ type RepositoryUpdates = Partial<
     | 'repoIcon'
     | 'upstream'
     | 'hookSettings'
+    | 'worktreeCreator'
     | 'editorFormatter'
     | 'worktreeBaseRef'
     | 'worktreeBasePath'

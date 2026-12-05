@@ -1,3 +1,4 @@
+import { SymmetricWorktreeRemovalPlanner } from '../../../worktree-creation/removal'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import {
   assertWorktreeUnlockedForRemoval,
@@ -33,6 +34,7 @@ import { isAlreadyRemovedWorktreePath } from './worktree-removal-filesystem'
 /** Null when the checkout and its Git row are already gone, e.g. the archive hook removed them. */
 export async function prepareRegisteredLocalWorktreeRemoval(args: {
   repo: Repo
+  creationManifestId?: string
   registeredWorktree: GitWorktreeInfo
   force: boolean
   localOptions: LocalProjectWorktreeGitOptions
@@ -97,17 +99,26 @@ export async function prepareRegisteredLocalWorktreeRemoval(args: {
     ? []
     : await findExistingWorktreeSymlinkPaths(canonicalWorktreePath, linkedPaths, localOptions)
   const markerMissing = await nativeWindowsMarkerMissing(canonicalWorktreePath, localOptions)
-  await assertRegisteredLocalWorktreePreflight(
-    repo.path,
-    canonicalWorktreePath,
-    refreshed,
-    force,
-    localOptions,
-    hasLocalOptions,
-    ignoredLinkedPaths,
-    markerMissing,
-    guard.markerOptions
-  )
+  if (args.creationManifestId) {
+    await guard.verify()
+    await new SymmetricWorktreeRemovalPlanner().preflight(
+      args.creationManifestId,
+      canonicalWorktreePath,
+      force
+    )
+  } else {
+    await assertRegisteredLocalWorktreePreflight(
+      repo.path,
+      canonicalWorktreePath,
+      refreshed,
+      force,
+      localOptions,
+      hasLocalOptions,
+      ignoredLinkedPaths,
+      markerMissing,
+      guard.markerOptions
+    )
+  }
   return {
     refreshed,
     guard,

@@ -1,3 +1,4 @@
+import { createWorktreeWithStrategy } from '../../worktree-creation/service'
 import { readableWslDistroHoldText } from '../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
 import { canCheckoutExistingLocalBranch } from '../../runtime/workspaces/creation/runtime-worktree-create-git'
 /* eslint-disable max-lines */
@@ -1008,7 +1009,7 @@ export function emitCreateWorktreeProgress(
   mainWindow: BrowserWindow,
   phase: 'fetching' | 'creating',
   creationId?: string,
-  detail?: Pick<CreateWorktreeProgressEvent, 'checkout' | 'worktreeId'>
+  detail?: Pick<CreateWorktreeProgressEvent, 'checkout' | 'worktreeId' | 'progress'>
 ): void {
   if (!mainWindow.isDestroyed()) {
     const event: CreateWorktreeProgressEvent = { creationId, phase, ...detail }
@@ -1635,87 +1636,105 @@ async function performLocalWorktreeCreate(
     // pathIsAvailable only picks a path that does not exist and claims it.
     pathProvenAbsent: true
   }
+  let creationMetadata: Partial<WorktreeMeta> = {}
   let addResult: AddWorktreeResult
   try {
     // The mutation's trailing invalidation keeps older detected scans from publishing pre-create catalogs.
     addResult =
       (await runOrcaWorktreeMutation(repo.id, () =>
         timing.time('git_worktree_add', async () => {
-          // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
-          if (
-            !multiMemberPlan &&
-            sparseDirectories.length === 0 &&
-            !checkoutExistingBranch &&
-            args.branchIntent !== 'open-existing-v2' &&
-            !exactName
-          ) {
-            const prepared = await consumePreparedWorktreeCreate({
-              repoPath: repo.path,
-              workspaceRoot,
-              worktreePath,
-              branch: branchName,
-              baseBranch,
-              refreshLocalBaseRef: settings.refreshLocalBaseRefOnWorktreeCreate,
-              options: preparedWorktreeOptions,
-              timing
-            })
-            if (prepared.status === 'hit') {
-              // Preparation rearm runs reset --hard; defer it so it cannot occupy admission during this create's Git work.
-              rearm.fire = prepared.rearm
-              return prepared.result
-            }
-            if (prepared.rearm) {
-              rearm.fire = prepared.rearm
-            }
-          } else {
-            timing.recordPreparedCheckout({
-              status: 'miss',
-              reason: sparseDirectories.length > 0 ? 'sparse_checkout' : 'checkout_existing_branch'
-            })
-          }
-          if (sparseDirectories.length > 0) {
-            if (checkoutExistingBranch) {
-              return addSparseWorktree(
+          const result = await createWorktreeWithStrategy({
+            repo,
+            targetPath: worktreePath,
+            onProgress: (progress) =>
+              emitCreateWorktreeProgress(mainWindow, 'creating', args.creationId, { progress }),
+            branch: branchName,
+            baseRef: baseBranch,
+            reuseExistingBranch: checkoutExistingBranch,
+            branchPolicy: newBranchOptions,
+            sparseDirectories,
+            wslDistro: localWorktreeGitOptions.wslDistro,
+            defaultCreate: async () => {
+              // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
+              if (
+                !multiMemberPlan &&
+                sparseDirectories.length === 0 &&
+                !checkoutExistingBranch &&
+                args.branchIntent !== 'open-existing-v2' &&
+                !exactName
+              ) {
+                const prepared = await consumePreparedWorktreeCreate({
+                  repoPath: repo.path,
+                  workspaceRoot,
+                  worktreePath,
+                  branch: branchName,
+                  baseBranch,
+                  refreshLocalBaseRef: settings.refreshLocalBaseRefOnWorktreeCreate,
+                  options: preparedWorktreeOptions,
+                  timing
+                })
+                if (prepared.status === 'hit') {
+                  // Preparation rearm runs reset --hard; defer it so it cannot occupy admission during this create's Git work.
+                  rearm.fire = prepared.rearm
+                  return prepared.result
+                }
+                if (prepared.rearm) {
+                  rearm.fire = prepared.rearm
+                }
+              } else {
+                timing.recordPreparedCheckout({
+                  status: 'miss',
+                  reason:
+                    sparseDirectories.length > 0 ? 'sparse_checkout' : 'checkout_existing_branch'
+                })
+              }
+              if (sparseDirectories.length > 0) {
+                if (checkoutExistingBranch) {
+                  return addSparseWorktree(
+                    repo.path,
+                    worktreePath,
+                    branchName,
+                    sparseDirectories,
+                    baseBranch,
+                    settings.refreshLocalBaseRefOnWorktreeCreate,
+                    addProjectGitOptions(existingBranchOption)
+                  )
+                }
+                return addSparseWorktree(
+                  repo.path,
+                  worktreePath,
+                  branchName,
+                  sparseDirectories,
+                  baseBranch,
+                  settings.refreshLocalBaseRefOnWorktreeCreate,
+                  newBranchOptions
+                )
+              }
+
+              if (checkoutExistingBranch) {
+                return addWorktree(
+                  repo.path,
+                  worktreePath,
+                  branchName,
+                  baseBranch,
+                  settings.refreshLocalBaseRefOnWorktreeCreate,
+                  false,
+                  addProjectGitOptions(existingBranchOption)
+                )
+              }
+              return addWorktree(
                 repo.path,
                 worktreePath,
                 branchName,
-                sparseDirectories,
                 baseBranch,
                 settings.refreshLocalBaseRefOnWorktreeCreate,
-                addProjectGitOptions(existingBranchOption)
+                false,
+                newBranchOptions
               )
             }
-            return addSparseWorktree(
-              repo.path,
-              worktreePath,
-              branchName,
-              sparseDirectories,
-              baseBranch,
-              settings.refreshLocalBaseRefOnWorktreeCreate,
-              newBranchOptions
-            )
-          }
-
-          if (checkoutExistingBranch) {
-            return addWorktree(
-              repo.path,
-              worktreePath,
-              branchName,
-              baseBranch,
-              settings.refreshLocalBaseRefOnWorktreeCreate,
-              false,
-              addProjectGitOptions(existingBranchOption)
-            )
-          }
-          return addWorktree(
-            repo.path,
-            worktreePath,
-            branchName,
-            baseBranch,
-            settings.refreshLocalBaseRefOnWorktreeCreate,
-            false,
-            newBranchOptions
-          )
+          })
+          creationMetadata = result.metadata
+          return result.gitResult
         })
       )) ?? {}
   } catch (error) {
@@ -1806,6 +1825,7 @@ async function performLocalWorktreeCreate(
     // createdAt protects the new worktree from ambient PTY bumps for CREATE_GRACE_MS.
     createdAt: now,
     orcaCreatedAt: now,
+    ...creationMetadata,
     orcaCreationSource: 'desktop',
     creatorProvenance: { kind: 'host' },
     orcaCreationWorkspaceLayout: getWorktreeCreationLayout(repo, settings),

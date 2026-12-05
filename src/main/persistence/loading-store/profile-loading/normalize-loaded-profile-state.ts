@@ -1,4 +1,5 @@
 import { decodeSavedLocalPtyReference } from '../../restoring-sessions/saved-local-terminal-ids'
+import { normalizePersistedWorktreeCreator } from '../../../../shared/worktree-creator-config'
 import { normalizePersistedMobileClientTabSelections } from '../../../runtime/client/navigation/client-session-tab-selection-persistence'
 import type { SshRemotePtyLease } from '../../../../shared/remote-runtime/ssh/ssh-types'
 import { normalizeFeatureInteractionTelemetryBuckets } from '../../../../shared/feature-education/interactions/feature-interactions'
@@ -145,7 +146,12 @@ export function normalizeLoadedProfileState(
     ),
     projectGroups: normalizedProjectGroups,
     repos: migrateExistingReposAgentWorkspaceTrust(
-      migratedExternalVisibility.repos,
+      migratedExternalVisibility.repos.map((repo) => ({
+        ...repo,
+        ...(repo.worktreeCreator === undefined
+          ? {}
+          : { worktreeCreator: normalizePersistedWorktreeCreator(repo.worktreeCreator) })
+      })),
       parsed.settings,
       markNeedsSave
     ),
