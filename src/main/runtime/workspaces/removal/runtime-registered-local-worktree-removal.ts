@@ -1,3 +1,4 @@
+import { readWorktreeMetaForRepo } from '../../../persistence/host-qualified-worktree-meta'
 import { worktreeRemovalLifetime } from '../../../workspaces/removal/worktree-removal-lifetime'
 import type { GitPushTarget, GitWorktreeInfo } from '../../../../shared/worktree/types'
 import { nativeWindowsMarkerMissing } from '../../../git/worktrees/removal/windows-worktree-removal'
@@ -156,6 +157,8 @@ async function acceptRuntimeRegisteredLocalWorktreeRemoval(args: {
   const prepared = await prepareRegisteredLocalWorktreeRemoval({
     repo,
     registeredWorktree,
+    creationManifestId: readWorktreeMetaForRepo(args.store, args.target.id, repo)
+      ?.creationManifestId,
     force: args.force,
     localOptions,
     hasLocalOptions: args.hasLocalOptions,

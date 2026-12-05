@@ -1,3 +1,4 @@
+import type { WorktreeCreationProgress } from '../worktree-creator-config'
 import type { WorktreeCatalogVersion } from './catalog/catalog-version'
 import type { ExecutionHostId } from '../execution-host/execution-host'
 import type { ArchiveHookOverride, ArchiveHookSkipped } from './removal/archive-hook-removal-gate'
@@ -162,6 +163,7 @@ export type WorktreeCheckoutProgress = {
 
 /** Progress payload: checkout accompanies creating; null means Git finished writing files. */
 export type CreateWorktreeProgressEvent = {
+  progress?: WorktreeCreationProgress
   creationId?: string
   phase: 'fetching' | 'creating'
   checkout?: WorktreeCheckoutProgress | null

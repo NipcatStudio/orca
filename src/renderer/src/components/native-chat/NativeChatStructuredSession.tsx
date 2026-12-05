@@ -53,8 +53,7 @@ import { useNativeChatStructuredComposerTransport } from '@/components/native-ch
 import { useNativeChatHarnessSwitch } from '@/components/native-chat/session/options/structured/use-native-chat-harness-switch'
 import { NativeChatStructuredComposerTabStrips } from '@/components/native-chat/pane/actions/NativeChatStructuredComposerTabStrips'
 import { nativeChatPaneHeader } from '@/components/native-chat/pane/actions/NativeChatPaneHeader'
-import { NativeChatSessionStatusBar } from '@/components/native-chat/worker-lifetime/NativeChatSessionStatusBar'
-import { ItemStatusPill, useSessionBotItems } from '@/components/bots/items/ItemStatusPill'
+import { NativeChatBotItemStatusBar } from '@/components/native-chat/worker-lifetime/NativeChatBotItemStatusBar'
 import { structuredAgentSessionReadFailureNotice } from '@/components/native-chat/messages/notices/structured-agent-session-read-failure-notice'
 import { useStructuredAgentSessionDeliveryNotices } from '@/components/native-chat/session/structured/delivery/use-structured-agent-session-delivery-notices'
 import { dispatchWasWithdrawn } from '../../../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
@@ -148,8 +147,6 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
   const promptsUnanswerable = pendingPromptsAllUnanswerableHere(controller.prompts)
   // A bot's page whose server is down keeps its last read; the recovery card stands in for the composer.
   const pageBot = useBotForWorkspace(ownerWorktreeId ?? null)
-  // The item this chat is about, from the bot's live Items read, so the top bar keeps it wherever it opens.
-  const sessionItems = useSessionBotItems(pageBot, props.sessionId)
   const botServerDown = pageBot !== null && hostOutage !== null && hostOutage.kind !== 'stopped'
   const subagents = useStructuredNativeChatSubagents({ ...activeProps, paneKey, controller })
   const composerShown =
@@ -265,14 +262,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
               surface.appearance.colorScheme,
               handOff
             )}
-            <NativeChatSessionStatusBar
-              pane={activeProps}
-              leading={
-                pageBot && sessionItems.length > 0 ? (
-                  <ItemStatusPill bot={pageBot} items={sessionItems} />
-                ) : null
-              }
-            />
+            <NativeChatBotItemStatusBar pane={activeProps} bot={pageBot} />
             <NativeChatDockTranscript>
               <NativeChatWorkerChipHost chip={subagents.chip}>
                 <NativeChatContextClearFade

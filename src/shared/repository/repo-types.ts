@@ -41,7 +41,10 @@ export type WorktreeVisibilityDefaults = {
   sourcePreferences?: WorktreeVisibilitySourcePreferences
 }
 
+import type { RepoWorktreeCreatorSettings } from '../worktree-creator-config'
+
 export type Repo = {
+  worktreeCreator?: RepoWorktreeCreatorSettings
   id: string
   path: string
   displayName: string

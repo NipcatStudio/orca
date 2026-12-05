@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { CreationProgressEvent } from '../../../worktree-creation/types'
 import { worktreeCreateGit } from '../../../git/worktrees/creation/worktree-create-git-executor'
 import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
 import { qualifyRefWithRemote } from '../task-folder/task-folder-git'
@@ -73,6 +74,7 @@ type RuntimeLocalWorktreeCreateArgs<T> = {
   ) => Promise<RemoteFetchResult>
   fetchRemote: (path: string, remote: string, options?: LocalGitExecOptions) => Promise<void>
   onWorktreeMetadataPersisted: (worktree: Worktree) => T
+  onCreatorProgress?: (progress: CreationProgressEvent) => void
   rearm: PreparationRearmHolder
   timing: WorktreeCreateTimingRecorder
 }
@@ -222,6 +224,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       checkoutExistingBranch: candidate.checkoutExistingBranch,
       localWorktreeGitOptions: worktreeGitOptions,
       baseRefRefresh,
+      onCreatorProgress: args.onCreatorProgress,
       rearm: args.rearm,
       timing: args.timing
     })
@@ -230,6 +233,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       repo,
       store,
       settings,
+      creationMetadata: git.creationMetadata,
       created: git.created,
       remoteTrackingBase: base.remoteTrackingBase,
       sparseDirectories: git.sparseDirectories,
