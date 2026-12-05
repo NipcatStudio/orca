@@ -1,3 +1,4 @@
+import { creationManifestIdForRepo } from '../../../worktree-creation/manifest-identity'
 import { worktreeRemovalLifetime } from '../../../workspaces/removal/worktree-removal-lifetime'
 import {
   CheckoutIdentityRefusal,
@@ -64,6 +65,7 @@ export async function removeRegisteredLocalWorktree(
   >,
   preloadedLinkedPaths?: string[]
 ): Promise<RemoveWorktreeResult> {
+  const creationManifestId = creationManifestIdForRepo(context.store, args.worktreeId, repo)
   const canonicalWorktreePath = registeredWorktree.path
   await assertStoredWorktreeCompanionsClean(
     context.store,
@@ -76,6 +78,7 @@ export async function removeRegisteredLocalWorktree(
   const prepared = await prepareRegisteredLocalWorktreeRemoval({
     repo,
     registeredWorktree,
+    creationManifestId,
     force: args.force ?? false,
     localOptions: localWorktreeGitOptions,
     hasLocalOptions: hasLocalWorktreeGitOptions,
@@ -169,8 +172,8 @@ export async function removeRegisteredLocalWorktree(
       try {
         try {
           const removeOptions = {
+            creationManifestId,
             ...(!deleteBranch ? { deleteBranch } : {}),
-            // Reuse the authoritative listing instead of rescanning siblings during deletion.
             knownRemovedWorktree: refreshedRegisteredWorktree,
             ...localWorktreeGitOptions,
             ...guard.markerOptions,
@@ -185,6 +188,7 @@ export async function removeRegisteredLocalWorktree(
           )
         } catch (error) {
           if (
+            creationManifestId ||
             error instanceof CheckoutIdentityRefusal ||
             usesNativeWindowsRemoval(canonicalWorktreePath, localWorktreeGitOptions)
           ) {

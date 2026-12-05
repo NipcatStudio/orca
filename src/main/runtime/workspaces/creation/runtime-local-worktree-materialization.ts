@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { randomUUID } from 'node:crypto'
 import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
@@ -38,6 +39,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   settings: Parameters<typeof getWorktreeCreationLayout>[1] & {
     refreshLocalBaseRefOnWorktreeCreate?: boolean
   }
+  creationMetadata?: Partial<WorktreeMeta>
   created: GitWorktreeInfo
   remoteTrackingBase: RemoteTrackingBase | null
   sparseDirectories: string[]
@@ -117,6 +119,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   try {
     meta = timing.timeSync('persist_metadata', () =>
       store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
+        ...args.creationMetadata,
         instanceId: randomUUID(),
         replaceExisting: true,
         ...getProjectHostSetupWorktreeMeta(store.getProjectHostSetups?.() ?? [], repo),
