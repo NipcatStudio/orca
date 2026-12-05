@@ -17,7 +17,7 @@ import { ownerCommentAttachmentBody } from './bot-item-comment-attachment-body'
 import { agentSessionAttachmentReferences } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
 import { eventRecordOf } from './bot-items-rows'
 import { BotItemNeedsYouCounts } from './bot-item-needs-you-counts'
-import type { BotItemListQuery } from './bot-items-reads'
+import { peopleScope, type BotItemListQuery } from './bot-items-reads'
 
 export { BotItemError }
 
@@ -54,6 +54,24 @@ export class BotItemsStore extends BotItemsOwner {
       hardenSqliteDatabaseFiles(path)
     }
     return new BotItemsStore(db, access === 'read-only', access === 'current')
+  }
+
+  promoteChatItems(
+    botId: string,
+    chatId: string,
+    laneId: string,
+    accounts: readonly string[] | null
+  ): number {
+    return this.transaction(() => {
+      const people = peopleScope({ actsForAccounts: accounts })
+      return Number(
+        this.db
+          .prepare(`UPDATE items SET lane_id = ?
+        WHERE owner_bot_id = ? AND chat_id = ? AND lane_id IS NULL
+          AND status IN ('planned', 'working', 'waiting', 'needs_you')${people.sql}`)
+          .run(laneId, botId, chatId, ...people.args).changes
+      )
+    })
   }
 
   /** Visible Needs you counts and newest non-owner events, plus the next time to refresh. */

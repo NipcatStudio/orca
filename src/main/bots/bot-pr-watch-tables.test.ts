@@ -25,7 +25,7 @@ describe('BotPrWatchTables in bot-items.sqlite', () => {
     return { path, store: BotItemsStore.open(path) }
   }
 
-  it('keeps write_floor at 4 for rollback and uses indexes (no table scans) for PR lookup and open sync', () => {
+  it('protects lane ownership from old writers and uses PR lookup and open-sync indexes', () => {
     const { path, store } = openTempStore()
     const item = store.add(
       {
@@ -50,11 +50,11 @@ describe('BotPrWatchTables in bot-items.sqlite', () => {
 
     const raw = new SyncDatabase(path)
     try {
-      expect(migrateSqliteSchema(raw, BOT_ITEMS_MIGRATIONS.slice(0, 5))).toBe('newer')
+      expect(migrateSqliteSchema(raw, BOT_ITEMS_MIGRATIONS.slice(0, 5))).toBe('read-only')
       expect(raw.pragma('user_version', { simple: true })).toBe(BOT_ITEMS_MIGRATIONS.length)
       expect(
         raw.prepare("SELECT value FROM schema_meta WHERE key = 'write_floor'").get()?.value
-      ).toBe(5)
+      ).toBe(9)
 
       const prPlan = JSON.stringify(
         raw

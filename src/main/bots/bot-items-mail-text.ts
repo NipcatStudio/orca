@@ -259,6 +259,8 @@ function changeWords(event: BotItemEventRecord): string | null {
     }
     case 'edited':
       return 'edited it'
+    case 'reassigned_lane':
+      return 'reassigned it to this lane'
     case 'linked':
       return 'linked to it'
     case 'reassigned': {

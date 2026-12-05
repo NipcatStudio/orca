@@ -824,6 +824,8 @@ describe('the share guard', () => {
         'bots.items.owner.show',
         'bots.items.owner.snooze',
         'bots.items.owner.status',
+        ...['archive', 'create', 'reset', 'update'].map((op) => `bots.lane.${op}`),
+        'bots.lanes',
         'bots.list',
         'bots.offer.answer',
         'bots.roster',

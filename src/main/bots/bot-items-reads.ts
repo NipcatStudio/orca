@@ -23,6 +23,7 @@ import { readNextWaitingCheckBackAt } from './bot-item-waiting-check-back-sql'
 import { readChatsHoldingItems, readOpenChatBotItems } from './bot-items-open-chat-read'
 
 export type BotItemListQuery = {
+  laneId?: string
   botId: string
   statuses: readonly BotItemStatus[]
   /** Only these chats' items, counts included. */
@@ -168,13 +169,14 @@ export class BotItemsReads extends BotItemsTables {
       ? ' AND uid IN (SELECT item_uid FROM item_links WHERE kind = ? AND ref = ?)'
       : ''
     const person = peopleScope(query)
-    const scope = `owner_bot_id = ?${chat}${person.sql}${link}`
+    const scope = `owner_bot_id = ?${chat}${person.sql}${link}${query.laneId ? ' AND lane_id = ?' : ''}`
     const chatJson = query.chatIds ? JSON.stringify(query.chatIds) : null
     const scopeArgs = [
       query.botId,
       ...(chatJson !== null ? (query.viaHandoff ? [chatJson, chatJson] : [chatJson]) : []),
       ...person.args,
-      ...(query.link ? [query.link.kind, query.link.ref] : [])
+      ...(query.link ? [query.link.kind, query.link.ref] : []),
+      ...(query.laneId ? [query.laneId] : [])
     ]
     const counts: Partial<Record<BotItemStatus, number>> = {}
     if (!query.skipCounts) {
