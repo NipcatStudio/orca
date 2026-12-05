@@ -10,6 +10,9 @@ import { rollbackRefsCow } from './refs-cow-rollback'
 import { verifyCreatedWorktree } from './verify'
 import { assertCreatorExecutionHost } from './creator-selection'
 import type { WorktreeCreationPlan } from './types'
+import { installRealWorkerThreadChildProcesses } from '../worker-thread-child-process/worker-thread-child-process-real.test-fixtures'
+
+installRealWorkerThreadChildProcesses()
 
 const roots: string[] = []
 afterEach(async () => {
