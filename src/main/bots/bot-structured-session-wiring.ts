@@ -4,6 +4,8 @@ import {
   createBotProviderSwitchWiring,
   type BotProviderSwitchSyncOptions
 } from './bot-provider-switch-sync'
+import type { BotLaneStore } from '../../shared/bots/bot-lanes'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import type { KnownPairedBotRoster } from './paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
@@ -64,6 +66,7 @@ export function botStructuredSessionWiring(
     store: () => {
       getBots?: () => readonly Bot[]
       getRepos: () => readonly Repo[]
+      getBotLanes?: () => BotLaneStore
       getSettings?: () => Parameters<typeof botEffectiveLaunchOptions>[0] &
         NewChatPermissionSettings
     } & BotProjectRuntimeEnvStore
@@ -117,7 +120,7 @@ export function botStructuredSessionWiring(
   >
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
-  const botById = (botId: string) => lookup.byId(botId)
+  const botById = (botId: string): Bot | undefined => lookup.byId(botId)
   const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
     lookup.byHome(r.location.workspaceId)
   const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
@@ -133,6 +136,13 @@ export function botStructuredSessionWiring(
     scrubToolSecrets: deps.scrubToolSecrets,
     platform: deps.platform ?? process.platform
   })
+  const sessionLane = (sessionId: string) => {
+    const state = deps.store().getBotLanes?.()
+    const root = createChatOrcaSessionIdResolver()(sessionId)
+    const member = state?.memberships.find((entry) => entry.chatId === root)
+    return member && state?.lanes.find((lane) => lane.id === member.laneId)
+  }
+  /** The projects & disabled skills each session's launch scanned, so a later change is detected. */
   const launchScans = new Map<
     string,
     { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
@@ -180,9 +190,9 @@ export function botStructuredSessionWiring(
     },
     deps.recentChats,
     deps.unansweredQuestionNote,
-    (botId) => botById(botId) ?? null,
+    (botId) => botById(botId)?.name ?? null,
     undefined,
-    botTurnChatApps(botById, deps.imessageBotId)
+    sessionLane
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {
@@ -211,7 +221,15 @@ export function botStructuredSessionWiring(
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = ownSkills.noteSession(record)
-      const base = await baseInstructions(bot, record, launchDirectory, linkedSkills, eachStart)
+      const base = await botSessionInstructions(
+        turnContext,
+        bot ? [bot] : [],
+        { ...record, instructionsEachStart: eachStart },
+        launchDirectory,
+        linkedSkills,
+        undefined,
+        sessionLane(record.sessionId)
+      )
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },
     resolveSessionEnv: (record) => resolveBotSessionEnv(botOfRecord(record), deps.store()),

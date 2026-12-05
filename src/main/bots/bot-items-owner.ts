@@ -321,7 +321,7 @@ export class BotItemsOwner extends BotItemsWrites {
       through = Math.max(through ?? 0, Number(row.action))
       if (item) {
         const { ownerBotId, chatId } = item
-        const key = `${String(row.action)} ${ownerBotId} ${chatId}`
+        const key = JSON.stringify([row.action, ownerBotId, item.laneId ?? chatId])
         const mail = mails.get(key)
         if (mail) {
           mail.changes.push({ event, item })

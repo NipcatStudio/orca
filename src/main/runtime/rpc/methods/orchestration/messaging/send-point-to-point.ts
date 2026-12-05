@@ -39,6 +39,7 @@ import type { z } from 'zod'
 type SendParamsInput = z.infer<typeof SendParams>
 
 export function sendPointToPointMessage(args: {
+  validateRecipient?: () => void
   params: SendParamsInput
   runtime: OrcaRuntimeService
   db: OrchestrationDb
@@ -112,6 +113,7 @@ export function sendPointToPointMessage(args: {
     const senderDispatchId =
       dispatch && isDispatchAssignee(dispatch, from, senderPaneKey) ? dispatch.id : undefined
     const deliveryRun = messageRunId ?? legacyCoordinatorRunId
+    args.validateRecipient?.()
     const msg = db.insertMessage({
       from,
       to,

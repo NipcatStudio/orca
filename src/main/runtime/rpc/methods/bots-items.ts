@@ -10,6 +10,8 @@ import {
   type BotItemStatus
 } from '../../../../shared/bots/bot-items'
 import type { Bot } from '../../../../shared/bot-types'
+import { requireBotLane } from '../../../bots/bot-lanes'
+import { botLaneCallerHome } from './bot-lanes'
 import {
   BotItemsList,
   BotItemsOwnerReassign,
@@ -72,6 +74,16 @@ const LIST = defineMethod({
     const cursor = parseCursor(params.cursor)
     const link = params.link !== undefined ? parseItemLink(params.link) : undefined
     const page = await runtime.botItems.store().list({
+      ...(params.lane !== undefined
+        ? {
+            laneId: requireBotLane(
+              runtime,
+              bot.id,
+              botLaneCallerHome(context, bot, params.callerSessionId),
+              params.lane
+            ).id
+          }
+        : {}),
       botId: bot.id,
       statuses,
       ...botItemListScope(itemsAccess(context), params.everyone === true),

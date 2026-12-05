@@ -1,3 +1,4 @@
+import type { BotLane } from './bot-lanes'
 // Bot items: what a bot is doing for its owner and what it needs from them. One list per host; each
 // item belongs to one bot and one of its chats. The host's store is the truth; this is the wire shape.
 import type { AutomationLabelTrigger } from '../automations/automation-wait-label'
@@ -216,6 +217,7 @@ export function botItemAssignee(item: Pick<BotItem, 'owner' | 'assignee'>): BotI
 }
 
 export const BOT_ITEM_EVENT_KINDS = [
+  'reassigned_lane',
   'made',
   'edited',
   'status',
@@ -279,7 +281,8 @@ export type BotItemEvent = {
   at: number
 }
 
-export type BotItem = BotItemDescriptionFields & {
+export type BotItem = {
+  lane?: Pick<BotLane, 'id' | 'slug' | 'name' | 'state'> | null
   uid: string
   number: number
   owner: { botId: string; name: string | null }

@@ -1,22 +1,7 @@
 // What every session in a bot's home is told before its first message: how it works, who it is, and what it remembers.
 import { join } from 'node:path'
-import {
-  botHasWakeConnection,
-  botSlackApps,
-  isBotAgent,
-  type Bot,
-  type BotAgent,
-  type BotWakeConnectionOwner
-} from '../../shared/bot-types'
-import {
-  botConnectedChatApps,
-  type BotChatAppLinks,
-  type ChatAppSource
-} from '../../shared/connectors/chat-app-registry'
-import { botNameLine } from '../../shared/bots/bot-rules-update-text'
-import { buildNonSlackChatAppLines, renderBotBlockWithChatApps } from './bot-preamble-chat-apps'
-
-export { botNameLine }
+import { isBotAgent, type Bot, type BotAgent } from '../../shared/bot-types'
+import { botLaneCharter, type BotLane } from '../../shared/bots/bot-lanes'
 import {
   BOT_MEMORY_INDEX_LINE_CAP,
   botMemoryOmittedNote,
@@ -184,26 +169,20 @@ export function botSessionAgent(botAgent: BotAgent, provider: string | undefined
 
 export type BotRulesOwner = Pick<Bot, 'name'> & BotChatAppLinks & BotWakeConnectionOwner
 
-/** Short lines for connected non-Slack chat apps with an available entry point, built per bot outside the shared cache. */
-export const botChatAppLines = (chatApps: readonly ChatAppSource[] | undefined): string[] =>
-  buildNonSlackChatAppLines('orca', chatApps)
-
-export function buildBotPreamble(
-  input: {
-    name: string
-    agent: BotAgent
-    soul: string | null
-    memory: string | null
-    /** Connected chat apps for this bot; rendered outside the shared rules cache. */
-    chatApps?: readonly ChatAppSource[]
-  },
-  block = botRulesBlock(input.agent, null, input.chatApps)
-): string {
+export function buildBotPreamble(input: {
+  lane?: BotLane
+  name: string
+  agent: BotAgent
+  soul: string | null
+  memory: string | null
+}): string {
+  const { block } = botRulesSections(input.agent)
   const soul = input.soul?.trim() ?? ''
   return [
     `You are ${input.name}, a bot that runs in Orca. Your home is the current folder.`,
     block,
     `## SOUL.md\n\n${soul || '(empty)'}`,
+    ...(input.lane ? [botLaneCharter(input.lane)] : []),
     botNameLine(input.name),
     `## MEMORY.md\n\n${quotedBotMemory(input.memory)}`
   ].join('\n\n')
@@ -301,12 +280,12 @@ export async function readBotPreamble(
   fs: Pick<BotHomeFilesystem, 'readText'>,
   bot: BotRulesOwner & Pick<Bot, 'agent'> & { chatApps?: readonly ChatAppSource[] },
   folder: string,
-  onRead?: (files: BotHomeFiles, block: string) => void
+  onRead?: (files: BotHomeFiles) => void,
+  lane?: BotLane
 ): Promise<string> {
   const files = await readBotHomeFiles(fs, folder)
-  const block = botRulesBlock(bot.agent, bot, bot.chatApps)
-  onRead?.(files, block)
-  return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files }, block)
+  onRead?.(files)
+  return buildBotPreamble({ name: bot.name, agent: bot.agent, ...files, lane })
 }
 
 /** The preamble for a session in a bot's home workspace, read from the folder it runs in; null elsewhere. */
@@ -325,7 +304,8 @@ export async function botSessionPreamble<
   },
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
   /** `agent` is the one the preamble was rendered for. */
-  onRead?: (bot: B, files: BotHomeFiles, agent: BotAgent, block: string) => void
+  onRead?: (bot: B, files: BotHomeFiles, agent: BotAgent) => void,
+  lane?: BotLane
 ): Promise<string | null> {
   const bot = bots.find(
     (entry) => folderWorkspaceKey(entry.folderWorkspaceId) === session.workspaceId
@@ -334,8 +314,11 @@ export async function botSessionPreamble<
     return null
   }
   const agent = botSessionAgent(bot.agent, session.provider)
-  const chatApps = botConnectedChatApps(bot, { imessageBotId: session.imessageBotId })
-  return readBotPreamble(fs, { ...bot, agent, chatApps }, session.launchDirectory, (files, block) =>
-    onRead?.(bot, files, agent, block)
+  return readBotPreamble(
+    fs,
+    { name: bot.name, agent },
+    session.launchDirectory,
+    (files) => onRead?.(bot, files, agent),
+    lane
   )
 }

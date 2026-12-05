@@ -1,4 +1,5 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
+import type { BotLane } from '../../shared/bots/bot-lanes'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import {
   type BotMemoryTopics,
@@ -67,11 +68,11 @@ export function createBotTurnContext(
   /** The chats and live work visible to this turn. */
   recentChats: BotTurnNotes['recentChats'] = async () => null,
   /** Idle work for this chat and, outside automation runs, its owner-question reminders. */
-  turnNote: BotTurnNoteRead = async () => null,
-  currentBot: (botId: string) => BotRulesOwner | null = () => null,
+  unansweredQuestionNote: BotTurnNoteRead = async () => null,
+  /** Current metadata, so a rename also reaches an already-running chat. */
+  currentBotName: (botId: string) => string | null = () => null,
   turnEndWaitMs?: number,
-  /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  currentLane: (sessionId: string) => BotLane | undefined = () => undefined
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
@@ -108,19 +109,16 @@ export function createBotTurnContext(
     }
     return given.get(sessionId) ?? entry
   }
-  /** Orca's Tools and Rules, under the bot's current name and connected chat apps, go first. */
-  const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) =>
-    withBotRulesUpdate(
-      resolvedBotTurnRules(
-        entry.orcaRules,
-        entry.botId,
-        currentBot(entry.botId),
-        currentBotChatApps
-      ),
-      held,
-      plan,
-      (orcaRules) => update(sessionId, { orcaRules })
-    )
+  /** Orca's Tools and Rules, under the bot's current name, go first, where they outrank memory. */
+  const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) => {
+    const known = {
+      ...entry.orcaRules,
+      ...(entry.orcaRules.agent ? { block: botRulesBlock(entry.orcaRules.agent) } : {}),
+      lane: currentLane(sessionId),
+      name: currentBotName(entry.botId) ?? entry.orcaRules.name
+    }
+    return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
+  }
   return {
     launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys) => {
       if (!resumed) {
