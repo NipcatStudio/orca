@@ -7,6 +7,7 @@ import { resolvePnpmCliInvocation } from '../../tool-invocation/pnpm-cli-invocat
 import { forwardSynchronousChildFailure } from '../../synchronous-child-process-result.mjs'
 
 if (process.platform === 'win32') {
+  runNodeScript('config/scripts/build-windows-refs-cow-helper.mjs')
   runNodeScript('config/scripts/native-build/windows/build-windows-cli-launcher.mjs')
   runNodeScript('config/scripts/native-build/windows/build-windows-agent-hook.mjs')
   process.exit(0)

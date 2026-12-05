@@ -100,6 +100,7 @@ export class RepoUpdatePersistenceOperations {
         | 'upstream'
         | 'gitRemoteIdentity'
         | 'hookSettings'
+        | 'worktreeCreator'
         | 'editorFormatter'
         | 'worktreeBaseRef'
         | 'worktreeBasePath'
