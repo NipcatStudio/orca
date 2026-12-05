@@ -2,6 +2,7 @@
 export const ORCHESTRATION_SEND_FLAGS = [
   'to',
   'chat',
+  'lane',
   'item',
   'for',
   'file',

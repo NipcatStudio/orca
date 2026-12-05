@@ -58,6 +58,7 @@ const skipped: ItemFieldEqual = () => true
  *  so its long texts skip, links compare only the active linked wait on Waiting rows, its question by
  *  its event, and joined parts (names, chat) by value. Typed per field, so a new field needs a rule. */
 const ITEM_FIELD_RULES: Record<keyof BotItem, ItemFieldEqual> = {
+  lane: (a, b) => structuralValuesEqual(a.lane, b.lane),
   uid: (a, b) => a.uid === b.uid,
   number: (a, b) => a.number === b.number,
   owner: (a, b) => structuralValuesEqual(a.owner, b.owner),

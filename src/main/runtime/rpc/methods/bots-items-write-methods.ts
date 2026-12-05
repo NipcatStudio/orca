@@ -15,6 +15,10 @@ import {
 } from '../../../bots/bot-item-dispatch-facts'
 import { defineMethod, type RpcContext } from '../core'
 import { addItem } from './bots-items-add'
+import { requireBotLane } from '../../../bots/bot-lanes'
+import { withBotLaneLock } from '../../../bots/bot-lane-lock'
+import { assertLanePeople } from '../../../bots/bot-lane-mail'
+import { botLaneCallerHome } from './bot-lanes'
 import { admitBotItemFiles } from './bots-items-bot-files'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { closeFinishedBotChat } from '../../../bots/bot-finished-chat-close'
@@ -57,6 +61,18 @@ const SET = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.botItems.store()
     const item = await resolveItem(store, params.item)
+    const lane =
+      params.lane !== undefined
+        ? requireBotLane(
+            context.runtime,
+            writer.bot.id,
+            botLaneCallerHome(context, writer.bot, params.callerSessionId),
+            params.lane
+          )
+        : undefined
+    if (lane) {
+      assertLanePeople(lane, item.ownerBotId, item.actsForAccounts)
+    }
     const { expectedVersion, title, description, doneMeans, status, note, reason, force } = params
     let { comment, ask } = params
     if (params.files?.length && !comment?.trim() && !ask) {
@@ -94,6 +110,7 @@ const SET = defineMethod({
         ? { askedInConversation: writer.sessionId }
         : {}
     const changes = {
+      ...(lane ? { laneId: lane.id } : {}),
       ...(closing ? { closedFor: await closingChatActsFor(context, writer, item.uid) } : {}),
       expectedVersion,
       title,
@@ -112,7 +129,19 @@ const SET = defineMethod({
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)
     )
-    const outcome = await store.set(item.uid, defined, writer.actor)
+    const outcome = lane
+      ? await withBotLaneLock(lane.botId, lane.homeOf, lane.slug, () => {
+          const current = requireBotLane(context.runtime, lane.botId, lane.homeOf, lane.slug)
+          if (current.id !== lane.id || current.version !== lane.version) {
+            throw new Error('lane_version_conflict')
+          }
+          return store.set(
+            item.uid,
+            { ...defined, expectedVersion: expectedVersion ?? item.version },
+            writer.actor
+          )
+        })
+      : await store.set(item.uid, defined, writer.actor)
     const result = await writeResult(context, outcome, writer)
     if (closing && !outcome.unchanged) {
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(

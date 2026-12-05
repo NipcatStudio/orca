@@ -37,6 +37,7 @@ type SendParamsInput = z.infer<typeof SendParams>
 type SendReceipt = <T extends object>(receipt: T) => T & { warnings?: SendRecipientWarning[] }
 
 export function sendPointToPointMessage(args: {
+  validateRecipient?: () => void
   params: SendParamsInput
   runtime: OrcaRuntimeService
   db: OrchestrationDb
@@ -107,6 +108,7 @@ export function sendPointToPointMessage(args: {
     }
     // The chat the sender addressed, before routing rewrote `to` to its Run or Dispatch mailbox.
     const addressedSession = parseOrcaSessionAddress(params.to)
+    args.validateRecipient?.()
     const msg = db.insertMessage({
       from,
       to,

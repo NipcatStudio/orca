@@ -303,7 +303,7 @@ export class BotItemsWrites extends BotItemsEdits {
             ins.run(uid, r.nextRef, r.addedEvent)
           }
         }
-        const upd = `UPDATE items SET owner_bot_id = ?, chat_id = ?, source = ?, assignee_kind = NULL, reassign_event = NULL WHERE uid = ?`
+        const upd = `UPDATE items SET owner_bot_id = ?, chat_id = ?, source = ?, lane_id = NULL, assignee_kind = NULL, reassign_event = NULL WHERE uid = ?`
         const src = JSON.stringify(bot.source ?? item.source)
         this.db.prepare(upd).run(bot.botId, nextChat, src, uid)
         wake = !(actor.kind === 'bot' && actor.botId === bot.botId && actor.chatId === nextChat)

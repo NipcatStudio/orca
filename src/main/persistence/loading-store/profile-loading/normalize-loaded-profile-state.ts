@@ -16,6 +16,7 @@ import { splitBotsByOlderBuildSupport } from '../../../../shared/bots/bot-older-
 import {
   moveRecordSharesToStore,
   sharesLiveInStore,
+  withStoredBotShares,
   withoutRecordShareFields
 } from '../../../../shared/bots/bot-share-store'
 import {
@@ -47,6 +48,7 @@ import {
 } from './normalize-loaded-state-collections'
 import { normalizeRetiredNameRegistryMap } from '../project-catalog/retired-name-registry-normalization'
 import { hydrateWorktreeMetaAliasProjection } from '../worktree-metadata/worktree-meta-alias-projection'
+import { emptyBotLanes, projectBotHomeLanes } from '../bot-state/bot-lane-state'
 
 export function normalizeLoadedProfileState(
   parsed: PersistedState,
@@ -77,6 +79,14 @@ export function normalizeLoadedProfileState(
     markNeedsSave()
   }
   const botShares = sharesMove.store
+  const botsForLanes = (normalizedBots ?? []).map((bot) => withStoredBotShares(bot, botShares))
+  const botLanes =
+    parsed.botLanes !== undefined || botsForLanes.length > 0
+      ? projectBotHomeLanes(parsed.botLanes ?? emptyBotLanes(), botsForLanes)
+      : undefined
+  if (botLanes !== parsed.botLanes) {
+    markNeedsSave()
+  }
   const allBots = (
     normalizedBots && parsedBotOrder
       ? orderBotsBySavedOrder(normalizedBots, parsedBotOrder)
@@ -135,6 +145,7 @@ export function normalizeLoadedProfileState(
     botsNewerAgents: _parsedBotsNewerAgents,
     botOrder: _parsedBotOrder,
     botShares: _parsedBotShares,
+    botLanes: _parsedBotLanes,
     ...restParsed
   } = parsed
 
@@ -216,6 +227,7 @@ export function normalizeLoadedProfileState(
     ),
     automationRuns: normalizeLoadedAutomationRuns(parsed, markNeedsSave),
     ...(botShares !== undefined ? { botShares } : {}),
+    ...(botLanes !== undefined ? { botLanes } : {}),
     ...(bots === undefined
       ? {}
       : {

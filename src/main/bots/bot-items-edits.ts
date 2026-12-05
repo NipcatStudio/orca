@@ -45,16 +45,17 @@ export class BotItemsEdits extends BotItemsReads {
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
     this.db
       .prepare(
-        `INSERT INTO items (uid, number, owner_bot_id, chat_id, source, made_by, acts_for_accounts,
+        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, source, made_by, acts_for_accounts,
            title, description, done_means, status, version, last_event_id, last_activity_at,
            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
       )
       .run(
         uid,
         Number(next?.next ?? 1),
         input.ownerBotId,
         input.chatId,
+        input.laneId ?? null,
         JSON.stringify(input.source),
         input.madeBy ? JSON.stringify(input.madeBy) : null,
         input.actsForAccounts
@@ -148,7 +149,8 @@ export class BotItemsEdits extends BotItemsReads {
         (waitNote !== undefined && waitNote !== this.waitText(item)))
         ? changes.status
         : undefined
-    if (!edited && status === undefined && commentData === undefined) {
+    const laneChanged = changes.laneId !== undefined && changes.laneId !== item.laneId
+    if (!edited && !laneChanged && status === undefined && commentData === undefined) {
       return { uid, eventId: null, unchanged: true }
     }
     const closing = status === 'done' || status === 'canceled'
@@ -182,6 +184,17 @@ export class BotItemsEdits extends BotItemsReads {
     // A reopen comes first, so the edits it allows read after it.
     const reopening = status !== undefined && !isOpenBotItemStatus(item.status)
     let eventId: number | null = reopening ? move(null) : null
+    if (laneChanged) {
+      this.db.prepare('UPDATE items SET lane_id = ? WHERE uid = ?').run(changes.laneId!, uid)
+      eventId = this.appendEvent(
+        uid,
+        'reassigned_lane',
+        actor,
+        { from: item.laneId ?? null, to: changes.laneId },
+        true,
+        now
+      )
+    }
     if (edited) {
       this.writeFields(item, fields)
       const note =

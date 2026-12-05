@@ -18,6 +18,12 @@ import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { Bot } from '../../../../../../shared/bot-types'
 import { resolveItem } from '../../bots-items-write-support'
 import { botChatMailReach, botChatTakingMail } from '../../bots-chats'
+import {
+  namedLaneMailTarget,
+  laneMailTarget,
+  laneMailStillCurrent
+} from '../../../../../bots/bot-lane-mail'
+import { botLaneCallerHome } from '../../bot-lanes'
 import { mayReachBot, refuse } from './bot-recipient'
 import { sendToBot } from './bot-request-send'
 import { sessionCallerOf } from '../../../../orchestration/addressing/orchestration-caller-identity'
@@ -43,11 +49,36 @@ export function assertNewChatAddress(to: string, type: string | undefined): void
 export async function routeBotMail(
   context: Parameters<typeof sendToBot>[0],
   input: Omit<Parameters<typeof sendToBot>[1], 'newChat' | 'chatPicked'> & {
-    params: { chat?: string; item?: string; files?: string[] }
+    params: {
+      chat?: string
+      item?: string
+      lane?: string
+      on?: string
+      onClient?: string
+      files?: string[]
+    }
     /** From a paired Orca: files it uploaded to this Orca's store for the item's chat. */
     attachments?: readonly string[]
   }
-): Promise<{ to: string; body?: string } | { receipt: unknown }> {
+): Promise<{ to: string; body?: string; validate?: () => void } | { receipt: unknown }> {
+  if (input.params.lane !== undefined) {
+    if (input.params.onClient !== undefined || input.params.on !== undefined) {
+      throw new OrchestrationError(
+        'lane_cross_host_not_supported_yet',
+        '--on-client with --lane is not supported yet.'
+      )
+    }
+    if (
+      input.params.chat !== undefined ||
+      input.params.item !== undefined ||
+      parseBotAddress(input.to) === null
+    ) {
+      throw new OrchestrationError(
+        'invalid_argument',
+        '--lane, --chat and --item are mutually exclusive bot addresses.'
+      )
+    }
+  }
   const callerSessionId = sessionCallerOf(context.orchestrationCaller)?.sessionId
   const statusSender = await recordedStatusSender(
     context.runtime,
@@ -56,11 +87,65 @@ export async function routeBotMail(
     callerSessionId
   )
   assertNoStatusFiles(statusSender, input.params.files)
-  const rawChat = await chatForItem(context.runtime, input.to, input.params, statusSender)
+  let laneTarget: Awaited<ReturnType<typeof laneMailTarget>> | undefined
+  const rawChat =
+    input.params.lane !== undefined
+      ? (laneTarget = await namedLaneMailTarget(
+          context.runtime,
+          addressedBot(context.runtime, input.to, '--lane'),
+          botLaneCallerHome(context, addressedBot(context.runtime, input.to, '--lane')),
+          input.params.lane,
+          input.params.type === 'question' || input.params.type === 'handoff'
+        )).sessionId
+      : await chatForItem(
+          context.runtime,
+          input.to,
+          input.params,
+          statusSender,
+          context,
+          (target) => {
+            laneTarget = target
+          }
+        )
   const chat = input.homeOnceClosed
     ? await chatUnlessClosed(context.runtime, input.to, rawChat)
     : rawChat
-  const mail = await withItemMailFiles(context.runtime, input, chat)
+  const validateLane = () => {
+    if (
+      laneTarget &&
+      !laneMailStillCurrent(
+        context.runtime,
+        addressedBot(context.runtime, input.to, '--lane'),
+        laneTarget
+      )
+    ) {
+      throw new OrchestrationError(
+        'lane_version_conflict',
+        'The lane changed while admitting this mail; retry the send.'
+      )
+    }
+  }
+  const senderSessionId = callerSessionId ?? input.sender.orcaSessionId
+  if (
+    input.params.lane !== undefined &&
+    senderSessionId &&
+    chat &&
+    context.runtime.botItems.chatRootOf(senderSessionId) ===
+      context.runtime.botItems.chatRootOf(chat)
+  ) {
+    throw new OrchestrationError('invalid_argument', 'A lane cannot mail its own current chat.')
+  }
+  const annotated = laneTarget?.archivedNote
+    ? {
+        ...input,
+        params: {
+          ...input.params,
+          body: [input.params.body, laneTarget.archivedNote].filter(Boolean).join('\n\n')
+        }
+      }
+    : input
+  const mail = await withItemMailFiles(context.runtime, annotated, chat)
+  validateLane()
   const newChat = chat === BOT_NEW_CHAT
   let to = mail.to
   if (newChat) {
@@ -75,6 +160,7 @@ export async function routeBotMail(
       ...mail,
       to,
       newChat,
+      onAdmitted: validateLane,
       chatPicked: mail.params.item !== undefined,
       pairedDevice: !!context.pairedDeviceId
     }))
@@ -82,7 +168,10 @@ export async function routeBotMail(
     return { receipt: toBot.receipt }
   }
   // Ordinary mail takes no image blocks: its admitted files all go in its body.
-  return mail.images === input.images ? { to } : { to, body: itemMailFilesBody(mail) }
+  validateLane()
+  return mail.images === input.images && !laneTarget?.archivedNote
+    ? { to, validate: validateLane }
+    : { to, body: itemMailFilesBody(mail), validate: validateLane }
 }
 
 /** Drops a named chat to Home Chat only when that chat is confirmed closed, never on transient
@@ -115,7 +204,9 @@ async function chatForItem(
   to: string,
   { chat, item }: { chat?: string; item?: string },
   /** A recorded status may name its sender's own item: it lands on that item, not in a chat. */
-  statusSender: Bot | null = null
+  statusSender: Bot | null = null,
+  context?: Parameters<typeof sendToBot>[0],
+  resolved?: (target: Awaited<ReturnType<typeof laneMailTarget>>) => void
 ): Promise<string | undefined> {
   if (item === undefined) {
     return chat
@@ -136,6 +227,18 @@ async function chatForItem(
       'invalid_argument',
       `Item ${record.number} is not ${bot.name}'s, so pick one that \`orca bot item list --bot "${bot.name}"\` lists.`
     )
+  }
+  if (record.laneId) {
+    const target = await laneMailTarget(
+      runtime,
+      bot,
+      record.laneId,
+      record.actsForAccounts,
+      context ? botLaneCallerHome(context, bot) : undefined,
+      true
+    )
+    resolved?.(target)
+    return target.sessionId
   }
   return (await botChatTakingMail(runtime, bot, record.chatId)) ? record.chatId : undefined
 }
