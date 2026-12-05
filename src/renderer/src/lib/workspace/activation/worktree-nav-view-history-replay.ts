@@ -39,7 +39,7 @@ export function applyWorktreeNavViewEntry(entry: WorktreeNavHistoryViewEntry): v
     }))
     return
   }
-  // A bot item's entry opens through its own registered activator, never a task page.
+  // Bot item and bot lane entries open through their own registered activators, never a task page.
   if (typeof entry !== 'object' || entry.kind !== 'task-detail') {
     return
   }

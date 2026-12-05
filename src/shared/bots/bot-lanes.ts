@@ -37,10 +37,16 @@ export type BotLaneChatMembership = {
   retiredAt?: number
 }
 
+export type BotLaneItemCounts = Partial<
+  Record<'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled', number>
+>
+
 export type BotLaneView = {
   readonly currentSessionId: string | null
   readonly activeWorkerCount?: number
   readonly openItemCount?: number
+  readonly itemCounts?: BotLaneItemCounts
+  readonly memberships?: readonly BotLaneChatMembership[]
 } & BotLane
 
 export type BotLaneStore = {
