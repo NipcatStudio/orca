@@ -1,6 +1,7 @@
 import type { AgentMessageSender } from '../journal/agent-session-message-source'
 import type { OrchestrationPartyLocationResult } from '../../orchestration/orchestration-caller-status'
 import type { AgentSessionWorkspaceKind } from '../lifecycle/agent-session-record'
+import type { RuntimeClientTarget } from '../../remote-runtime/host-catalog/runtime-client-target'
 
 /** `project`: the repo itself left the catalog, so its files may still be on disk. */
 export type StructuredSessionRemovedWorkspaceKind = AgentSessionWorkspaceKind | 'project'
@@ -28,6 +29,8 @@ export type StructuredSessionOpenFailure = {
   workspaceKind?: StructuredSessionRemovedWorkspaceKind
   /** With `unknown`: the paired server (environment ID) the answering host started it on. */
   pairedServer?: string
+  /** With `unknown`: cross-host runtime ID of `pairedServer`, when the answering host knows it. */
+  pairedServerRuntimeId?: string
   detail?: string // Raw cause for a details disclosure; never decides a remedy.
 }
 export type StructuredSessionOpenTab = { id: string; sessionId: string; agent?: string }
@@ -37,8 +40,9 @@ export type StructuredSessionOpenInventoryRecheck = {
 }
 export type StructuredSessionOpenResult =
   | { kind: 'opened'; target: StructuredSessionOpenTarget; tab: StructuredSessionOpenTab }
-  /** `environmentId`: another paired server's terminal, as the answering host names that server. */
-  | { kind: 'terminal'; handle: string; environmentId?: string }
+  /** `environmentId`: another paired server's terminal, as the answering host names that server.
+   *  `target`: resolved runtime host when located via a cross-host hop from another environment. */
+  | { kind: 'terminal'; handle: string; environmentId?: string; target?: RuntimeClientTarget }
   | { kind: 'failed'; failure: StructuredSessionOpenFailure }
   | { kind: 'superseded' }
 

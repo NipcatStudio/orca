@@ -41,6 +41,7 @@ export function createOrchestrationEnvironmentTransport(): OrchestrationEnvironm
       return {
         environmentId: environment.id,
         name: environment.name,
+        ...(environment.runtimeId ? { runtimeId: environment.runtimeId } : {}),
         ...(share ? { sharedHost: true as const } : {}),
         ...pairedOrchestrationPeers(
           connection.hostPublicKeyB64,

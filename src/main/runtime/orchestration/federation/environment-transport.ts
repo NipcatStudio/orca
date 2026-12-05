@@ -13,6 +13,8 @@ export type OrchestrationWorkerServer = {
   peerFingerprint: string
   homePeerFingerprint?: string
   pairingRevision?: number
+  /** Last observed runtime ID of this paired server, when known locally. */
+  runtimeId?: string | null
   /** The host of an agent shared with this computer, reached over its share as a paired server. */
   sharedHost?: true
 }

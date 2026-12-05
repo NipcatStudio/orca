@@ -16,6 +16,8 @@ type PartyLocationDeps = {
   /** Non-null only for a handle this runtime issued. */
   terminalPaneKey: (handle: string) => string | null
   terminalHandleForPaneKey: (paneKey: string) => string | null
+  /** Cross-host runtime ID of a paired server (`environment_id`), when known locally. */
+  pairedServerRuntimeId?: (environmentId: string) => string | null | undefined
 }
 
 /** Locate through sender provenance in these messageIds, which survives handle reissue. */
@@ -97,7 +99,15 @@ function locateDispatchAssignee(
   }
   // One a paired server owns is recorded here without its location: only that server knows it.
   const owned = !dispatch && !remote && deps.db ? getRemoteDispatch(deps.db, dispatchId) : undefined
-  return owned ? { location: null, pairedServer: owned.environment_id } : { location: null }
+  if (!owned) {
+    return { location: null }
+  }
+  const pairedServerRuntimeId = deps.pairedServerRuntimeId?.(owned.environment_id)?.trim()
+  return {
+    location: null,
+    pairedServer: owned.environment_id,
+    ...(pairedServerRuntimeId ? { pairedServerRuntimeId } : {})
+  }
 }
 
 /** A starting worker gets its assignee only at hand-over; its placed terminal or chat is recorded first. */

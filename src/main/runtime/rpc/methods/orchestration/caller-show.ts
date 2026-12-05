@@ -15,6 +15,8 @@ import {
 import { OrchestrationError } from '../../../orchestration/orchestration-error'
 import { resolveOrcaSessionParty } from '../../../orchestration/addressing/orchestration-party'
 import { locateOrchestrationParty } from '../../../orchestration/addressing/orchestration-party-location'
+import { getRemoteDispatch } from '../../../orchestration/db/remote-owned/remote-dispatch-records'
+import { getRemoteRunLink } from '../../../orchestration/db/remote-owned/remote-run-links'
 import { readAgentSessionRecordStore } from '../../../orchestration/addressing/session-lineage/structured-session-lineage'
 import type { z } from 'zod'
 import type { OrchestrationDb } from '../../../orchestration/db/orchestration-db'
@@ -35,16 +37,56 @@ async function locateParty(
     // Terminal routing remains usable when chat records cannot be installed.
   }
   const { runtime } = ctx
-  return locateOrchestrationParty(
+  const db = runtime.getOrchestrationDb()
+  const located = locateOrchestrationParty(
     params.address,
     {
-      db: runtime.getOrchestrationDb(),
+      db,
       records,
       terminalPaneKey: (handle) => runtime.getTerminalPaneKey(handle),
       terminalHandleForPaneKey: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey)
     },
     params.messageIds
   )
+  if (located.location !== null || !located.pairedServer || located.pairedServerRuntimeId) {
+    return located
+  }
+  const pairedServerRuntimeId = await resolvePairedServerRuntimeId(
+    runtime,
+    db,
+    params.address,
+    located.pairedServer
+  )
+  return pairedServerRuntimeId ? { ...located, pairedServerRuntimeId } : located
+}
+
+async function resolvePairedServerRuntimeId(
+  runtime: RpcContext['runtime'],
+  db: OrchestrationDb | null,
+  address: string,
+  environmentId: string
+): Promise<string | undefined> {
+  if (typeof runtime.resolveOrchestrationWorkerServer !== 'function') {
+    return undefined
+  }
+  try {
+    const server = await runtime.resolveOrchestrationWorkerServer(environmentId)
+    const runtimeId = server.runtimeId?.trim()
+    if (!runtimeId) {
+      return undefined
+    }
+    if (db && address.startsWith('dispatch:')) {
+      const owned = getRemoteDispatch(db, address.slice('dispatch:'.length))
+      const link = owned ? getRemoteRunLink(db, owned.conversation_id) : undefined
+      // A re-paired environment pointing at a different machine never owns this link's dispatch.
+      if (link && server.peerFingerprint && link.peer_fingerprint !== server.peerFingerprint) {
+        return undefined
+      }
+    }
+    return runtimeId
+  } catch {
+    return undefined
+  }
 }
 
 /** The terminal worker a lookup answered with, or proved lost. */
