@@ -1,3 +1,4 @@
+import { peopleScope } from './bot-items-list-read'
 // Bot items on this host (bot-items.sqlite, next to bot-work.sqlite): one row of current state per
 // item and an append-only event log, each write one transaction with any mail it owes. The status machine and who may write which field are enforced inside those transactions.
 import SyncDatabase from '../sqlite/sync-database'
@@ -110,6 +111,24 @@ export class BotItemsStore extends BotItemsOwner {
   /** Resolves owner-status targets in one worker call without reading descriptions or events. */
   ownerStatusTargets(refs: readonly string[], includeWorkLinks = false) {
     return readOwnerStatusTargets(this.db, this.canMutateSchema, refs, includeWorkLinks)
+  }
+
+  promoteChatItems(
+    botId: string,
+    chatId: string,
+    laneId: string,
+    accounts: readonly string[] | null
+  ): number {
+    return this.transaction(() => {
+      const people = peopleScope({ actsForAccounts: accounts })
+      return Number(
+        this.db
+          .prepare(`UPDATE items SET lane_id = ?
+        WHERE owner_bot_id = ? AND chat_id = ? AND lane_id IS NULL
+          AND status IN ('planned', 'working', 'waiting', 'needs_you')${people.sql}`)
+          .run(laneId, botId, chatId, ...people.args).changes
+      )
+    })
   }
 
   /** Visible Needs you counts and newest non-owner events, plus the next time to refresh. */

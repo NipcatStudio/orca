@@ -11,14 +11,20 @@ import { runtimeBotChats } from './bot-chat-session'
 import { handOverBotChatToHome, isBotHandoverSuppressed } from './bot-side-chat-handover'
 import { botHomeOfChat } from './bot-conversation-acts-for'
 import { botHome } from '../../shared/bots/bot-home-of'
+import type { BotItemRecord } from './bot-items-schema'
 
 /** The session mail for `chatId` reaches; its person's Home Chat once that chat takes none (a room
  *  deleted or left, a chat closed), so item changes and worker reports are never left without a reader. */
 export async function botMailSession(
   runtime: OrcaRuntimeService,
   bot: Bot,
-  chatId: string
+  chatId: string,
+  item?: Pick<BotItemRecord, 'laneId' | 'actsForAccounts'>
 ): Promise<string> {
+  if (item?.laneId) {
+    const { laneMailTarget } = await import('./bot-lane-mail')
+    return (await laneMailTarget(runtime, bot, item.laneId, item.actsForAccounts)).sessionId
+  }
   const original = await botChatTakingMail(runtime, bot, chatId)
   if (original) {
     return original.sessionId
