@@ -81,3 +81,59 @@ it('the worker log read for a worker a paired server runs stays on this computer
   expect(await method.handler(params, ctx)).toEqual({ transcript: null })
   expect(callServer).not.toHaveBeenCalled()
 })
+
+it.each(['orchestration.partyOpen', 'orchestration.partyLocation'])(
+  '%s attaches pairedServerRuntimeId when the paired server resolves with matching peer fingerprint',
+  async (name) => {
+    const method = eraseRpcMethods(ORCHESTRATION_CALLER_METHODS).find((m) => m.name === name)!
+    const resolveWorkerServer = vi.fn().mockResolvedValue({
+      environmentId: 'env_server',
+      name: 'Server',
+      peerFingerprint: 'fp_server',
+      homePeerFingerprint: 'fp_home',
+      pairingRevision: 1,
+      runtimeId: 'rt_server_1'
+    })
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double for lookup.
+    const withResolver = {
+      runtime: { ...runtime, resolveOrchestrationWorkerServer: resolveWorkerServer }
+    } as unknown as RpcContext
+
+    expect(await method.handler({ address: `dispatch:${DISPATCH}` }, withResolver)).toEqual({
+      location: null,
+      pairedServer: 'env_server',
+      pairedServerRuntimeId: 'rt_server_1'
+    })
+    expect(resolveWorkerServer).toHaveBeenCalledWith('env_server')
+  }
+)
+
+it('omits pairedServerRuntimeId when the paired server was re-paired to a different host or fails lookup', async () => {
+  const method = eraseRpcMethods(ORCHESTRATION_CALLER_METHODS).find(
+    (m) => m.name === 'orchestration.partyLocation'
+  )!
+  const mismatchedResolver = vi.fn().mockResolvedValue({
+    environmentId: 'env_server',
+    name: 'Different Server',
+    peerFingerprint: 'fp_other_host',
+    runtimeId: 'rt_other_host'
+  })
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double for lookup.
+  const mismatchedCtx = {
+    runtime: { ...runtime, resolveOrchestrationWorkerServer: mismatchedResolver }
+  } as unknown as RpcContext
+  expect(await method.handler({ address: `dispatch:${DISPATCH}` }, mismatchedCtx)).toEqual({
+    location: null,
+    pairedServer: 'env_server'
+  })
+
+  const failingResolver = vi.fn().mockRejectedValue(new Error('unpaired'))
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrow test double for lookup.
+  const failingCtx = {
+    runtime: { ...runtime, resolveOrchestrationWorkerServer: failingResolver }
+  } as unknown as RpcContext
+  expect(await method.handler({ address: `dispatch:${DISPATCH}` }, failingCtx)).toEqual({
+    location: null,
+    pairedServer: 'env_server'
+  })
+})

@@ -153,7 +153,7 @@ async function openSender(
       agentMessageSenderReplacedOnHandle(
         useAppStore.getState(),
         sender,
-        executionHostIdForStructuredTarget(host),
+        executionHostIdForStructuredTarget(result.target ?? host),
         result.handle
       )
     ) {
@@ -172,8 +172,11 @@ type TerminalFocusFeedback = Parameters<typeof focusTerminal>[2]
  *  host says started it (a remote host's server ids name its own pairings, not this desktop's). */
 export function terminalEnvironmentId(
   host: RuntimeClientTarget,
-  result: { environmentId?: string }
+  result: { environmentId?: string; target?: RuntimeClientTarget }
 ): string | null {
+  if (result.target) {
+    return result.target.kind === 'environment' ? result.target.environmentId : null
+  }
   return host.kind === 'environment' ? host.environmentId : (result.environmentId ?? null)
 }
 
