@@ -65,7 +65,11 @@ const LIST = defineMethod({
       params.person === undefined
         ? botItemListScope(itemsAccess(context), params.everyone === true)
         : botItemListScope(botItemsOfPeople(params.person === null ? null : [params.person]))
-    const chat = { ...(chatIds ? { chatIds, viaHandoff: true } : {}), ...scope }
+    const chat = {
+      ...(chatIds ? { chatIds, viaHandoff: true } : {}),
+      ...(params.laneId ? { laneId: params.laneId } : {}),
+      ...scope
+    }
     // Read after the rows, so a mark another device moved meanwhile is the one sent.
     const seenEventId = (): string =>
       botItemEventId(
