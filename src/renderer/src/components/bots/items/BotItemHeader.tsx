@@ -1,6 +1,5 @@
-// The open item's top: number and title, when and where it was made, its status (and snooze) and its links. It
-// stays at the top of the item's scroll the whole time (CSS sticky, nothing read on scroll), so the
-// links are in view while the owner reads the activity or answers a question below.
+// The open item's header: number, title, status (and snooze), creation time and link chips.
+// It scrolls with the item body while the pinned linked-chat bar stays fixed above the scroller.
 import { AlarmClock, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,9 +22,6 @@ import {
 } from '../../../../../shared/bots/bot-items'
 import { BotItemLinkChips } from './BotItemLinkChips'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
-import { BotItemChatLink } from './BotItemChatLink'
-import { botItemChatTarget } from './bot-item-chat-target'
-import { useBotLanes } from '../use-bot-lanes'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
 import { formatBotItemSnoozeTime } from './bot-item-snooze-time'
 import { botItemPickName, botItemStatusName } from './bot-item-status-name'
@@ -35,33 +31,13 @@ import { NativeChatMessageTimestamp } from '../../native-chat/messages/rows/Nati
 import { cn } from '@/lib/class-names'
 import { BOT_ITEM_GUTTER } from './bot-item-gutter'
 
-export function useBotItemChatLocation(
-  bot: Bot,
-  item: Pick<BotItem, 'chat' | 'lane'>,
-  fallbackChatTitle?: string
-) {
-  const t = useTranslate()
-  const { lanes } = useBotLanes(bot, false)
-  const chat = botItemChatTarget(bot, item, lanes)
-  const title = chat.lane
-    ? chat.lane.name
-    : chat.isHome
-      ? t('bots.items.homeChat', 'Home Chat')
-      : (fallbackChatTitle ?? item.chat.title ?? t('bots.items.chatFallback', 'Chat'))
-  const fieldLabel = chat.lane
-    ? t('bots.items.field.lane', 'Lane')
-    : t('bots.items.field.chat', 'Chat')
-  return { chat, title, fieldLabel }
-}
-
 export function BotItemHeader({
   bot,
   item,
   chatTitle,
   deleted,
   onStatus,
-  snoozing,
-  headerRef
+  snoozing
 }: {
   bot: Bot
   item: BotItem
@@ -70,20 +46,13 @@ export function BotItemHeader({
   deleted: boolean
   onStatus: (to: BotItemStatus) => void
   snoozing: BotItemSnoozing
-  /** The header's element: its scroller keeps what Tab reaches clear of it (useScrollPaddingBelow). */
-  headerRef: React.RefObject<HTMLDivElement | null>
 }): React.JSX.Element {
   const t = useTranslate()
   const now = useNow(60_000)
   const snoozed = isBotItemSnoozed(item, now)
-  const { chat, title: resolvedTitle } = useBotItemChatLocation(bot, item, chatTitle)
   return (
     <div
-      ref={headerRef}
-      className={cn(
-        'sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] pt-1 pb-2',
-        BOT_ITEM_GUTTER
-      )}
+      className={cn('flex flex-col gap-1.5 border-b border-border/60 pt-2 pb-2', BOT_ITEM_GUTTER)}
     >
       <div>
         <h2
@@ -95,7 +64,7 @@ export function BotItemHeader({
           </span>{' '}
           {item.title}
         </h2>
-        <div className="mt-1 flex min-w-0 items-center gap-1.5">
+        <div className="mt-1 flex min-w-0 items-center gap-2">
           <StatusMenu
             item={item}
             waiting={botHostTakes(bot, BOTS_ITEM_WAITING_CAPABILITY)}
@@ -103,21 +72,6 @@ export function BotItemHeader({
             onStatus={onStatus}
             snoozing={snoozing}
           />
-          {/* The chat stays one click away while the activity scrolls under this bar; the date keeps its
-              width and the title truncates. */}
-          <BotItemChatLink
-            bot={bot}
-            chat={chat}
-            title={resolvedTitle}
-            appearance="pill"
-            ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
-              number: item.number,
-              chat: resolvedTitle
-            })}
-          />
-          <span aria-hidden className="shrink-0 text-xs text-muted-foreground">
-            ·
-          </span>
           <NativeChatMessageTimestamp
             timestamp={item.createdAt}
             className="shrink-0 text-xs text-muted-foreground"
