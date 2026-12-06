@@ -1,5 +1,6 @@
 import { app, nativeTheme, powerMonitor, shell } from 'electron'
 import { performance } from 'node:perf_hooks'
+import { join } from 'node:path'
 import { initializeSharedCodexServerRollout } from '../codex/app-server/shared-servers/codex-shared-server-rollout'
 import { prepareBunAotRuntimeForBoot, startBunAotRuntimeLifecycle } from '../ipc/bun-aot-runtime'
 import { shouldLoadRealtimeSchedulingGuard } from './linux-runtime/linux-rttime-limit'
@@ -267,4 +268,17 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
   await startBunAotRuntimeLifecycle(store)
   // Offer a restart once the bundle on disk stops matching this process, before a lazy chunk fails.
   startInstalledBundleReplacedWatch(WORKTREE_TRASH_SWEEP_FALLBACK_MS)
+  if (process.platform === 'darwin') {
+    void import('../ipc/keyboard/macos-dictation-key-remap')
+      .then(({ installMacDictationKeyRemap }) =>
+        installMacDictationKeyRemap({
+          dictationEnabled: () => store.getSettings().voice?.enabled === true,
+          onSettingsChanged: (listener) => store.onSettingsChanged(listener),
+          markerPath: join(app.getPath('userData'), 'dictation-key-remap.marker')
+        })
+      )
+      .catch((error: unknown) =>
+        console.warn('[dictation-key] Could not load the dictation key remap:', error)
+      )
+  }
 }
