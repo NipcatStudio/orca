@@ -34867,31 +34867,31 @@
       "invalidOwner": "Enter an email or a phone number with + and the country code.",
       "sameOwner": "Use a different address from the accounts on this Mac."
     },
-    "homeAgentSwitch": {
-      "title": "Switch {{name}} to {{agent}}?",
-      "action": "Switch to {{agent}}",
-      "body": "This chat, new chats, and automations will use {{agent}}. Other chats and Slack threads won't change."
-    },
-    "chatAgentSwitch": {
-      "thisChatOnly": "This chat only",
-      "defaultStays": "{{name}}’s default stays {{agent}}. Switch in Home Chat to change it."
-    },
-    "followUpsChangeNotice": {
-      "title": "New: bots read follow-ups sooner",
-      "details": "Details"
-    },
-    "followUpsChangeDialog": {
-      "title": "Messages to a busy bot",
-      "description": "What happens when you send a message while a bot is working.",
-      "steerTitle": "Pick up at the next step",
-      "steerTag": "New default",
-      "steerDescription": "Faster, and corrections land sooner. The bot may change course mid-task.",
-      "queueTitle": "Wait until done",
-      "queueTag": "Previous",
-      "queueDescription": "Current work isn’t interrupted, but your message waits its turn.",
-      "footnote": "Slack messages aren’t affected. You can change this anytime in Settings › Bots.",
-      "usePrevious": "Use previous",
-      "keepNew": "Keep new default"
+    "lanes": {
+      "actions": "Lane actions",
+      "alertFailed": "Has failed worker",
+      "alertNeedsYou": "Needs your decision",
+      "archivedNotice": "Archived lane: {{name}}",
+      "clearTemp": "Clear",
+      "clearTempConfirm": "Clear",
+      "clearTempDescription": "Deletes idle temp chats. Home, lanes, and chats that are replying, unread or running workers stay. This can't be undone.",
+      "clearTempHint_one": "Delete {{count}} idle temp chat",
+      "clearTempHint_other": "Delete {{count}} idle temp chats",
+      "clearTempTitle_one": "Clear {{count}} temp chat?",
+      "clearTempTitle_other": "Clear {{count}} temp chats?",
+      "ephemeralEmpty": "One-off chats, Slack and Linear threads show up here. Promote any chat to a pinned lane from its menu.",
+      "itemsNeedsYou": "{{count}} needs you",
+      "itemsOpen": "{{count}} open",
+      "new": "New lane",
+      "pinnedHeading": "Pinned · Lanes",
+      "promoteChat": "Promote to lane…",
+      "retiredBadge": "{{name}} · History",
+      "retiredHistoryHeading": "Retired lane history ({{count}})",
+      "tempChat": "Temp chat",
+      "tempHeading": "Temp chats",
+      "viewCurrentSession": "Retired lane session. Open current session for {{name}}.",
+      "workerCount_one": "{{count}} worker",
+      "workerCount_other": "{{count}} workers"
     }
   },
   "plugins": {
