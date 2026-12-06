@@ -2,7 +2,7 @@
 // Open, then Delete chat (stopping it when it runs), off with the reason while it can't go. The live
 // Home, where the agent's mail and connectors land, has no Delete.
 import type React from 'react'
-import { ArrowUpRight, Ellipsis, Layers, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Ellipsis, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -27,6 +27,7 @@ import {
 } from '@/lib/agent-session/chat-deletion/orca-chat-delete'
 import type { Bot } from '../../../../shared/bot-types'
 import { botChatOffersDelete, type BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
+import { BotLaneIcon } from './bot-lane-icon'
 
 type MenuKind = 'dropdown' | 'context'
 
@@ -59,7 +60,7 @@ function BotChatMenuItems({
       </Item>
       {promotable ? (
         <Item onSelect={onPromoteToLane}>
-          <Layers className="size-3.5" />
+          <BotLaneIcon className="size-3.5" />
           {t('bots.lanes.promoteChat', 'Promote to lane…')}
         </Item>
       ) : null}

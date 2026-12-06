@@ -31126,6 +31126,32 @@
       "stopSharing": "停止分享…",
       "allYourLinks": "你的所有链接",
       "alreadyUpToDate": "链接已是最新"
+    },
+    "lanes": {
+      "actions": "Lane 操作",
+      "alertFailed": "有失败的工作者",
+      "alertNeedsYou": "需要你决定",
+      "archivedNotice": "已归档的 Lane：{{name}}",
+      "clearTemp": "清除",
+      "clearTempConfirm": "清除",
+      "clearTempDescription": "删除空闲的临时会话。主页、Lane，以及正在回复、有未读或有运行中工作者的会话会保留。此操作无法撤销。",
+      "clearTempHint_one": "删除 {{count}} 个空闲临时会话",
+      "clearTempHint_other": "删除 {{count}} 个空闲临时会话",
+      "clearTempTitle_one": "清除 {{count}} 个临时会话？",
+      "clearTempTitle_other": "清除 {{count}} 个临时会话？",
+      "ephemeralEmpty": "一次性聊天、Slack 和 Linear 讨论串会显示在这里。可从菜单把任意聊天升级为置顶 Lane。",
+      "itemsNeedsYou": "{{count}} 个需要你",
+      "itemsOpen": "{{count}} 个进行中",
+      "new": "新建 Lane",
+      "pinnedHeading": "置顶 · Lane",
+      "promoteChat": "升级为 Lane…",
+      "retiredBadge": "{{name}} · 历史",
+      "retiredHistoryHeading": "已退役的 Lane 历史（{{count}}）",
+      "tempChat": "临时会话",
+      "tempHeading": "临时会话",
+      "viewCurrentSession": "已退役的 Lane 会话。打开 {{name}} 的当前会话。",
+      "workerCount_one": "{{count}} 个工作者",
+      "workerCount_other": "{{count}} 个工作者"
     }
   },
   "speechModelUpdate": {
