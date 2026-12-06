@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
-import { botItemChatTarget } from './bot-item-chat-target'
+import { botItemChatTarget, hasBotItemChatTarget } from './bot-item-chat-target'
 
 const LANE: BotLaneView = {
   id: 'lane-tools',
@@ -106,4 +106,35 @@ it('falls back to Home Chat when a lane is archived while keeping original chat 
       gone: false
     }
   })
+})
+
+it('treats missing or blank non-lane chat as having no linked target and omits blank lane provenance', () => {
+  const missing = makeTestBotItem(6, {
+    chat: undefined as unknown as ReturnType<typeof makeTestBotItem>['chat']
+  })
+  const emptyTarget = botItemChatTarget({ chatSessionId: 'home-1' }, missing)
+  expect(emptyTarget).toEqual({ sessionId: null, isHome: false, gone: false })
+  expect(hasBotItemChatTarget(emptyTarget)).toBe(false)
+
+  const blank = makeTestBotItem(7, { chat: { id: '   ', kind: 'chat', title: null } })
+  const blankTarget = botItemChatTarget({ chatSessionId: 'home-1' }, blank)
+  expect(blankTarget).toEqual({ sessionId: null, isHome: false, gone: false })
+  expect(hasBotItemChatTarget(blankTarget)).toBe(false)
+
+  const live = makeTestBotItem(8, { chat: { id: 'side-1', kind: 'chat', title: 'Side chat' } })
+  expect(hasBotItemChatTarget(botItemChatTarget({ chatSessionId: null }, live))).toBe(true)
+
+  const gone = makeTestBotItem(9, {
+    chat: { id: 'side-gone', kind: 'chat', title: 'Old', gone: true }
+  })
+  expect(hasBotItemChatTarget(botItemChatTarget({ chatSessionId: null }, gone))).toBe(true)
+
+  const laneWithBlankOrigin = makeTestBotItem(10, {
+    chat: { id: '', kind: 'chat', title: null },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Orca tools', state: 'active' }
+  })
+  const laneTarget = botItemChatTarget({ chatSessionId: 'home-1' }, laneWithBlankOrigin, [LANE])
+  expect(laneTarget.sessionId).toBe('chat-gen2-live')
+  expect(laneTarget.originalChat).toBeUndefined()
+  expect(hasBotItemChatTarget(laneTarget)).toBe(true)
 })
