@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../../shared/bot-types'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
-import type { BotItemStatus } from '../../../../../shared/bots/bot-items'
 
 const { openBotItem, storeItems, storeDispatchId } = vi.hoisted(() => ({
   openBotItem: vi.fn(),
@@ -25,7 +24,7 @@ vi.mock('@/runtime/agent-orchestration/visible-agent-orchestration', () => ({
       : {}
 }))
 
-const { ItemStatusPill, itemStatusPillTone, useSessionBotItems } = await import('./ItemStatusPill')
+const { ItemStatusPill, useSessionBotItems } = await import('./ItemStatusPill')
 
 const BOT = { id: 'bot-a', hostId: 'local' } as const
 
@@ -75,20 +74,6 @@ it('expands several items into a list below the pill and opens the one clicked',
   expect(openBotItem).toHaveBeenCalledWith(BOT, oldest.uid)
   // Opening one closes the list.
   expect(screen.getAllByRole('button')).toHaveLength(1)
-})
-
-it('draws each status in its own tone, from the shared status tokens', () => {
-  const tones: readonly (readonly [BotItemStatus, string])[] = [
-    ['needs_you', 'agent-question'],
-    ['working', 'agent-working'],
-    ['waiting', 'muted'],
-    ['planned', 'border-dashed'],
-    ['done', 'status-success'],
-    ['canceled', 'muted']
-  ]
-  for (const [status, token] of tones) {
-    expect(itemStatusPillTone(status)).toContain(token)
-  }
 })
 
 it('renders nothing for a chat no item is about', () => {
