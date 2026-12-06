@@ -222,7 +222,7 @@ start other work, do NOT run a sleep/poll loop, and do NOT keep calling
 
 A direct instruction from the user takes precedence over this idle rule: it is
 new work, so do it without the settled task or Dispatch IDs.
-Never refuse a direct user request because you were a worker.
+Treat any direct request from the user as new work, even after finishing a worker assignment.
 
 ${chat ? CHAT_REDISPATCH_PARAGRAPH : TERMINAL_REDISPATCH_PARAGRAPH}`
 }
