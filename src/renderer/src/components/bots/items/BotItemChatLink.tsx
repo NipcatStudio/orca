@@ -16,10 +16,10 @@ export function BotItemChatLink({
   bot: Bot
   chat: BotItemChatTarget
   title: string
-  /** `pill`: the sticky header's clickable stand-in for the item's chat; `plain`: a field row's link. */
+  /** `pill`: the pinned top bar's clickable jump target for the item's chat or lane; `plain`: an inline field link. */
   appearance?: 'plain' | 'pill'
   className?: string
-  /** Names the item too, where the line around it does not: a pill beside the status, not a "Chat" row. */
+  /** Names the item too, where the line around it does not. */
   ariaLabel?: string
 }): React.JSX.Element {
   const t = useTranslate()
@@ -30,9 +30,13 @@ export function BotItemChatLink({
   const tooltip =
     archivedLane && chat.sessionId
       ? t('bots.items.laneArchivedFallback', 'Original lane was archived. Opens Home Chat.')
-      : chat.gone && chat.sessionId
-        ? t('bots.items.chatDeletedFallback', 'Original chat was deleted. Opens Home Chat.')
-        : undefined
+      : archivedLane
+        ? t('bots.items.laneArchivedUnavailable', 'Original lane was archived.')
+        : chat.gone && chat.sessionId
+          ? t('bots.items.chatDeletedFallback', 'Original chat was deleted. Opens Home Chat.')
+          : chat.gone
+            ? t('bots.items.chatDeletedUnavailable', 'Original chat was deleted.')
+            : title
   const openPrimary = (): void => {
     if (activeLane) {
       void openBotLane(bot, activeLane.id)
@@ -47,16 +51,16 @@ export function BotItemChatLink({
       aria-label={ariaLabel}
       title={tooltip}
       className={cn(
-        'flex min-w-0 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none',
+        'flex max-w-full min-w-0 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
         appearance === 'pill'
-          ? 'h-5 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground hover:bg-accent disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground'
-          : 'text-foreground hover:underline disabled:text-muted-foreground',
+          ? 'h-6 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground hover:bg-accent disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent'
+          : 'text-foreground hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:hover:no-underline',
         !chat.originalChat && className
       )}
       onClick={openPrimary}
     >
       <ChatIcon className="size-3 shrink-0 text-muted-foreground" />
-      <span className="truncate">{title}</span>
+      <span className="min-w-0 truncate">{title}</span>
       {!disabled ? <ExternalLink className="size-3 shrink-0 text-muted-foreground" /> : null}
     </button>
   )
@@ -65,6 +69,11 @@ export function BotItemChatLink({
   }
   const original = chat.originalChat
   const originalLabel = t('bots.items.viewOriginalChat', 'View original chat')
+  const originalTooltip = original.title
+    ? t('bots.items.viewOriginalChatNamed', 'View original chat: {{title}}', {
+        title: original.title
+      })
+    : originalLabel
   return (
     <span className={cn('inline-flex max-w-full min-w-0 items-center gap-1', className)}>
       {primary}
@@ -72,19 +81,19 @@ export function BotItemChatLink({
         type="button"
         data-original-chat-link=""
         aria-label={originalLabel}
-        title={originalLabel}
+        title={originalTooltip}
         className={cn(
           'inline-flex shrink-0 items-center gap-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
           appearance === 'pill'
-            ? 'h-5 rounded-full border border-border/70 px-1.5 text-xs hover:bg-accent'
+            ? 'h-6 rounded-full border border-border/70 bg-muted/20 px-2 text-xs hover:bg-accent @max-[340px]/item-pane:px-1.5'
             : 'text-xs hover:underline'
         )}
         onClick={() => openBotSession(bot, original.sessionId)}
       >
         <History className="size-3 shrink-0" />
-        {appearance === 'plain' ? (
-          <span>{t('bots.items.originalChat', 'Original chat')}</span>
-        ) : null}
+        <span className={appearance === 'pill' ? '@max-[340px]/item-pane:hidden' : undefined}>
+          {t('bots.items.originalChat', 'Original chat')}
+        </span>
       </button>
     </span>
   )

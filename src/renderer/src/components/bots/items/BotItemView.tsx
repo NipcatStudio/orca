@@ -1,5 +1,5 @@
-// One item, in the list's place: a frozen header (title, status, links), then the description
-// (clamped), chat, done means and activity scrolling under it, and a comment box that wakes its chat.
+// One item, in the list's place: a pinned chat jump bar at the top, then the scrolling header,
+// description (clamped), fields, done means and activity below, and a comment box that wakes its chat.
 // BotItemPane holds it under the back row and sends typing from anywhere in it to the comment box.
 // The comment box always stays at the bottom: a reply to the agent's question is a comment, typed there
 // or picked from the question's quick replies.
@@ -37,7 +37,7 @@ import { BotItemClampedText } from './BotItemClampedText'
 import { BotItemCommentBox, type BotItemCommentBoxHandle } from './BotItemCommentBox'
 import { NativeChatSelectionQuote } from '../../native-chat/selection-quotes/NativeChatSelectionQuote'
 import { revealBotItemComment, useScrollToInitialBotItemQuestion } from './bot-item-comment-reveal'
-import { BotItemHeader, useBotItemChatLocation } from './BotItemHeader'
+import { BotItemHeader } from './BotItemHeader'
 import { setBotItemsStatus } from './use-bot-items'
 import { useBotItemSnoozing } from './BotItemSnooze'
 import { useBotItemView, type BotItemViewRead } from './use-bot-item-view'
@@ -52,7 +52,7 @@ import {
   useBotItemHostOwnership,
   useFollowReassignedItem
 } from './BotItemAssigneeMenu'
-import { BotItemChatLink } from './BotItemChatLink'
+import { BotItemPinnedChatBar, useBotItemChatLocation } from './BotItemPinnedChatBar'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
 
 const NO_FOLDERS: never[] = []
@@ -200,7 +200,7 @@ export function BotItemBody({
       pane.current?.focus({ preventScroll: true })
     }
   }, [takeFocus, deleted])
-  const { chat, title: chatTitle, fieldLabel } = useBotItemChatLocation(bot, item)
+  const chatLocation = useBotItemChatLocation(bot, item)
   const setStatus = (to: BotItemStatus, reason?: string): void =>
     void setBotItemsStatus(bot, [item.uid], to, reason).catch((error: unknown) =>
       toast.error(botErrorMessage(error))
@@ -318,19 +318,20 @@ export function BotItemBody({
               <NativeChatFileLinkExistenceContext value={fileContext?.existence ?? null}>
                 <NativeChatLinkClickContext value={links.onLinkClick}>
                   <div className="relative flex min-h-0 flex-1 flex-col">
+                    <BotItemPinnedChatBar bot={bot} itemNumber={item.number} {...chatLocation} />
                     <div
                       ref={scrollRef}
                       {...scrollerProps}
+                      data-bot-item-scroller=""
                       className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
                     >
                       <BotItemHeader
                         bot={bot}
                         item={item}
-                        chatTitle={chatTitle}
+                        chatTitle={chatLocation.title}
                         deleted={deleted}
                         onStatus={(to) => notes.move([item], to)}
                         snoozing={snoozing}
-                        scrollRef={scrollRef}
                       />
                       <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                         {item.description ? (
@@ -346,10 +347,6 @@ export function BotItemBody({
                         ) : null}
                         <dl className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-xs @max-[284px]:grid-cols-[72px_minmax(0,1fr)]">
                           <BotItemAssigneeRow bot={bot} item={item} disabled={deleted} />
-                          <dt className="leading-6 text-muted-foreground">{fieldLabel}</dt>
-                          <dd className="flex h-6 items-center">
-                            <BotItemChatLink bot={bot} chat={chat} title={chatTitle} />
-                          </dd>
                           {item.doneMeans ? (
                             <>
                               <dt className="leading-[18px] text-muted-foreground">

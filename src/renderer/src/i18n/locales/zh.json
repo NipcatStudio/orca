@@ -29021,6 +29021,7 @@
       },
       "field": {
         "chat": "聊天",
+        "lane": "Lane",
         "description": "描述",
         "doneMeans": "完成标准",
         "doneMeansLower": "完成标准",
@@ -29132,7 +29133,14 @@
         "placeholder": "在等待…",
         "titleMany": "{{count}} 个事项在等待什么？",
         "titleOne": "{{title}} 在等待什么？"
-      }
+      },
+      "chatDeletedFallback": "原始聊天已被删除。将打开主聊天。",
+      "chatDeletedUnavailable": "原始聊天已被删除。",
+      "laneArchivedFallback": "原 Lane 已归档。将打开主聊天。",
+      "laneArchivedUnavailable": "原 Lane 已归档。",
+      "viewOriginalChat": "查看原始聊天",
+      "viewOriginalChatNamed": "查看原始聊天：{{title}}",
+      "originalChat": "原始聊天"
     },
     "usageLimit": {
       "continuesAt": "将于 {{time}} 继续",
