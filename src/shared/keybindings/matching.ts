@@ -15,6 +15,7 @@ import {
 
 export { keybindingMatchesInput } from './matching-input'
 import { keybindingMatchesInput } from './matching-input'
+import { macDictationKeyMatches } from './mac-dictation-key'
 
 export function keybindingMatchesAction(
   actionId: KeybindingActionId,
@@ -30,8 +31,10 @@ export function keybindingMatchesAction(
   if (!keybindingIsActiveInContext(definition, options)) {
     return false
   }
-  return getEffectiveKeybindingsForAction(actionId, platform, overrides).some((binding) =>
-    keybindingMatchesInput(binding, input, platform)
+  return (
+    getEffectiveKeybindingsForAction(actionId, platform, overrides).some((binding) =>
+      keybindingMatchesInput(binding, input, platform)
+    ) || macDictationKeyMatches(actionId, input, platform)
   )
 }
 
