@@ -32617,6 +32617,7 @@
       },
       "field": {
         "chat": "Chat",
+        "lane": "Lane",
         "description": "description",
         "doneMeans": "Done means",
         "doneMeansLower": "done means",
@@ -32784,6 +32785,12 @@
         "confirm": "Set Waiting"
       },
       "chatDeletedFallback": "Original chat was deleted. Opens Home Chat.",
+      "chatDeletedUnavailable": "Original chat was deleted.",
+      "laneArchivedFallback": "Original lane was archived. Opens Home Chat.",
+      "laneArchivedUnavailable": "Original lane was archived.",
+      "viewOriginalChat": "View original chat",
+      "viewOriginalChatNamed": "View original chat: {{title}}",
+      "originalChat": "Original chat",
       "assignee": {
         "you": "You",
         "pick": "Assignee: {{name}}",
