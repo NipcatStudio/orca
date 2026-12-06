@@ -50,6 +50,14 @@ export function abortMainProcessQuit(): void {
   // A vetoed replaced-bundle restart held back renderer recovery; hand it back.
   installedBundleRestart.onQuitAborted()
 }
+/** Loaded only where it was installed (macOS); resolves once Orca's mapping is out. */
+function restoreDictationKeyOnQuit(): Promise<void> {
+  return process.platform === 'darwin'
+    ? import('../../ipc/keyboard/macos-dictation-key-remap')
+        .then(({ restoreMacDictationKeyRemap }) => restoreMacDictationKeyRemap())
+        .catch(() => {})
+    : Promise.resolve()
+}
 
 function installBeforeQuitHandler(): void {
   app.on('before-quit', (event: Event) => {
@@ -72,6 +80,8 @@ function installBeforeQuitHandler(): void {
     appWindowList.freezeAndFlushForQuit()
     state.core.runtime?.windowOwnership?.freezeForQuit()
     state.store?.markQuitPending?.()
+    // The Mac dictation key goes back to Siri as soon as quitting starts.
+    void restoreDictationKeyOnQuit()
     fenceDesktopCore(state.core)
   })
 }
@@ -224,6 +234,7 @@ function installWillQuitHandler(): void {
             ...coreTeardowns,
             // Set by afterPushStopped above; quit observes the helper's exit.
             { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
+            { name: 'dictation-key-remap', promise: restoreDictationKeyOnQuit() },
             {
               name: 'install-park',
               promise: import('../../updater/lifecycle/serve-supervisor-install-park').then(
