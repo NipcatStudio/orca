@@ -33194,6 +33194,32 @@
         "one": "{{bots}} answers on Discord now. It stops until you sign in as @{{username}} again.",
         "many": "{{bots}} answer on Discord now. They stop until you sign in as @{{username}} again."
       }
+    },
+    "lanes": {
+      "actions": "Lane actions",
+      "alertFailed": "Has failed worker",
+      "alertNeedsYou": "Needs your decision",
+      "archivedNotice": "Archived lane: {{name}}",
+      "clearTemp": "Clear",
+      "clearTempConfirm": "Clear",
+      "clearTempDescription": "Deletes idle temp chats. Home, lanes, and chats that are replying, unread or running workers stay. This can't be undone.",
+      "clearTempHint_one": "Delete {{count}} idle temp chat",
+      "clearTempHint_other": "Delete {{count}} idle temp chats",
+      "clearTempTitle_one": "Clear {{count}} temp chat?",
+      "clearTempTitle_other": "Clear {{count}} temp chats?",
+      "ephemeralEmpty": "One-off chats, Slack and Linear threads show up here. Promote any chat to a pinned lane from its menu.",
+      "itemsNeedsYou": "{{count}} needs you",
+      "itemsOpen": "{{count}} open",
+      "new": "New lane",
+      "pinnedHeading": "Pinned · Lanes",
+      "promoteChat": "Promote to lane…",
+      "retiredBadge": "{{name}} · History",
+      "retiredHistoryHeading": "Retired lane history ({{count}})",
+      "tempChat": "Temp chat",
+      "tempHeading": "Temp chats",
+      "viewCurrentSession": "Retired lane session. Open current session for {{name}}.",
+      "workerCount_one": "{{count}} worker",
+      "workerCount_other": "{{count}} workers"
     }
   },
   "plugins": {

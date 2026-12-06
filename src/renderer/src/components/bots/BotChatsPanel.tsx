@@ -39,13 +39,12 @@ import { BotChatsPersonFilter } from './BotChatsPersonFilter'
 import { botPersonPickName, useBotPeoplePick } from './BotPersonPickItems'
 import {
   botChatPickParam,
-  botChatOfPick,
   botPersonPick,
   sameBotPersonPick,
   type BotChatPersonPick
 } from '../../../../shared/bots/bot-chat-people'
 import type { BotItem } from '../../../../shared/bots/bot-items'
-import { partitionBotChatsByLanes } from '../../../../shared/bots/bot-lane-chat-membership'
+import { useBotChatsTabLanes } from './use-bot-chats-tab-lanes'
 import { BotLaneDialog, type BotLaneDialogMode } from './BotLaneDialog'
 import { EphemeralChatsSection } from './EphemeralChatsSection'
 import { PinnedLanesSection } from './PinnedLanesSection'
@@ -112,6 +111,8 @@ export function BotChatsTab({
   // The viewer's own chats until another pick; a person no longer shared with falls back to it.
   const pick = botPersonPick(entries, picked)
   const own = entries?.[0] !== undefined && sameBotPersonPick(pick, entries[0].pick)
+  // An unshared bot has no people to pick: everything listed is the viewer's own.
+  const viewingOwn = entries === null || own
   const pickName = entries && !own ? botPersonPickName(pick, entries) : null
   const chats = useMemo(() => orderChatsTab(tree.chats), [tree.chats])
   // Its home's chats and runs, and each listed worker's own workspace.
@@ -170,29 +171,15 @@ export function BotChatsTab({
       : t('bots.chats.search', 'Search chats and workers')
 
   const searching = query.trim() !== ''
-  const partitioned = useMemo(() => partitionBotChatsByLanes(chats, lanes), [chats, lanes])
-  const scopedEphemeral = useMemo(
-    () =>
-      pick.kind === 'everyone'
-        ? partitioned.ephemeralChats
-        : partitioned.ephemeralChats.flatMap((chat) => botChatOfPick(pick, chat) ?? []),
-    [partitioned.ephemeralChats, pick]
-  )
-  const scopedRetired = useMemo(
-    () =>
-      pick.kind === 'everyone'
-        ? partitioned.retiredChats
-        : partitioned.retiredChats.flatMap((entry) => {
-            const matched = botChatOfPick(pick, entry.chat)
-            return matched ? [{ ...entry, chat: matched }] : []
-          }),
-    [partitioned.retiredChats, pick]
-  )
-  const ephemeralView = useMemo(
-    () => botChatListView(partitioned.ephemeralChats, { steps, query: '', search: null, pick }),
-    [partitioned.ephemeralChats, steps, pick]
-  )
-  const hasLanes = partitioned.activeLanes.length > 0 && own
+  const {
+    activeLanes,
+    hasLanes,
+    scopedEphemeral,
+    scopedRetired,
+    ephemeralView,
+    laneSlugByChat,
+    clearable
+  } = useBotChatsTabLanes({ chats, lanes, pick, steps, viewingOwn })
   // A search lists the chats it found by their own words, then the workers it found by title.
   const chatHits = found.filter((hit) => hit.matches === null)
   const workerHits = found.flatMap(({ chat, matches }) =>
@@ -277,7 +264,7 @@ export function BotChatsTab({
               <PinnedLanesSection
                 bot={bot}
                 workspaceId={workspaceId}
-                lanes={partitioned.activeLanes}
+                lanes={activeLanes}
                 chats={chats}
                 items={items}
                 offline={offline}
@@ -288,6 +275,9 @@ export function BotChatsTab({
                 bot={bot}
                 workspaceId={workspaceId}
                 chats={ephemeralView.found.map((hit) => hit.chat)}
+                totalCount={scopedEphemeral.length}
+                clearable={clearable}
+                offline={offline}
                 retiredChats={scopedRetired}
                 older={ephemeralView.older}
                 steps={steps}
@@ -323,11 +313,12 @@ export function BotChatsTab({
                   workspaceId={workspaceId}
                   chat={chat}
                   hidePerson={!entries || pick.kind !== 'everyone'}
+                  laneSlug={laneSlugByChat.get(chat.chatId) ?? null}
                   unfolded={searching ? null : unfolded.has(chat.chatId)}
                   onFold={(open) => fold(chat.chatId, open)}
                   loadMore={tree.loadMore}
                   onPromoteToLane={
-                    partitioned.activeLanes.length > 0
+                    activeLanes.length > 0
                       ? (target) => setLaneDialog({ kind: 'promote', chat: target })
                       : undefined
                   }

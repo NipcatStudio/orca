@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, CircleX, House, Layers, Plus } from 'lucide-react'
+import { ChevronRight, CircleX, House, Plus } from 'lucide-react'
 import StatusIndicator from '@/components/sidebar/workspace-card/surface/StatusIndicator'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
@@ -17,6 +17,7 @@ import { FOLD_TOGGLE_CLASS, MENU_TAKES_PLACE, useBotChatPress } from './BotChatR
 import { BotChatTreeWorkerRow } from './BotChatTreeWorkerRow'
 import { BotLaneContextMenu, BotLaneMoreButton } from './BotLaneRowMenu'
 import { openBotLane } from './bot-session-open'
+import { BotLaneIcon } from './bot-lane-icon'
 import { BotItemStatusIcon } from './items/BotItemStatusIcon'
 import { itemStatusPillTone } from './items/ItemStatusPill'
 
@@ -126,7 +127,7 @@ function PinnedLaneRow({
   )
   const foldable = allWorkers.length > 0
   const expanded = foldable && open
-  const LaneIcon = lane.slug === 'home' ? House : Layers
+  const LaneIcon = lane.slug === 'home' ? House : BotLaneIcon
   const needsYouAlert =
     workerSummary.needsYouWorkerCount > 0 || itemSummary.priorityStatus === 'needs_you'
   const failedAlert = workerSummary.failedWorkerCount > 0
