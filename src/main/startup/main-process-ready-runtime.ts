@@ -2,6 +2,7 @@ import { readBrowserTabLiveRowFields } from '../browser/guest-lifecycle/manager/
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../shared/workspace-layout/layout-owner-switch'
 import { app, nativeTheme, shell, webContents } from 'electron'
 import { performance } from 'node:perf_hooks'
+import { join } from 'node:path'
 import { initializeSharedCodexServerRollout } from '../codex/app-server/shared-servers/codex-shared-server-rollout'
 import type { AgentBrowserBridge } from '../browser/agent-browser/agent-browser-bridge'
 import { setAgentBrowserBridgeRef } from '../ipc/browser/browser'
@@ -229,4 +230,17 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
     native: desktopCoreNative(store),
     registerCleanup: (cleanup) => app.once('will-quit', cleanup)
   })
+  if (process.platform === 'darwin') {
+    void import('../ipc/keyboard/macos-dictation-key-remap')
+      .then(({ installMacDictationKeyRemap }) =>
+        installMacDictationKeyRemap({
+          dictationEnabled: () => store.getSettings().voice?.enabled === true,
+          onSettingsChanged: (listener) => store.onSettingsChanged(listener),
+          markerPath: join(app.getPath('userData'), 'dictation-key-remap.marker')
+        })
+      )
+      .catch((error: unknown) =>
+        console.warn('[dictation-key] Could not load the dictation key remap:', error)
+      )
+  }
 }

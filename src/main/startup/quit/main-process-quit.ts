@@ -25,6 +25,15 @@ import { stopQuitService } from './quit-service-stop'
 // First will-quit pass awaits teardown; the re-fired pass must exit without starting writes again.
 let daemonDisconnectDone = false
 
+/** Loaded only where it was installed (macOS); resolves once Orca's mapping is out. */
+function restoreDictationKeyOnQuit(): Promise<void> {
+  return process.platform === 'darwin'
+    ? import('../../ipc/keyboard/macos-dictation-key-remap')
+        .then(({ restoreMacDictationKeyRemap }) => restoreMacDictationKeyRemap())
+        .catch(() => {})
+    : Promise.resolve()
+}
+
 function installBeforeQuitHandler(): void {
   app.on('before-quit', (event: Event) => {
     if (event.defaultPrevented) {
@@ -37,6 +46,8 @@ function installBeforeQuitHandler(): void {
       })
     }
     state.isQuitting = true
+    // The Mac dictation key goes back to Siri as soon as quitting starts.
+    void restoreDictationKeyOnQuit()
     fenceDesktopCore(state.core)
   })
 }
@@ -159,6 +170,7 @@ function installWillQuitHandler(): void {
             ...coreTeardowns,
             // Set by afterPushStopped above; quit observes the helper's exit.
             { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
+            { name: 'dictation-key-remap', promise: restoreDictationKeyOnQuit() },
             {
               name: 'install-park',
               promise: import('../../updater/lifecycle/serve-supervisor-install-park').then(
