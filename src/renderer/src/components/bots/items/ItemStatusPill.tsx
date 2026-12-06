@@ -1,6 +1,6 @@
-// The item a chat session belongs to, as a status-coloured pill on the session's top bar: one item
-// opens its detail on a click, several open a list below the pill. Statuses read as in the Items
-// tab's rows (Needs you orange, In progress yellow, Waiting grey, Done green).
+// The item a chat session belongs to, as a pill on the session's top bar: one item opens its detail
+// on a click, several open a list below the pill. The pill wears the top bar's neutral chrome (as the
+// lane pill beside it); only its status glyph carries colour, as in the Items tab's rows.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/class-names'
@@ -35,14 +35,15 @@ const STATUS_RANK: Record<BotItemStatus, number> = {
   canceled: 5
 }
 
-/** The pill's border, tint and status glyph colour, one tone per status. */
+/** The pill's border and text per status: neutral chrome, open items in foreground, settled ones
+ *  muted; Needs you keeps a faint orange hairline so it still stands out beside its glyph. */
 const STATUS_TONES: Record<BotItemStatus, string> = {
-  needs_you: 'border-agent-question/40 bg-agent-question/10 text-agent-question-text',
-  working: 'border-agent-working/40 bg-agent-working/10 text-agent-working-text',
-  waiting: 'border-border bg-muted/60 text-foreground',
-  planned: 'border-dashed border-muted-foreground/40 bg-muted/40 text-muted-foreground',
-  done: 'border-status-success-border bg-status-success-background text-status-success',
-  canceled: 'border-border bg-muted/50 text-muted-foreground'
+  needs_you: 'border-agent-question/35 bg-muted/50 text-foreground',
+  working: 'border-border bg-muted/50 text-foreground',
+  waiting: 'border-border bg-muted/50 text-foreground',
+  planned: 'border-dashed border-border bg-muted/40 text-muted-foreground',
+  done: 'border-border bg-muted/40 text-muted-foreground',
+  canceled: 'border-border bg-muted/40 text-muted-foreground'
 }
 
 export function itemStatusPillTone(status: BotItemStatus): string {
@@ -120,7 +121,8 @@ export function ItemStatusPill({
     openBotItem(bot, item.uid)
   }
   return (
-    <div ref={root} className="relative min-w-0">
+    // Why capped: a long title must not crowd the top bar; the full title shows on hover.
+    <div ref={root} className="relative max-w-64 min-w-0">
       <button
         ref={pill}
         type="button"
@@ -129,24 +131,24 @@ export function ItemStatusPill({
         aria-controls={multiple && expanded ? listId : undefined}
         title={primary.title}
         className={cn(
-          'flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-xl border px-2 text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+          'flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-xl border px-2 text-xs whitespace-nowrap outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none',
           itemStatusPillTone(primary.status),
           expanded && 'bg-accent'
         )}
         onClick={() => (multiple ? setListing((value) => !value) : open(primary))}
       >
         <BotItemStatusIcon status={primary.status} />
-        <span className="min-w-0 truncate">
-          <span className="tabular-nums opacity-70">{formatBotItemNumber(primary.number)}</span>{' '}
-          {primary.title}
-        </span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">
+          {formatBotItemNumber(primary.number)}
+        </span>{' '}
+        <span className="min-w-0 truncate">{primary.title}</span>
         {multiple ? (
           <>
-            <span className="shrink-0 tabular-nums opacity-70">+{items.length - 1}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">+{items.length - 1}</span>
             <ChevronDown
               aria-hidden="true"
               className={cn(
-                'size-3 shrink-0 opacity-70 transition-transform duration-150 motion-reduce:transition-none',
+                'size-3 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none',
                 expanded && 'rotate-180'
               )}
             />
