@@ -28,15 +28,20 @@ export type BotItemChatTarget = {
  *  else its own chat (falling back to Home Chat once deleted), plus historical provenance when reset. */
 export function botItemChatTarget(
   bot: Pick<Bot, 'chatSessionId'>,
-  item: Pick<BotItem, 'chat' | 'lane'>,
+  item: Pick<BotItem, 'lane'> & { chat?: BotItem['chat'] | null },
   lanes?: readonly BotLaneView[]
 ): BotItemChatTarget {
-  const gone = item.chat.gone === true
+  const rawChat = item.chat ?? null
+  const chatId = rawChat?.id?.trim() || null
+  const gone = rawChat?.gone === true
   if (!item.lane) {
-    const sessionId = gone ? (bot.chatSessionId ?? null) : item.chat.id
+    if (!chatId && !gone) {
+      return { sessionId: null, isHome: false, gone: false }
+    }
+    const sessionId = gone ? (bot.chatSessionId ?? null) : chatId
     return {
       sessionId,
-      isHome: item.chat.kind === 'home' || (gone && Boolean(bot.chatSessionId)),
+      isHome: rawChat?.kind === 'home' || (gone && Boolean(bot.chatSessionId)),
       gone
     }
   }
@@ -55,16 +60,17 @@ export function botItemChatTarget(
     currentSessionId
   }
   const movedPastOriginal =
-    archived ||
-    ((currentChatId !== null || currentSessionId !== null) &&
-      item.chat.id !== currentChatId &&
-      item.chat.id !== currentSessionId)
+    chatId !== null &&
+    (archived ||
+      ((currentChatId !== null || currentSessionId !== null) &&
+        chatId !== currentChatId &&
+        chatId !== currentSessionId))
   const originalChat =
-    !gone && movedPastOriginal
+    !gone && movedPastOriginal && chatId !== null
       ? {
-          sessionId: item.chat.id,
-          title: item.chat.title,
-          isHome: item.chat.kind === 'home',
+          sessionId: chatId,
+          title: rawChat?.title ?? null,
+          isHome: rawChat?.kind === 'home',
           gone: false
         }
       : undefined
@@ -78,11 +84,17 @@ export function botItemChatTarget(
     }
   }
   return {
-    sessionId:
-      currentSessionId ?? currentChatId ?? (gone ? (bot.chatSessionId ?? null) : item.chat.id),
+    sessionId: currentSessionId ?? currentChatId ?? (gone ? (bot.chatSessionId ?? null) : chatId),
     isHome: item.lane.slug === 'home',
     gone: false,
     lane,
     ...(originalChat ? { originalChat } : {})
   }
+}
+
+/** Whether an item has any linked chat or lane (including a deleted/archived reference to surface). */
+export function hasBotItemChatTarget(chat: BotItemChatTarget): boolean {
+  return Boolean(
+    chat.lane || chat.sessionId || chat.gone || (chat.originalChat && !chat.originalChat.gone)
+  )
 }

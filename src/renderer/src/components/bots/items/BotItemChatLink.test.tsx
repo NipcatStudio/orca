@@ -40,7 +40,7 @@ afterEach(() => {
   openBotLane.mockClear()
 })
 
-it('opens the item’s chat from the sticky header pill', () => {
+it('opens the item’s chat from the pinned bar pill with full title tooltip and truncation', () => {
   const item = makeTestBotItem(4, { chat: { id: 'side-1', kind: 'chat', title: 'Side chat' } })
   render(
     <BotItemChatLink
@@ -54,7 +54,9 @@ it('opens the item’s chat from the sticky header pill', () => {
   const pill = screen.getByRole('button')
   expect(pill.textContent).toBe('Side chat')
   expect(pill.className).toContain('rounded-full')
-  expect(pill.getAttribute('title')).toBeNull()
+  expect(pill.className).toContain('min-w-0')
+  expect(pill.querySelector('.truncate')?.textContent).toBe('Side chat')
+  expect(pill.getAttribute('title')).toBe('Side chat')
 
   fireEvent.click(pill)
   expect(openBotSession).toHaveBeenCalledWith(BOT, 'side-1')
@@ -78,6 +80,28 @@ it('falls back to Home Chat for a deleted chat and says so on hover', () => {
 
   fireEvent.click(pill)
   expect(openBotSession).toHaveBeenCalledWith(BOT, 'home-1')
+})
+
+it('disables a deleted chat when no fallback session exists and shows a clear reason', () => {
+  const botWithoutHome = { ...BOT, chatSessionId: null }
+  const item = makeTestBotItem(8, {
+    chat: { id: 'side-gone', kind: 'chat', title: 'Old chat', gone: true }
+  })
+  render(
+    <BotItemChatLink
+      bot={botWithoutHome}
+      chat={botItemChatTarget(botWithoutHome, item)}
+      title="Old chat"
+      appearance="pill"
+    />
+  )
+
+  const pill = screen.getByRole('button') as HTMLButtonElement
+  expect(pill.disabled).toBe(true)
+  expect(pill.getAttribute('title')).toBe('Original chat was deleted.')
+
+  fireEvent.click(pill)
+  expect(openBotSession).not.toHaveBeenCalled()
 })
 
 it('opens an active lane via openBotLane and offers a history button to the original chat after reset', () => {
@@ -106,11 +130,13 @@ it('opens an active lane via openBotLane and offers a history button to the orig
   render(<BotItemChatLink bot={BOT} chat={target} title="Orca tools" appearance="pill" />)
 
   const laneButton = screen.getByRole('button', { name: 'Orca tools' })
+  expect(laneButton.getAttribute('title')).toBe('Orca tools')
   fireEvent.click(laneButton)
   expect(openBotLane).toHaveBeenCalledWith(BOT, 'lane-tools')
   expect(openBotSession).not.toHaveBeenCalled()
 
   const originalButton = screen.getByRole('button', { name: 'View original chat' })
+  expect(originalButton.getAttribute('title')).toBe('View original chat: Gen 1')
   fireEvent.click(originalButton)
   expect(openBotSession).toHaveBeenCalledWith(BOT, 'chat-gen1')
 })
@@ -133,4 +159,28 @@ it('falls back to Home Chat for an archived lane with a clear tooltip', () => {
   expect(laneButton.getAttribute('title')).toBe('Original lane was archived. Opens Home Chat.')
   fireEvent.click(laneButton)
   expect(openBotSession).toHaveBeenCalledWith(BOT, 'home-1')
+})
+
+it('disables an archived lane without fallback while still allowing jump to original chat', () => {
+  const botWithoutHome = { ...BOT, chatSessionId: null }
+  const item = makeTestBotItem(9, {
+    chat: { id: 'chat-gen1', kind: 'chat', title: 'Gen 1' },
+    lane: { id: 'lane-tools', slug: 'tools', name: 'Orca tools', state: 'archived' }
+  })
+  render(
+    <BotItemChatLink
+      bot={botWithoutHome}
+      chat={botItemChatTarget(botWithoutHome, item)}
+      title="Orca tools"
+      appearance="pill"
+    />
+  )
+
+  const laneButton = screen.getByRole('button', { name: 'Orca tools' }) as HTMLButtonElement
+  expect(laneButton.disabled).toBe(true)
+  expect(laneButton.getAttribute('title')).toBe('Original lane was archived.')
+
+  const originalButton = screen.getByRole('button', { name: 'View original chat' })
+  fireEvent.click(originalButton)
+  expect(openBotSession).toHaveBeenCalledWith(botWithoutHome, 'chat-gen1')
 })
