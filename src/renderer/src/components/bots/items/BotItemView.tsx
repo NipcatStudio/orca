@@ -40,7 +40,7 @@ import {
   useBotItemQuestionReveal,
   useScrollToInitialBotItemQuestion
 } from './bot-item-comment-reveal'
-import { BotItemHeader, useBotItemChatLocation } from './BotItemHeader'
+import { BotItemHeader } from './BotItemHeader'
 import { setBotItemsStatus } from './use-bot-items'
 import { useBotItemSnoozing } from './BotItemSnooze'
 import { useBotItemView, type BotItemViewRead } from './use-bot-item-view'
@@ -56,7 +56,7 @@ import {
   useBotItemHostOwnership,
   useFollowReassignedItem
 } from './BotItemAssigneeMenu'
-import { BotItemChatLink } from './BotItemChatLink'
+import { BotItemPinnedChatBar, useBotItemChatLocation } from './BotItemPinnedChatBar'
 import { useBotItemLinkHost } from './bot-item-link-opened'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
 
@@ -197,7 +197,7 @@ export function BotItemBody({
     () => void (takeFocus?.() && pane.current?.focus({ preventScroll: true })),
     [takeFocus, deleted]
   )
-  const { chat, title: chatTitle, fieldLabel } = useBotItemChatLocation(bot, item)
+  const chatLocation = useBotItemChatLocation(bot, item)
   const notes = useBotItemStatusNotes(
     (_items, to, note) =>
       void setBotItemsStatus(bot, [item.uid], to, note).catch((error: unknown) =>
@@ -276,7 +276,7 @@ export function BotItemBody({
           },
     [deleted, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
   )
-  const headerRef = useScrollToInitialBotItemQuestion(
+  useScrollToInitialBotItemQuestion(
     scrollRef,
     item.waitingAsk ?? item.question?.eventId,
     view,
@@ -311,19 +311,20 @@ export function BotItemBody({
                 <NativeChatLinkClickContext value={links.onLinkClick}>
                   <NativeChatLinkActionRequestContext value={links.linkActionHost}>
                     <div className="relative flex min-h-0 flex-1 flex-col">
+                      <BotItemPinnedChatBar bot={bot} itemNumber={item.number} {...chatLocation} />
                       <div
                         ref={scrollRef}
+                        data-bot-item-scroller=""
                         {...scrollerProps}
                         className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
                       >
                         <BotItemHeader
                           bot={bot}
                           item={item}
-                          chatTitle={chatTitle}
+                          chatTitle={chatLocation.title}
                           deleted={deleted}
                           onStatus={(to) => notes.move([item], to)}
                           snoozing={snoozing}
-                          headerRef={headerRef}
                         />
                         <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                           {item.description ? (
@@ -339,10 +340,6 @@ export function BotItemBody({
                           ) : null}
                           <dl className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-xs @max-[284px]:grid-cols-[72px_minmax(0,1fr)]">
                             <BotItemAssigneeRow bot={bot} item={item} disabled={deleted} />
-                            <dt className="leading-6 text-muted-foreground">{fieldLabel}</dt>
-                            <dd className="flex h-6 items-center">
-                              <BotItemChatLink bot={bot} chat={chat} title={chatTitle} />
-                            </dd>
                             {item.doneMeans ? (
                               <>
                                 <dt className="leading-[18px] text-muted-foreground">
