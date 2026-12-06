@@ -213,11 +213,19 @@ export function botChatListView(
   }
 }
 
-/** The Chats tab's one list: chats with something going (replying, waiting on the owner, or a worker
- *  running) first, then the rest; newest first in each. */
+/** The viewer's own live Home Chat, which the Chats tab pins above every other chat. */
+export function isPinnedHomeChat(chat: BotChatTreeChat): boolean {
+  return chat.origin === 'home' && !chat.closed && !chat.homeOf
+}
+
+/** The Chats tab's one list: the live Home Chat first, so no page folds it away; then chats with
+ *  something going (replying, waiting on the owner, or a worker running), then the rest; newest first. */
 export function orderChatsTab(chats: readonly BotChatTreeChat[]): BotChatTreeChat[] {
   return [...chats].sort(
-    (a, b) => Number(chatIsGoing(b)) - Number(chatIsGoing(a)) || b.lastActiveAt - a.lastActiveAt
+    (a, b) =>
+      Number(isPinnedHomeChat(b)) - Number(isPinnedHomeChat(a)) ||
+      Number(chatIsGoing(b)) - Number(chatIsGoing(a)) ||
+      b.lastActiveAt - a.lastActiveAt
   )
 }
 

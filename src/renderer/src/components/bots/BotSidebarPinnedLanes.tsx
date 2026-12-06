@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { CircleX, House, Layers } from 'lucide-react'
+import { CircleX, House } from 'lucide-react'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -18,6 +18,7 @@ import { BotChatRowEnd, useBotChatPress } from './BotChatRowControls'
 import { BotLaneDialog, type BotLaneDialogMode } from './BotLaneDialog'
 import { BotLaneContextMenu, BotLaneMoreButton } from './BotLaneRowMenu'
 import { openBotLane } from './bot-session-open'
+import { BotLaneIcon } from './bot-lane-icon'
 import { BotItemStatusIcon } from './items/BotItemStatusIcon'
 import { useBotItems } from './items/use-bot-items'
 import { useBotLanes } from './use-bot-lanes'
@@ -179,7 +180,7 @@ function SidebarPinnedLaneRow({
 
   const foldable = affiliatedLines.length > 0
   const open = foldable && storedFold === 'open'
-  const LaneIcon = lane.slug === 'home' ? House : Layers
+  const LaneIcon = lane.slug === 'home' ? House : BotLaneIcon
   const needsYouAlert =
     workerSummary.needsYouWorkerCount > 0 || itemSummary.priorityStatus === 'needs_you'
   const failedAlert = workerSummary.failedWorkerCount > 0

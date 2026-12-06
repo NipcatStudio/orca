@@ -198,7 +198,8 @@ export function BotChatTreeGroup({
   loadMore,
   hidePerson = false,
   onPromoteToLane,
-  laneTag = null
+  laneTag = null,
+  laneSlug = null
 }: {
   bot: Bot
   workspaceId?: string
@@ -211,6 +212,8 @@ export function BotChatTreeGroup({
   loadMore: (chatId: string) => void
   onPromoteToLane?: (chat: BotChatTreeChat) => void
   laneTag?: string | null
+  /** The lane this chat is a chat of (its current or a retired one): drawn with the lane's glyph. */
+  laneSlug?: string | null
 }): React.JSX.Element {
   const intlLocale = useIntlLocale()
   const t = useTranslate()
@@ -277,6 +280,7 @@ export function BotChatTreeGroup({
           <BotChatStatusSlot
             chat={chat}
             stop={stop ?? null}
+            laneSlug={laneSlug}
             className="h-5 w-4 cursor-pointer"
             iconClassName="size-3.5"
             onClick={pressRow}

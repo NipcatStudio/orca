@@ -1,8 +1,9 @@
 import type { ComponentProps } from 'react'
-import { History, House, Layers } from 'lucide-react'
+import { History, House } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { resolveSessionBotLane } from '../../../../../shared/bots/bot-lane-chat-membership'
 import { openBotLane } from '../../bots/bot-session-open'
+import { BotLaneIcon } from '../../bots/bot-lane-icon'
 import { ItemStatusPill, useSessionBotItems } from '../../bots/items/ItemStatusPill'
 import { useBotLanes } from '../../bots/use-bot-lanes'
 import { NativeChatSessionStatusBar } from './NativeChatSessionStatusBar'
@@ -22,7 +23,7 @@ export function NativeChatBotItemStatusBar({
     pane.sessionId,
     laneMatch ? { id: laneMatch.lane.id, status: laneMatch.status } : null
   )
-  const LaneIcon = laneMatch?.lane.slug === 'home' ? House : Layers
+  const LaneIcon = laneMatch?.lane.slug === 'home' ? House : BotLaneIcon
   const leading =
     bot && (laneMatch || items.length > 0) ? (
       <div className="flex min-w-0 items-center gap-1.5">
