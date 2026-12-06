@@ -7,6 +7,7 @@ import { BotLaneIcon } from '../../bots/bot-lane-icon'
 import { ItemStatusPill, useSessionBotItems } from '../../bots/items/ItemStatusPill'
 import { useBotLanes } from '../../bots/use-bot-lanes'
 import { NativeChatSessionStatusBar } from './NativeChatSessionStatusBar'
+import { NativeChatWorkerBotLink } from './NativeChatWorkerBotLink'
 
 export function NativeChatBotItemStatusBar({
   pane,
@@ -70,5 +71,11 @@ export function NativeChatBotItemStatusBar({
         {items.length > 0 ? <ItemStatusPill bot={bot} items={items} /> : null}
       </div>
     ) : null
-  return <NativeChatSessionStatusBar pane={pane} leading={leading} />
+  return (
+    <NativeChatSessionStatusBar
+      pane={pane}
+      leading={leading}
+      workerLeading={<NativeChatWorkerBotLink sessionId={pane.sessionId} />}
+    />
+  )
 }
