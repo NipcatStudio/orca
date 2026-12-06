@@ -1,8 +1,9 @@
-import { ExternalLink, History, House, Layers, MessageSquare } from 'lucide-react'
+import { ExternalLink, History, House, MessageSquare } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type { Bot } from '../../../../../shared/bot-types'
 import { openBotLane, openBotSession } from '../bot-session-open'
+import { BotLaneIcon } from '../bot-lane-icon'
 import type { BotItemChatTarget } from './bot-item-chat-target'
 import { useBotItemLinkOpened } from './bot-item-link-opened'
 
@@ -27,7 +28,7 @@ export function BotItemChatLink({
   const onLinkOpened = useBotItemLinkOpened()
   const activeLane = chat.lane?.state === 'active' ? chat.lane : null
   const archivedLane = chat.lane?.state === 'archived'
-  const ChatIcon = chat.isHome ? House : chat.lane ? Layers : MessageSquare
+  const ChatIcon = chat.isHome ? House : chat.lane ? BotLaneIcon : MessageSquare
   const disabled = !activeLane && !chat.sessionId
   const tooltip =
     archivedLane && chat.sessionId

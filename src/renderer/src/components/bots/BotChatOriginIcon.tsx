@@ -11,6 +11,7 @@ import { LinearIcon } from '../icons/LinearIcon'
 import { usageLimitStopTip } from './BotUsageLimitMark'
 import type { BotUsageLimitStop } from './use-bot-usage-limit-stops'
 import { SlackIcon } from '../icons/SlackIcon'
+import { BotLaneIcon } from './bot-lane-icon'
 
 const ORIGIN_ICONS = {
   home: House,
@@ -77,6 +78,7 @@ export function BotChatStatusSlot({
   className,
   iconClassName = 'size-3',
   stop = null,
+  laneSlug = null,
   onClick
 }: {
   chat: Pick<BotChatTreeChat, 'origin' | 'live' | 'homeOf'>
@@ -84,6 +86,8 @@ export function BotChatStatusSlot({
   iconClassName?: string
   /** Stopped on its usage limit while quiet: the corner shows the stopped mark. */
   stop?: BotUsageLimitStop | null
+  /** The lane whose current chat this is: the row draws the lane's glyph, not its origin's. */
+  laneSlug?: string | null
   onClick?: (event: React.MouseEvent) => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -92,7 +96,11 @@ export function BotChatStatusSlot({
   const stopped = liveState === null && stop !== null
   const state = stopped ? usageLimitStopTip(t, stop) : liveState
   // Another person's Home Chat draws a house, as the viewer's own does.
-  const Icon = ORIGIN_ICONS[chat.homeOf ? 'home' : chat.origin]
+  const Icon = laneSlug
+    ? laneSlug === 'home'
+      ? House
+      : BotLaneIcon
+    : ORIGIN_ICONS[chat.homeOf ? 'home' : chat.origin]
   return (
     <StateIndicatorTooltip label={state ? `${kind} · ${state}` : kind}>
       {/* The row's label carries kind and state. */}
