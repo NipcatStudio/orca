@@ -37,7 +37,7 @@ import {
   commentMarkdownRehypePlugins,
   unknownHtmlAsTextRemarkPlugins
 } from '../../../../shared/markdown/chat-markdown-pipeline'
-import { CommentMarkdownWords } from './CommentMarkdownWords'
+import { CommentMarkdownSpanFallbackContext, CommentMarkdownWords } from './CommentMarkdownWords'
 import { rehypeTaskCheckboxGap } from './markdown-text-direction'
 import {
   MemoizedMarkdown,
@@ -256,69 +256,71 @@ const CommentMarkdown = React.memo(
       <GitHubBodyImageUrlsContext.Provider value={bodyImageUrls}>
         <CommentMarkdownMermaidContext.Provider value={renderMermaid}>
           <CommentMarkdownMermaidSourceContext.Provider value={keepMermaidSourceWhilePending}>
-            <div
-              ref={ref}
-              className={cn(
-                // Descendant pre/code selectors outrank inline-code pill utilities to reset block-code styling.
-                '[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:rounded-none',
-                'min-w-0 max-w-full [overflow-wrap:anywhere]',
-                className
-              )}
-              onCopy={(event) => {
-                onCopy?.(event)
-                if (math && !event.defaultPrevented) {
-                  copyChatMathSelection(event)
-                }
-              }}
-              {...rest}
-            >
-              {blocks.map((block, index) => {
-                // Only blocks reaching into the fade window or a held selection fade; earlier ones
-                // stay memoized and plain.
-                const blockEnd = block.start + block.text.length
-                const held =
-                  fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start
-                // A held block the window has passed keeps one value, so its memo holds.
-                const blockFadeFrom =
-                  fadeFrom !== undefined && (fadeFrom < blockEnd || held)
-                    ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
-                    : undefined
-                const authored = markdownBlockContent(block)
-                return (
-                  <CommentMarkdownBlockLineContext.Provider key={block.start} value={block.line}>
-                    <MemoizedMarkdown
-                      block={block.tree ? block : undefined}
-                      remarkPlugins={activeRemarkPlugins}
-                      rehypePlugins={activeRehypePlugins}
-                      math={math}
-                      fadeFrom={blockFadeFrom}
-                      fadeSettled={!held && index < blocks.length - 1}
-                      fadeBase={block.start}
-                      authoredCodeFenceSource={trackCodeFences ? block.text : undefined}
-                      {...(held
-                        ? {
-                            fadeHoldFrom: fadeHold.from - block.start,
-                            fadeHoldTo: fadeHold.to - block.start
-                          }
-                        : {})}
-                      components={blockComponents}
-                      urlTransform={
-                        allowFileUriLinks
-                          ? commentMarkdownFileUriUrlTransform
-                          : commentMarkdownUrlTransform
-                      }
-                    >
-                      {growing && index === blocks.length - 1 && !block.literalMath
-                        ? remend(authored, {
-                            linkMode: 'text-only',
-                            ...(math ? { katex: false, inlineKatex: false } : {})
-                          })
-                        : authored}
-                    </MemoizedMarkdown>
-                  </CommentMarkdownBlockLineContext.Provider>
-                )
-              })}
-            </div>
+            <CommentMarkdownSpanFallbackContext.Provider value={components.span}>
+              <div
+                ref={ref}
+                className={cn(
+                  // Descendant pre/code selectors outrank inline-code pill utilities to reset block-code styling.
+                  '[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:rounded-none',
+                  'min-w-0 max-w-full [overflow-wrap:anywhere]',
+                  className
+                )}
+                onCopy={(event) => {
+                  onCopy?.(event)
+                  if (math && !event.defaultPrevented) {
+                    copyChatMathSelection(event)
+                  }
+                }}
+                {...rest}
+              >
+                {blocks.map((block, index) => {
+                  // Only blocks reaching into the fade window or a held selection fade; earlier ones
+                  // stay memoized and plain.
+                  const blockEnd = block.start + block.text.length
+                  const held =
+                    fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start
+                  // A held block the window has passed keeps one value, so its memo holds.
+                  const blockFadeFrom =
+                    fadeFrom !== undefined && (fadeFrom < blockEnd || held)
+                      ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
+                      : undefined
+                  const authored = markdownBlockContent(block)
+                  return (
+                    <CommentMarkdownBlockLineContext.Provider key={block.start} value={block.line}>
+                      <MemoizedMarkdown
+                        block={block.tree ? block : undefined}
+                        remarkPlugins={activeRemarkPlugins}
+                        rehypePlugins={activeRehypePlugins}
+                        math={math}
+                        fadeFrom={blockFadeFrom}
+                        fadeSettled={!held && index < blocks.length - 1}
+                        fadeBase={block.start}
+                        authoredCodeFenceSource={trackCodeFences ? block.text : undefined}
+                        {...(held
+                          ? {
+                              fadeHoldFrom: fadeHold.from - block.start,
+                              fadeHoldTo: fadeHold.to - block.start
+                            }
+                          : {})}
+                        components={blockComponents}
+                        urlTransform={
+                          allowFileUriLinks
+                            ? commentMarkdownFileUriUrlTransform
+                            : commentMarkdownUrlTransform
+                        }
+                      >
+                        {growing && index === blocks.length - 1 && !block.literalMath
+                          ? remend(authored, {
+                              linkMode: 'text-only',
+                              ...(math ? { katex: false, inlineKatex: false } : {})
+                            })
+                          : authored}
+                      </MemoizedMarkdown>
+                    </CommentMarkdownBlockLineContext.Provider>
+                  )
+                })}
+              </div>
+            </CommentMarkdownSpanFallbackContext.Provider>
           </CommentMarkdownMermaidSourceContext.Provider>
         </CommentMarkdownMermaidContext.Provider>
       </GitHubBodyImageUrlsContext.Provider>

@@ -1,6 +1,9 @@
-import type { ComponentProps } from 'react'
-import type { ExtraProps } from 'react-markdown'
+import React, { createContext, useContext, type ComponentProps, type Context } from 'react'
+import type { Components, ExtraProps } from 'react-markdown'
 import { markdownWordTokens, type MarkdownFadeHold } from './comment-markdown-word-fade'
+
+export const CommentMarkdownSpanFallbackContext: Context<Components['span']> =
+  createContext<Components['span']>(undefined)
 
 /** Reading the selection flushes layout, so one listener keeps the selected range. A Range is
  *  live, so testing it against a node later touches only the DOM tree. */
@@ -52,8 +55,12 @@ export function CommentMarkdownWords({
   children,
   ...props
 }: ComponentProps<'span'> & ExtraProps): React.ReactNode {
+  const fallbackSpan = useContext(CommentMarkdownSpanFallbackContext)
   const from = node?.properties.dataFadeFrom
   if (typeof from !== 'number') {
+    if (fallbackSpan && typeof fallbackSpan !== 'string') {
+      return React.createElement(fallbackSpan, { node, ...props }, children)
+    }
     return <span {...props}>{children}</span>
   }
   const text = String(children ?? '')

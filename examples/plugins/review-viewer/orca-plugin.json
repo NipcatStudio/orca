@@ -1,0 +1,94 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "review-viewer",
+  "name": "App Viewer",
+  "version": "0.1.0",
+  "description": "Inspect project builds, commit inclusion, and review stages across local CLI and HTTP providers.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "review-viewer",
+        "title": "App Viewer",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "review-viewer.handleLink",
+        "title": "App Viewer: Handle Review Link",
+        "when": "global"
+      },
+      {
+        "id": "review-viewer.refresh",
+        "title": "App Viewer: Refresh Builds",
+        "when": "global"
+      }
+    ],
+    "settings": [
+      {
+        "key": "buildsDirs",
+        "title": "Build directories",
+        "description": "One directory per line; App Viewer scans builds here and checks containment before launching.",
+        "type": "string",
+        "multiline": true,
+        "default": "",
+        "placeholder": "D:/Builds\\n/Users/me/Builds"
+      },
+      {
+        "key": "httpProviderUrl",
+        "title": "HTTP Provider URL",
+        "description": "Optional Bearer-token HTTP provider base URL (local ue-daemon or remote host such as mac-air).",
+        "type": "string",
+        "default": "",
+        "placeholder": "http://127.0.0.1:9876"
+      },
+      {
+        "key": "httpTokenPath",
+        "title": "HTTP Bearer token file",
+        "description": "Optional path to the Bearer token file. Leave blank to read the default connector token file.",
+        "type": "string",
+        "default": "",
+        "placeholder": "%LOCALAPPDATA%/orca-unreal-connector/token"
+      },
+      {
+        "key": "defaultProject",
+        "title": "Default project ID",
+        "description": "Fallback project identifier when no workspace manifest is active.",
+        "type": "string",
+        "default": "",
+        "placeholder": "demoapp"
+      },
+      {
+        "key": "providerMode",
+        "title": "Provider transport",
+        "description": "How App Viewer executes launch, status, and jump requests.",
+        "type": "string",
+        "enum": ["auto", "cli", "http"],
+        "enumLabels": ["Auto (HTTP + CLI)", "Local CLI", "HTTP Provider"],
+        "default": "auto"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}
