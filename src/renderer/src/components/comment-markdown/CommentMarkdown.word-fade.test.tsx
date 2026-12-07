@@ -1,11 +1,18 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { memo, type ComponentProps } from 'react'
 
+import { NativeChatMarkdown } from '../native-chat/markdown/NativeChatMarkdown'
+import { usePluginPanelsStore } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import CommentMarkdown, { type CommentMarkdownExtension } from './CommentMarkdown'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  usePluginPanelsStore.getState().setPlugins([])
+})
 
 type MarkdownNode = { type: string; data?: { hName?: string }; children?: MarkdownNode[] }
 
@@ -73,5 +80,97 @@ describe('word fade', () => {
       (word) => word.textContent
     )
     expect(words).toEqual(['paragraph', 'words.', 'new', 'words'])
+  })
+
+  it('delegates non-fade custom spans back to extension.components.span while streaming', () => {
+    const onChipClick = vi.fn()
+    const view = render(
+      <CommentMarkdown
+        content="Streaming text before chip"
+        growing
+        fadeFrom={0}
+        extension={{
+          remarkPlugins: [
+            () => (tree: { children?: { children?: unknown[] }[] }) => {
+              const first = tree.children?.[0]
+              if (first && Array.isArray(first.children)) {
+                first.children.push({
+                  type: 'text',
+                  value: 'chip',
+                  data: { hName: 'span', hProperties: { dataCustomChip: 'true' } }
+                })
+              }
+            }
+          ],
+          sanitizeAttributes: { span: ['dataCustomChip'] },
+          components: {
+            span: ({ node: _node, ...props }) =>
+              'data-custom-chip' in props ? (
+                <button type="button" onClick={onChipClick}>
+                  {props.children}
+                </button>
+              ) : (
+                <span {...props} />
+              )
+          }
+        }}
+      />
+    )
+
+    const button = view.getByRole('button', { name: 'chip' })
+    fireEvent.click(button)
+    expect(onChipClick).toHaveBeenCalledTimes(1)
+    expect(view.container.querySelectorAll('[data-word]').length).toBeGreaterThan(0)
+  })
+
+  it('preserves clickable orca-review:// chips during streaming word fade', async () => {
+    const invokeCommand = vi.fn().mockResolvedValue({ ok: true, status: 'ok', message: 'ok' })
+    const reviewPlugin = {
+      pluginKey: 'local.review-viewer',
+      consentFingerprint: 'trust',
+      name: 'App Viewer',
+      version: '0.1.0',
+      publisher: 'local',
+      status: 'idle' as const,
+      needsReconsent: false,
+      isDev: true,
+      official: false,
+      bundled: false,
+      capabilities: [],
+      panels: [
+        {
+          id: 'review-viewer',
+          title: 'App Viewer',
+          tabKey: 'plugin:local.review-viewer/review-viewer' as const
+        }
+      ],
+      commands: [
+        {
+          id: 'review-viewer.handleLink',
+          title: 'Handle Link',
+          context: 'global' as const,
+          handler: { type: 'worker' as const },
+          keybindings: []
+        }
+      ],
+      hasWorker: true,
+      restarts: 0
+    }
+    usePluginPanelsStore.getState().setPlugins([reviewPlugin])
+    vi.stubGlobal('api', {
+      plugins: { list: async () => [reviewPlugin], invokeCommand }
+    })
+
+    const view = render(
+      <NativeChatMarkdown
+        content="Ready to test [Jump QA](orca-review://jump?stage=qa-combat) now"
+        variant="document"
+        streaming
+        fadeFrom={0}
+      />
+    )
+    const button = view.getByRole('button', { name: 'Jump QA' })
+    fireEvent.click(button)
+    await waitFor(() => expect(invokeCommand).toHaveBeenCalledTimes(1))
   })
 })
