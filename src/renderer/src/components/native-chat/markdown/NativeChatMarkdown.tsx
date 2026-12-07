@@ -39,6 +39,7 @@ import {
 import { remarkNativeChatFileDestinations } from './native-chat-markdown-file-destinations'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
 import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
+import { createNativeChatReviewLinkExtension } from './native-chat-markdown-review-links'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'
 import {
   createNativeChatMentionExtension,
@@ -116,12 +117,14 @@ function withFileDestinations(
   const items = createNativeChatItemLinkExtension(
     mentions?.components.span ?? visualExtension?.components.span
   )
+  const reviewLinks = createNativeChatReviewLinkExtension(items.components.span)
   return {
     remarkPlugins: [
       ...(visualExtension?.remarkPlugins ?? []),
       remarkNativeChatFileDestinations,
       ...(mentions?.remarkPlugins ?? []),
-      ...items.remarkPlugins
+      ...items.remarkPlugins,
+      ...reviewLinks.remarkPlugins
     ],
     extraFlowSyntaxMarkers: visualExtension?.remarkPlugins.length
       ? visualExtension.extraFlowSyntaxMarkers
@@ -132,10 +135,16 @@ function withFileDestinations(
       span: [
         ...(visualExtension?.sanitizeAttributes.span ?? []),
         ...(mentions?.sanitizeAttributes.span ?? []),
-        ...(items.sanitizeAttributes.span ?? [])
+        ...(items.sanitizeAttributes.span ?? []),
+        ...(reviewLinks.sanitizeAttributes.span ?? [])
       ]
     },
-    components: { ...visualExtension?.components, ...mentions?.components, ...items.components }
+    components: {
+      ...visualExtension?.components,
+      ...mentions?.components,
+      ...items.components,
+      ...reviewLinks.components
+    }
   }
 }
 
