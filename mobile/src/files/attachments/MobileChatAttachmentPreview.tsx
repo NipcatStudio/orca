@@ -10,19 +10,31 @@ import { Pressable, Text, View } from 'react-native'
 import { ChevronLeft } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
+import { MobileStateView } from '../../components/feedback/MobileStateView'
 import { AttachmentTextScrollView } from './AttachmentTextScrollView'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
+import type { AttachmentTextSource } from '../../../../src/shared/attachment-text/attachment-text-source'
 import { createAttachmentTextPreviewHook } from '../../../../src/shared/attachment-text/use-attachment-text-preview'
 import { chatTextAttachmentName } from '../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
 import { MOBILE_BRIDGE_MAX_FRAME_BYTES } from '../../../../src/shared/mobile-bridge/mobile-bridge-frame-bytes'
 import { useClipboardWriter } from '../../platform/clipboard/clipboard'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
+import { classifyMobileArtifact } from '../preview/mobile-artifact-kind'
+import { MobileHtmlPreview } from '../preview/documents/MobileHtmlPreview'
+import {
+  MobilePreviewSourceTabs,
+  usePreviewSourceMode
+} from '../preview/documents/MobilePreviewSourceTabs'
 import { chatAttachmentPreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import type { MobileFilePreviewRouteParams } from '../preview/mobile-file-preview-route'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { recomputeOn } from '../../hooks/recompute-on'
+import {
+  loadMobileChatAttachmentHtml,
+  type MobileChatAttachmentHtmlResult
+} from './mobile-chat-attachment-html'
 
 const useAttachmentTextPreview = createAttachmentTextPreviewHook({
   useState,
@@ -45,10 +57,45 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
       recomputeOn([connectedAt, generation, state], () => createMobileChatAttachmentReader(client)),
     [client, connectedAt, generation, state]
   )
-  const { source, revision, busy, error, setError, setBusy, demand, retry } =
+  const { source, revision, busy, error, readError, setError, setBusy, demand, retry } =
     useAttachmentTextPreview(path, read)
+  const isHtmlAttachment = classifyMobileArtifact(path) === 'html'
+  const [previewMode, setPreviewMode] = usePreviewSourceMode(path, undefined)
+  const attachmentSize = recomputeOn([revision], () => source.size)
+  const [htmlLoad, setHtmlLoad] = useState<{
+    source: AttachmentTextSource
+    result: MobileChatAttachmentHtmlResult
+  } | null>(null)
+  const htmlResult = htmlLoad?.source === source ? htmlLoad.result : null
+
+  useEffect(() => {
+    if (!isHtmlAttachment || attachmentSize === null || readError) {
+      return
+    }
+    let cancelled = false
+    void loadMobileChatAttachmentHtml(source).then((result) => {
+      if (!cancelled && !source.disposed) {
+        setHtmlLoad({ source, result })
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isHtmlAttachment, source, attachmentSize, readError])
+
+  const readyHtml = isHtmlAttachment && htmlResult?.kind === 'ready' ? htmlResult.html : null
+  const htmlLoading = isHtmlAttachment && !readError && htmlResult === null
+  const displayError = error || (htmlResult?.kind === 'error' ? htmlResult.message : '')
+  const htmlFallbackNotice =
+    htmlResult?.kind === 'too-large'
+      ? t('files.filePreviewResponse.fileTooLarge', 'File too large for mobile preview')
+      : htmlResult?.kind === 'invalid'
+        ? t('files.filePreviewResponse.binaryUnavailable', 'Binary preview unavailable')
+        : null
+
   // Reserve envelope space, then validate actual JSON escaping before publishing to the phone clipboard.
-  const smallCopy = source.size !== null && source.size + 4096 <= MOBILE_BRIDGE_MAX_FRAME_BYTES
+  const smallCopy =
+    attachmentSize !== null && attachmentSize + 4096 <= MOBILE_BRIDGE_MAX_FRAME_BYTES
   const copy = async () => {
     setError('')
     if (source.disposed) {
@@ -107,11 +154,24 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
             t('chat.textAttachmentPreview.pastedText', 'Pasted text')
           )}
           subtitle={
-            source.size === null
+            attachmentSize === null
               ? t('chat.textAttachmentPreview.textAttachment', 'Text attachment')
               : t('chat.textAttachmentPreview.byteSize', '{{size}} bytes', {
-                  size: source.size.toLocaleString(locale)
+                  size: attachmentSize.toLocaleString(locale)
                 })
+          }
+          accessory={
+            readyHtml !== null ? (
+              <MobilePreviewSourceTabs
+                mode={previewMode}
+                onModeChange={setPreviewMode}
+                previewLabel={t(
+                  'components.htmlPreview.previewRenderedHtml',
+                  'Preview rendered HTML'
+                )}
+                sourceLabel={t('components.htmlPreview.viewHtmlSource', 'View HTML source')}
+              />
+            ) : null
           }
         />
       </SafeAreaView>
@@ -128,7 +188,7 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
               'Full Copy and Save for this attachment will be available in a phone update.'
             )}
       </Text>
-      {error === TEXT_ATTACHMENT_HOST_UPDATE_ERROR ? (
+      {displayError === TEXT_ATTACHMENT_HOST_UPDATE_ERROR ? (
         // Announced as the error line was, so a screen reader hears why the attachment stayed empty.
         <View accessibilityRole="alert">
           <HostUpdateNotice
@@ -140,12 +200,28 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
             )}
           />
         </View>
-      ) : error ? (
+      ) : displayError ? (
         <Text accessibilityRole="alert" style={styles.errorText}>
-          {formatAttachmentPreviewError(error, t)}
+          {formatAttachmentPreviewError(displayError, t)}
         </Text>
       ) : null}
-      <AttachmentTextScrollView source={source} revision={revision} demand={demand} />
+      {htmlFallbackNotice ? <Text style={styles.truncatedBar}>{htmlFallbackNotice}</Text> : null}
+      {readyHtml !== null ? (
+        <MobileHtmlPreview
+          html={readyHtml}
+          mode={previewMode}
+          renderSource={() => (
+            <AttachmentTextScrollView source={source} revision={revision} demand={demand} />
+          )}
+        />
+      ) : htmlLoading ? (
+        <MobileStateView
+          loading
+          title={t('files.filePreviewScreen.loading', 'Loading preview...')}
+        />
+      ) : (
+        <AttachmentTextScrollView source={source} revision={revision} demand={demand} />
+      )}
     </SafeAreaView>
   )
 }
