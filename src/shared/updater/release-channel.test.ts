@@ -3,11 +3,14 @@ import {
   MAIN_RELEASE_REPO,
   WINDOWS_ARM64_UPDATE_CHANNEL,
   WINDOWS_X64_UPDATE_CHANNEL,
+  MAIN_RELEASE_REPO_URL,
+  getReleaseNotesUrlForVersion,
   getReleaseRepoForChannel,
   getUpdateManifestNamesForPlatform,
   getVersionChannel,
   hasDedicatedReleaseRepo,
   hasInstallableArtifactForPlatform,
+  isNipcatStableVersion,
   isReleaseChannel,
   parseDevBuildStamp
 } from './release-channel'
@@ -32,6 +35,16 @@ describe('retired daily release channel', () => {
   it('still classifies the remaining dev channels', () => {
     expect(getVersionChannel('1.4.178-hourly.202611281200')).toBe('hourly')
     expect(getVersionChannel('v1.4.178-adhoc.20261128120000')).toBe('adhoc')
+  })
+
+  it('classifies nipcat release builds onto the main stable channel', () => {
+    expect(isNipcatStableVersion('v1.4.310-nipcat.1')).toBe(true)
+    expect(getVersionChannel('1.4.310-nipcat.1')).toBe('stable')
+    expect(getVersionChannel('v1.4.310-nipcat.2')).toBe('stable')
+    expect(getReleaseRepoForChannel('stable')).toBe(MAIN_RELEASE_REPO)
+    expect(getReleaseNotesUrlForVersion('1.4.310-nipcat.1')).toBe(
+      `${MAIN_RELEASE_REPO_URL}/releases/tag/v1.4.310-nipcat.1`
+    )
   })
 })
 
