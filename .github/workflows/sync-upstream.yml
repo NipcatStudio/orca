@@ -1,0 +1,288 @@
+name: Sync Upstream & Auto-Cut Nipcat Release
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Specific upstream tag to sync (e.g. v1.4.310); empty uses latest stable tag
+        required: false
+        default: ''
+        type: string
+      force_release:
+        description: Cut a new -nipcat.N build even if -nipcat.1 already exists for this upstream tag
+        required: false
+        default: false
+        type: boolean
+      custom_branch:
+        description: Custom Nipcat branch carrying fork commits
+        required: false
+        default: WAIXv/orca-integrated-cow-nav
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: nipcat-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'NipcatStudio/orca'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      should_release: ${{ steps.finalize.outputs.should_release }}
+      release_tag: ${{ steps.finalize.outputs.release_tag }}
+      release_version: ${{ steps.finalize.outputs.release_version }}
+      release_sha: ${{ steps.finalize.outputs.release_sha }}
+    env:
+      CUSTOM_BRANCH: ${{ inputs.custom_branch || 'WAIXv/orca-integrated-cow-nav' }}
+      REQUESTED_TAG: ${{ inputs.upstream_tag || '' }}
+      FORCE_RELEASE: ${{ inputs.force_release && 'true' || 'false' }}
+      UPSTREAM_GIT_URL: ${{ github.server_url }}/stablyai/orca.git
+      ORCA_BACKGROUND_LAUNCH: '1'
+    steps:
+      - name: Checkout custom branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.custom_branch || 'WAIXv/orca-integrated-cow-nav' }}
+          fetch-depth: 0
+
+      - name: Configure Git identity and fetch upstream
+        id: discover
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "WAIXv"
+          git config user.email "WAIXv@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_GIT_URL"
+          git fetch --force --tags upstream main:refs/remotes/upstream/main
+          git fetch --tags origin
+
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            TARGET_TAG="$REQUESTED_TAG"
+          else
+            TARGET_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          fi
+
+          if [[ -z "$TARGET_TAG" ]]; then
+            echo "::error::Could not locate a stable upstream release tag."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "refs/tags/$TARGET_TAG^{commit}" >/dev/null; then
+            echo "::error::Upstream tag $TARGET_TAG does not exist."
+            exit 1
+          fi
+
+          BASE_VERSION="${TARGET_TAG#v}"
+          EXISTING_MAX="$(git ls-remote --tags origin "refs/tags/v${BASE_VERSION}-nipcat.*" \
+            | awk '{print $2}' \
+            | sed -n "s|^refs/tags/v${BASE_VERSION}-nipcat\.\([0-9][0-9]*\)$|\1|p" \
+            | sort -nr \
+            | head -n 1 || true)"
+
+          if [[ -n "$EXISTING_MAX" && "$FORCE_RELEASE" != "true" ]]; then
+            echo "Already published v${BASE_VERSION}-nipcat.${EXISTING_MAX}; skipping."
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NEXT_NUM=$(( ${EXISTING_MAX:-0} + 1 ))
+          NIPCAT_VERSION="${BASE_VERSION}-nipcat.${NEXT_NUM}"
+          NIPCAT_TAG="v${NIPCAT_VERSION}"
+
+          # Identify the newest upstream ancestor so only Nipcat custom commits are rebased.
+          MERGE_BASE="$(git merge-base HEAD refs/remotes/upstream/main)"
+          NEAREST_UPSTREAM_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)"
+          if [[ -n "$NEAREST_UPSTREAM_TAG" ]] && git merge-base --is-ancestor "$MERGE_BASE" "$NEAREST_UPSTREAM_TAG"; then
+            UPSTREAM_BASE="$(git rev-parse "${NEAREST_UPSTREAM_TAG}^{commit}")"
+          else
+            UPSTREAM_BASE="$MERGE_BASE"
+          fi
+
+          echo "skip=false" >>"$GITHUB_OUTPUT"
+          echo "target_tag=$TARGET_TAG" >>"$GITHUB_OUTPUT"
+          echo "upstream_base=$UPSTREAM_BASE" >>"$GITHUB_OUTPUT"
+          echo "nipcat_version=$NIPCAT_VERSION" >>"$GITHUB_OUTPUT"
+          echo "nipcat_tag=$NIPCAT_TAG" >>"$GITHUB_OUTPUT"
+          echo "Syncing $CUSTOM_BRANCH (base $UPSTREAM_BASE) onto $TARGET_TAG -> $NIPCAT_TAG"
+
+      - name: Rebase custom commits onto upstream tag
+        id: rebase
+        if: steps.discover.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
+          UPSTREAM_BASE: ${{ steps.discover.outputs.upstream_base }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(git rev-parse "refs/tags/${TARGET_TAG}^{commit}")"
+          if [[ "$UPSTREAM_BASE" == "$TARGET_SHA" ]]; then
+            echo "rebased=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          set +e
+          git rebase --onto "refs/tags/${TARGET_TAG}" "$UPSTREAM_BASE"
+          REBASE_CODE=$?
+          set -e
+
+          if [[ $REBASE_CODE -ne 0 ]]; then
+            CONFLICT_FILES="$(git diff --name-only --diff-filter=U || true)"
+            git rebase --abort || true
+
+            SYNC_HEAD="nipcat/upstream-${TARGET_TAG}"
+            git push --force origin "refs/tags/${TARGET_TAG}:refs/heads/${SYNC_HEAD}"
+
+            EXISTING_PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_HEAD" --base "$CUSTOM_BRANCH" --state open --json number --jq '.[0].number // empty')"
+            BODY="$(printf 'Automated rebase of `%s` onto upstream `%s` hit merge conflicts and stopped before cutting a release.\n\n### Conflicting Files\n```\n%s\n```\n' "$CUSTOM_BRANCH" "$TARGET_TAG" "${CONFLICT_FILES:-unknown}")"
+            if [[ -n "$EXISTING_PR" ]]; then
+              gh pr edit "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+            else
+              gh pr create --repo "$GITHUB_REPOSITORY" \
+                --base "$CUSTOM_BRANCH" \
+                --head "$SYNC_HEAD" \
+                --title "chore(sync): resolve conflicts with upstream ${TARGET_TAG}" \
+                --body "$BODY"
+            fi
+            echo "rebased=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "rebased=true" >>"$GITHUB_OUTPUT"
+
+      - name: Privacy & sensitive-token gate on custom diff
+        id: privacy
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+        shell: bash
+        env:
+          TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          DIFF_FILE="$RUNNER_TEMP/nipcat-custom.diff"
+          git diff "refs/tags/${TARGET_TAG}..HEAD" -- . ':!.github/workflows/sync-upstream.yml' ':!.github/workflows/nipcat-release.yml' >"$DIFF_FILE"
+
+          # Scan only added lines in custom commits for local workstation paths, LAN/Tailscale IPs, or machine aliases.
+          ADDED_LINES="$RUNNER_TEMP/nipcat-added.txt"
+          grep -E '^\+[^+]' "$DIFF_FILE" >"$ADDED_LINES" || true
+
+          PATTERN='(/[Uu]sers/[A-Za-z0-9._-]+|[A-Za-z]:\\\\[Uu]sers\\\\[A-Za-z0-9._-]+|\b(home|work|office)-(pc|mac)\b|\bmac-(air|mini|pro|studio)\b|\b192\.168\.[0-9]{1,3}\.[0-9]{1,3}\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b)'
+          if grep -En "$PATTERN" "$ADDED_LINES"; then
+            echo "::error::Privacy gate tripped: detected workstation path, machine name, or private IP in custom diff."
+            exit 1
+          fi
+          echo "Privacy gate passed with zero sensitive matches."
+
+      - name: Setup pnpm
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies for verification gates
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build internal workspace packages & run lint + targeted unit tests
+        id: verify
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm run --if-present build:packages
+          pnpm exec oxlint \
+            src/shared/navigation \
+            src/shared/updater/release-channel.ts \
+            src/main/window/main-window/main-window-swipe-navigation.ts \
+            src/main/updater/mac-install/macos-squirrel-signature.ts \
+            src/main/updater/releases/updater-release-readiness.ts \
+            src/main/updater/releases/updater-latest-stable-release.ts \
+            src/main/updater/releases/updater-release-feed-fetch.ts \
+            src/main/updater/releases/updater-prerelease-feed.ts \
+            src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.ts
+          pnpm run check:process-host-imports
+          pnpm exec vitest run \
+            src/shared/navigation/trackpad-swipe-gesture.test.ts \
+            src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.test.ts \
+            src/shared/updater/release-channel.test.ts \
+            src/main/updater/mac-install/macos-squirrel-signature.test.ts \
+            src/main/updater/releases/updater-release-feed-fetch.test.ts \
+            src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
+            src/main/updater/releases/remote-server-release-policy.test.ts
+
+      - name: Open PR instead of releasing if verification failed
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true' && steps.verify.outcome != 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          CANDIDATE_BRANCH="nipcat/verify-failed-${TARGET_TAG}"
+          git push --force origin "HEAD:refs/heads/${CANDIDATE_BRANCH}"
+          EXISTING_PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$CANDIDATE_BRANCH" --base "$CUSTOM_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          BODY="Rebase onto \`${TARGET_TAG}\` succeeded without git conflicts, but lint or unit verification failed in workflow run ${GITHUB_RUN_ID}. Release publication was blocked."
+          if [[ -z "$EXISTING_PR" ]]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" \
+              --base "$CUSTOM_BRANCH" \
+              --head "$CANDIDATE_BRANCH" \
+              --title "chore(sync): fix verification failure on upstream ${TARGET_TAG}" \
+              --body "$BODY"
+          fi
+          exit 1
+
+      - name: Push rebased branch, stamp release tag, and emit outputs
+        id: finalize
+        if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true' && steps.verify.outcome == 'success'
+        shell: bash
+        env:
+          NIPCAT_VERSION: ${{ steps.discover.outputs.nipcat_version }}
+          NIPCAT_TAG: ${{ steps.discover.outputs.nipcat_tag }}
+        run: |
+          set -euo pipefail
+          # Keep the working branch clean of version-bump commits so future upstream rebases never conflict on package.json.
+          git push --force-with-lease origin "HEAD:refs/heads/${CUSTOM_BRANCH}"
+
+          git checkout --detach HEAD
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.NIPCAT_VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+          git add package.json
+          git commit -m "chore(release): ${NIPCAT_TAG}"
+          RELEASE_SHA="$(git rev-parse HEAD)"
+          git tag -a "$NIPCAT_TAG" -m "Nipcat Studio Orca ${NIPCAT_TAG}"
+          git push origin "refs/tags/${NIPCAT_TAG}"
+
+          echo "should_release=true" >>"$GITHUB_OUTPUT"
+          echo "release_tag=$NIPCAT_TAG" >>"$GITHUB_OUTPUT"
+          echo "release_version=$NIPCAT_VERSION" >>"$GITHUB_OUTPUT"
+          echo "release_sha=$RELEASE_SHA" >>"$GITHUB_OUTPUT"
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    uses: ./.github/workflows/nipcat-release.yml
+    with:
+      tag: ${{ needs.sync.outputs.release_tag }}
+      version: ${{ needs.sync.outputs.release_version }}
+      ref: ${{ needs.sync.outputs.release_sha }}
+    secrets: inherit
