@@ -17,6 +17,7 @@ import {
   REMOTE_SERVER_UPDATE_CAPABILITY,
   REMOTE_SERVER_UPDATE_PINNED_CAPABILITY
 } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
+import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
 import type { RuntimeStatus } from '../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import {
   applyClientUpdatePolicyToStatus,
@@ -322,7 +323,7 @@ describe('resolveRemoteServerReleaseTarget', () => {
                 'redirect',
                 302,
                 'HEAD',
-                `https://github.com/stablyai/orca/releases/tag/${tag}`
+                `${MAIN_RELEASE_REPO_URL}/releases/tag/${tag}`
               )
             })
           }
