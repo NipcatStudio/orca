@@ -1,3 +1,4 @@
+import { isNipcatStableVersion } from '../../../shared/updater/release-channel'
 import { compareVersions, isPrereleaseVersion } from './updater-fallback'
 import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
 import { getPlatformManifestStatus, type PlatformManifestStatus } from './updater-release-readiness'
@@ -186,7 +187,7 @@ function selectChannelCandidates(
   }
   return includePrerelease
     ? tags.filter(({ tag }) => !isPerfPrereleaseTag(tag))
-    : tags.filter(({ version }) => !isPrereleaseVersion(version))
+    : tags.filter(({ version }) => !isPrereleaseVersion(version) || isNipcatStableVersion(version))
 }
 
 async function resolveNewerReleaseTags(
