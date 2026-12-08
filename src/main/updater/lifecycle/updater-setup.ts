@@ -1,6 +1,10 @@
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
-import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASE_REPO_URL,
+  type ReleaseBuild,
+  type ReleaseChannel
+} from '../../../shared/updater/release-channel'
 import type { AutomaticUpdateMode } from '../../../shared/updater/automatic-update-mode'
 import type { ReleaseBuildListOptions } from '../releases/updater-release-build-cache'
 import {
@@ -29,6 +33,7 @@ import { UpdaterDownloadInstall } from './updater-download-install'
 import type { TeamRestartOptions } from './updater-required-restart'
 import { sameTeamUpdateRestartScope } from './team-update-restart-record'
 import { configureMacShipItScheduling } from '../mac-install/macos-shipit-scheduling'
+import { hasMacDeveloperIdSignature } from '../mac-install/macos-squirrel-signature'
 import { handleElectronUpdaterProxyLogin } from './electron-updater-proxy-session'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 import type {
@@ -198,6 +203,11 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       return
     }
 
+    if (process.platform === 'darwin') {
+      void hasMacDeveloperIdSignature().then((signed) => {
+        this.macDeveloperIdSigned = signed
+      })
+    }
     const autoUpdater = this.getAutoUpdater()
     configureMacShipItScheduling()
     // Start automatic downloads after Orca publishes the offer and finishes release checks.
@@ -227,7 +237,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
     if (this.activeUpdateSource === 'release') {
       autoUpdater.setFeedURL(
-        getGenericUpdateFeedOptions('https://github.com/stablyai/orca/releases/latest/download')
+        getGenericUpdateFeedOptions(`${MAIN_RELEASE_REPO_URL}/releases/latest/download`)
       )
     }
     if (this.autoUpdaterInitialized) {

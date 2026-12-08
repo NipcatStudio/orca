@@ -161,6 +161,9 @@ const isWinDevChannel = isWinHourly || isWinAdhoc
 const isLinuxHourly = process.env.ORCA_LINUX_HOURLY === '1'
 const isLinuxAdhoc = process.env.ORCA_LINUX_ADHOC === '1'
 const isLinuxDevChannel = isLinuxHourly || isLinuxAdhoc
+const isWinSignedRelease =
+  !isWinDevChannel &&
+  (process.env.ORCA_WIN_SIGNED === '1' || Boolean(process.env.ORCA_SIGNPATH_UNINSTALLER_SIGNAL_DIR))
 const isMacRelease = process.env.ORCA_MAC_RELEASE === '1' || isMacHourly || isMacAdhoc
 const isLinuxArm64Release = process.env.ORCA_LINUX_ARM64_RELEASE === '1'
 const localBuildVersion =
@@ -169,6 +172,8 @@ const localBuildVersion =
     : process.env.ORCA_LOCAL_BUILD_VERSION
 const isHourlyChannel = isMacHourly || isWinHourly || isLinuxHourly
 const isAdhocChannel = isMacAdhoc || isWinAdhoc || isLinuxAdhoc
+const nipcatBuildVersion =
+  isHourlyChannel || isAdhocChannel ? undefined : process.env.ORCA_NIPCAT_BUILD_VERSION
 const devChannelBuildVersion = isHourlyChannel
   ? process.env.ORCA_HOURLY_BUILD_VERSION
   : isAdhocChannel
@@ -179,11 +184,12 @@ const rootPackageVersion = JSON.parse(
 ).version
 const isWindowsBuild = isWindowsElectronBuilderTarget()
 const extraMetadata = buildElectronBuilderExtraMetadata({
-  versionOverride: devChannelBuildVersion ?? localBuildVersion,
+  versionOverride: devChannelBuildVersion ?? nipcatBuildVersion ?? localBuildVersion,
   packageVersion: rootPackageVersion
 })
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
+const publishOwner = devChannelRepo ? 'stablyai' : process.env.ORCA_PUBLISH_OWNER || 'NipcatStudio'
 const appId = 'com.stablyai.orca'
 const featureWallResources = {
   from: 'resources/onboarding/feature-wall',
@@ -867,9 +873,9 @@ module.exports = {
     // Sign hook signs nothing: it relays transient NSIS uninstaller files to CI SignPath; unset relay env leaves local/dev builds inert.
     signtoolOptions: {
       sign: signWindowsUninstallerViaSignPath,
-      ...(isWinDevChannel ? {} : { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES })
+      ...(isWinSignedRelease ? { publisherName: WINDOWS_RELEASE_PUBLISHER_NAMES } : {})
     },
-    ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {}),
+    ...(isWinSignedRelease ? {} : { verifyUpdateCodeSignature: false }),
     extraResources: [
       ...commonExtraResources,
       ...createPlatformRustHelperResources('win32'),
@@ -1132,7 +1138,7 @@ module.exports = {
   npmRebuild: true,
   publish: {
     provider: 'github',
-    owner: 'stablyai',
+    owner: publishOwner,
     repo: devChannelRepo ?? 'orca',
     // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
     releaseType: devChannelRepo ? 'prerelease' : 'draft',

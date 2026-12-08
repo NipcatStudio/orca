@@ -26,6 +26,7 @@ import {
 } from './updater-state'
 import { UpdaterCheckState } from './updater-check-state'
 import { releaseServeSupervisorPark } from './serve-supervisor-install-park'
+import { isNipcatStableVersion } from '../../../shared/updater/release-channel'
 import {
   managesUpdates,
   teamAllowsUpdate,
@@ -51,7 +52,14 @@ export abstract class UpdaterInstallSupport extends UpdaterCheckState {
     tags: readonly string[]
   ): void {
     this.teamUpdateApproval = { policy, tags }
-    this.getAutoUpdater().setFeedURL(getGenericUpdateFeedOptions(url))
+    const autoUpdater = this.getAutoUpdater()
+    if (tags.some((tag) => isNipcatStableVersion(tag))) {
+      // SemVer parses -nipcat.N as a prerelease identifier; allow electron-updater to accept pinned Nipcat stable tags.
+      autoUpdater.allowPrerelease = true
+    } else if (!this.teamControlledPrerelease) {
+      autoUpdater.allowPrerelease = this.includePrereleaseActive
+    }
+    autoUpdater.setFeedURL(getGenericUpdateFeedOptions(url))
   }
 
   protected allowsCurrentTeamUpdate(version: string): boolean {
