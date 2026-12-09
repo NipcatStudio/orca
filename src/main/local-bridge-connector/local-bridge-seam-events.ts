@@ -82,7 +82,7 @@ export function applyBridgeSeamEvent(
 
   if (event.kind === 'linked') {
     ticket.paneKey = event.paneKey
-    ticket.sessionId = seam.linkedChat(event.conversation, ticket.botId)?.link.sessionId
+    ticket.sessionId = seam.linkedChat(event.conversation, ticket.botId)?.sessionId
     store.saveAndNotify(ticket)
     return
   }
@@ -100,7 +100,7 @@ export function applyBridgeSeamEvent(
     target.turnId = event.at
     target.paneKey = event.paneKey
     target.prompt = null
-    target.sessionId ??= seam.linkedChat(event.conversation, target.botId)?.link.sessionId
+    target.sessionId ??= seam.linkedChat(event.conversation, target.botId)?.sessionId
     store.saveAndNotify(target)
     return
   }
