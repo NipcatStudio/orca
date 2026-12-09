@@ -18,6 +18,9 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { withGitHubMembersTagged } from '../../shared/bot-types'
 import { splitBotsByOlderBuildSupport } from '../../shared/bots/bot-older-build-support'
+import { join } from 'node:path'
+import { LocalBridgeConnector } from '../local-bridge-connector/local-bridge-connector'
+import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
 
@@ -123,6 +126,23 @@ export function installConnectorHost({
     })
   )
   const stops: (() => void)[] = []
+  if (process.env.ORCA_BRIDGE_DISABLED !== '1') {
+    const localBridge = new LocalBridgeConnector({
+      stateDir: join(userDataPath, 'local-bridge-tickets'),
+      isFenced,
+      botsEnabled: () => runtime.bots.enabled(),
+      listBots: () => store.getBots(),
+      roster: () => runtime.bots.roster(),
+      getSeam: () => runtime.getExternalConversationSeam(),
+      getConversationHost: () => runtimeConversationHost(runtime)
+    })
+    runtime.setLocalBridgeConnector(localBridge)
+    stops.push(() => {
+      runtime.setLocalBridgeConnector(null)
+      localBridge.stop()
+    })
+    void localBridge.start()
+  }
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
   if (connector) {

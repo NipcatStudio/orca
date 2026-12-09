@@ -61,6 +61,21 @@ export const CONNECTOR_METHODS = [
       if (botRefusal) {
         throw new Error(botRefusal)
       }
+      if (target.key.source === 'bridge') {
+        if (target.turnId === null) {
+          throw new Error('no_current_turn')
+        }
+        const localBridge = context.runtime.getLocalBridgeConnector()
+        if (!localBridge) {
+          throw new Error('connector_not_connected')
+        }
+        localBridge.recordBotReply({
+          externalId: target.key.externalId,
+          text,
+          turnId: target.turnId
+        })
+        return { status: 'posted' as const, messageId: replyId, place: target.place }
+      }
       const conversation = cloudConversation(target.key)
       if (!conversation) {
         throw new Error('not_a_cloud_conversation')

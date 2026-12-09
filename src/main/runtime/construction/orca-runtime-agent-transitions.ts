@@ -12,6 +12,7 @@ import {
   followWorktreeLifecycleForBots
 } from '../../bots/bot-change-notices'
 import type { ConnectorCloud } from '../../connector-cloud/connector-cloud'
+import type { LocalBridgeConnector } from '../../local-bridge-connector/local-bridge-connector'
 import { botsCloudClient } from '../../connector-cloud/bots-cloud-client'
 import type { ConnectorCloudFeature } from '../../../shared/connectors/connector-cloud-contract'
 import { cloudTriggerPeopleSearch } from '../../automations/bot-trigger-people'
@@ -160,6 +161,15 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
   }
 
   private connectorCloud: ConnectorCloud | null = null
+  private localBridgeConnector: LocalBridgeConnector | null = null
+
+  getLocalBridgeConnector(): LocalBridgeConnector | null {
+    return this.localBridgeConnector
+  }
+
+  setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
+    this.localBridgeConnector = connector
+  }
 
   declare protected readonly getPairedDeviceAccountFn: PairedDeviceAccountLookup
 
