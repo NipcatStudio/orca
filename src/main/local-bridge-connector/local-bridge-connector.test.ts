@@ -110,6 +110,13 @@ function createFakeSeamHarness() {
         paneKey,
         botId: input.target.botId
       })
+      emit({
+        kind: 'linked',
+        conversation: key,
+        worktreeId: 'ws-hakimi',
+        paneKey,
+        agent: 'claude'
+      })
       return { conversation: key, initial: { outcome: 'accepted' as const } }
     },
     send: async (
@@ -121,24 +128,16 @@ function createFakeSeamHarness() {
       sends.push({ key, deliveryId, message })
       return { outcome: 'accepted' }
     },
-    linkedChat: (key: ConversationKey, botId?: string) => {
+    linkedChat: ((key: ConversationKey, botId?: string) => {
       const found = linkedSessions.get(key.externalId)
       if (!found || (botId && found.botId !== botId)) {
         return null
       }
       return {
-        workspace: { worktreeId: 'ws-hakimi', sshHostId: null },
-        link: {
-          source: key.source,
-          externalId: key.externalId,
-          sessionId: found.sessionId,
-          paneKey: found.paneKey,
-          agent: 'claude' as const,
-          bot: { kind: 'bot' as const, botId: found.botId },
-          createdAt: 1
-        }
+        worktreeId: 'ws-hakimi',
+        sessionId: found.sessionId
       }
-    },
+    }) satisfies ExternalConversationSeam['linkedChat'],
     cancel: async (
       _host: ExternalConversationHost,
       key: ConversationKey,
