@@ -204,8 +204,8 @@ export async function dispatchBridgeRequestLine(
   }
   const linked = seam.linkedChat(key, bot.id)
   if (linked) {
-    ticket.sessionId = linked.link.sessionId
-    ticket.paneKey = linked.link.paneKey
+    ticket.sessionId = linked.sessionId
+    ticket.paneKey ??= `chat:${linked.sessionId}`
   }
   ctx.store.saveAndNotify(ticket)
   await ctx.store.waitForSettlement(ticket, parsed.waitMs)
