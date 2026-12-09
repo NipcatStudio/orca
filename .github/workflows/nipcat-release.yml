@@ -1,0 +1,449 @@
+name: Nipcat Dual-Platform Release Build
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build and publish (e.g. v1.4.310-nipcat.1)
+        required: true
+        type: string
+      version:
+        description: SemVer string without leading v (e.g. 1.4.310-nipcat.1)
+        required: true
+        type: string
+      ref:
+        description: Exact commit SHA or ref to build
+        required: true
+        type: string
+  push:
+    tags:
+      - 'v*-nipcat.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and publish (e.g. v1.4.310-nipcat.1)
+        required: true
+        type: string
+      ref:
+        description: Commit SHA or branch/tag ref to build (defaults to tag)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: nipcat-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'NipcatStudio/orca'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      ref: ${{ steps.meta.outputs.ref }}
+    steps:
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag || '' }}
+          INPUT_VERSION: ${{ inputs.version || '' }}
+          INPUT_REF: ${{ inputs.ref || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-nipcat\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid Nipcat release tag '$TAG'; expected vX.Y.Z-nipcat.N or vX.Y.Z."
+            exit 1
+          fi
+          VERSION="${INPUT_VERSION:-${TAG#v}}"
+          BUILD_REF="${INPUT_REF:-refs/tags/$TAG}"
+          if [[ -z "$INPUT_REF" && "$GITHUB_EVENT_NAME" == "push" ]]; then
+            BUILD_REF="$GITHUB_SHA_VAL"
+          fi
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          echo "version=$VERSION" >>"$GITHUB_OUTPUT"
+          echo "ref=$BUILD_REF" >>"$GITHUB_OUTPUT"
+          echo "Resolved release: tag=$TAG version=$VERSION ref=$BUILD_REF"
+
+      - name: Checkout target ref for pre-release privacy audit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.meta.outputs.ref }}
+
+      - name: Verify custom modules contain no sensitive tokens
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATTERN='(/[Uu]sers/[A-Za-z0-9._-]+|[A-Za-z]:\\\\[Uu]sers\\\\[A-Za-z0-9._-]+|\b(home|work|office)-(pc|mac)\b|\bmac-(air|mini|pro|studio)\b|\b192\.168\.[0-9]{1,3}\.[0-9]{1,3}\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b)'
+          if grep -REn "$PATTERN" \
+            src/main/local-bridge-connector \
+            src/shared/navigation \
+            src/shared/updater/release-channel.ts \
+            src/main/window/main-window/main-window-swipe-navigation.ts \
+            src/main/updater/mac-install/macos-squirrel-signature.ts; then
+            echo "::error::Privacy gate blocked release build."
+            exit 1
+          fi
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_NIPCAT_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+      ORCA_PUBLISH_OWNER: NipcatStudio
+    steps:
+      - name: Enable fast checkout and disable MSBuild file tracking
+        shell: bash
+        run: |
+          git config --global checkout.workers 0
+          echo 'TrackFileAccess=false' >>"$GITHUB_ENV"
+
+      - name: Checkout release ref
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      - name: Stamp package.json version
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.ORCA_NIPCAT_BUILD_VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Resolve electron-builder cache key
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >>"$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: nipcat-eb-win-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            nipcat-eb-win-
+
+      - name: Prune stale Electron downloads
+        shell: bash
+        run: |
+          if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then
+            node config/scripts/electron-installation/prune-electron-download-cache.mjs
+          fi
+
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Build mobile web bundle
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Build desktop & native helpers
+        shell: bash
+        run: pnpm run build:release
+
+      - name: Package Windows x64 NSIS installer & update manifest
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 35
+          max_attempts: 2
+          retry_wait_seconds: 30
+          command: node $(if (Test-Path config/scripts/native-build/node-addons/ensure-native-runtime.mjs) { "config/scripts/native-build/node-addons/ensure-native-runtime.mjs" } else { "config/scripts/ensure-native-runtime.mjs" }) --runtime=electron; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm exec electron-builder --config config/electron-builder.config.cjs --win --x64 --publish never
+        env:
+          ORCA_BUILD_COMMIT: ${{ github.sha }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+
+      - name: Validate Windows updater artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml; do
+            if [[ ! -s "dist/$required" ]]; then
+              echo "::error::Missing or empty Windows release artifact: dist/$required"
+              exit 1
+            fi
+          done
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: nipcat-windows-${{ needs.prepare.outputs.tag }}
+          path: |
+            dist/orca-windows-setup.exe
+            dist/orca-windows-setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  build-macos:
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_NIPCAT_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+      ORCA_PUBLISH_OWNER: NipcatStudio
+    steps:
+      - name: Checkout release ref
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      - name: Stamp package.json version
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.ORCA_NIPCAT_BUILD_VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Configure pinned Node runtime cache
+        shell: bash
+        run: echo "ORCA_NODE_RUNTIME_CACHE_DIR=$HOME/Library/Caches/orca-node-runtime" >>"$GITHUB_ENV"
+
+      - name: Cache pinned Node runtime
+        uses: actions/cache@v5
+        with:
+          path: ~/Library/Caches/orca-node-runtime
+          key: nipcat-node-runtime-mac-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts') }}
+
+      - name: Resolve electron-builder cache key
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >>"$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: nipcat-eb-mac-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            nipcat-eb-mac-
+
+      - name: Prune stale Electron downloads
+        shell: bash
+        run: |
+          if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then
+            node config/scripts/electron-installation/prune-electron-download-cache.mjs
+          fi
+
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile --cpu=current,arm64
+
+      - name: Build mobile web bundle
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Verify macOS entitlements
+        run: pnpm verify:macos-entitlements
+
+      - name: Cache macOS native helpers
+        id: macos-native-helpers
+        uses: actions/cache@v5
+        with:
+          path: |
+            native/computer-use-macos/.build/release
+            native/keyboard-layout-macos/.build/release
+            native/menu-bar-macos/.build/release
+            native/notification-status-macos/.build/release
+            native/process-footprint-macos/.build/release
+            native/socket-owner-macos/.build/release
+          key: nipcat-macos-helpers-v1-${{ hashFiles('native/*-macos/**', 'config/scripts/native-build/macos/**', 'config/scripts/native-build/posix/build-provider-exec.mjs', 'resources/build/entitlements.computer-use.mac.plist', 'resources/build/icon.icns') }}
+
+      - name: Detect Apple Developer ID signing secrets
+        id: signing
+        shell: bash
+        env:
+          HAS_CERT: ${{ secrets.MAC_CERTS != '' && '1' || '0' }}
+          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && '1' || '0' }}
+        run: |
+          if [[ "$HAS_CERT" == "1" && "$HAS_APPLE_ID" == "1" ]]; then
+            echo "signed=true" >>"$GITHUB_OUTPUT"
+            echo "Apple Developer ID signing & notarization enabled."
+          else
+            echo "signed=false" >>"$GITHUB_OUTPUT"
+            echo "No Apple Developer ID secrets configured; packaging ad-hoc signed .dmg/.zip."
+          fi
+
+      - name: Build desktop & native helpers
+        shell: bash
+        env:
+          ORCA_REUSE_MACOS_NATIVE_HELPERS: ${{ steps.macos-native-helpers.outputs.cache-hit == 'true' && '1' || '' }}
+          ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
+        run: pnpm run build:release
+
+      - name: Package macOS arm64 DMG, ZIP & latest-mac.yml
+        shell: bash
+        env:
+          ORCA_BUILD_COMMIT: ${{ github.sha }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+          ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.signing.outputs.signed == 'true' && 'true' || 'false' }}
+          CSC_LINK: ${{ secrets.MAC_CERTS }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -f config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs ]; then
+            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-arm64
+          fi
+          if [ -f config/scripts/native-build/node-addons/ensure-native-runtime.mjs ]; then
+            node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          else
+            node config/scripts/ensure-native-runtime.mjs --runtime=electron
+          fi
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dmg zip --arm64 --publish never
+          if [ -f config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs ]; then
+            node config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs dist
+          fi
+
+      - name: Validate macOS release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for required in orca-macos-arm64.dmg latest-mac.yml; do
+            if [[ ! -s "dist/$required" ]]; then
+              echo "::error::Missing or empty macOS release artifact: dist/$required"
+              exit 1
+            fi
+          done
+          if ! compgen -G "dist/*mac*.zip" >/dev/null; then
+            echo "::error::Missing macOS arm64 .zip archive in dist/"
+            exit 1
+          fi
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}
+          path: |
+            dist/orca-macos-arm64.dmg
+            dist/orca-macos-arm64.dmg.blockmap
+            dist/*mac*.zip
+            dist/*mac*.zip.blockmap
+            dist/latest-mac.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish-release:
+    needs:
+      - prepare
+      - build-windows
+      - build-macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: nipcat-windows-${{ needs.prepare.outputs.tag }}
+          path: release-assets
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}
+          path: release-assets
+
+      - name: Publish atomic GitHub Release on NipcatStudio/orca
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          for required in orca-windows-setup.exe latest.yml orca-macos-arm64.dmg latest-mac.yml; do
+            if [[ ! -s "release-assets/$required" ]]; then
+              echo "::error::Refusing to publish incomplete release missing $required"
+              exit 1
+            fi
+          done
+
+          NOTES="$(printf 'Automated NipcatStudio/orca build `%s`.\n\n- **Windows (x64 NSIS)**: Automatic silent in-app update supported via `latest.yml`.\n- **macOS (Apple Silicon arm64)**: `orca-macos-arm64.dmg` + `latest-mac.yml`.\n' "$TAG")"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Orca ${VERSION}" \
+              --notes "$NOTES" \
+              --draft=false \
+              --prerelease=false \
+              --latest
+          else
+            gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" \
+              --title "Orca ${VERSION}" \
+              --notes "$NOTES" \
+              --latest
+          fi
