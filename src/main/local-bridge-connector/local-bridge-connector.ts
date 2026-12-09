@@ -155,7 +155,13 @@ export class LocalBridgeConnector {
     }
     this.unwatchSeam?.()
     this.watchedSeam = seam
-    this.unwatchSeam = seam.watch(host, (event) => applyBridgeSeamEvent(this.store, seam, event))
+    this.unwatchSeam = seam.watch(host, (event) => {
+      try {
+        applyBridgeSeamEvent(this.store, seam, event)
+      } catch (err) {
+        console.warn('[local-bridge-connector] seam event error:', err)
+      }
+    })
   }
 
   private handleRequestLine(rawLine: string): Promise<Record<string, unknown>> {
