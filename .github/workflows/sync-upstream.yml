@@ -208,7 +208,11 @@ jobs:
           pnpm run --if-present build:packages
           pnpm exec oxlint \
             src/shared/navigation \
+            src/shared/connectors/external-conversation-link.ts \
             src/shared/updater/release-channel.ts \
+            src/main/local-bridge-connector \
+            src/main/connector-cloud/connector-host-install.ts \
+            src/main/runtime/rpc/methods/connectors/connector.ts \
             src/main/window/main-window/main-window-swipe-navigation.ts \
             src/main/updater/mac-install/macos-squirrel-signature.ts \
             src/main/updater/releases/updater-release-readiness.ts \
@@ -218,6 +222,7 @@ jobs:
             src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.ts
           pnpm run check:process-host-imports
           pnpm exec vitest run \
+            src/main/local-bridge-connector/local-bridge-connector.test.ts \
             src/shared/navigation/trackpad-swipe-gesture.test.ts \
             src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.test.ts \
             src/shared/updater/release-channel.test.ts \
