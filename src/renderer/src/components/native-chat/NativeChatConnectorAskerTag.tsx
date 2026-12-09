@@ -3,6 +3,7 @@ import { ConnectorAvatar } from '@/components/ConnectorAvatar'
 import { Badge } from '@/components/ui/badge'
 import { useTranslate } from '@/i18n/use-translate'
 import { openOwnedHttpLink } from '@/lib/browser/navigation/http-link-routing'
+import { Plug } from 'lucide-react'
 import { DiscordIcon } from '../icons/DiscordIcon'
 import { GitHubIcon } from '../icons/GitHubIcon'
 import { IMessageIcon } from '../icons/IMessageIcon'
@@ -13,17 +14,13 @@ import { TelegramIcon } from '../icons/TelegramIcon'
 import { connectorAskerTagView } from '../../../../shared/connectors/connector-message-asker-view'
 import type { ConnectorMessageAsker } from '../../../../shared/connector-message-asker'
 
-export const CONNECTOR_SOURCE_ICONS: Record<
-  ConnectorMessageAsker['source'],
-  ComponentType<{ className?: string }>
-> = {
+export const CONNECTOR_SOURCE_ICONS: Record<string, ComponentType<{ className?: string }>> & Record<import('../../../../shared/connectors/external-conversation-link').ConnectorSource, ComponentType<{ className?: string }>> = {
+  telegram: TelegramIcon, imessage: IMessageIcon, lark: LarkIcon,
   slack: SlackIcon,
   github: GitHubIcon,
   linear: LinearIcon,
   discord: DiscordIcon,
-  telegram: TelegramIcon,
-  lark: LarkIcon,
-  imessage: IMessageIcon
+  bridge: Plug
 }
 
 /** "Sam Lee · Slack" over a message Orca delivered from a connector; opens where it was written. */
