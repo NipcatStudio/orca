@@ -14,6 +14,8 @@ export type HistorySwipeWheel = {
   deltaY: number
   /** The sample landed on something that scrolls horizontally, or a page cancelled it. */
   blocked: boolean
+  /** A streamed page under the sample: its host-side history steps, not Orca's. */
+  remotePageId?: string
 }
 
 /** What the indicator shows; null hides it. */
@@ -27,7 +29,7 @@ export type HistorySwipeIndicatorState = {
 
 export type HistorySwipeUpdate =
   | { kind: 'progress'; direction: HistorySwipeDirection; progress: number }
-  | { kind: 'commit'; direction: HistorySwipeDirection }
+  | { kind: 'commit'; direction: HistorySwipeDirection; remotePageId?: string }
   | { kind: 'cancel' }
 
 // Tuning in CSS px of trackpad travel (close to Safari's feel).
@@ -155,11 +157,16 @@ export function readHistorySwipeWheel(value: unknown): HistorySwipeWheel | null 
   ) {
     return null
   }
+  const remotePageId =
+    'remotePageId' in value && typeof value.remotePageId === 'string' && value.remotePageId
+      ? value.remotePageId
+      : undefined
   return {
     gestureId: value.gestureId,
     deltaX: value.deltaX,
     deltaY: value.deltaY,
-    blocked: value.blocked
+    blocked: value.blocked,
+    ...(remotePageId ? { remotePageId } : {})
   }
 }
 
