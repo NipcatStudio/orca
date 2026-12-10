@@ -414,6 +414,9 @@ module.exports = {
     '!resources/onboarding/feature-wall/**',
     '!resources/skills/**',
     '!resources/native-chat-visuals/**',
+    // The connector is a Node script agents run from process.resourcesPath; inside the archive it would
+    // only duplicate extraResources and add loose .mjs scripts to the asar quarantine surface.
+    '!resources/connectors{,/**/*}',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',
     // extraResources/afterPack copy pruned runtime deps to resources/node_modules; exclude node_modules from app.asar so CI does not duplicate unpruned deps.
