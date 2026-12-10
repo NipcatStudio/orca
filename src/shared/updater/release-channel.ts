@@ -11,13 +11,13 @@ export const RELEASE_CHANNEL_LABELS: Readonly<Record<ReleaseChannel, string>> = 
   adhoc: 'Adhoc'
 }
 
-/** Keep dev tags out of the 10-entry main releases feed, where hourlies would evict stable/RC updates. */
-export const HOURLY_RELEASE_REPO = 'stablyai/orca-hourly'
-export const ADHOC_RELEASE_REPO = 'stablyai/orca-adhoc'
 export const DEFAULT_RELEASE_REPO_OWNER = 'NipcatStudio'
 export const DEFAULT_RELEASE_REPO_NAME = 'orca'
 export const MAIN_RELEASE_REPO = `${DEFAULT_RELEASE_REPO_OWNER}/${DEFAULT_RELEASE_REPO_NAME}`
 export const MAIN_RELEASE_REPO_URL = `https://github.com/${MAIN_RELEASE_REPO}`
+/** Keep dev tags out of the 10-entry main releases feed, where hourlies would evict stable/RC updates. */
+export const HOURLY_RELEASE_REPO = `${DEFAULT_RELEASE_REPO_OWNER}/orca-hourly`
+export const ADHOC_RELEASE_REPO = `${DEFAULT_RELEASE_REPO_OWNER}/orca-adhoc`
 
 /** The dev channels, each published to its own repo rather than the main one. */
 const DEDICATED_REPO_CHANNELS = ['hourly', 'adhoc'] as const
