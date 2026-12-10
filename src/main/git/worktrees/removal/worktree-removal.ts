@@ -1,4 +1,3 @@
-import { SymmetricWorktreeRemovalPlanner } from '../../../worktree-creation/removal'
 import { lstat } from 'node:fs/promises'
 import { gitEnvWithoutYesNoPrompt } from '../../command-runner/git-environment/git-no-prompt-env'
 import type { RemoveWorktreeResult } from '../../../../shared/worktree/create-types'
@@ -9,7 +8,6 @@ import {
 } from '../../../../shared/worktree/removal/removal'
 import { readGitCommandFailureText } from '../../../../shared/git/commands/git-command-failure-text'
 import { enrichGitRemovalBusyError } from '../../../filesystem/host-tree-removal-failure'
-import { windowsLongPathGitArgs } from '../../../../shared/git/compatibility/windows-long-path-git-args'
 import { removeUnregisteredHostCheckout } from '../../../filesystem/host-tree-removal'
 import { withSpan } from '../../../observability/tracer'
 import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
@@ -36,6 +34,7 @@ import { bumpWorktreeScanGeneration, listWorktreeGraph } from '../catalog/worktr
 import { invalidateSparseCheckoutState } from '../sparse-checkout/worktree-sparse-checkout-cache'
 import { runUnderWorktreeDeleteLimit } from './worktree-delete-limit'
 import { recheckSubmoduleCheckoutBeforeForce } from './worktree-removal-preflight'
+import { creatorManifestRemoval } from './worktree-removal-creator'
 import { removeWindowsCheckout, usesNativeWindowsRemoval } from './windows-worktree-removal'
 import { listWorktreesStrict } from '../catalog/worktree-listing'
 import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
@@ -120,28 +119,13 @@ async function performRemoveWorktree(
   // Enforce locks even for callers that bypass IPC/runtime preflight.
   assertWorktreeUnlockedForRemoval(removedWorktree ?? undefined)
 
-// Avoid default deadlines during large deletes.
-  if (options.creationManifestId) {
-    if (options.wslDistro || options.forbidAnyMarker) {
-      throw new Error('Creator removal requires its original native checkout')
-    }
-    return runUnderWorktreeDeleteLimit(() =>
-      new SymmetricWorktreeRemovalPlanner().remove(
-        options.creationManifestId!,
-        worktreePath,
-        force,
-        options.deleteBranch !== false,
-        {
-          ...options,
-          signal: combineRemovalSignals(options.signal, options.checkoutDeleteSignal),
-          beforeDelete: options.beforeCheckoutDelete
-        }
-      )
-    )
+  // Avoid default deadlines during large deletes.
+  const creatorRemoval = creatorManifestRemoval(options, worktreePath, force)
+  if (creatorRemoval) {
+    return creatorRemoval
   }
 
-  // Avoid default deadlines during large deletes; preserve Windows long-path support used at creation.
-  const longPathArgs = windowsLongPathGitArgs(repoPath)
+  // Avoid default deadlines during large deletes.
   const finalizationOptions = {
     ...gitExecOptions(repoPath, options),
     ...gitEnvWithoutYesNoPrompt(),
