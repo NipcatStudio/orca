@@ -51,6 +51,7 @@ import { PairedServerAgentAccessSection } from './PairedServerAgentAccessSwitch'
 import { PairedHostServerAccessSwitches } from './PairedHostServerAccessSwitches'
 import { usePairedServerAgentAccess } from './use-paired-server-agent-access'
 import { BotAvatar } from '@/components/bots/BotAvatar'
+import { GeminiWebConnectorCard } from './GeminiWebConnectorCard'
 import { botAgentLabel } from '@/components/bots/bot-presentation'
 import { openBotSettingsPage } from '@/components/bots/bot-settings-open'
 import { SettingsInsetRow } from '@/components/bots/settings-view/BotSettingsRows'
@@ -403,6 +404,7 @@ function LocalGroup({ computer }: { computer: BotSettingsComputer }): React.JSX.
       <ComputerBots computer={computer} />
       <LocalPairedServers />
       <ComputerConnectors computer={computer} />
+      <GeminiWebConnectorCard hostId={computer.hostId} />
       <GoogleAccountSettings target={botHostTarget(computer.hostId)} />
       <ComposioKeySection computer={computer} />
     </BotHostGroup>

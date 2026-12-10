@@ -15,6 +15,8 @@ import {
 } from '../../../shared/updater/profile-state-build-compatibility'
 import { listReleaseBuilds, resolveTargetBuild } from './updater-release-builds'
 import { ReleaseBuildListCache, type ReleaseBuildListOptions } from './updater-release-build-cache'
+import { resolveReleaseFeedUrlForRepo } from './updater-github-private-feed-server'
+import { clearReleaseApiTokenNegativeCache } from './updater-release-api-token'
 import { UpdaterMenuChecks } from '../lifecycle/updater-menu-checks'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { UpdaterCodedError, updaterErrorMessage } from '../lifecycle/updater-coded-error'
@@ -94,6 +96,9 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
     channel: ReleaseChannel,
     options?: ReleaseBuildListOptions
   ): Promise<ReleaseBuild[]> {
+    if (options?.force) {
+      clearReleaseApiTokenNegativeCache()
+    }
     return this.releaseBuildCache.list(channel, options)
   }
 
@@ -137,6 +142,7 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
     }
     this.pinnedBuildSelectionInProgress = true
     try {
+      clearReleaseApiTokenNegativeCache()
       const target = resolveTargetBuild(channel, tag)
       const compatibilityError = profileStateRollbackError(target.version)
       if (compatibilityError) {
@@ -160,12 +166,16 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
       // Begin the pinned attempt before any async probe so a failing background preflight
       // cannot clear isPinnedBuildActive / allowDowngrade while we await HEAD.
       const attemptId = this.beginUpdateCheckAttempt()
+      const feedUrl = await resolveReleaseFeedUrlForRepo(target.repo, target.tag)
+      if (!this.isActiveUpdateCheckAttempt(attemptId)) {
+        return
+      }
       let useLegacyWindowsChannel = false
       if (process.platform === 'win32' && !hasDedicatedReleaseRepo(channel)) {
         // Pre-bridge historical tags only published latest*.yml; only fall back on a confirmed 404
         // so bridge/post-switch releases always read stable*.yml.
         const bridgeHead = await requestReleaseHead(
-          `${target.feedUrl}/${getPlatformManifestName()}`,
+          `${feedUrl}/${getPlatformManifestName()}`,
           'manual'
         )
         if (!this.isActiveUpdateCheckAttempt(attemptId)) {
@@ -178,9 +188,9 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
       updater.allowDowngrade = true
       updater.disableDifferentialDownload = true
       updater.allowPrerelease = true
-      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${target.feedUrl}`)
+      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${feedUrl}`)
       updater.setFeedURL(
-        getGenericUpdateFeedOptions(target.feedUrl, {
+        getGenericUpdateFeedOptions(feedUrl, {
           releaseChannel: channel,
           useLegacyWindowsChannel
         })

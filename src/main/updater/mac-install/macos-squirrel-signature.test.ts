@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
 
-const { runProcessMock, requestReleaseHeadMock } = vi.hoisted(() => ({
+const { runProcessMock, requestReleaseHeadMock, resolveSignedAssetUrlMock } = vi.hoisted(() => ({
   runProcessMock: vi.fn(),
-  requestReleaseHeadMock: vi.fn()
+  requestReleaseHeadMock: vi.fn(),
+  resolveSignedAssetUrlMock: vi.fn()
 }))
 
 vi.mock('@orca/process-host', () => ({
   runProcess: runProcessMock
+}))
+
+vi.mock('../releases/updater-github-private-assets', () => ({
+  resolveAuthenticatedReleaseAssetSignedUrl: resolveSignedAssetUrlMock
 }))
 
 vi.mock('../releases/updater-release-readiness', () => ({
@@ -28,6 +33,8 @@ describe('macos-squirrel-signature', () => {
     clearMacDeveloperIdSignatureCacheForTests()
     runProcessMock.mockReset()
     requestReleaseHeadMock.mockReset()
+    resolveSignedAssetUrlMock.mockReset()
+    resolveSignedAssetUrlMock.mockResolvedValue(null)
   })
 
   it('distinguishes Apple Developer ID signatures from ad-hoc signatures', () => {
@@ -54,7 +61,15 @@ describe('macos-squirrel-signature', () => {
     expect(runProcessMock).toHaveBeenCalledTimes(1)
   })
 
-  it('resolves architecture-matched .dmg URL when asset exists and falls back to release tag page otherwise', async () => {
+  it('prefers authenticated presigned .dmg URL for private NipcatStudio releases and falls back cleanly', async () => {
+    resolveSignedAssetUrlMock.mockResolvedValueOnce(
+      'https://objects.githubusercontent.com/github-production-release-asset/orca-macos-arm64.dmg?sig=1'
+    )
+    await expect(resolveUnsignedMacReleaseDownloadUrl('1.4.310-nipcat.1', 'arm64')).resolves.toBe(
+      'https://objects.githubusercontent.com/github-production-release-asset/orca-macos-arm64.dmg?sig=1'
+    )
+    expect(requestReleaseHeadMock).not.toHaveBeenCalled()
+
     requestReleaseHeadMock.mockResolvedValueOnce({
       statusCode: 302,
       redirectUrl: '/release-asset/orca-macos-arm64.dmg'
