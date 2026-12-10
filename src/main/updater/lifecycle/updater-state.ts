@@ -30,7 +30,10 @@ export const MAC_DEFERRED_STAGING_TIMEOUT_MS = 120_000
 
 export type CheckFailureSource = 'event' | 'promise' | 'fallback-promise'
 export type MissingManifestPrereleaseFallbackResult = { userInitiated: boolean }
-export type ReleaseFeedPreflightFailure = 'manifest-unavailable' | 'release-not-ready'
+export type ReleaseFeedPreflightFailure =
+  | 'manifest-unavailable'
+  | 'release-not-ready'
+  | 'auth-required'
 export type ReleaseFeedPreflightResult = 'ready' | 'not-available'
 export type UpdateInstallMode =
   | 'interactive'

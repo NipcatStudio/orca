@@ -769,6 +769,8 @@
     "bots.discord.people",
     "bots.discord.setDefaultBot",
     "bots.discord.unlink",
+    "bots.geminiWeb.rotateKey",
+    "bots.geminiWeb.status",
     "bots.github.setDefaultBot",
     "bots.github.unlink",
     "bots.groups.create",

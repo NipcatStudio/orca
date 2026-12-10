@@ -7,6 +7,10 @@ const { netFetchMock, netRequestMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({ net: { fetch: netFetchMock, request: netRequestMock } }))
+vi.mock('./updater-release-api-token', () => ({
+  resolveReleaseApiToken: vi.fn(async () => null),
+  rejectReleaseApiToken: vi.fn()
+}))
 
 import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
 
