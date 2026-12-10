@@ -25,7 +25,8 @@ export function runtimeBridgeItemsProvider(runtime: OrcaRuntimeService): BridgeI
         actsForAccounts: null
       })
       const items = await runtime.botItems.views(listed.items, true)
-      return { items, total: listed.total, counts: listed.counts }
+      // Why: upstream's list returns the items and per-status counts, no separate total.
+      return { items, total: items.length, counts: listed.counts }
     },
     getItem: async ({ bot, selector, eventsLimit }) => {
       const store = await runtime.botItems.existingStore(false)
@@ -33,8 +34,7 @@ export function runtimeBridgeItemsProvider(runtime: OrcaRuntimeService): BridgeI
         return null
       }
       const num = parseBridgeItemNumber(selector)
-      const record =
-        num !== null ? await store.byNumber(bot.id, num) : await store.get(selector.trim())
+      const record = num !== null ? await store.byNumber(num) : await store.get(selector.trim())
       if (!record || record.ownerBotId !== bot.id) {
         return null
       }

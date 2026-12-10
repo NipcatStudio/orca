@@ -3,9 +3,13 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
+import { makeTestBot } from '../../shared/bots/bot.test-fixture'
 import type { BotItem } from '../../shared/bots/bot-items'
 import type { BotLaneView } from '../../shared/bots/bot-lanes'
-import type { ConversationEvent, ConversationSnapshot } from '../external-conversations/external-conversation-events'
+import type {
+  ConversationEvent,
+  ConversationSnapshot
+} from '../external-conversations/external-conversation-events'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
 import type {
@@ -15,14 +19,12 @@ import type {
 import { LocalBridgeConnector } from '../local-bridge-connector/local-bridge-connector'
 import { GeminiWebConnector } from './gemini-web-connector'
 
-const BOT: Bot = {
+const BOT: Bot = makeTestBot({
   id: 'bot-hakimi',
   name: '哈基米',
   agent: 'pi',
-  folderWorkspaceId: 'folder-1',
-  createdAt: 1,
-  updatedAt: 1
-}
+  folderWorkspaceId: 'folder-1'
+})
 
 const LANE_RELEASE: BotLaneView = {
   id: 'lane-release',
@@ -78,32 +80,44 @@ function createFakeSeam() {
   let listener: ((event: ConversationSnapshot | ConversationEvent) => void) | null = null
   const starts: { key: ConversationKey; input: ConnectorStartInput }[] = []
   const seam = {
-    watch: vi.fn((_host: ExternalConversationHost, cb: (e: ConversationSnapshot | ConversationEvent) => void) => {
-      listener = cb
-      return () => {
-        listener = null
+    watch: vi.fn(
+      (
+        _host: ExternalConversationHost,
+        cb: (e: ConversationSnapshot | ConversationEvent) => void
+      ) => {
+        listener = cb
+        return () => {
+          listener = null
+        }
       }
-    }),
+    ),
     linkedChat: vi.fn((_key: ConversationKey, _botId?: string) => ({
       sessionId: 'session-release-1',
       paneKey: 'chat:session-release-1'
     })),
-    start: vi.fn(async (_host: ExternalConversationHost, key: ConversationKey, _deliveryId: string, input: ConnectorStartInput) => {
-      starts.push({ key, input })
-      queueMicrotask(() => {
-        listener?.({
-          kind: 'turn-ended',
-          conversation: key,
-          paneKey: 'chat:session-release-1',
-          turnId: 7,
-          at: Date.now(),
-          origin: 'conversation',
-          stopReason: 'end_turn',
-          lastAssistantMessage: 'Routed to Release Pipeline for #42'
-        } as unknown as ConversationEvent)
-      })
-      return { conversation: key, initial: { outcome: 'accepted' as const } }
-    }),
+    start: vi.fn(
+      async (
+        _host: ExternalConversationHost,
+        key: ConversationKey,
+        _deliveryId: string,
+        input: ConnectorStartInput
+      ) => {
+        starts.push({ key, input })
+        queueMicrotask(() => {
+          listener?.({
+            kind: 'turn-ended',
+            conversation: key,
+            paneKey: 'chat:session-release-1',
+            turnId: 7,
+            at: Date.now(),
+            origin: 'conversation',
+            stopReason: 'end_turn',
+            lastAssistantMessage: 'Routed to Release Pipeline for #42'
+          } as unknown as ConversationEvent)
+        })
+        return { conversation: key, initial: { outcome: 'accepted' as const } }
+      }
+    ),
     send: vi.fn(async (_host: ExternalConversationHost, key: ConversationKey) => {
       queueMicrotask(() => {
         listener?.({
@@ -259,11 +273,15 @@ describe('GeminiWebConnector', () => {
       method: 'tools/call',
       params: { name: 'orca_whoami', arguments: {} }
     })
-    const whoamiPayload = ((await whoamiRes.json()) as { result: { structuredContent: Record<string, unknown> } }).result
-      .structuredContent
+    const whoamiPayload = (
+      (await whoamiRes.json()) as { result: { structuredContent: Record<string, unknown> } }
+    ).result.structuredContent
     expect(whoamiPayload.ok).toBe(true)
     expect((whoamiPayload.machine as { name: string }).name).toBe('MacBook-Pro-Test')
-    const bots = whoamiPayload.bots as { name: string; lanes: { slug: string; open_item_count: number }[] }[]
+    const bots = whoamiPayload.bots as {
+      name: string
+      lanes: { slug: string; open_item_count: number }[]
+    }[]
     expect(bots[0]?.lanes[0]?.slug).toBe('release')
     expect(bots[0]?.lanes[0]?.open_item_count).toBe(2)
 
@@ -273,8 +291,9 @@ describe('GeminiWebConnector', () => {
       method: 'tools/call',
       params: { name: 'orca_list_items', arguments: { bot: '哈基米', lane: 'release' } }
     })
-    const itemsPayload = ((await itemsRes.json()) as { result: { structuredContent: Record<string, unknown> } }).result
-      .structuredContent
+    const itemsPayload = (
+      (await itemsRes.json()) as { result: { structuredContent: Record<string, unknown> } }
+    ).result.structuredContent
     expect(itemsPayload.ok).toBe(true)
     expect((itemsPayload.items as { ref: string; title: string }[])[0]?.ref).toBe('#42')
   })
@@ -302,8 +321,9 @@ describe('GeminiWebConnector', () => {
       'https://gemini.google.com'
     )
     expect(delegateRes.status).toBe(200)
-    const payload = ((await delegateRes.json()) as { result: { structuredContent: Record<string, unknown> } }).result
-      .structuredContent
+    const payload = (
+      (await delegateRes.json()) as { result: { structuredContent: Record<string, unknown> } }
+    ).result.structuredContent
 
     expect(payload.ok).toBe(true)
     expect(payload.connector).toBe('orca-gemini-web')
