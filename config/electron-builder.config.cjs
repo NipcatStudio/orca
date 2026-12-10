@@ -196,6 +196,12 @@ const emojiShortcodeDatasetResource = {
   to: 'node_modules/emojibase-data/en/shortcodes/emojibase.json'
 }
 // The native dependency rebuild runs after beforePack and replaces node-pty/build.
+// The GemLatch connector is a plain-Node MCP server that agents start themselves, so it ships as real
+// files beside the app rather than inside app.asar; its README documents the two registrations.
+const gemlatchConnectorResource = {
+  from: 'resources/connectors/gemlatch',
+  to: 'connectors/gemlatch'
+}
 const journalFileLockBuildDir = 'native/journal-file-lock/.build'
 const orcaSidecarBuildDir = 'native/orca-sidecar/.build'
 const orcaTerminalHostBuildDir = 'native/orca-terminal-host/.build'
@@ -230,7 +236,8 @@ const commonExtraResources = [
   skillFreshnessResources,
   ...agentBrowserSkillResources,
   nativeChatVisualsResource,
-  emojiShortcodeDatasetResource
+  emojiShortcodeDatasetResource,
+  gemlatchConnectorResource
 ]
 // electron-builder replaces these defaults when `depends` is configured; retain
 // Electron's loader requirements alongside Orca's headless-host dependencies.
@@ -389,6 +396,9 @@ module.exports = {
     '!resources/onboarding/feature-wall/**',
     '!resources/skills/**',
     '!resources/native-chat-visuals/**',
+    // The connector is a Node script agents run from process.resourcesPath; inside the archive it would
+    // only duplicate extraResources and add loose .mjs scripts to the asar quarantine surface.
+    '!resources/connectors{,/**/*}',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',
     // extraResources/afterPack copy pruned runtime deps to resources/node_modules; exclude node_modules from app.asar so CI does not duplicate unpruned deps.
