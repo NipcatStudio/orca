@@ -8,6 +8,7 @@ import type { AutomationRun } from '../../shared/automations/history/automation-
 import type { Bot } from '../../shared/bot-types'
 import {
   CONNECTOR_CLIENT_LIMITS,
+  cloudConversation,
   type ConnectorBotPostAnswer,
   type ConnectorTurnFor
 } from '../../shared/connectors/connector-cloud-contract'
@@ -304,10 +305,16 @@ export function runtimeBotRunResults(runtime: OrcaRuntimeService): BotRunResults
               noteId,
               { kind: 'status', text }
             ),
-          replyInThread: (conversation, replyId, text, turnFor) =>
-            runtime
-              .getConnectorCloud()
-              ?.reply({ replyId, conversation, turnId: Date.now(), text, turnFor }) ?? null,
+          replyInThread: (conversation, replyId, text, turnFor) => {
+            // Why: a local MCP bridge thread has no cloud thread to reply in.
+            const cloud = cloudConversation(conversation)
+            return cloud
+              ? (runtime
+                  .getConnectorCloud()
+                  ?.reply({ replyId, conversation: cloud, turnId: Date.now(), text, turnFor }) ??
+                  null)
+              : null
+          },
           // The host delivers the run's own result: no request to verify.
           turnForOf: (sessionId) => botTurnFor(runtime, sessionId, 'host'),
           ...runtimeBotOwnerNotice(runtime)

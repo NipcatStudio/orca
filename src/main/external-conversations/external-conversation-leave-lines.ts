@@ -170,7 +170,11 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
       }
       // The leave's save is on disk first: one that fails puts the thread back, owing nothing, and
       // one whose outcome was unknown is written again before the line says so.
-      await threadMuteSaving(link)?.catch(() => undefined)
+      // Why: only a cloud thread is muted there; a local MCP bridge one never reaches the cloud.
+      const muted = cloudConversation(link)
+      if (muted) {
+        await threadMuteSaving(muted)?.catch(() => undefined)
+      }
       if (owed(link, turnId) && deps.flush) {
         try {
           await deps.flush()

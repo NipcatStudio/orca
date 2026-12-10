@@ -252,7 +252,7 @@ describe('LocalBridgeConnector', () => {
       worktreeId: 'ws-hakimi',
       paneKey: 'chat:sess-1',
       turnId: 1000,
-      stopReason: 'end_turn',
+      stopReason: 'success',
       lastAssistantMessage: '云端 sync-upstream.yml 已成功触发。',
       at: 1250,
       origin: 'delivery'
@@ -294,6 +294,7 @@ describe('LocalBridgeConnector', () => {
       worktreeId: 'ws-hakimi',
       paneKey: 'chat:sess-1',
       prompt: {
+        kind: 'question',
         promptId: 'prompt-42',
         question: '确认删除旧构建产物吗？',
         options: [{ id: 'approve', label: '允许' }]
