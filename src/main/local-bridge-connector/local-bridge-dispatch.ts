@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
+import type { BotItem } from '../../shared/bots/bot-items'
+import type { BotLaneView } from '../../shared/bots/bot-lanes'
 import type { BotRosterEntry } from '../../shared/bot-roster'
 import type { ExternalConversationBot } from '../../shared/connectors/external-conversation-link'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
@@ -163,20 +165,25 @@ export async function dispatchBridgeParsedRequest(
         : []
       : []
 
-  let resolvedItem = undefined
+  let resolvedItem: BotItem | undefined
   if (parsed.itemSelector) {
     if (!ctx.items) {
       return { ok: false, connector, ...machineField, error: 'items_unavailable' }
     }
     const detail = await ctx.items.getItem({ bot, selector: parsed.itemSelector, eventsLimit: 0 })
     if (!detail) {
-      return { ok: false, connector, ...machineField, error: `item_not_found:${parsed.itemSelector}` }
+      return {
+        ok: false,
+        connector,
+        ...machineField,
+        error: `item_not_found:${parsed.itemSelector}`
+      }
     }
     resolvedItem = detail.item
   }
 
   const effectiveLaneSelector = parsed.laneSelector ?? resolvedItem?.lane?.id
-  let resolvedLane = undefined
+  let resolvedLane: BotLaneView | undefined
   if (effectiveLaneSelector) {
     const lanePick = resolveBridgeLane(lanes, effectiveLaneSelector)
     if (!lanePick.lane) {
