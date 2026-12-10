@@ -1,9 +1,11 @@
 import path from 'node:path'
 import { runProcess } from '@orca/process-host'
 import {
+  MAIN_RELEASE_REPO,
   getReleaseNotesUrlForVersion,
   normalizeTagToVersion
 } from '../../../shared/updater/release-channel'
+import { resolveAuthenticatedReleaseAssetSignedUrl } from '../releases/updater-github-private-assets'
 import { getReleaseAssetUrl, requestReleaseHead } from '../releases/updater-release-readiness'
 
 const DEVELOPER_ID_AUTHORITY_RE = /^Authority=Developer ID Application:/m
@@ -70,7 +72,16 @@ export async function resolveUnsignedMacReleaseDownloadUrl(
   arch: string = process.arch
 ): Promise<string> {
   const tag = `v${normalizeTagToVersion(version)}`
-  const dmgUrl = getReleaseAssetUrl(tag, getMacReleaseDmgAssetName(arch))
+  const assetName = getMacReleaseDmgAssetName(arch)
+  const signedUrl = await resolveAuthenticatedReleaseAssetSignedUrl(
+    MAIN_RELEASE_REPO,
+    tag,
+    assetName
+  )
+  if (signedUrl) {
+    return signedUrl
+  }
+  const dmgUrl = getReleaseAssetUrl(tag, assetName)
   const head = await requestReleaseHead(dmgUrl, 'manual')
   if (head && head.statusCode >= 200 && head.statusCode < 400) {
     return dmgUrl

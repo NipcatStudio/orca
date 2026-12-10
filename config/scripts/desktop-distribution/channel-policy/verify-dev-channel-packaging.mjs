@@ -124,7 +124,7 @@ function main() {
     process.exit(1)
   }
   console.log(
-    `Dev-channel packaging verified: ${channel} on ${platform} → stablyai/${CHANNEL_REPOS[channel]} @ ${config.extraMetadata?.version}`
+    `Dev-channel packaging verified: ${channel} on ${platform} → ${config.publish?.owner ?? 'NipcatStudio'}/${CHANNEL_REPOS[channel]} @ ${config.extraMetadata?.version}`
   )
 }
 

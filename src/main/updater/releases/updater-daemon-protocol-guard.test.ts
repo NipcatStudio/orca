@@ -10,6 +10,10 @@ vi.mock('electron', () => ({ net: { request: netRequestMock } }))
 vi.mock('../../network/http-client', () => ({
   getMainHttpClient: () => ({ fetch: mainHttpFetchMock, proxySession: () => null })
 }))
+vi.mock('./updater-release-api-token', () => ({
+  resolveReleaseApiToken: vi.fn(async () => null),
+  rejectReleaseApiToken: vi.fn()
+}))
 
 import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
 

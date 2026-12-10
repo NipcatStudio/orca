@@ -5,28 +5,37 @@ import type { Bot } from '../../shared/bot-types'
 import type { BotRosterEntry } from '../../shared/bot-roster'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
-import { dispatchBridgeRequestLine } from './local-bridge-dispatch'
-import { DEFAULT_LOCAL_BRIDGE_SOCKET, LOCAL_BRIDGE_MAX_LINE_BYTES } from './local-bridge-protocol'
+import { dispatchBridgeRequestLine, dispatchBridgeRequestObject } from './local-bridge-dispatch'
+import {
+  DEFAULT_LOCAL_BRIDGE_SOCKET,
+  LOCAL_BRIDGE_MAX_LINE_BYTES,
+  type BridgeConnectorSource
+} from './local-bridge-protocol'
 import { applyBridgeSeamEvent } from './local-bridge-seam-events'
-import { BridgeTicketStore } from './local-bridge-tickets'
+import type { BridgeItemsProvider, BridgeLanesProvider } from './local-bridge-targets'
+import { type BridgeMachineInfo, BridgeTicketStore } from './local-bridge-tickets'
 
-export type { BridgeTicketRecord, BridgeTicketStatus } from './local-bridge-tickets'
+export type { BridgeMachineInfo, BridgeTicketRecord, BridgeTicketStatus } from './local-bridge-tickets'
 
 export type LocalBridgeConnectorDeps = {
   socketPath?: string
   stateDir?: string
   defaultBotSelector?: string
+  machine?: BridgeMachineInfo
   isFenced?: () => boolean
   botsEnabled: () => boolean
   listBots: () => readonly Bot[]
   roster?: () => Promise<readonly BotRosterEntry[]>
+  listLanes?: BridgeLanesProvider
+  items?: BridgeItemsProvider
   getSeam: () => ExternalConversationSeam | null
   getConversationHost: () => ExternalConversationHost
 }
 
 /**
- * Native local Connector inside Orca that accepts requests over a local Unix domain socket,
- * triggers real Orca Bot sessions through `ExternalConversationSeam`, and returns the Bot's reply.
+ * Native local Connector inside Orca that accepts requests over a local Unix domain socket
+ * (POSIX) and in-process calls (cross-platform, used by GeminiWebConnector), triggering real
+ * Orca Bot / Lane sessions through `ExternalConversationSeam`.
  */
 export class LocalBridgeConnector {
   readonly socketPath: string
@@ -37,6 +46,7 @@ export class LocalBridgeConnector {
   private watchedSeam: ExternalConversationSeam | null = null
   private ownedSocket = false
   private stopped = false
+  private hydrated = false
 
   constructor(private readonly deps: LocalBridgeConnectorDeps) {
     this.socketPath =
@@ -44,15 +54,26 @@ export class LocalBridgeConnector {
     this.store = new BridgeTicketStore(deps.stateDir ?? null)
   }
 
+  async ensureHydrated(): Promise<void> {
+    if (this.hydrated) {
+      return
+    }
+    this.hydrated = true
+    await this.store.hydrate()
+  }
+
   async start(): Promise<boolean> {
-    if (this.stopped || this.server || process.platform === 'win32') {
+    if (this.stopped) {
+      return false
+    }
+    await this.ensureHydrated()
+    if (this.server || process.platform === 'win32') {
       return Boolean(this.server)
     }
     if (!path.isAbsolute(this.socketPath)) {
       console.warn('[local-bridge-connector] socketPath must be absolute:', this.socketPath)
       return false
     }
-    await this.store.hydrate()
     const available = await this.prepareSocketPath()
     if (!available || this.stopped) {
       return false
@@ -95,6 +116,32 @@ export class LocalBridgeConnector {
       void unlink(this.socketPath).catch(() => undefined)
     }
     this.store.dispose()
+  }
+
+  /** Cross-platform in-process dispatch used by GeminiWebConnector and tests. */
+  async dispatchRequest(
+    request: Record<string, unknown>,
+    options?: { source?: BridgeConnectorSource; machine?: BridgeMachineInfo }
+  ): Promise<Record<string, unknown>> {
+    await this.ensureHydrated()
+    return dispatchBridgeRequestObject(
+      {
+        store: this.store,
+        source: options?.source ?? 'bridge',
+        machine: options?.machine ?? this.deps.machine,
+        defaultBotSelector: this.deps.defaultBotSelector,
+        isFenced: this.deps.isFenced,
+        botsEnabled: this.deps.botsEnabled,
+        listBots: this.deps.listBots,
+        roster: this.deps.roster,
+        listLanes: this.deps.listLanes,
+        items: this.deps.items,
+        getSeam: this.deps.getSeam,
+        getConversationHost: this.deps.getConversationHost,
+        ensureWatching: (seam, host) => this.ensureWatching(seam, host)
+      },
+      request
+    )
   }
 
   /** Called by `connector.reply` RPC when a Bot inside a `source: 'bridge'` session runs `orca bot reply`. */
@@ -168,11 +215,15 @@ export class LocalBridgeConnector {
     return dispatchBridgeRequestLine(
       {
         store: this.store,
+        source: 'bridge',
+        machine: this.deps.machine,
         defaultBotSelector: this.deps.defaultBotSelector,
         isFenced: this.deps.isFenced,
         botsEnabled: this.deps.botsEnabled,
         listBots: this.deps.listBots,
         roster: this.deps.roster,
+        listLanes: this.deps.listLanes,
+        items: this.deps.items,
         getSeam: this.deps.getSeam,
         getConversationHost: this.deps.getConversationHost,
         ensureWatching: (seam, host) => this.ensureWatching(seam, host)

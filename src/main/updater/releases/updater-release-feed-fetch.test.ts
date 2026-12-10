@@ -4,8 +4,13 @@ const { mainHttpFetchMock } = vi.hoisted(() => ({ mainHttpFetchMock: vi.fn() }))
 vi.mock('../../network/http-client', () => ({
   getMainHttpClient: () => ({ fetch: mainHttpFetchMock, proxySession: () => null })
 }))
+vi.mock('./updater-release-api-token', () => ({
+  resolveReleaseApiToken: vi.fn(async () => null),
+  rejectReleaseApiToken: vi.fn()
+}))
 
 import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
+import { _resetPrivateReleaseState } from './updater-github-private-releases'
 import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
 
 const ENTRY = `<entry><updated>2026-12-01T10:00:00Z</updated><link href="${MAIN_RELEASE_REPO_URL}/releases/tag/v1.4.300"/></entry>`
@@ -56,6 +61,7 @@ describe('fetchReleaseFeedTags', () => {
       return controller.signal
     })
     mainHttpFetchMock.mockReset()
+    _resetPrivateReleaseState()
   })
   afterEach(() => {
     vi.useRealTimers()

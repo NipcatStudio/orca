@@ -17,13 +17,28 @@ export type BridgeTicketStatus =
   | 'failed'
   | 'cancelled'
 
+export type BridgeMachineInfo = {
+  id: string
+  name: string
+  hostname: string
+  platform: string
+}
+
 export type BridgeTicketRecord = {
   ticketId: string
   deliveryId: string
   threadId: string
+  source?: 'bridge' | 'gemini_web'
+  machine?: BridgeMachineInfo
   target: BridgeTargetMode
   botId: string
   botName: string
+  laneId?: string
+  laneSlug?: string
+  laneName?: string
+  itemUid?: string
+  itemNumber?: number
+  itemTitle?: string
   action: string
   title: string
   sessionId?: string
@@ -66,13 +81,28 @@ export function formatBridgeTicketResponse(ticket: BridgeTicketRecord): Record<s
       ? Math.max(0, ticket.completedAt - (ticket.startedAt ?? ticket.createdAt))
       : undefined
 
+  const laneMeta = ticket.laneId
+    ? { id: ticket.laneId, slug: ticket.laneSlug ?? null, name: ticket.laneName ?? null }
+    : undefined
+  const itemMeta = ticket.itemUid
+    ? {
+        uid: ticket.itemUid,
+        number: ticket.itemNumber ?? null,
+        ref: ticket.itemNumber ? `#${ticket.itemNumber}` : null,
+        title: ticket.itemTitle ?? null
+      }
+    : undefined
+
   const settled = isTerminalTicketStatus(ticket.status)
   const resultPayload = settled
     ? {
         ok: ticket.status === 'done',
         status: ticket.status,
+        ...(ticket.machine ? { machine: ticket.machine } : {}),
         bot: ticket.botName,
         bot_id: ticket.botId,
+        ...(laneMeta ? { lane: laneMeta } : {}),
+        ...(itemMeta ? { item: itemMeta } : {}),
         thread_id: ticket.threadId,
         ...(ticket.sessionId ? { session_id: ticket.sessionId } : {}),
         summary: combinedReply ?? (ticket.error ? `Failed: ${ticket.error}` : ticket.status),
@@ -88,13 +118,16 @@ export function formatBridgeTicketResponse(ticket: BridgeTicketRecord): Record<s
 
   return {
     ok: settled ? ticket.status === 'done' : true,
-    connector: 'orca-native',
+    connector: ticket.source === 'gemini_web' ? 'orca-gemini-web' : 'orca-native',
     status: ticket.status,
+    ...(ticket.machine ? { machine: ticket.machine } : {}),
     ticket_id: ticket.ticketId,
     thread_id: ticket.threadId,
     ...(ticket.sessionId ? { session_id: ticket.sessionId } : {}),
     bot: ticket.botName,
     bot_id: ticket.botId,
+    ...(laneMeta ? { lane: laneMeta } : {}),
+    ...(itemMeta ? { item: itemMeta } : {}),
     ...(combinedReply ? { reply: combinedReply, summary: combinedReply } : {}),
     ...(ticket.activity && !settled ? { activity: ticket.activity } : {}),
     ...(ticket.workersRunning ? { workers_running: true } : {}),
