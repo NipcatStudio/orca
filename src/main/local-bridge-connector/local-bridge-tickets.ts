@@ -98,12 +98,17 @@ export function formatBridgeTicketResponse(ticket: BridgeTicketRecord): Record<s
     ...(combinedReply ? { reply: combinedReply, summary: combinedReply } : {}),
     ...(ticket.activity && !settled ? { activity: ticket.activity } : {}),
     ...(ticket.workersRunning ? { workers_running: true } : {}),
+    // Why: a prompt is a union now, so only a question has words to ask; an approval names its tool
+    // and anything else is answered in Orca.
     ...(ticket.prompt
       ? {
           prompt: {
             prompt_id: ticket.prompt.promptId,
-            question: ticket.prompt.question,
-            options: ticket.prompt.options
+            ...(ticket.prompt.kind === 'question'
+              ? { question: ticket.prompt.question, options: ticket.prompt.options }
+              : ticket.prompt.kind === 'approval'
+                ? { question: ticket.prompt.tool, options: ticket.prompt.options }
+                : { question: ticket.prompt.text ?? 'This needs Orca', options: [] })
           }
         }
       : {}),

@@ -4,6 +4,10 @@ import {
   HISTORY_SWIPE_WHEEL_CHANNEL,
   type HistorySwipeWheel
 } from '../../shared/history-swipe/history-swipe-gesture'
+import {
+  swipeLandingIsExcluded,
+  swipeLandingRemotePageId
+} from '../../shared/history-swipe/history-swipe-surface-targets'
 
 type HistorySwipeIpc = {
   on: (channel: string, listener: (payload: unknown) => void) => void
@@ -116,6 +120,10 @@ function effectiveViewportOverflow(
 }
 
 function isHistorySwipeIgnored(path: EventTarget[]): boolean {
+  // Why: terminals, editors and boards pan horizontally themselves, so the swipe is never Orca's.
+  if (swipeLandingIsExcluded(path)) {
+    return true
+  }
   for (const target of path) {
     if (
       target instanceof Element &&
@@ -180,6 +188,7 @@ type Frozen = {
 export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
   let activeId: number | null = null
   let lastPath: EventTarget[] = []
+  let remotePageId: string | null = null
   let frozen: Frozen[] | null = null
 
   // Why: leave a property alone if the page changed it during the lock (e.g. a modal locking scroll).
@@ -207,6 +216,7 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
     }
     frozen = null
     lastPath = []
+    remotePageId = null
   }
 
   ipc.on(HISTORY_SWIPE_GESTURE_CHANNEL, (gestureId) => {
@@ -278,6 +288,8 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
         event.stopImmediatePropagation()
       } else {
         lastPath = event.composedPath()
+        // Why: a streamed page steps the history on its own host, so name it for main's routing.
+        remotePageId = swipeLandingRemotePageId(lastPath)
         blocked =
           nonSwipeWheel ||
           isHistorySwipeIgnored(lastPath) ||
@@ -290,7 +302,8 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
             gestureId,
             deltaX,
             deltaY,
-            blocked: blocked || event.defaultPrevented
+            blocked: blocked || event.defaultPrevented,
+            ...(remotePageId ? { remotePageId } : {})
           })
         }
       })

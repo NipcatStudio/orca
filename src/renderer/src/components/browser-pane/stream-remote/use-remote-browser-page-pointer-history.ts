@@ -1,9 +1,16 @@
 import { useEffect, type RefObject } from 'react'
+import { REMOTE_BROWSER_PAGE_ID_ATTRIBUTE } from '../../../../../shared/history-swipe/history-swipe-surface-targets'
 import { getRemoteBrowserHistoryMethod } from './remote-browser-page-input-model'
 
 type RemoteHistoryMethod = NonNullable<ReturnType<typeof getRemoteBrowserHistoryMethod>>
 
-/** Mouse back/forward buttons over a streamed page step its history on the host. */
+/** A swipe over this pane names the page its pane stamps, the same attribute main reads to route it. */
+function pageIdOf(viewport: HTMLElement): string | null {
+  const pane = viewport.closest(`[${REMOTE_BROWSER_PAGE_ID_ATTRIBUTE}]`)
+  return pane?.getAttribute(REMOTE_BROWSER_PAGE_ID_ATTRIBUTE) ?? null
+}
+
+/** Mouse back/forward buttons and a two-finger swipe over a streamed page step its history on the host. */
 export function useRemoteBrowserPagePointerHistory({
   isActive,
   remoteViewportRef,
@@ -35,9 +42,19 @@ export function useRemoteBrowserPagePointerHistory({
         void runRemoteNavigation(method)
       }
     }
+    // Why: main routes a swipe over this pane's frame to this page, whose history lives on its host.
+    const unsubscribeSwipe = window.api.ui.onBrowserHistoryNavigate(
+      ({ browserPageId, direction }) => {
+        if (browserPageId !== pageIdOf(viewport)) {
+          return
+        }
+        void runRemoteNavigation(direction === 'back' ? 'browser.back' : 'browser.forward')
+      }
+    )
     viewport.addEventListener('mousedown', claimSideButton)
     viewport.addEventListener('mouseup', handleMouseUp)
     return () => {
+      unsubscribeSwipe()
       viewport.removeEventListener('mousedown', claimSideButton)
       viewport.removeEventListener('mouseup', handleMouseUp)
     }

@@ -141,12 +141,15 @@ export function applyBridgeSeamEvent(
     if (event.links && event.links.length > 0) {
       ticket.links = event.links
     }
+    // Why: the seam now names a turn's end with AgentTurnOutcome (cancellation/interruption), so
+    // an unconfirmed end is not a success and a cancelled one is not a failure.
     const failed = event.stopReason === 'failure' || Boolean(event.failure)
-    const cancelled = event.stopReason === 'cancelled' || event.stopReason === 'interrupted'
+    const cancelled = event.stopReason === 'cancellation' || event.stopReason === 'interruption'
     ticket.status = cancelled ? 'cancelled' : failed ? 'failed' : 'done'
     if (failed && !ticket.error) {
+      // Why: a failure carries a category, not a sentence; the category is the one stable text.
       ticket.error =
-        event.failure?.message ?? (event.stopReason ? `turn_${event.stopReason}` : 'turn_failed')
+        event.failure?.category ?? (event.stopReason ? `turn_${event.stopReason}` : 'turn_failed')
     }
     store.clearActiveForThread(threadId, ticket.ticketId)
     store.saveAndNotify(ticket)
