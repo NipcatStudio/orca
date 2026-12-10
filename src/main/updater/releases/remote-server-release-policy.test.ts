@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 const { netRequestMock } = vi.hoisted(() => ({ netRequestMock: vi.fn() }))
 vi.mock('electron', () => ({ net: { request: netRequestMock } }))
+vi.mock('./updater-release-api-token', () => ({
+  resolveReleaseApiToken: vi.fn(async () => null),
+  rejectReleaseApiToken: vi.fn()
+}))
 import {
   REMOTE_SERVER_UPDATE_CAPABILITY,
   REMOTE_SERVER_UPDATE_PINNED_CAPABILITY

@@ -7,6 +7,11 @@ import {
 } from '../../../shared/updater/release-channel'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
 import {
+  fetchAuthenticatedLatestStableTag,
+  isRepoConfirmedPrivate,
+  noteRepoRequiresPrivateAuth
+} from './updater-github-private-releases'
+import {
   getPlatformManifestStatus,
   requestReleaseHead,
   type PlatformManifestStatus
@@ -28,8 +33,21 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
   }
   const load = (async (): Promise<string | null> => {
     try {
+      if (isRepoConfirmedPrivate(MAIN_RELEASE_REPO)) {
+        return await fetchAuthenticatedLatestStableTag(MAIN_RELEASE_REPO, signal)
+      }
       // Resolve only the release-page redirect; installer redirects continue on to signed storage URLs.
       const response = await requestReleaseHead(LATEST_RELEASE_URL, 'manual')
+      if (
+        response &&
+        (response.statusCode === 401 || response.statusCode === 403 || response.statusCode === 404)
+      ) {
+        const authenticatedTag = await fetchAuthenticatedLatestStableTag(MAIN_RELEASE_REPO, signal)
+        if (authenticatedTag) {
+          noteRepoRequiresPrivateAuth(MAIN_RELEASE_REPO)
+        }
+        return authenticatedTag
+      }
       if (!response?.redirectUrl || response.statusCode < 300 || response.statusCode >= 400) {
         return null
       }

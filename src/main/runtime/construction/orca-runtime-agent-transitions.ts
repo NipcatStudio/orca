@@ -12,6 +12,7 @@ import {
   followWorktreeLifecycleForBots
 } from '../../bots/bot-change-notices'
 import type { ConnectorCloud } from '../../connector-cloud/connector-cloud'
+import type { GeminiWebConnector } from '../../gemini-web-connector/gemini-web-connector'
 import type { LocalBridgeConnector } from '../../local-bridge-connector/local-bridge-connector'
 import { botsCloudClient } from '../../connector-cloud/bots-cloud-client'
 import type { ConnectorCloudFeature } from '../../../shared/connectors/connector-cloud-contract'
@@ -176,6 +177,7 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
 
   private connectorCloud: ConnectorCloud | null = null
   private localBridgeConnector: LocalBridgeConnector | null = null
+  private geminiWebConnector: GeminiWebConnector | null = null
 
   getLocalBridgeConnector(): LocalBridgeConnector | null {
     return this.localBridgeConnector
@@ -183,6 +185,14 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
 
   setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
     this.localBridgeConnector = connector
+  }
+
+  getGeminiWebConnector(): GeminiWebConnector | null {
+    return this.geminiWebConnector
+  }
+
+  setGeminiWebConnector(connector: GeminiWebConnector | null): void {
+    this.geminiWebConnector = connector
   }
 
   declare protected readonly getPairedDeviceAccountFn: PairedDeviceAccountLookup

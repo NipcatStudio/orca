@@ -1,12 +1,20 @@
 import { app } from 'electron'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
-import type { ReleaseChannel } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASE_REPO,
+  type ReleaseChannel
+} from '../../../shared/updater/release-channel'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { isTeamUpdatesDisabled, managesUpdates } from '../releases/updater-release-policy'
 import { resolveHostPinnedRemoteTarget } from '../releases/updater-pinned-remote-target'
 import { holdForDaemonProtocol } from '../releases/updater-daemon-protocol-hold'
-import { getReleaseDownloadUrl } from '../releases/updater-release-readiness'
+import {
+  githubAuthRequiredForUpdatesMessage,
+  wasPrivateReleaseAuthMissing
+} from '../releases/updater-github-private-releases'
+import { resolveReleaseFeedUrlForRepo } from '../releases/updater-github-private-feed-server'
+import { clearReleaseApiTokenNegativeCache } from '../releases/updater-release-api-token'
 import { UpdaterCodedError } from './updater-coded-error'
 import { UpdaterScheduling } from './updater-scheduling'
 import { isPendingTeamRestart, ReleaseFeedPreflightError } from './updater-state'
@@ -28,6 +36,7 @@ export abstract class UpdaterMenuChecks extends UpdaterScheduling {
       this.sendStatus({ state: 'not-available', userInitiated: true })
       return
     }
+    clearReleaseApiTokenNegativeCache()
     const team = this.getTeamUpdatePolicy?.()
     if (isTeamUpdatesDisabled(team, app.getVersion())) {
       this.sendStatus({
@@ -177,6 +186,13 @@ export abstract class UpdaterMenuChecks extends UpdaterScheduling {
       return 'not-available'
     }
     if (result.kind === 'not-ready') {
+      if (wasPrivateReleaseAuthMissing()) {
+        throw new ReleaseFeedPreflightError(
+          'auth-required',
+          variant,
+          githubAuthRequiredForUpdatesMessage(MAIN_RELEASE_REPO)
+        )
+      }
       throw new ReleaseFeedPreflightError(
         'release-not-ready',
         result.channel,
@@ -185,9 +201,11 @@ export abstract class UpdaterMenuChecks extends UpdaterScheduling {
     }
     if (result.kind === 'unavailable') {
       throw new ReleaseFeedPreflightError(
-        'manifest-unavailable',
+        wasPrivateReleaseAuthMissing() ? 'auth-required' : 'manifest-unavailable',
         variant,
-        'Unable to find latest version on GitHub'
+        wasPrivateReleaseAuthMissing()
+          ? githubAuthRequiredForUpdatesMessage(MAIN_RELEASE_REPO)
+          : 'Unable to find latest version on GitHub'
       )
     }
     if (result.kind === 'daemon-protocol-held') {
@@ -201,7 +219,10 @@ export abstract class UpdaterMenuChecks extends UpdaterScheduling {
     }
     this.clearPrereleaseFallbackContext()
     this.clearPublishingWindowLastGoodCheck()
-    const url = getReleaseDownloadUrl(result.tag)
+    const url = await resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, result.tag)
+    if (!this.isActiveUpdateCheckAttempt(attemptId)) {
+      return 'not-available'
+    }
     console.info(
       `[updater] remote pinned target feed: current=${currentVersion} tag=${result.tag} → ${url}`
     )

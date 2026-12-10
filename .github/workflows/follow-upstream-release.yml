@@ -1,0 +1,74 @@
+name: Follow Official Orca Release & Publish Nipcat Build
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Optional specific upstream stable tag to sync and build (e.g. v1.4.310; empty = latest official stable)
+        required: false
+        default: ''
+        type: string
+      target_branch:
+        description: Nipcat trunk branch to merge into (defaults to vars.NIPCAT_TRUNK_BRANCH or WAIXv/orca-integrated-cow-nav)
+        required: false
+        default: ''
+        type: string
+      force_rebuild:
+        description: Cut a new -nipcat.<N+1> revision even if this upstream version was already released
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: nipcat-follow-upstream-release
+  cancel-in-progress: false
+
+jobs:
+  sync-and-tag:
+    if: github.repository == 'NipcatStudio/orca' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      should_build: ${{ steps.follow.outputs.should_build }}
+      tag: ${{ steps.follow.outputs.tag }}
+      version: ${{ steps.follow.outputs.version }}
+      commit_sha: ${{ steps.follow.outputs.commit_sha }}
+      upstream_tag: ${{ steps.follow.outputs.upstream_tag }}
+    steps:
+      - name: Checkout Nipcat repository history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Check upstream stablyai/orca stable release, merge, and tag
+        id: follow
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NIPCAT_TARGET_BRANCH: ${{ inputs.target_branch }}
+          NIPCAT_TRUNK_BRANCH: ${{ vars.NIPCAT_TRUNK_BRANCH }}
+          INPUT_UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          INPUT_FORCE_REBUILD: ${{ inputs.force_rebuild }}
+        run: node config/scripts/release/operations/nipcat-follow-upstream-release.mjs
+
+  release-build:
+    needs: sync-and-tag
+    if: needs.sync-and-tag.outputs.should_build == 'true'
+    uses: ./.github/workflows/nipcat-release.yml
+    with:
+      tag: ${{ needs.sync-and-tag.outputs.tag }}
+      version: ${{ needs.sync-and-tag.outputs.version }}
+      ref: ${{ needs.sync-and-tag.outputs.commit_sha }}
+    secrets: inherit

@@ -15,6 +15,8 @@ import {
 } from '../../../shared/updater/profile-state-build-compatibility'
 import { listReleaseBuilds, resolveTargetBuild } from './updater-release-builds'
 import { ReleaseBuildListCache, type ReleaseBuildListOptions } from './updater-release-build-cache'
+import { resolveReleaseFeedUrlForRepo } from './updater-github-private-feed-server'
+import { clearReleaseApiTokenNegativeCache } from './updater-release-api-token'
 import { UpdaterMenuChecks } from '../lifecycle/updater-menu-checks'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { UpdaterCodedError, updaterErrorMessage } from '../lifecycle/updater-coded-error'
@@ -94,6 +96,9 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
     channel: ReleaseChannel,
     options?: ReleaseBuildListOptions
   ): Promise<ReleaseBuild[]> {
+    if (options?.force) {
+      clearReleaseApiTokenNegativeCache()
+    }
     return this.releaseBuildCache.list(channel, options)
   }
 
@@ -137,6 +142,7 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
     }
     this.pinnedBuildSelectionInProgress = true
     try {
+      clearReleaseApiTokenNegativeCache()
       const target = resolveTargetBuild(channel, tag)
       const compatibilityError = profileStateRollbackError(target.version)
       if (compatibilityError) {
@@ -157,14 +163,15 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
       this.userInitiatedCheck = true
       this.sendStatus({ state: 'checking', userInitiated: true })
 
+      const feedUrl = await resolveReleaseFeedUrlForRepo(target.repo, target.tag)
       const updater = this.getAutoUpdater()
       // Explicit older-tag jumps must bypass newer-only filtering.
       updater.allowDowngrade = true
       updater.disableDifferentialDownload = true
       updater.allowPrerelease = true
-      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${target.feedUrl}`)
-      updater.setFeedURL(getGenericUpdateFeedOptions(target.feedUrl))
-      this.availableReleaseUrl = target.feedUrl
+      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${feedUrl}`)
+      updater.setFeedURL(getGenericUpdateFeedOptions(feedUrl))
+      this.availableReleaseUrl = target.releaseUrl
       const attemptId = this.beginUpdateCheckAttempt()
       this.markUpdateCheckLaunched(attemptId)
       await updater.checkForUpdates()

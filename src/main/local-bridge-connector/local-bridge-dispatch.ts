@@ -1,12 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
 import type { BotRosterEntry } from '../../shared/bot-roster'
+import type { ExternalConversationBot } from '../../shared/connectors/external-conversation-link'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
 import type { ConversationKey } from '../external-conversations/external-conversation-types'
-import { buildBridgeAsker, parseBridgeRequest } from './local-bridge-protocol'
+import {
+  buildBridgeAsker,
+  parseBridgeRequest,
+  parseBridgeRequestObject,
+  type BridgeConnectorSource,
+  type NormalizedBridgeRequest
+} from './local-bridge-protocol'
+import { dispatchBridgeReadQuery } from './local-bridge-queries'
 import { resolveBridgeBot } from './local-bridge-seam-events'
 import {
+  formatTargetedPrompt,
+  resolveBridgeLane,
+  type BridgeItemsProvider,
+  type BridgeLanesProvider
+} from './local-bridge-targets'
+import {
+  type BridgeMachineInfo,
   type BridgeTicketRecord,
   type BridgeTicketStore,
   formatBridgeTicketResponse,
@@ -15,82 +30,66 @@ import {
 
 export type BridgeDispatchContext = {
   store: BridgeTicketStore
+  source?: BridgeConnectorSource
+  machine?: BridgeMachineInfo
   defaultBotSelector?: string
   isFenced?: () => boolean
   botsEnabled: () => boolean
   listBots: () => readonly Bot[]
   roster?: () => Promise<readonly BotRosterEntry[]>
+  listLanes?: BridgeLanesProvider
+  items?: BridgeItemsProvider
   getSeam: () => ExternalConversationSeam | null
   getConversationHost: () => ExternalConversationHost
   ensureWatching: (seam: ExternalConversationSeam, host: ExternalConversationHost) => void
 }
 
-function bridgeKey(threadId: string): ConversationKey {
+function conversationKey(threadId: string): ConversationKey {
   return { source: 'bridge', externalId: threadId }
+}
+
+function connectorLabel(source: BridgeConnectorSource): string {
+  return source === 'gemini_web' ? 'orca-gemini-web' : 'orca-native'
 }
 
 export async function dispatchBridgeRequestLine(
   ctx: BridgeDispatchContext,
   rawLine: string
 ): Promise<Record<string, unknown>> {
-  const parsed = parseBridgeRequest(rawLine)
-  if (parsed.kind === 'invalid') {
-    return { ok: false, connector: 'orca-native', error: parsed.error }
-  }
-  const pickBot = (selector?: string) =>
-    resolveBridgeBot({
-      botsEnabled: ctx.botsEnabled,
-      listBots: ctx.listBots,
-      defaultBotSelector: ctx.defaultBotSelector,
-      selector
-    })
+  return dispatchBridgeParsedRequest(ctx, parseBridgeRequest(rawLine))
+}
 
-  if (parsed.kind === 'ping') {
-    return {
-      ok: true,
-      connector: 'orca-native',
-      status: 'done',
-      steps: [],
-      summary: 'pong',
-      bots_enabled: ctx.botsEnabled(),
-      bots: ctx.listBots().map((b) => ({
-        id: b.id,
-        name: b.name,
-        agent: b.agent,
-        paused: Boolean(b.paused)
-      }))
-    }
+export async function dispatchBridgeRequestObject(
+  ctx: BridgeDispatchContext,
+  request: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  return dispatchBridgeParsedRequest(ctx, parseBridgeRequestObject(request))
+}
+
+export async function dispatchBridgeParsedRequest(
+  ctx: BridgeDispatchContext,
+  parsed: NormalizedBridgeRequest
+): Promise<Record<string, unknown>> {
+  const source: BridgeConnectorSource = ctx.source ?? 'bridge'
+  const connector = connectorLabel(source)
+  const machineField = ctx.machine ? { machine: ctx.machine } : {}
+  if (parsed.kind === 'invalid') {
+    return { ok: false, connector, ...machineField, error: parsed.error }
   }
-  if (parsed.kind === 'list_bots') {
-    const defaultPick = pickBot()
-    const roster = ctx.roster ? await ctx.roster().catch(() => null) : null
-    const bots =
-      roster?.map((e) => ({
-        id: e.id,
-        name: e.name,
-        agent: e.agent,
-        paused: Boolean(e.paused),
-        specialty: e.specialty ?? null
-      })) ??
-      ctx.listBots().map((b) => ({
-        id: b.id,
-        name: b.name,
-        agent: b.agent,
-        paused: Boolean(b.paused)
-      }))
-    return {
-      ok: true,
-      connector: 'orca-native',
-      status: 'done',
-      bots_enabled: ctx.botsEnabled(),
-      default_bot: defaultPick.bot ? { id: defaultPick.bot.id, name: defaultPick.bot.name } : null,
-      bots
-    }
+  if (
+    parsed.kind === 'ping' ||
+    parsed.kind === 'whoami' ||
+    parsed.kind === 'list_bots' ||
+    parsed.kind === 'list_lanes' ||
+    parsed.kind === 'list_items' ||
+    parsed.kind === 'get_item'
+  ) {
+    return dispatchBridgeReadQuery({ ...ctx, source, connector }, parsed)
   }
   if (parsed.kind === 'check_ticket') {
     const ticket = ctx.store.get(parsed.ticketId)
     if (!ticket) {
-      return { ok: false, connector: 'orca-native', error: 'unknown_ticket' }
+      return { ok: false, connector, ...machineField, error: 'unknown_ticket' }
     }
     await ctx.store.waitForSettlement(ticket, parsed.waitMs)
     return formatBridgeTicketResponse(ticket)
@@ -98,7 +97,7 @@ export async function dispatchBridgeRequestLine(
 
   const seam = ctx.getSeam()
   if (!seam || ctx.isFenced?.()) {
-    return { ok: false, connector: 'orca-native', error: 'connectors_disabled' }
+    return { ok: false, connector, ...machineField, error: 'connectors_disabled' }
   }
   const host = ctx.getConversationHost()
   ctx.ensureWatching(seam, host)
@@ -106,11 +105,11 @@ export async function dispatchBridgeRequestLine(
   if (parsed.kind === 'cancel_ticket') {
     const ticket = ctx.store.get(parsed.ticketId)
     if (!ticket) {
-      return { ok: false, connector: 'orca-native', error: 'unknown_ticket' }
+      return { ok: false, connector, ...machineField, error: 'unknown_ticket' }
     }
     const delivery = await seam.cancel(
       host,
-      bridgeKey(ticket.threadId),
+      conversationKey(ticket.threadId),
       randomUUID(),
       ticket.turnId ?? undefined
     )
@@ -123,42 +122,131 @@ export async function dispatchBridgeRequestLine(
     return {
       ...formatBridgeTicketResponse(ticket),
       ok: delivery.outcome === 'accepted',
-      connector: 'orca-native',
+      connector,
       delivery
     }
   }
   if (parsed.kind === 'answer_prompt') {
     const ticket = ctx.store.get(parsed.ticketId)
     if (!ticket) {
-      return { ok: false, connector: 'orca-native', error: 'unknown_ticket' }
+      return { ok: false, connector, ...machineField, error: 'unknown_ticket' }
     }
     const answer = parsed.optionId ? { optionId: parsed.optionId } : { text: parsed.text! }
-    const delivery = await seam.answer(host, bridgeKey(ticket.threadId), parsed.promptId, answer)
+    const delivery = await seam.answer(
+      host,
+      conversationKey(ticket.threadId),
+      parsed.promptId,
+      answer
+    )
     return {
       ok: delivery.outcome === 'accepted',
-      connector: 'orca-native',
+      connector,
       delivery,
       ...(delivery.outcome === 'refused' ? { error: delivery.reason } : {})
     }
   }
 
-  const resolved = pickBot(parsed.botSelector)
+  const resolved = resolveBridgeBot({
+    botsEnabled: ctx.botsEnabled,
+    listBots: ctx.listBots,
+    defaultBotSelector: ctx.defaultBotSelector,
+    selector: parsed.botSelector
+  })
   if (!resolved.bot) {
-    return { ok: false, connector: 'orca-native', error: resolved.error ?? 'bot_not_found' }
+    return { ok: false, connector, ...machineField, error: resolved.error ?? 'bot_not_found' }
   }
   const bot = resolved.bot
+  const lanes =
+    parsed.laneSelector || parsed.itemSelector
+      ? ctx.listLanes
+        ? await ctx.listLanes(bot).catch(() => [])
+        : []
+      : []
+
+  let resolvedItem = undefined
+  if (parsed.itemSelector) {
+    if (!ctx.items) {
+      return { ok: false, connector, ...machineField, error: 'items_unavailable' }
+    }
+    const detail = await ctx.items.getItem({ bot, selector: parsed.itemSelector, eventsLimit: 0 })
+    if (!detail) {
+      return { ok: false, connector, ...machineField, error: `item_not_found:${parsed.itemSelector}` }
+    }
+    resolvedItem = detail.item
+  }
+
+  const effectiveLaneSelector = parsed.laneSelector ?? resolvedItem?.lane?.id
+  let resolvedLane = undefined
+  if (effectiveLaneSelector) {
+    const lanePick = resolveBridgeLane(lanes, effectiveLaneSelector)
+    if (!lanePick.lane) {
+      if (parsed.laneSelector) {
+        return { ok: false, connector, ...machineField, error: lanePick.error ?? 'lane_not_found' }
+      }
+    } else {
+      resolvedLane = lanePick.lane
+    }
+  }
+
+  const effectiveTarget =
+    parsed.target === 'lane' || (resolvedLane && parsed.target !== 'home' && !parsed.threadId)
+      ? 'lane'
+      : parsed.target
+  const seamTarget: ExternalConversationBot =
+    effectiveTarget === 'home'
+      ? { kind: 'bot-chat', botId: bot.id }
+      : effectiveTarget === 'lane' && resolvedLane
+        ? { kind: 'bot-lane', botId: bot.id, laneId: resolvedLane.id, laneSlug: resolvedLane.slug }
+        : { kind: 'bot', botId: bot.id }
+
   const ticketId = randomUUID()
   const deliveryId = randomUUID()
-  const threadId = parsed.threadId ?? `bridge-${ticketId}`
-  const key = bridgeKey(threadId)
-  const asker = buildBridgeAsker(parsed.prompt, parsed.caller)
+  const threadId =
+    parsed.threadId ??
+    (source === 'gemini_web' && resolvedLane && resolvedItem
+      ? `gemini-web:${bot.id}:${resolvedLane.id}:${resolvedItem.uid}`
+      : source === 'gemini_web' && resolvedLane
+        ? `gemini-web:${bot.id}:${resolvedLane.id}`
+        : `${source === 'gemini_web' ? 'gemini-web' : 'bridge'}-${ticketId}`)
+  const key = conversationKey(threadId)
+  const finalPrompt = formatTargetedPrompt({
+    source,
+    machine: ctx.machine,
+    bot,
+    lane: resolvedLane,
+    item: resolvedItem,
+    prompt: parsed.prompt
+  })
+  const placeLabel =
+    source === 'gemini_web'
+      ? [ctx.machine?.name, resolvedLane?.slug, resolvedItem ? `#${resolvedItem.number}` : null]
+          .filter(Boolean)
+          .join(' · ') || 'gemini-web'
+      : 'mcp-bridge'
+  const asker = buildBridgeAsker(
+    finalPrompt,
+    parsed.caller ?? (source === 'gemini_web' ? 'Gemini Web' : 'MCP Bridge'),
+    placeLabel
+  )
   const ticket: BridgeTicketRecord = {
     ticketId,
     deliveryId,
     threadId,
-    target: parsed.target,
+    source,
+    ...(ctx.machine ? { machine: ctx.machine } : {}),
+    target: effectiveTarget,
     botId: bot.id,
     botName: bot.name,
+    ...(resolvedLane
+      ? { laneId: resolvedLane.id, laneSlug: resolvedLane.slug, laneName: resolvedLane.name }
+      : {}),
+    ...(resolvedItem
+      ? {
+          itemUid: resolvedItem.uid,
+          itemNumber: resolvedItem.number,
+          itemTitle: resolvedItem.title
+        }
+      : {}),
     action: parsed.action,
     title: parsed.title,
     status: 'queued',
@@ -168,17 +256,15 @@ export async function dispatchBridgeRequestLine(
   ctx.store.remember(ticket)
   ctx.store.setActiveForThread(threadId, ticketId)
 
-  const existing = parsed.threadId ? seam.linkedChat(key, bot.id) : null
+  const existing =
+    parsed.threadId || seamTarget.kind === 'bot-lane' ? seam.linkedChat(key, bot.id) : null
   const delivery = existing
-    ? await seam.send(host, key, deliveryId, { text: parsed.prompt, asker })
+    ? await seam.send(host, key, deliveryId, { text: finalPrompt, asker })
     : (
         await seam.start(host, key, deliveryId, {
           agent: bot.agent,
-          target:
-            parsed.target === 'home'
-              ? { kind: 'bot-chat', botId: bot.id }
-              : { kind: 'bot', botId: bot.id },
-          prompt: parsed.prompt,
+          target: seamTarget,
+          prompt: finalPrompt,
           asker
         })
       ).initial
@@ -194,7 +280,8 @@ export async function dispatchBridgeRequestLine(
     ctx.store.saveAndNotify(ticket)
     return {
       ok: false,
-      connector: 'orca-native',
+      connector,
+      ...machineField,
       status: 'failed',
       ticket_id: ticketId,
       thread_id: threadId,

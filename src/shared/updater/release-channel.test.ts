@@ -38,6 +38,9 @@ describe('retired daily release channel', () => {
     expect(getVersionChannel('1.4.310-nipcat.1')).toBe('stable')
     expect(getVersionChannel('v1.4.310-nipcat.2')).toBe('stable')
     expect(getReleaseRepoForChannel('stable')).toBe(MAIN_RELEASE_REPO)
+    expect(getReleaseRepoForChannel('rc')).toBe(MAIN_RELEASE_REPO)
+    expect(getReleaseRepoForChannel('hourly')).toBe('NipcatStudio/orca-hourly')
+    expect(getReleaseRepoForChannel('adhoc')).toBe('NipcatStudio/orca-adhoc')
     expect(getReleaseNotesUrlForVersion('1.4.310-nipcat.1')).toBe(
       `${MAIN_RELEASE_REPO_URL}/releases/tag/v1.4.310-nipcat.1`
     )
