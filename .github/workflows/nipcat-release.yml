@@ -352,6 +352,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
+          # An unset secret still arrives as an empty string, and electron-builder reads an empty CSC_LINK
+          # as a certificate path (resolving to the project dir) and fails with "not a file".
+          if [ -z "${CSC_LINK:-}" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
           if [ -f config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs ]; then
             node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-arm64
           fi
