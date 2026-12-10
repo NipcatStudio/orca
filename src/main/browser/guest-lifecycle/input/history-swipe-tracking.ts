@@ -96,9 +96,15 @@ export function trackAppHistorySwipeAvailability(host: Electron.WebContents): ()
 export function sendHistoryNavigation(
   renderer: Electron.WebContents | null | undefined,
   direction: HistorySwipeDirection,
-  page?: { guest: Electron.WebContents; browserPageId: string }
+  page?: { guest: Electron.WebContents; browserPageId: string },
+  /** A streamed page owns its history on its own host; this window only relays the step. */
+  remotePageId?: string
 ): void {
   if (!renderer || renderer.isDestroyed()) {
+    return
+  }
+  if (remotePageId) {
+    renderer.send('ui:browserHistoryNavigate', { browserPageId: remotePageId, direction })
     return
   }
   if (page) {
@@ -139,7 +145,7 @@ export function routeHistorySwipe(
   }
   renderer.send('ui:historySwipe', indicator)
   if (update.kind === 'commit') {
-    sendHistoryNavigation(renderer, update.direction, page)
+    sendHistoryNavigation(renderer, update.direction, page, update.remotePageId)
   }
 }
 
@@ -166,6 +172,8 @@ export function trackHistorySwipe({
   let scrollAwaitingTouch = false
   let armed = false
   let locked = false
+  /** The streamed page this gesture started over, when the fork routes it to that page's history. */
+  let remotePageId: string | null = null
 
   // Why: every settle path goes through here, which also unfreezes what the frame froze at lock.
   const disarm = (): void => {
@@ -175,6 +183,7 @@ export function trackHistorySwipe({
     armed = false
     locked = false
     scrollAwaitingTouch = false
+    remotePageId = null
   }
 
   const arm = (): void => {
@@ -190,9 +199,14 @@ export function trackHistorySwipe({
 
   // Why: suppression can start after the last wheel sample, so recheck it before a commit.
   const settle = (update: HistorySwipeUpdate | null): void => {
-    if (update) {
-      onUpdate(update.kind === 'commit' && isSuppressed() ? { kind: 'cancel' } : update)
+    if (!update) {
+      return
     }
+    const decided =
+      update.kind === 'commit' && remotePageId
+        ? { ...update, remotePageId }
+        : (update as HistorySwipeUpdate)
+    onUpdate(update.kind === 'commit' && isSuppressed() ? { kind: 'cancel' } : decided)
   }
 
   const release = (): void => {
@@ -272,6 +286,10 @@ export function trackHistorySwipe({
     const wheel = readHistorySwipeWheel(args[0])
     if (!wheel) {
       return
+    }
+    // Why: the routing target is decided by where the gesture started, not by its later momentum samples.
+    if (wheel.remotePageId && !remotePageId) {
+      remotePageId = wheel.remotePageId
     }
     if (isSuppressed()) {
       cancel()
