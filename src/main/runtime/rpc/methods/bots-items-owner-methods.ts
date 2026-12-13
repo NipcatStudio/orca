@@ -67,13 +67,10 @@ const LIST = defineMethod({
       ...scope
     }
     // Read after the rows, so a mark another device moved meanwhile is the one sent.
-    const seenEventId = (): string =>
-      botItemEventId(
-        itemsSeenOf(
-          context,
-          context.runtime.bots.list().find((bot) => bot.id === params.botId)
-        )
-      )
+    const seenEventId = (): string => {
+      const bot = context.runtime.bots.list().find((entry) => entry.id === params.botId)
+      return botItemEventId(itemsSeenOf(context, bot))
+    }
     if (params.uids) {
       // What a notice named: those items (an absent one is deleted or out of scope), with the counts.
       const named = await store.list({

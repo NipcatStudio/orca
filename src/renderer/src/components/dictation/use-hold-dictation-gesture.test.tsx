@@ -46,7 +46,8 @@ function mount(voice: NonNullable<GlobalSettings['voice']>) {
       canStartDictation: () => !underway,
       isDictationUnderway: () => underway,
       keybindings: {},
-      settings: { voice } as GlobalSettings,
+      voice,
+      terminalShortcutPolicy: undefined,
       startDictation,
       stopDictation
     })

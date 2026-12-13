@@ -1,8 +1,8 @@
+import { useAppStoreFields } from '@/store/use-app-store-keys'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useShallow } from '@/store/shallow'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
 import type { Bot } from '../../../../shared/bot-types'
 import { botChatFoldKey } from '../../../../shared/bots/bot-chat-tree'
 import {
@@ -17,7 +17,10 @@ import {
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { BotChatTree } from './use-bot-chat-tree'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
-import { useBotsRevealRequest } from './bots-sidebar-reveal-context'
+import {
+  findFoldedRevealChatId,
+  useBotsRevealRequest
+} from './bots-sidebar-reveal-context'
 import { BotSidebarChat, olderRowView } from './BotSidebarChatRow'
 import { BotSidebarOlderToggle } from './BotSidebarOlderChats'
 import { BotSidebarPinnedLanes, useBotSidebarLanes } from './BotSidebarPinnedLanes'
@@ -70,7 +73,7 @@ export function BotSidebarChats({
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const { chats, workspaceChats } = tree
+  const { chats, workspaceChats, workspaceChatsByHost: byHost } = tree
   const {
     activeLanes,
     ephemeralChats,
@@ -107,7 +110,18 @@ export function BotSidebarChats({
       activeLine,
       lineLive
     })
-  }, [listedChats, listed, workspaceChats, workspaces, folds, steps, activeLine, lineLive])
+  }, [
+    listedChats,
+    listed,
+    workspaceChats,
+    byHost,
+    hostId,
+    workspaces,
+    folds,
+    steps,
+    activeLine,
+    lineLive
+  ])
   // A reveal of a worker line under a folded chat opens that chat, once per request.
   const reveal = useBotsRevealRequest(botSidebarEntryKey(bot))
   const revealWorker = reveal?.target.hostDown ? undefined : reveal?.target.worker
@@ -276,6 +290,7 @@ export function BotSidebarChats({
         <BotSidebarPinnedLanes
           bot={bot}
           lanes={activeLanes}
+          frontId={front?.entityId}
           chats={chats}
           items={items}
           workspaces={workspaces}
