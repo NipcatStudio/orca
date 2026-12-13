@@ -18,7 +18,7 @@ on:
       custom_branch:
         description: Custom Nipcat branch carrying fork commits
         required: false
-        default: WAIXv/orca-integrated-cow-nav
+        default: main
         type: string
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
       release_version: ${{ steps.finalize.outputs.release_version }}
       release_sha: ${{ steps.finalize.outputs.release_sha }}
     env:
-      CUSTOM_BRANCH: ${{ inputs.custom_branch || 'WAIXv/orca-integrated-cow-nav' }}
+      CUSTOM_BRANCH: ${{ inputs.custom_branch || 'main' }}
       REQUESTED_TAG: ${{ inputs.upstream_tag || '' }}
       FORCE_RELEASE: ${{ inputs.force_release && 'true' || 'false' }}
       UPSTREAM_GIT_URL: ${{ github.server_url }}/stablyai/orca.git
@@ -50,7 +50,8 @@ jobs:
       - name: Checkout custom branch
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.custom_branch || 'WAIXv/orca-integrated-cow-nav' }}
+          ref: ${{ inputs.custom_branch || 'main' }}
+          token: ${{ secrets.NIPCAT_SYNC_TOKEN || github.token }}
           fetch-depth: 0
 
       - name: Configure Git identity and fetch upstream
@@ -118,7 +119,7 @@ jobs:
         if: steps.discover.outputs.skip != 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.NIPCAT_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
           UPSTREAM_BASE: ${{ steps.discover.outputs.upstream_base }}
         run: |
@@ -236,7 +237,7 @@ jobs:
         if: steps.discover.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true' && steps.verify.outcome != 'success'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.NIPCAT_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
         run: |
           set -euo pipefail
