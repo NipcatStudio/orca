@@ -301,18 +301,18 @@ describe('review-viewer manifest, trust gate, and providers', () => {
     }
 
     const http = new providers.HttpReviewProvider({
-      baseUrl: 'http://mac-air.local:9876/',
+      baseUrl: 'http://remote-host.local:9876/',
       tokenPath,
       fetchImpl: fetchMock
     })
 
     expect(await http.healthz()).toEqual({
       ok: true,
-      url: 'http://mac-air.local:9876',
+      url: 'http://remote-host.local:9876',
       detail: 'ok'
     })
     expect(calls[0]).toEqual({
-      url: 'http://mac-air.local:9876/healthz',
+      url: 'http://remote-host.local:9876/healthz',
       auth: null,
       method: 'GET'
     })

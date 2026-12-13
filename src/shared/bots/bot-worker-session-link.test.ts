@@ -91,7 +91,7 @@ it('finds a local worker by its orchestration Dispatch, with the item’s own la
 })
 
 it('finds a worker on another computer by its pane key when this window has no context', () => {
-  const remoteSession = 'mac-air-session'
+  const remoteSession = 'remote-host-session'
   const item = makeTestBotItem(40, { links: [dispatchLink('ctx-remote')] })
   const link = resolveBotWorkerSessionLink({
     sessionId: remoteSession,
