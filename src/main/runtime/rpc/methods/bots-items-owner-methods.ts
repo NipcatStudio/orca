@@ -25,12 +25,12 @@ import {
   readBotItemMarkFacts,
   withBotItemMarkWrites
 } from './bots-items-owner-mark-prune'
+import { BOT_ITEM_OWNER_MOVE_LANE_METHOD, laneReceipt } from './bots-items-owner-move-lane'
 import { BOT_ITEM_OWNER_COMMENT_METHOD } from './bots-items-owner-comment'
 import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
 import {
   assertItemsOfBot,
   itemsSeenOf,
-  itemsViewerOf,
   itemMarksOf,
   itemMarksChange,
   itemsClearedOf,
@@ -39,7 +39,7 @@ import {
   ownerActor
 } from './bots-items-owner-person'
 import { resolveItem } from './bots-items-write-support'
-import { listOwnerItems } from './bots-items-owner-reads'
+import { listOwnerItems, ownerViews } from './bots-items-owner-reads'
 import { botItemEventsForClient, botItemsForClient } from './bots-items-waiting-compat'
 
 const LIST = defineMethod({
@@ -47,75 +47,7 @@ const LIST = defineMethod({
   permission: 'workspace',
   share: SHARE_BY_BOT,
   params: BotItemsOwnerList,
-  handler: async (params, context) => {
-    ownerActor(context)
-    const { botItems } = context.runtime
-    const store = botItems.store()
-    // An older client names one chat; a group's panel names its rooms' member sessions.
-    const chatIds = params.chatIds ?? (params.chatId !== undefined ? [params.chatId] : undefined)
-    // A picked person's items, else the caller's default (a teammate's own) or everyone's when asked:
-    // the same scope the items commands list.
-    const scope =
-      params.person === undefined
-        ? botItemListScope(itemsAccess(context), params.everyone === true)
-        : botItemListScope(botItemsOfPeople(params.person === null ? null : [params.person]))
-    const chat = {
-      ...(chatIds ? { chatIds, viaHandoff: true } : {}),
-      ...(params.laneId ? { laneId: params.laneId } : {}),
-      ...scope
-    }
-    // Read after the rows, so a mark another device moved meanwhile is the one sent.
-    const seenEventId = (): string => {
-      const bot = context.runtime.bots.list().find((entry) => entry.id === params.botId)
-      return botItemEventId(itemsSeenOf(context, bot))
-    }
-    if (params.uids) {
-      // What a notice named: those items (an absent one is deleted or out of scope), with the counts.
-      const named = await store.list({
-        botId: params.botId,
-        ...chat,
-        statuses: BOT_ITEM_STATUSES,
-        uids: params.uids,
-        limit: params.uids.length
-      })
-      return {
-        items: botItemsForClient(
-          await ownerViews(context, params.botId, named.items, params.summary),
-          context
-        ),
-        counts: botItemCountsForClient(named.counts, context),
-        seenEventId: seenEventId()
-      }
-    }
-    // Every open item, then closed ones a page at a time; a Closed page asked alone skips the open.
-    const closedCursor = parseCursor(params.closedCursor)
-    const open =
-      closedCursor && params.closedOnly ? [] : await allOpenItems(store, params.botId, chat)
-    const pageSize = params.closedLimit ?? BOT_ITEM_LIMITS.listPage
-    const closed = await store.list({
-      botId: params.botId,
-      ...chat,
-      statuses: ['done', 'canceled'],
-      limit: pageSize + 1,
-      ...(closedCursor ? { cursor: closedCursor } : {})
-    })
-    const closedRows = closed.items.slice(0, pageSize)
-    const lastClosed = closedRows.at(-1)
-    // An item closed between the two reads is in both: once, as Closed.
-    const closedUids = new Set(closedRows.map((item) => item.uid))
-    const stillOpen = open.filter((item) => !closedUids.has(item.uid))
-    return {
-      items: botItemsForClient(
-        await ownerViews(context, params.botId, [...stillOpen, ...closedRows], params.summary),
-        context
-      ),
-      counts: botItemCountsForClient(closed.counts, context),
-      seenEventId: seenEventId(),
-      ...(closed.items.length > pageSize && lastClosed
-        ? { nextClosedCursor: `${lastClosed.lastActivityAt}:${lastClosed.number}` }
-        : {})
-    }
-  }
+  handler: listOwnerItems
 })
 
 const SHOW = defineMethod({
@@ -134,10 +66,8 @@ const SHOW = defineMethod({
       throw new BotItemError('invalid_argument', 'after and before take an event id such as e41.')
     }
     const limit = BOT_ITEM_LIMITS.eventsPage
-    const [item] = botItemsForClient(
-      await botItems.views([record], false, true, itemsViewerOf(context)),
-      context
-    )
+    const views = await ownerViews(context, record.ownerBotId, [record], false, true, true)
+    const [item] = botItemsForClient(views, context)
     if (params.newest) {
       // The newest page; `earlierCursor` pages back from its oldest event.
       const events = await botItems.eventsBefore(record.uid, before, limit + 1)
@@ -146,6 +76,7 @@ const SHOW = defineMethod({
       return {
         item: item!,
         events: botItemEventsForClient(page, context),
+        ...laneReceipt(context, record, page.at(-1), after),
         ...(events.length > limit && first ? { earlierCursor: first.id } : {})
       }
     }
@@ -155,6 +86,7 @@ const SHOW = defineMethod({
     return {
       item: item!,
       events: botItemEventsForClient(page, context),
+      ...laneReceipt(context, record, page.at(-1), after),
       ...(events.length > limit && last ? { nextCursor: last.id } : {})
     }
   }
@@ -314,6 +246,7 @@ export const BOT_ITEMS_OWNER_METHODS = [
   LIST,
   SHOW,
   BOT_ITEM_OWNER_COMMENT_METHOD,
+  BOT_ITEM_OWNER_MOVE_LANE_METHOD,
   STATUS,
   SNOOZE,
   OPENED,

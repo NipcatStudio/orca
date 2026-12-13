@@ -1,3 +1,4 @@
+import { compactBotItemsForKeep, KEPT_COMPACT_ITEM_LISTS } from './bot-items-kept-cache'
 // A bot's items as its Items tab shows them (every open one, closed ones by page), read from the bot's
 // host and re-read when its items or workers change; and the owner's writes to them.
 import { botRefKey, callBotRpc, type BotRef } from '@/lib/bot-hosts'
@@ -30,7 +31,6 @@ import {
 
 export { KEPT_ITEM_LISTS, useBotChatItems, useBotLaneItems, useStableBotItemChats }
 
-export { KEPT_ITEM_LISTS }
 export type BotItemsRead = BotItemsListRead
 
 /** Work changes come in bursts, so reads start at most this often. */
@@ -113,6 +113,7 @@ export function botItemLastRead(bot: BotRef, uid: string): BotItem | null {
 }
 
 export type BotItemShow = {
+  laneHandoffEventId?: string
   item: BotItem
   events: BotItemEvent[]
   nextCursor?: string

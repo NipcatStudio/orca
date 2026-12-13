@@ -33856,6 +33856,21 @@
         "stale": "Stale",
         "snoozed": "Snoozed"
       },
+      "moveLane": {
+        "busy": "Only open items without active work can move.",
+        "continue": "Hand off and continue",
+        "deliveryFailed": "Item moved, but handoff delivery was not confirmed. Check the lane.",
+        "failed": "Move not confirmed. Check the item and lane.",
+        "label": "Move to lane",
+        "moved": "Moved #{{number}} to {{lane}} without waking the bot.",
+        "openFirst": "Open the target lane first, then return here to confirm the handoff.",
+        "scope": "Only future replies move. The original chat, workspace, leases and in-flight workers stay put.",
+        "sent": "Handoff sent",
+        "unavailable": "The lane session is unavailable. Restore it or undo the move and choose a lane again.",
+        "undo": "Undo",
+        "undoFailed": "Could not undo. Check the item and lane.",
+        "undone": "Move undone"
+      },
       "homeChat": "Home Chat",
       "link": {
         "fileIsFolder": "{{path}} is a folder",

@@ -1,6 +1,8 @@
 import { listBotLaneViews } from '../../../bots/bot-lane-views'
 import { BotLaneParams, BotLanesParams } from '../../../../shared/rpc-contract/bot-lanes-params'
-import type { BotHomeOf } from '../../../../shared/bots/bot-home-of'
+import { ownerActor } from './bots-items-owner-person'
+import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
+import { botHomeOpenable, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
 import type { botHomeOfChat } from '../../../bots/bot-conversation-acts-for'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
@@ -38,6 +40,19 @@ export function botLaneCallerHome(
   return 'owner'
 }
 
+export function canMoveInHome(
+  context: RpcContext,
+  bot: Parameters<typeof botHomeOpenable>[0],
+  home: BotHomeOf,
+  actor?: ReturnType<typeof ownerActor>
+): boolean {
+  if (!context.caller || isAgentRpcCaller(context.caller) || !botHomeOpenable(bot, home)) {
+    return false
+  }
+  const { person } = actor ?? ownerActor(context)
+  return home === 'owner' ? !person : person?.accountId === home.accountId
+}
+
 export const BOT_LANE_METHODS = [
   defineMethod({
     name: 'bots.lanes',
@@ -47,8 +62,11 @@ export const BOT_LANE_METHODS = [
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
       const homeOf = botLaneCallerHome(context, bot, params.callerSessionId)
+      const lanes = await listBotLaneViews(context.runtime, bot, homeOf)
+      const current = namedOrCallerBot(params, context).bot
+      const allowed = canMoveInHome(context, current, homeOf)
       return {
-        lanes: await listBotLaneViews(context.runtime, bot, homeOf)
+        lanes: lanes.map((lane) => ({ ...lane, canMoveItems: allowed && lane.state === 'active' }))
       }
     }
   }),
