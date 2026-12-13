@@ -96,6 +96,7 @@ jobs:
           set -euo pipefail
           PATTERN='(/[Uu]sers/[A-Za-z0-9._-]+|[A-Za-z]:\\\\[Uu]sers\\\\[A-Za-z0-9._-]+|\b(home|work|office)-(pc|mac)\b|\bmac-(air|mini|pro|studio)\b|\b192\.168\.[0-9]{1,3}\.[0-9]{1,3}\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b)'
           TARGETS=(
+            connectors/orca-discord-connector
             src/main/gemini-web-connector
             src/main/local-bridge-connector
             src/shared/history-swipe
@@ -252,6 +253,15 @@ jobs:
 
       - name: Build mobile web bundle
         uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Test and stage the standalone Discord connector
+        working-directory: connectors/orca-discord-connector
+        shell: bash
+        run: |
+          npm ci --workspaces=false --no-fund --no-audit
+          npm run typecheck
+          npm test
+          node scripts/stage-orca-plugin.mjs
 
       - name: Build desktop & native helpers
         shell: bash
@@ -457,6 +467,15 @@ jobs:
             echo "signed=false" >>"$GITHUB_OUTPUT"
             echo "No Apple Developer ID secrets configured; packaging ad-hoc signed .dmg/.zip."
           fi
+
+      - name: Test and stage the standalone Discord connector
+        working-directory: connectors/orca-discord-connector
+        shell: bash
+        run: |
+          npm ci --workspaces=false --no-fund --no-audit
+          npm run typecheck
+          npm test
+          node scripts/stage-orca-plugin.mjs
 
       - name: Build desktop & native helpers
         shell: bash
