@@ -65,7 +65,7 @@ export function installNipcatConnectors({
   }
 
   return () => {
-    for (const stop of stops.splice(0).reverse()) {
+    for (const stop of stops.splice(0).toReversed()) {
       stop()
     }
   }

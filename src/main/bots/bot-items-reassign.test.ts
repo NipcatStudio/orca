@@ -14,6 +14,7 @@ import { BOT_ITEMS_METHODS } from '../runtime/rpc/methods/bots-items'
 import { botItemEventsForClient } from '../runtime/rpc/methods/bots-items-waiting-compat'
 import { BOTS_ITEM_REASSIGN_CAPABILITY } from '../../shared/bot-runtime-capabilities'
 import { remoteRuntimeClientCapabilities } from '../../shared/remote-runtime/remote-runtime-client-capabilities'
+import { BotItemWriteRevisions } from './bot-item-write-revisions'
 import { BotItemsStore } from './bot-items-store'
 import { botItemChangeMail } from './bot-items-mail-text'
 
@@ -327,6 +328,7 @@ describe('bot item reassignment', () => {
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       notifyMessageArrived: (to: string) => woke.push(to),
       botItems: {
+        itemWrites: new BotItemWriteRevisions(),
         openedStore: () => store,
         chatRootOf: (id: string) => id,
         chatSource: () => ({ kind: 'home' as const, title: 'Home Chat' }),
