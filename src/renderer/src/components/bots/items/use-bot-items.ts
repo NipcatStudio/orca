@@ -30,6 +30,7 @@ import {
 } from './use-bot-scoped-items'
 
 export { KEPT_ITEM_LISTS, useBotChatItems, useBotLaneItems, useStableBotItemChats }
+
 export type BotItemsRead = BotItemsListRead
 
 /** Work changes come in bursts, so reads start at most this often. */
@@ -117,6 +118,7 @@ export function isBotItemsReadLanded(bot: BotRef): boolean {
 }
 
 export type BotItemShow = {
+  laneHandoffEventId?: string
   item: BotItem
   events: BotItemEvent[]
   nextCursor?: string

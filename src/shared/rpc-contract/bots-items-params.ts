@@ -259,6 +259,31 @@ export const BotItemsOwnerSnooze = lazyZodSchema(() =>
   })
 )
 
+export const BotItemsOwnerMoveLane = lazyZodSchema(() => {
+  const lane = {
+    botId: requiredString('Missing bot'),
+    item: Item,
+    expectedVersion: z.number().int().positive(),
+    laneId: z.string().min(1),
+    laneVersion: z.number().int().positive()
+  }
+  return z.discriminatedUnion('action', [
+    z.strictObject({
+      ...lane,
+      action: z.literal('move'),
+      fromLaneId: z.string().min(1).nullable()
+    }),
+    z.strictObject({ ...lane, action: z.literal('undoToChat') }),
+    z.strictObject({
+      ...lane,
+      action: z.literal('handoff'),
+      lastEventId: z.string().regex(/^e[1-9]\d*$/)
+    })
+  ])
+})
+
+export type BotItemsOwnerMoveLaneParams = z.infer<typeof BotItemsOwnerMoveLane>
+
 export const BotItemsOwnerReassign = lazyZodSchema(() =>
   z.object({
     ...Owner,

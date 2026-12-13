@@ -13,6 +13,14 @@ import { isBotOwnChat } from './bot-own-chat'
 
 const ORIGIN_PREFIX = 'bot-item:'
 
+/** Includes starts not yet mirrored into the asynchronous item link store. */
+export function itemDispatchIds(db: OrchestrationDb, uid: string): string[] {
+  return db.db
+    .prepare('SELECT id FROM dispatch_contexts WHERE origin_ref = ? ORDER BY id')
+    .all(ORIGIN_PREFIX + uid)
+    .map((row) => String(row.id))
+}
+
 /** The item a Dispatch was started for (a retry or follow-up keeps its earlier start's). */
 export function dispatchItemUid(db: OrchestrationDb, dispatchId: string): string | null {
   const ref = db.getDispatchContextById(dispatchId)?.origin_ref ?? null

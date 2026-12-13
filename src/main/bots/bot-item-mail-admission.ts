@@ -3,7 +3,8 @@ import type { BotItemsHost } from './bot-items-runtime'
 
 export async function botItemMailAdmission(
   host: Pick<BotItemsHost, 'itemWrites' | 'openedStore'>,
-  owed: BotItemMail
+  owed: BotItemMail,
+  requireVersion = false
 ): Promise<() => boolean> {
   const revision = host.itemWrites.itemsRevision(owed.changes.map(({ item }) => item.uid))
   const store = host.openedStore()
@@ -15,6 +16,8 @@ export async function botItemMailAdmission(
     const expected = owed.changes[index]!.item
     return (
       item !== null &&
+      (!requireVersion ||
+        (item.version === expected.version && item.lastEventId === expected.lastEventId)) &&
       item.ownerBotId === expected.ownerBotId &&
       item.chatId === expected.chatId &&
       item.laneId === expected.laneId &&

@@ -71,6 +71,11 @@ it('resolves active lane items to current lane session and preserves original ch
     }
   })
 
+  const empty = { ...LANE, currentChatId: null, currentSessionId: null }
+  expect(
+    botItemChatTarget({ chatSessionId: 'home-1' }, item, [empty]).originalChat?.sessionId
+  ).toBe('chat-gen1')
+
   const sameGen = makeTestBotItem(4, {
     chat: { id: 'chat-gen2', kind: 'chat', title: 'Current gen' },
     lane: { id: 'lane-tools', slug: 'tools', name: 'Orca tools', state: 'active' }
