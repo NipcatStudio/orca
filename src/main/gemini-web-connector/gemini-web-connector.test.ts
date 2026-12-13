@@ -109,7 +109,7 @@ function createFakeSeam() {
             conversation: key,
             paneKey: 'chat:session-release-1',
             turnId: 7,
-            at: Date.now(),
+            at: 1700000000000,
             origin: 'conversation',
             stopReason: 'end_turn',
             lastAssistantMessage: 'Routed to Release Pipeline for #42'
@@ -125,7 +125,7 @@ function createFakeSeam() {
           conversation: key,
           paneKey: 'chat:session-release-1',
           turnId: 8,
-          at: Date.now(),
+          at: 1700000000001,
           origin: 'conversation',
           stopReason: 'end_turn',
           lastAssistantMessage: 'Continued in Release Pipeline'
@@ -159,7 +159,7 @@ describe('GeminiWebConnector', () => {
       stop()
     }
     for (const dir of dirs.splice(0)) {
-      await rm(dir, { recursive: true, force: true })
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 })
     }
   })
 

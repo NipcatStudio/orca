@@ -4,20 +4,19 @@ import { makeTestBot } from '../../../../shared/bots/bot.test-fixture'
 
 it('commits the Home lane and bot pointer together and restores both after a failed write', async () => {
   const { store, authority, readState } = await fixture()
-  const bot = makeTestBot({ chatSessionId: 'old-home' })
+  const bot = makeTestBot({ agent: 'claude', chatSessionId: 'old-home' })
   store.saveBot(bot)
   await store.flushPendingOrThrowAsync()
   const home = store
     .getBotLanes()
     .lanes.find((lane) => lane.botId === bot.id && lane.homeOf === 'owner')!
   await store.saveBotLane(
-    { ...home, currentChatId: 'new-home', version: home.version + 1 },
+    { ...home, currentChatId: 'new-home', defaults: { agent: 'codex' }, version: home.version + 1 },
     home.version
   )
   const saved = readState()
-  expect(saved.bots.find((entry: { id: string }) => entry.id === bot.id).chatSessionId).toBe(
-    'new-home'
-  )
+  const savedBot = saved.bots.find((entry: { id: string }) => entry.id === bot.id)
+  expect(savedBot).toMatchObject({ chatSessionId: 'new-home', chatAgent: 'codex' })
   expect(
     saved.botLanes.lanes.find((entry: { id: string }) => entry.id === home.id).currentChatId
   ).toBe('new-home')
@@ -25,11 +24,20 @@ it('commits the Home lane and bot pointer together and restores both after a fai
   authority.failNextWrite()
   await expect(
     store.saveBotLane(
-      { ...current, currentChatId: 'orphan', version: current.version + 1 },
+      {
+        ...current,
+        currentChatId: 'orphan',
+        defaults: { agent: 'claude' },
+        version: current.version + 1
+      },
       current.version
     )
   ).rejects.toThrow()
-  expect(store.getBots().find((entry) => entry.id === bot.id)?.chatSessionId).toBe('new-home')
+  expect(store.getBots().find((entry) => entry.id === bot.id)).toMatchObject({
+    chatSessionId: 'new-home',
+    chatAgent: 'codex',
+    chatStartedAt: savedBot.chatStartedAt
+  })
   expect(store.getBotLanes().lanes.find((entry) => entry.id === home.id)?.currentChatId).toBe(
     'new-home'
   )

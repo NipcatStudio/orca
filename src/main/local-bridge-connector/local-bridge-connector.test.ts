@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import * as net from 'node:net'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
 import type {
   ConversationEvent,
@@ -193,29 +193,33 @@ describe('LocalBridgeConnector', () => {
       getConversationHost: () => ({}) as ExternalConversationHost
     })
     connectors.push(connector)
-    return { connector, socketPath, harness, bot }
+    const send = (payload: Record<string, unknown>): Promise<BridgeTestResponse> =>
+      process.platform === 'win32'
+        ? connector.dispatchRequest(payload)
+        : sendSocketJson(socketPath, payload)
+    return { connector, send, harness, bot }
   }
 
-  it('answers ping and list_bots over the local Unix socket', async () => {
-    const { connector, socketPath } = setupConnector()
-    expect(await connector.start()).toBe(true)
+  it('answers ping and list_bots over the platform bridge', async () => {
+    const { connector, send } = setupConnector()
+    expect(await connector.start()).toBe(process.platform !== 'win32')
 
-    const pong = await sendSocketJson(socketPath, { action: 'ping' })
+    const pong = await send({ action: 'ping' })
     expect(pong.ok).toBe(true)
     expect(pong.connector).toBe('orca-native')
     expect(pong.summary).toBe('pong')
 
-    const bots = await sendSocketJson(socketPath, { action: 'list_bots' })
+    const bots = await send({ action: 'list_bots' })
     expect(bots.ok).toBe(true)
     expect(bots.default_bot).toEqual({ id: 'bot-hakimi', name: '哈基米' })
     expect(bots.bots).toHaveLength(1)
   })
 
   it('triggers a native Bot thread session and resolves event-driven wait_ms on turn-ended', async () => {
-    const { connector, socketPath, harness } = setupConnector()
+    const { connector, send, harness } = setupConnector()
     await connector.start()
 
-    const pendingCall = sendSocketJson(socketPath, {
+    const pendingCall = send({
       action: 'orca_task',
       args: {
         cwd: '/workspace/orca-nipcat',
@@ -225,9 +229,7 @@ describe('LocalBridgeConnector', () => {
       wait_ms: 5000
     })
 
-    while (harness.starts.length === 0) {
-      await new Promise((r) => setTimeout(r, 10))
-    }
+    await vi.waitFor(() => expect(harness.starts).toHaveLength(1))
     const started = harness.starts[0]!
     expect(started.key.source).toBe('bridge')
     expect(started.input.target).toEqual({ kind: 'bot', botId: 'bot-hakimi' })
@@ -266,7 +268,7 @@ describe('LocalBridgeConnector', () => {
     expect(response.reply).toContain('已推送 main 与特性分支')
     expect(response.reply).toContain('云端 sync-upstream.yml 已成功触发。')
 
-    const followUp = await sendSocketJson(socketPath, {
+    const followUp = await send({
       prompt: '顺便把运行链接发我',
       thread_id: response.thread_id,
       wait_ms: 0
@@ -278,10 +280,10 @@ describe('LocalBridgeConnector', () => {
   })
 
   it('surfaces waiting_approval prompts and supports answer_prompt and cancel_ticket', async () => {
-    const { connector, socketPath, harness } = setupConnector()
+    const { connector, send, harness } = setupConnector()
     await connector.start()
 
-    const queued = await sendSocketJson(socketPath, {
+    const queued = await send({
       prompt: '执行高危清理命令',
       wait_ms: 0
     })
@@ -301,7 +303,7 @@ describe('LocalBridgeConnector', () => {
       }
     })
 
-    const checked = await sendSocketJson(socketPath, {
+    const checked = await send({
       action: 'check_ticket',
       ticket_id: queued.ticket_id
     })
@@ -312,7 +314,7 @@ describe('LocalBridgeConnector', () => {
       options: [{ id: 'approve', label: '允许' }]
     })
 
-    const answered = await sendSocketJson(socketPath, {
+    const answered = await send({
       action: 'answer_prompt',
       ticket_id: queued.ticket_id,
       prompt_id: 'prompt-42',
@@ -321,7 +323,7 @@ describe('LocalBridgeConnector', () => {
     expect(answered.ok).toBe(true)
     expect(harness.answers).toHaveLength(1)
 
-    const cancelled = await sendSocketJson(socketPath, {
+    const cancelled = await send({
       action: 'cancel_ticket',
       ticket_id: queued.ticket_id
     })

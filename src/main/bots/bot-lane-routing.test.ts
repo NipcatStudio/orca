@@ -24,7 +24,12 @@ afterEach(() => setStructuredAgentSessionHost(null))
 
 it('routes historical lane mail to its current lineage and archived mail to Home with provenance', async () => {
   const db = new OrchestrationDb(':memory:')
-  const bot = makeTestBot({ id: 'bot-1', agent: 'claude', chatSessionId: HOME })
+  const bot = makeTestBot({
+    id: 'bot-1',
+    agent: 'claude',
+    chatSessionId: HOME,
+    chatAgent: 'claude'
+  })
   const record = (id: string) =>
     agentSessionConversationView(
       agentSessionRecordFixture({

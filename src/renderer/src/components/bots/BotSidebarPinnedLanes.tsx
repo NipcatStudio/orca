@@ -4,6 +4,7 @@ import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCard
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import type { Bot } from '../../../../shared/bot-types'
 import { botChatFoldKey, type BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
 import type { BotItem } from '../../../../shared/bots/bot-items'
@@ -77,6 +78,7 @@ export function useBotSidebarLanes(
 }
 
 export function BotSidebarPinnedLanes({
+  frontId,
   bot,
   lanes,
   chats,
@@ -90,6 +92,7 @@ export function BotSidebarPinnedLanes({
   onCloseDialog,
   onEditLane
 }: {
+  frontId?: string
   bot: Bot
   lanes: readonly BotLaneView[]
   chats: readonly BotChatTreeChat[]
@@ -110,6 +113,7 @@ export function BotSidebarPinnedLanes({
           key={lane.id}
           bot={bot}
           lane={lane}
+          active={frontId === (lane.currentSessionId ?? lane.currentChatId)}
           chats={chats}
           items={items}
           workspaces={workspaces}
@@ -128,6 +132,7 @@ export function BotSidebarPinnedLanes({
 function SidebarPinnedLaneRow({
   bot,
   lane,
+  active,
   chats,
   items,
   workspaces,
@@ -139,6 +144,7 @@ function SidebarPinnedLaneRow({
 }: {
   bot: Bot
   lane: BotLaneView
+  active: boolean
   chats: readonly BotChatTreeChat[]
   items: readonly BotItem[]
   workspaces: readonly Worktree[]
@@ -152,11 +158,8 @@ function SidebarPinnedLaneRow({
   const foldId = `lane:${lane.id}`
   const foldKey = botChatFoldKey(bot.hostId, bot.id, foldId)
   const storedFold = useAppStore((s) => s.botChatFolds[foldKey])
-  const setBotChatFold = useAppStore((s) => s.setBotChatFold)
-  const { active, highlight } = useBotChatPress(
-    bot,
-    lane.currentSessionId ?? lane.currentChatId ?? ''
-  )
+  const setBotChatFold = appStoreActions.setBotChatFold
+  const { highlight } = useBotChatPress(bot, lane.currentSessionId ?? lane.currentChatId ?? '')
   const workerSummary = useMemo(
     () => laneWorkersByAffiliation(lane, chats, items),
     [lane, chats, items]

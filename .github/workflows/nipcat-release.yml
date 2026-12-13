@@ -285,7 +285,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml; do
+          cp dist/latest.yml dist/stable.yml
+          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml stable.yml; do
             if [[ ! -s "dist/$required" ]]; then
               echo "::error::Missing or empty Windows release artifact: dist/$required"
               exit 1
@@ -300,6 +301,7 @@ jobs:
             dist/orca-windows-setup.exe
             dist/orca-windows-setup.exe.blockmap
             dist/latest.yml
+            dist/stable.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -555,14 +557,14 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh release-assets
-          for required in orca-windows-setup.exe latest.yml orca-macos-arm64.dmg latest-mac.yml; do
+          for required in orca-windows-setup.exe latest.yml stable.yml orca-macos-arm64.dmg latest-mac.yml; do
             if [[ ! -s "release-assets/$required" ]]; then
               echo "::error::Refusing to publish incomplete release missing $required"
               exit 1
             fi
           done
 
-          NOTES="$(printf '## Orca %s 更新说明\n\n由 NipcatStudio/orca 自动构建发布（Tag：`%s`）。\n\n### 下载与更新\n- **Windows (x64 NSIS)**：`orca-windows-setup.exe`，支持通过 `latest.yml` 自动静默更新。\n- **macOS (Apple Silicon arm64)**：`orca-macos-arm64.dmg` 与 `latest-mac.yml`（未签名/未公证构建首次打开请右键选择“打开”）。\n' "$VERSION" "$TAG")"
+          NOTES="$(printf '## Orca %s 更新说明\n\n由 NipcatStudio/orca 自动构建发布（Tag：`%s`）。\n\n### 下载与更新\n- **Windows (x64 NSIS)**：`orca-windows-setup.exe`，支持通过 `latest.yml` 和 `stable.yml` 自动静默更新。\n- **macOS (Apple Silicon arm64)**：`orca-macos-arm64.dmg` 与 `latest-mac.yml`（未签名/未公证构建首次打开请右键选择“打开”）。\n' "$VERSION" "$TAG")"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \

@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           git config user.name "WAIXv"
-          git config user.email "WAIXv@users.noreply.github.com"
+          git config user.email "93478503+WAIXv@users.noreply.github.com"
 
           git remote add upstream "$UPSTREAM_GIT_URL"
           git fetch --force --tags upstream main:refs/remotes/upstream/main
@@ -207,7 +207,7 @@ jobs:
           set -euo pipefail
           pnpm run --if-present build:packages
           pnpm exec oxlint \
-            src/shared/navigation \
+            src/shared/history-swipe \
             src/shared/connectors/external-conversation-link.ts \
             src/shared/updater/release-channel.ts \
             src/main/local-bridge-connector \
@@ -219,12 +219,13 @@ jobs:
             src/main/updater/releases/updater-latest-stable-release.ts \
             src/main/updater/releases/updater-release-feed-fetch.ts \
             src/main/updater/releases/updater-prerelease-feed.ts \
-            src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.ts
+            src/preload/history-swipe/history-swipe-wheel.ts \
+            src/main/browser/guest-lifecycle/input/history-swipe-tracking.ts
           pnpm run check:process-host-imports
-          pnpm exec vitest run \
+          pnpm exec vitest run --config config/vitest.config.ts \
             src/main/local-bridge-connector/local-bridge-connector.test.ts \
-            src/shared/navigation/trackpad-swipe-gesture.test.ts \
-            src/renderer/src/hooks/app-commands/trackpad-swipe-navigation-bridge.test.ts \
+            src/shared/history-swipe/history-swipe-gesture.test.ts \
+            src/main/browser/guest-lifecycle/input/history-swipe-tracking.test.ts \
             src/shared/updater/release-channel.test.ts \
             src/main/updater/mac-install/macos-squirrel-signature.test.ts \
             src/main/updater/releases/updater-release-feed-fetch.test.ts \

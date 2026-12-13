@@ -1,4 +1,4 @@
-import type { Bot } from '../../../../shared/bot-types'
+import { isBotAgent, type Bot } from '../../../../shared/bot-types'
 import type { BotLane, BotLaneStore } from '../../../../shared/bots/bot-lanes'
 import { botHomeOpenable, withBotHome, botHome } from '../../../../shared/bots/bot-home-of'
 import type { StoreRuntimeState } from '../store-runtime-state'
@@ -50,17 +50,13 @@ export async function persistBotLane(
       rollback: () => {
         if (homeChanged) {
           bots.set(
-            bots.get().map((current) =>
-              current.id === bot.id && botHome(current, lane.homeOf) === lane.currentChatId
-                ? {
-                    ...current,
-                    ...laneHomePointer(current, {
-                      ...lane,
-                      currentChatId: botHome(bot, lane.homeOf)
-                    })
-                  }
-                : current
-            )
+            bots
+              .get()
+              .map((current) =>
+                current.id === bot.id && botHome(current, lane.homeOf) === lane.currentChatId
+                  ? { ...current, ...restoreHomePointer(current, bot, lane.homeOf) }
+                  : current
+              )
           )
         }
         if (runtime.state.botLanes === next) {
@@ -74,24 +70,40 @@ export async function persistBotLane(
   }
 }
 
-function laneHomePointer(
-  bot: Bot,
-  lane: BotLane
-): Pick<Bot, 'chatSessionId'> | Pick<Bot, 'shares'> {
+function laneHomePointer(bot: Bot, lane: BotLane) {
   if (lane.currentChatId !== null) {
-    return withBotHome(bot, lane.homeOf, lane.currentChatId)
+    const preferred = lane.defaults?.agent
+    return withBotHome(bot, lane.homeOf, {
+      sessionId: lane.currentChatId,
+      agent: preferred && isBotAgent(preferred) ? preferred : bot.agent
+    })
   }
-  const homeOf = lane.homeOf
+  return restoreHomePointer(bot, undefined, lane.homeOf)
+}
+
+function restoreHomePointer(current: Bot, before: Bot | undefined, homeOf: BotLane['homeOf']) {
   if (homeOf === 'owner') {
-    return { chatSessionId: null }
+    return {
+      chatSessionId: before?.chatSessionId ?? null,
+      chatAgent: before?.chatAgent,
+      chatStartedAt: before?.chatStartedAt
+    }
   }
+  const old = before?.shares?.find(
+    (share) => share.kind === 'account' && share.accountId === homeOf.accountId
+  )
+  const previous = old?.kind === 'account' ? old : undefined
   return {
-    shares: bot.shares?.map((share) => {
+    shares: current.shares?.map((share) => {
       if (share.kind !== 'account' || share.accountId !== homeOf.accountId) {
         return share
       }
-      const { homeSessionId: _home, ...rest } = share
-      return rest
+      return {
+        ...share,
+        homeSessionId: previous?.homeSessionId,
+        homeAgent: previous?.homeAgent,
+        homeStartedAt: previous?.homeStartedAt
+      }
     })
   }
 }

@@ -16,6 +16,10 @@ vi.mock('electron', () => ({
   }
 }))
 
+vi.mock('../../network/http-client', () => ({
+  getMainHttpClient: () => ({ fetch: netFetchMock, proxySession: () => null })
+}))
+
 vi.mock('./updater-release-api-token', () => ({
   resolveReleaseApiToken: resolveTokenMock,
   rejectReleaseApiToken: rejectTokenMock,
@@ -89,7 +93,7 @@ describe('private NipcatStudio/orca GitHub release updater', () => {
     assets: [
       {
         id: 101,
-        name: 'latest.yml',
+        name: 'stable.yml',
         size: WINDOWS_MANIFEST.length,
         url: 'https://api.github.com/repos/NipcatStudio/orca/releases/assets/101'
       },
@@ -132,31 +136,33 @@ describe('private NipcatStudio/orca GitHub release updater', () => {
 
     const observedAssetHeaders = new Map<string, Record<string, string>>()
 
-    netFetchMock.mockImplementation(async (url: string, init?: { headers?: Record<string, string> }) => {
-      if (url === `${MAIN_RELEASE_REPO_URL}/releases.atom`) {
-        return new Response('Not Found', { status: 404 })
+    netFetchMock.mockImplementation(
+      async (url: string, init?: { headers?: Record<string, string> }) => {
+        if (url === `${MAIN_RELEASE_REPO_URL}/releases.atom`) {
+          return new Response('Not Found', { status: 404 })
+        }
+        if (url.startsWith(`${MAIN_RELEASE_REPO_URL}/releases/download/`)) {
+          return new Response('Not Found', { status: 404 })
+        }
+        if (url === `https://api.github.com/repos/${MAIN_RELEASE_REPO}/releases?per_page=30`) {
+          expect(init?.headers?.Authorization).toBe('Bearer stub')
+          return new Response(JSON.stringify([releasePayload]), { status: 200 })
+        }
+        if (
+          url ===
+          `https://api.github.com/repos/${MAIN_RELEASE_REPO}/releases/tags/v1.4.310-nipcat.1`
+        ) {
+          expect(init?.headers?.Authorization).toBe('Bearer stub')
+          return new Response(JSON.stringify(releasePayload), { status: 200 })
+        }
+        if (url === 'https://objects.githubusercontent.com/signed/stable.yml?sig=abc') {
+          // Storage fetches must never receive GitHub API Authorization headers.
+          expect(init?.headers?.Authorization).toBeUndefined()
+          return new Response(WINDOWS_MANIFEST, { status: 200 })
+        }
+        return new Response('Unexpected URL', { status: 500 })
       }
-      if (url.startsWith(`${MAIN_RELEASE_REPO_URL}/releases/download/`)) {
-        return new Response('Not Found', { status: 404 })
-      }
-      if (url === `https://api.github.com/repos/${MAIN_RELEASE_REPO}/releases?per_page=30`) {
-        expect(init?.headers?.Authorization).toBe('Bearer stub')
-        return new Response(JSON.stringify([releasePayload]), { status: 200 })
-      }
-      if (
-        url ===
-        `https://api.github.com/repos/${MAIN_RELEASE_REPO}/releases/tags/v1.4.310-nipcat.1`
-      ) {
-        expect(init?.headers?.Authorization).toBe('Bearer stub')
-        return new Response(JSON.stringify(releasePayload), { status: 200 })
-      }
-      if (url === 'https://objects.githubusercontent.com/signed/latest.yml?sig=abc') {
-        // Storage fetches must never receive GitHub API Authorization headers.
-        expect(init?.headers?.Authorization).toBeUndefined()
-        return new Response(WINDOWS_MANIFEST, { status: 200 })
-      }
-      return new Response('Unexpected URL', { status: 500 })
-    })
+    )
 
     netRequestMock.mockImplementation(({ url }: { url: string; redirect?: string }) => {
       const headers: Record<string, string> = {}
@@ -177,7 +183,7 @@ describe('private NipcatStudio/orca GitHub release updater', () => {
                 'redirect',
                 302,
                 'GET',
-                'https://objects.githubusercontent.com/signed/latest.yml?sig=abc'
+                'https://objects.githubusercontent.com/signed/stable.yml?sig=abc'
               )
               return
             }
@@ -219,7 +225,7 @@ describe('private NipcatStudio/orca GitHub release updater', () => {
     const feedBaseUrl = await resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, 'v1.4.310-nipcat.1')
     expect(feedBaseUrl.startsWith('http://127.0.0.1:')).toBe(true)
 
-    const manifestRes = await httpGetRaw(`${feedBaseUrl}/latest.yml`)
+    const manifestRes = await httpGetRaw(`${feedBaseUrl}/stable.yml`)
     expect(manifestRes.statusCode).toBe(200)
     expect(manifestRes.body).toBe(WINDOWS_MANIFEST)
 

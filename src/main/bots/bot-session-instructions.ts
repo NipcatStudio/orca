@@ -9,7 +9,20 @@ import {
 import { botSessionPreamble, type BotRulesOwner } from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
-import type { BotLane } from '../../shared/bots/bot-lanes'
+import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
+
+export function botSessionLane(
+  state: BotLaneStore | undefined,
+  sessionId: string
+): BotLane | undefined {
+  if (!state) {
+    return undefined
+  }
+  const root = createChatOrcaSessionIdResolver()(sessionId)
+  const member = state.memberships.find((entry) => entry.chatId === root)
+  return member && state.lanes.find((lane) => lane.id === member.laneId)
+}
 
 function startsFresh(record: BotSessionLaunch): boolean {
   return record.instructionsEachStart || record.providerHandleChain.length === 0

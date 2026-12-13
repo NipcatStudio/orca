@@ -28,6 +28,7 @@ const ITEM_FIELDS = [
   'assignee_kind',
   'reassign_event',
   'chat_id',
+  'lane_id',
   'source',
   'made_by',
   'acts_for_accounts',

@@ -17,6 +17,7 @@ import { FOLD_TOGGLE_CLASS, MENU_TAKES_PLACE, useBotChatPress } from './BotChatR
 import { BotChatTreeWorkerRow } from './BotChatTreeWorkerRow'
 import { BotLaneContextMenu, BotLaneMoreButton } from './BotLaneRowMenu'
 import { openBotLane } from './bot-session-open'
+import { useBotHomeFrontTab } from './use-bot-sidebar-older-chats'
 import { BotLaneIcon } from './bot-lane-icon'
 import { BotItemStatusIcon } from './items/BotItemStatusIcon'
 import { itemStatusPillTone } from './items/ItemStatusPill'
@@ -41,6 +42,7 @@ export function PinnedLanesSection({
   onEditLane: (lane: BotLaneView) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const frontId = useBotHomeFrontTab(bot.folderWorkspaceId)?.entityId
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set())
   const itemByDispatch = useMemo(() => botItemsByDispatch(items), [items])
   const toggleFold = (laneId: string): void => {
@@ -78,6 +80,7 @@ export function PinnedLanesSection({
           bot={bot}
           workspaceId={workspaceId}
           lane={lane}
+          active={frontId === (lane.currentSessionId ?? lane.currentChatId)}
           chats={chats}
           items={items}
           itemByDispatch={itemByDispatch}
@@ -94,6 +97,7 @@ function PinnedLaneRow({
   bot,
   workspaceId,
   lane,
+  active,
   chats,
   items,
   itemByDispatch,
@@ -104,6 +108,7 @@ function PinnedLaneRow({
   bot: Bot
   workspaceId?: string
   lane: BotLaneView
+  active: boolean
   chats: readonly BotChatTreeChat[]
   items: readonly BotItem[]
   itemByDispatch: ReadonlyMap<string, BotItem>
@@ -112,10 +117,7 @@ function PinnedLaneRow({
   onEdit: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const { active, highlight } = useBotChatPress(
-    bot,
-    lane.currentSessionId ?? lane.currentChatId ?? ''
-  )
+  const { highlight } = useBotChatPress(bot, lane.currentSessionId ?? lane.currentChatId ?? '')
   const workerSummary = useMemo(
     () => laneWorkersByAffiliation(lane, chats, items),
     [lane, chats, items]
