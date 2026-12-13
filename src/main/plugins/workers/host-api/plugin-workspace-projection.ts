@@ -10,7 +10,7 @@ import {
   PLUGIN_WORKSPACE_LABEL_MAX_LENGTH,
   PLUGIN_WORKSPACE_TERMINAL_LIMIT,
   type pluginWorkspaceContextSchema
-} from '../../../../shared/plugins/workers/plugin-host-api'
+} from '../../../../shared/plugins/workers/plugin-host-api-workspace-context'
 import {
   PLUGIN_AGENT_LIST_LIMIT,
   PLUGIN_AGENT_TASK_TITLE_MAX,
