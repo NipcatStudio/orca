@@ -100,7 +100,7 @@ describe('lane addressing, validation and cross-person boundaries', () => {
         ]
       })
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only getOrchestrationDb is read by botLaneCallerHome.
-      const runtime = { getOrchestrationDb: () => db } as unknown as OrcaRuntimeService
+      const runtime = { getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db } as unknown as OrcaRuntimeService
       const baseCtx = { runtime } as RpcContext
       expect(botLaneCallerHome(baseCtx, bot)).toBe('owner')
       expect(botLaneCallerHome(baseCtx, bot, OTHER_CHAT)).toEqual({ accountId: 'teammate-a' })
@@ -128,7 +128,13 @@ describe('lane addressing, validation and cross-person boundaries', () => {
   it('enforces post-resolution self-loop, no lazy create on status, and item lane isolation in routeBotMail', async () => {
     const db = new OrchestrationDb(':memory:')
     const items = BotItemsStore.open(':memory:')
-    const bot = makeTestBot({ id: 'bot-1', name: 'Helper', agent: 'claude', chatSessionId: HOME })
+    const bot = makeTestBot({
+      id: 'bot-1',
+      name: 'Helper',
+      agent: 'claude',
+      chatSessionId: HOME,
+      chatAgent: 'claude'
+    })
     const makeRecord = (id: string, workspaceId = folderWorkspaceKey(bot.folderWorkspaceId)) =>
       agentSessionConversationView(
         agentSessionRecordFixture({
@@ -204,7 +210,7 @@ describe('lane addressing, validation and cross-person boundaries', () => {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: real SQLite stores + lineage resolver for routeBotMail.
     const runtime = {
       requireStore: () => ({ getBotLanes: () => laneState }),
-      getOrchestrationDb: () => db,
+      getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
       ensureStructuredAgentSessionHost: async () => host,
       bots: { list: () => [bot], enabled: () => true },
       pairedBotRosters: { lastRead: () => [] },
