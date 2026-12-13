@@ -1,8 +1,7 @@
 name: Follow Official Orca Release & Publish Nipcat Build
 
 on:
-  schedule:
-    - cron: '17 */2 * * *'
+  # Scheduled releases now run through sync-upstream.yml on main.
   workflow_dispatch:
     inputs:
       upstream_tag:
