@@ -1,3 +1,4 @@
+import type { LocalChannelRegistry } from './local-channel-registry'
 import type { RuntimeStore } from '../runtime/construction/runtime-store-contract'
 import {
   installLeaveLines,
@@ -73,6 +74,7 @@ export function installExternalConversations(
     structuredAgentSessionLaunchContinuation?: {
       continued: Promise<{ cutByLastRun: ReadonlySet<string> }>
     }
+    getLocalChannelRegistry?: () => LocalChannelRegistry
     getConnectorCloud?: () =>
       | (SlackMirrorCloud & {
           refResolver(): ConnectorRefResolver | null
@@ -120,6 +122,7 @@ export function installExternalConversations(
       })
     let replyOutbox: ReturnType<typeof connectorReplyOutbox> | null = null
     const lines = leaveLines({
+      localChannels: () => runtime.getLocalChannelRegistry?.() ?? null,
       store,
       cloud: () => runtime.getConnectorCloud?.() ?? null,
       ...(store.flushPendingOrThrowAsync
@@ -178,6 +181,7 @@ export function installExternalConversations(
       onUnlinked: (dropped) => runtime.onConversationUnlinked?.(dropped),
       chatHost: getStructuredAgentSessionHost,
       askerImages: connectorTurnImages({
+        localChannels: runtime.getLocalChannelRegistry?.(),
         cloud: () => runtime.getConnectorCloud?.() ?? null
       }),
       namePlace: createRuntimePlaceNamer(runtime),
@@ -225,6 +229,7 @@ export function installExternalConversations(
 function connectorReplyOutbox(
   store: ExternalConversationLinkStore,
   runtime: {
+    getLocalChannelRegistry?: () => LocalChannelRegistry
     getConnectorCloud?: () => { repliesFilled(): void } | null
     telegramHost?: { repliesFilled(): void } | null
     larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
@@ -233,8 +238,12 @@ function connectorReplyOutbox(
   signal: AbortSignal
 ) {
   const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
-  const filled = () => wakeReplyDrainers(runtime)
-  const localTurnReplies = new LocalTurnReplyQueue({ journal, onSaved: filled })
+  const filled = () => {
+    void runtime.getLocalChannelRegistry?.()?.drainAllReplies()
+    ;[runtime.getConnectorCloud?.(), runtime.telegramHost, runtime.larkHost].forEach((c) =>
+      c?.repliesFilled()
+    )
+  }
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)

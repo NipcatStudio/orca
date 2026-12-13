@@ -27,6 +27,8 @@ export const PLUGIN_THEME_VIDEO_BACKGROUND_SINCE = '1.4.254'
 export const PLUGIN_PANEL_PATH_ICON_SINCE = '1.4.274'
 /** First release that reads panel `whenHidden`, so an html panel can keep its page while hidden. */
 export const PLUGIN_PANEL_WHEN_HIDDEN_SINCE = '1.4.291'
+/** First release whose workers can contribute a locally hosted Bot channel (`contributes.localChannels`). */
+export const PLUGIN_LOCAL_CHANNELS_SINCE = '1.4.309'
 
 type PluginFieldDoc = {
   description: string

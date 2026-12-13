@@ -1,3 +1,4 @@
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../connectors/local-channel-contract'
 import * as z from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { ConnectorReview } from '../../connector-review-contract'
@@ -65,6 +66,7 @@ export const ConnectorReply = lazyZodSchema(() =>
 export const ConnectorAct = lazyZodSchema(() =>
   z.object({
     sessionId: z.string().min(1, 'Missing session id'),
+    localChannel: z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN).optional(),
     verb: z.enum([...CONNECTOR_ACTION_VERBS, 'capabilities', 'places', 'reply']),
     ref: z.string().min(1).max(2048).optional(),
     args: ConnectorActionArgs.default({})

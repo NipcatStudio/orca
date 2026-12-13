@@ -1,6 +1,6 @@
 // A conversation's place as people name it, kept on its link so a bot's sidebar row can say where it is.
 import type { ConnectorAsker } from '../../shared/connectors/connector-cloud-contract'
-import type { ConnectorSource } from '../../shared/connectors/external-conversation-link'
+import type { ConversationSource } from '../../shared/connectors/external-conversation-link'
 import { DISCORD_SNOWFLAKE_PATTERN } from '../../shared/connector-bot-discord-contract'
 import { isRefOf } from '../../shared/connector-place-names'
 import { sliceAtCodeUnitLimit } from '../../shared/text/surrogate-safe-text-slice'
@@ -50,7 +50,7 @@ function isChannelPlace(place: ConnectorAsker['place']): boolean {
 /** The asker's place as people name it from data already in the delivery; null when an async lookup
  *  is needed or no human name is available. */
 export function conversationPlaceLabel(
-  source: ConnectorSource,
+  source: ConversationSource,
   place: ConnectorAsker['place'],
   asker?: ConversationPlaceAsker
 ): string | null {
@@ -89,10 +89,11 @@ export function conversationPlaceLabel(
       }
       return formatDiscordChannelLabel(id)
     }
+    default: return null
   }
 }
 
-function needsAsyncLookup(source: ConnectorSource, place: ConnectorAsker['place']): boolean {
+function needsAsyncLookup(source: ConversationSource, place: ConnectorAsker['place']): boolean {
   if (source === 'lark') {
     return true
   }

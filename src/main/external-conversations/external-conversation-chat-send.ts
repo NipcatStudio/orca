@@ -158,10 +158,10 @@ async function sendConnectorTurn(
         ...(link.bot
           ? { connectorConversation: { source: link.source, externalId: link.externalId } }
           : {}),
-        ...leaveEligibleBatch(link, asker, [
+        ...(await leaveEligibleBatch(link, asker, [
           ...carried.askers.map((each) => ({ asker: each })),
           ...(delivery.later ?? [])
-        ]),
+        ])),
         ...carriedFields(carried),
         // Its reply outbox rows commit with this admission (design item 125).
         ...(delivery.reply && delivery.deliveryId

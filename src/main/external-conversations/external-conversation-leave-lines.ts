@@ -6,6 +6,7 @@ import { CONNECTOR_CLOUD_MENTIONED_FEATURE } from '../../shared/connector-cloud-
 import { cloudConversation } from '../../shared/connectors/connector-cloud-contract'
 import type { ConnectorReplyBody } from '../connector-cloud/connector-replies'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
+import type { LocalChannelRegistry } from './local-channel-registry'
 import { readThreadMute, writeLinkFact } from './external-conversation-link-writes'
 import { threadMuteSaving } from '../connector-cloud/connector-thread-mute-saves'
 import {
@@ -45,6 +46,7 @@ type LeaveLinesDeps = {
   store: ExternalConversationLinkStore
   /** Null while no client runs: the line waits. */
   cloud: () => LeaveLinesCloud | null
+  localChannels?: () => Pick<LocalChannelRegistry, 'get'> | null
   setTimer?: (run: () => void, ms: number) => void
   /** Saves pending store writes to disk. */
   flush?: () => Promise<void>
@@ -133,8 +135,10 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
   const post: LeaveLines['post'] = (link, turnId) => {
     const id = idOf(link, turnId)
     ending.delete(id)
-    const conversation = cloudConversation(link)
-    if (!conversation) {
+    // A channel that is mounted locally posts its own line; any other goes through the cloud.
+    const isLocal = (deps.localChannels?.()?.get(link.source) ?? null) !== null
+    const conversation = isLocal ? null : cloudConversation(link)
+    if (!isLocal && !conversation) {
       return
     }
     // Already posting: a reconnect tries it now rather than after its wait.
@@ -169,11 +173,7 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
       }
       // The leave's save is on disk first: one that fails puts the thread back, owing nothing, and
       // one whose outcome was unknown is written again before the line says so.
-      // Why: only a cloud thread is muted there; a local MCP bridge one never reaches the cloud.
-      const muted = cloudConversation(link)
-      if (muted) {
-        await threadMuteSaving(muted)?.catch(() => undefined)
-      }
+      await threadMuteSaving(link)?.catch(() => undefined)
       if (owed(link, turnId) && deps.flush) {
         try {
           await deps.flush()
@@ -206,8 +206,31 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
         later()
         return
       }
+      if (isLocal) {
+        const adapter = deps.localChannels?.()?.get(link.source) ?? null
+        if (!adapter) {
+          posting.delete(id)
+          return
+        }
+        const sent = await adapter
+          .sendReply({
+            conversation: { source: link.source, externalId: link.externalId },
+            replyId: leaveLineReplyId(link, turnId),
+            turnId,
+            text: THREAD_LEFT_LINE,
+            turnFor: 'none'
+          })
+          .catch(() => null)
+        if (sent?.ok || (sent !== null && !sent.ok && sent.permanent)) {
+          posting.delete(id)
+          settle(link, turnId)
+          return
+        }
+        later()
+        return
+      }
       // No client runs (signed out, quitting): the next watch starts the line again.
-      if (!cloud) {
+      if (!cloud || !conversation) {
         posting.delete(id)
         return
       }

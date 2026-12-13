@@ -32,6 +32,8 @@ import {
   openBotConnectorPage,
   useBotConnectorPage
 } from '@/components/bots/bot-connector-page'
+import { BotPluginChannelCard } from '@/components/bots/plugin-channel/BotPluginChannelCard'
+import { useBotChannelCatalog } from '@/lib/bot-channel-state'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 
@@ -192,6 +194,15 @@ export function BotConnectorsSection({
   const entries = inventory.entries.filter(
     (entry) => entry.kind !== 'webhooks' || webhooks === 'added'
   )
+  // Channels a plugin contributes and this Bot is set up for. A built-in channel keeps its own row.
+  const channelCatalog = useBotChannelCatalog(bot)
+  const pluginChannels =
+    channelCatalog.status === 'ready'
+      ? channelCatalog.channels.filter(
+          (channel) =>
+            channel.pluginKey !== undefined && bot.localChannels?.[channel.source] !== undefined
+        )
+      : []
   const page = useBotConnectorPage(
     bot,
     entries,
@@ -200,6 +211,9 @@ export function BotConnectorsSection({
   // Keyed by host and bot too, so showing another bot gives each of its rows a fresh mount.
   const rows = entries.map((entry) => (
     <BotConnectorEntryRow key={botConnectorRowKey(bot, entry.key)} bot={bot} entry={entry} />
+  ))
+  const channelRows = pluginChannels.map((channel) => (
+    <BotPluginChannelCard key={`channel:${channel.source}`} bot={bot} channel={channel} />
   ))
   const onKeyDown = (event: React.KeyboardEvent): void => {
     // Esc from within the page (not a menu or dialog it opened, which take their own) goes back.
@@ -218,7 +232,7 @@ export function BotConnectorsSection({
     <AddConnectorButton
       bot={bot}
       trigger={(open) =>
-        entries.length === 0 ? (
+        entries.length === 0 && pluginChannels.length === 0 ? (
           <section className="flex flex-col gap-0.5">
             <BotConnectorsHostNotice bot={bot} />
             <NoConnectors bot={bot} onAdd={readOnly ? null : open} />
@@ -236,7 +250,10 @@ export function BotConnectorsSection({
                 </>
               }
             >
-              <BotConnectorPageShown.Provider value={page}>{rows}</BotConnectorPageShown.Provider>
+              <BotConnectorPageShown.Provider value={page}>
+                {rows}
+                {channelRows}
+              </BotConnectorPageShown.Provider>
             </BotConnectorList>
           </section>
         )
