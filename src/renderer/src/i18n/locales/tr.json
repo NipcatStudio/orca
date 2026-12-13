@@ -31850,6 +31850,24 @@
         "remove": "{{name}} filtresini kaldır",
         "owner": "Sahip"
       },
+      "originalChat": "Orijinal sohbet",
+      "viewOriginalChat": "Orijinal sohbeti görüntüle",
+      "viewOriginalChatNamed": "Orijinal sohbeti görüntüle: {{title}}",
+      "moveLane": {
+        "busy": "Yalnızca etkin görevi olmayan açık öğeler taşınabilir.",
+        "continue": "Devret ve devam et",
+        "deliveryFailed": "Öğe taşındı ancak devir iletisinin teslimi doğrulanamadı. Kanalı kontrol edin.",
+        "failed": "Taşıma doğrulanamadı. Öğeyi ve kanalı kontrol edin.",
+        "label": "Kanala taşı",
+        "moved": "#{{number}}, bot uyandırılmadan “{{lane}}” kanalına taşındı.",
+        "openFirst": "Önce hedef kanalı açın, ardından devri onaylamak için buraya dönün.",
+        "scope": "Yalnızca bundan sonraki yanıtlar yeni kanala gider. İlk sohbet, çalışma alanı, kiralamalar ve çalışan işçiler taşınmaz.",
+        "sent": "Devir iletisi gönderildi",
+        "unavailable": "Hat oturumu kullanılamıyor. Oturumu geri yükleyin veya taşımayı geri alıp yeniden bir hat seçin.",
+        "undo": "Geri al",
+        "undoFailed": "Geri alınamadı. Öğeyi ve kanalı kontrol edin.",
+        "undone": "Taşıma geri alındı"
+      },
       "homeChat": "Ana sohbet",
       "link": {
         "fileIsFolder": "{{path}} bir klasör",

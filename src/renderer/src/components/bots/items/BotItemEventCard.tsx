@@ -1,6 +1,7 @@
 // One event in an item's Activity as its card: the sentence, its actor first, heads it (each locale's
 // words are written around the actor); a status note and an edit's before and after go in its body.
 // Orca's own events stay one muted line on the rail, with no card.
+import { BotItemLaneChange } from './BotItemLaneChange'
 import { useContext, useState } from 'react'
 import {
   AlarmClock,
@@ -45,9 +46,7 @@ export const BOT_ITEM_ACTOR = 'font-medium text-foreground/80'
 // Where a linked event's refs go in its translated sentence.
 const LINKS_SLOT = '\u0000'
 
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
+const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 function statusWord(value: unknown, t: Translate): string {
   const status = BOT_ITEM_STATUSES.find((entry) => entry === value)
@@ -146,11 +145,7 @@ function EventBody({
   const { data } = event
   switch (event.kind) {
     case 'reassigned_lane':
-      return (
-        <>
-          {str(data.from)} → {str(data.to)}
-        </>
-      )
+      return <BotItemLaneChange data={data} />
     case 'commented':
       return <>{str(data.text)}</>
     case 'edited':

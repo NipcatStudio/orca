@@ -311,7 +311,13 @@ export function BotItemBody({
                 <NativeChatLinkClickContext value={links.onLinkClick}>
                   <NativeChatLinkActionRequestContext value={links.linkActionHost}>
                     <div className="relative flex min-h-0 flex-1 flex-col">
-                      <BotItemPinnedChatBar bot={bot} itemNumber={item.number} {...chatLocation} />
+                      <BotItemPinnedChatBar
+                        bot={bot}
+                        item={item}
+                        lastEvent={view.events.at(-1)}
+                        deleted={deleted}
+                        {...chatLocation}
+                      />
                       <div
                         ref={scrollRef}
                         data-bot-item-scroller=""

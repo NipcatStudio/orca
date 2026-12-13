@@ -32210,6 +32210,24 @@
         "stale": "Veraltet",
         "snoozed": "Zurückgestellt"
       },
+      "originalChat": "Ursprünglicher Chat",
+      "viewOriginalChat": "Ursprünglichen Chat anzeigen",
+      "viewOriginalChatNamed": "Ursprünglichen Chat anzeigen: {{title}}",
+      "moveLane": {
+        "busy": "Nur offene Einträge ohne laufende Aufgaben können verschoben werden.",
+        "continue": "Übergeben und fortfahren",
+        "deliveryFailed": "Eintrag verschoben, aber die Übergabe wurde nicht bestätigt. Prüfe die Spur.",
+        "failed": "Verschiebung nicht bestätigt. Prüfe den Eintrag und die Spur.",
+        "label": "In Spur verschieben",
+        "moved": "#{{number}} wurde nach „{{lane}}“ verschoben, ohne den Bot zu wecken.",
+        "openFirst": "Öffne zuerst die Zielspur und kehre dann hierher zurück, um die Übergabe zu bestätigen.",
+        "scope": "Nur künftige Antworten gehen an die neue Spur. Der ursprüngliche Chat, der Arbeitsbereich, Leases und laufende Worker bleiben, wo sie sind.",
+        "sent": "Übergabe gesendet",
+        "unavailable": "Die Sitzung der Spur ist nicht verfügbar. Stelle sie wieder her oder mache das Verschieben rückgängig und wähle erneut eine Spur.",
+        "undo": "Rückgängig",
+        "undoFailed": "Rückgängig machen fehlgeschlagen. Prüfe den Eintrag und die Spur.",
+        "undone": "Verschiebung rückgängig gemacht"
+      },
       "homeChat": "Home-Chat",
       "link": {
         "fileIsFolder": "{{path}} ist ein Ordner",
