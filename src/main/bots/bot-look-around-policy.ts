@@ -39,6 +39,11 @@ const READ_COMMANDS: Record<string, readonly (readonly string[])[]> = {
     ['slack', 'find'],
     ['slack', 'read'],
     ['slack', 'check'],
+    // A locally hosted channel, whichever source it is: the source word is skipped.
+    ['channel', '*', 'status'],
+    ['channel', '*', 'find'],
+    ['channel', '*', 'read'],
+    ['channel', '*', 'check'],
     ['bot', 'connectors'],
     ['bot', 'list'],
     ['bot', 'chats'],
@@ -66,6 +71,22 @@ const READ_COMMANDS: Record<string, readonly (readonly string[])[]> = {
     ['run', 'list']
   ],
   git: [['log'], ['show'], ['diff'], ['status'], ['branch'], ['rev-parse'], ['ls-files']]
+}
+
+/** A read path matches word for word, except `*`, which stands for the source a channel names. */
+function matchesReadPath(candidate: readonly string[], rest: readonly string[]): boolean {
+  let index = 0
+  for (const word of candidate) {
+    if (word === '*') {
+      if (rest[index] === undefined) {
+        return false
+      }
+    } else if (rest[index] !== word) {
+      return false
+    }
+    index += 1
+  }
+  return true
 }
 
 /** Arguments that make an otherwise-read command write, run something, or send something. */
@@ -164,7 +185,7 @@ function partRefusal(part: string, shell: LookAroundShell): string | null {
   // A bare name, so PATH picks the real program, not `./gh` or `node_modules/.bin/git`; an
   // environment assignment (`FOO=1 gh`) is no name at all.
   const allowed = Object.hasOwn(READ_COMMANDS, program) ? READ_COMMANDS[program] : undefined
-  const path = allowed?.find((candidate) => candidate.every((word, index) => rest[index] === word))
+  const path = allowed?.find((candidate) => matchesReadPath(candidate, rest))
   if (!path) {
     const end = rest.findIndex((word) => !/^[a-z][a-z-]*$/.test(word))
     const subcommand = rest.slice(0, Math.min(3, end === -1 ? 3 : end))

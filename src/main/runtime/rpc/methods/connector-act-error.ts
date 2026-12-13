@@ -1,3 +1,9 @@
+import { isBuiltInConnectorSource } from '../../../../shared/connectors/external-conversation-link'
+import {
+  hostNotSignedIn,
+  serverSignInSteps,
+  type OrcaSignInServer
+} from '../../../../shared/bots/host-orca-sign-in'
 import type {
   ConnectorActErrorCode,
   ConnectorActionArgs
@@ -67,12 +73,26 @@ export function localConnectorTextOnly(
   paneKey: string
 ): ConnectorActError | null {
   const key = runtime.getExternalConversationSeam()?.replyTarget(paneKey)?.key
-  return key && localReplyAccount(key) ? localTextOnlyRefusal(key.source) : null
+  return key && isBuiltInConnectorSource(key.source) && localReplyAccount(key) ? localTextOnlyRefusal(key.source) : null
 }
 
 export function localTextOnlyRefusal(source: ConnectorSource): ConnectorActError {
   return new ConnectorActError(
     'local_connector_text_only',
     `Nothing was posted: in ${CONNECTOR_SOURCE_NAMES[source]}, \`orca bot reply\` takes --text and --file. Cards, buttons, reactions and line notes work in Slack, GitHub and Linear.`
+  )
+}
+
+/** The host signed out of Orca, for the bot to relay: a headless server names itself and how it signs in. */
+export function signedOutError(host: {
+  server: OrcaSignInServer
+  botName: string
+}): ConnectorActError {
+  const steps = serverSignInSteps(host.server, host.botName, 'bot')
+  return new ConnectorActError(
+    'connector_not_connected',
+    steps
+      ? `${hostNotSignedIn(host.server)}, so it can't reach Orca Cloud. ${steps} Then try again.`
+      : `${hostNotSignedIn(host.server)}: sign in to Orca Cloud on this computer, then try again.`
   )
 }
