@@ -146,6 +146,8 @@ export const BOTS_CREATE_OFFER_DESTINATION_RUNTIME_CAPABILITY =
   'bots.create-offer-destination.v1' as const
 export const BOTS_REMOTE_OFFER_ACCEPT_RUNTIME_CAPABILITY = 'bots.remote-offer-accept.v1' as const
 
+export const BOTS_ITEM_MOVE_LANE_CAPABILITY = 'bots.item-move-lane.v1' as const
+
 // Host supports reassigning bot items to another bot or to the owner (bots.items.reassign / bots.items.owner.reassign).
 export const BOTS_ITEM_REASSIGN_CAPABILITY = 'bots.item-reassign.v1' as const
 
@@ -190,6 +192,7 @@ export const BOT_RUNTIME_CAPABILITIES = [
   BOTS_HOME_PIN_RUNTIME_CAPABILITY,
   BOTS_ITEM_WAITING_CAPABILITY,
   BOTS_ITEM_REASSIGN_CAPABILITY,
+  BOTS_ITEM_MOVE_LANE_CAPABILITY,
   BOTS_ITEM_CANCEL_NO_REASON_CAPABILITY,
   BOTS_AVATAR_REVISION_RUNTIME_CAPABILITY,
   BOTS_GOOGLE_PHONE_SIGN_IN_RUNTIME_CAPABILITY,

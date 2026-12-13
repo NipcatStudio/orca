@@ -73,6 +73,10 @@ export class BotItemLinkJoin {
     this.states = new LinkedWorkerStates(workRuntime)
   }
 
+  workersUnchangedSinceNow(): (ids: readonly string[]) => boolean {
+    return this.states.unchangedSinceNow()
+  }
+
   /** Each linked Dispatch's worker in one batch, so a follow-up still shows on the item.
    *  `pullRequests: false` skips the workspace and PR reads, for a caller that only needs states. */
   async readLinkedWorkers(

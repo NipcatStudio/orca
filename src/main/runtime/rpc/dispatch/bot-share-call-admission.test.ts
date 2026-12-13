@@ -816,14 +816,10 @@ describe('the share guard', () => {
         'bots.chats',
         'bots.chats.own',
         'bots.chats.search',
-        'bots.items.owner.comment',
-        'bots.items.owner.list',
-        'bots.items.owner.mark',
-        'bots.items.owner.opened',
-        'bots.items.owner.reassign',
-        'bots.items.owner.show',
-        'bots.items.owner.snooze',
-        'bots.items.owner.status',
+        ...['list', 'show', 'opened', 'mark'].map((op) => `bots.items.owner.${op}`),
+        ...['comment', 'moveLane', 'reassign', 'snooze', 'status'].map(
+          (op) => `bots.items.owner.${op}`
+        ),
         ...['archive', 'create', 'reset', 'update'].map((op) => `bots.lane.${op}`),
         'bots.lanes',
         'bots.list',

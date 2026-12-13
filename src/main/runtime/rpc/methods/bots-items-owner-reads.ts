@@ -13,12 +13,13 @@ export async function ownerViews(
   context: RpcContext,
   botId: string,
   records: readonly BotItemRecord[],
-  summary: boolean | undefined
+  summary: boolean | undefined,
+  withWaitingAsks = false
 ): Promise<BotItem[]> {
   const views = await context.runtime.botItems.views(
     records,
     summary,
-    false,
+    withWaitingAsks,
     itemsViewerOf(context)
   )
   const bot = context.runtime.bots.list().find((entry) => entry.id === botId)

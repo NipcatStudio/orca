@@ -32384,6 +32384,24 @@
         "stale": "Inactivos",
         "snoozed": "Pospuestos"
       },
+      "originalChat": "Chat original",
+      "viewOriginalChat": "Ver chat original",
+      "viewOriginalChatNamed": "Ver chat original: {{title}}",
+      "moveLane": {
+        "busy": "Solo puedes mover elementos abiertos sin tareas activas.",
+        "continue": "Transferir y continuar",
+        "deliveryFailed": "Se movió el elemento, pero no se confirmó la entrega. Comprueba el canal.",
+        "failed": "No se confirmó el traslado. Comprueba el elemento y el canal.",
+        "label": "Mover al canal",
+        "moved": "Se movió #{{number}} a «{{lane}}» sin activar el bot.",
+        "openFirst": "Abre primero el canal de destino y vuelve aquí para confirmar la entrega.",
+        "scope": "Solo se redirigen las respuestas futuras. El chat original, el espacio de trabajo, las reservas y los agentes en ejecución no se trasladan.",
+        "sent": "Transferencia enviada",
+        "unavailable": "La sesión del carril no está disponible. Restáurala o deshaz el traslado y vuelve a elegir un carril.",
+        "undo": "Deshacer",
+        "undoFailed": "No se pudo deshacer. Comprueba el elemento y el canal.",
+        "undone": "Traslado deshecho"
+      },
       "homeChat": "Home Chat",
       "link": {
         "fileIsFolder": "{{path}} es una carpeta",

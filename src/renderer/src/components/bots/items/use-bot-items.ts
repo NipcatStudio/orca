@@ -110,6 +110,7 @@ export function botItemLastRead(bot: BotRef, uid: string): BotItem | null {
 }
 
 export type BotItemShow = {
+  laneHandoffEventId?: string
   item: BotItem
   events: BotItemEvent[]
   nextCursor?: string

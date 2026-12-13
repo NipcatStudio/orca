@@ -95,7 +95,7 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
           if (live) {
             setLoaded({
               item: page.item,
-              events: page.events,
+              events: withReceipt(page.events, page.item, page.laneHandoffEventId),
               earlierCursor: page.earlierCursor ?? null,
               eventsRead: true
             })
@@ -104,10 +104,12 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
           // Changes since: only the events after the newest one shown.
           let after = known.events.at(-1)?.id
           let item = known.item
+          let receipt: string | undefined
           const added: BotItemEvent[] = []
           for (;;) {
             const page = await showBotItem(ref, uid, after ? { after } : { newest: true })
             item = page.item
+            receipt = page.laneHandoffEventId
             added.push(...page.events.filter((event) => event.id !== after))
             if (!page.nextCursor || !after) {
               break
@@ -115,7 +117,7 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
             after = page.nextCursor
           }
           if (live) {
-            setLoaded((prev) => withChanges(prev, item, added))
+            setLoaded((prev) => withChanges(prev, item, added, receipt))
           }
         }
         if (live) {
@@ -193,13 +195,22 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
 }
 
 /** A re-read that changed nothing keeps the shown state, so the open item doesn't redraw. */
-function withChanges(prev: Loaded | null, item: BotItem, added: BotItemEvent[]): Loaded | null {
+function withChanges(
+  prev: Loaded | null,
+  item: BotItem,
+  added: BotItemEvent[],
+  receipt?: string
+): Loaded | null {
   if (!prev) {
     return prev
   }
-  const events = added.length > 0 ? mergeBotItemEvents(prev.events, added) : prev.events
+  const events = withReceipt(
+    added.length > 0 ? mergeBotItemEvents(prev.events, added) : prev.events,
+    item,
+    receipt
+  )
   const sameItem = JSON.stringify(item) === JSON.stringify(prev.item)
-  if (sameItem && events.length === prev.events.length) {
+  if (sameItem && events === prev.events) {
     return prev
   }
   return { ...prev, item: sameItem ? prev.item : item, events }
@@ -207,4 +218,19 @@ function withChanges(prev: Loaded | null, item: BotItem, added: BotItemEvent[]):
 
 function isItemGone(error: unknown): boolean {
   return error instanceof RuntimeRpcCallError && error.code === 'not_found'
+}
+
+function withReceipt(events: BotItemEvent[], item: BotItem, receipt?: string): BotItemEvent[] {
+  const tail = events.at(-1)
+  if (
+    !receipt ||
+    receipt !== item.lastEventId ||
+    tail?.id !== receipt ||
+    tail.kind !== 'reassigned_lane' ||
+    tail.actor.kind !== 'owner' ||
+    tail.data.handoffSent === true
+  ) {
+    return events
+  }
+  return [...events.slice(0, -1), { ...tail, data: { ...tail.data, handoffSent: true } }]
 }
