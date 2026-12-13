@@ -51,3 +51,11 @@ Every change must consider these areas:
 ## Git / GitHub
 
 If changing code around `git`, `gh`, source-control, or review behavior read [`docs/agents-md-refs/git-workflow.md`](./docs/agents-md-refs/git-workflow.md).
+
+## Nipcat fork releases
+
+- `NipcatStudio/orca:main` is the only integration and release branch. `WAIXv/orca-integrated-cow-nav` is retired.
+- Validate features and fixes on separate branches before merging into `main`.
+- Run `sync-upstream.yml` on `main` manually or on schedule. It calls `nipcat-release.yml` to publish Windows and macOS builds as `v<upstream>-nipcat.<n>`.
+- All custom changes above the upstream baseline must pass the Privacy Gate in `.github/workflows/sync-upstream.yml`. Keep local paths, private IPs and personal hostnames out of code, examples and fixtures.
+- Use a generic or noreply commit identity.
