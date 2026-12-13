@@ -185,7 +185,9 @@ const rootPackageVersion = JSON.parse(
 const isWindowsBuild = isWindowsElectronBuilderTarget()
 const extraMetadata = buildElectronBuilderExtraMetadata({
   versionOverride: devChannelBuildVersion ?? nipcatBuildVersion ?? localBuildVersion,
-  packageVersion: rootPackageVersion
+  packageVersion: rootPackageVersion,
+  isWindowsBuild,
+  windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER
 })
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
@@ -239,6 +241,10 @@ const gemlatchConnectorResource = {
   from: 'resources/connectors/gemlatch',
   to: 'connectors/gemlatch'
 }
+const orcaDiscordConnectorResource = {
+  from: 'resources/connectors/orca-discord-connector',
+  to: 'connectors/orca-discord-connector'
+}
 const journalFileLockBuildDir = 'native/journal-file-lock/.build'
 const worktreeCowCloneBuildDir = 'native/worktree-cow-clone/.build'
 const orcaSidecarBuildDir = 'native/orca-sidecar/.build'
@@ -279,7 +285,8 @@ const commonExtraResources = [
   ...agentBrowserSkillResources,
   nativeChatVisualsResource,
   emojiShortcodeDatasetResource,
-  gemlatchConnectorResource
+  gemlatchConnectorResource,
+  orcaDiscordConnectorResource
 ]
 // electron-builder replaces these defaults when `depends` is configured; retain
 // Electron's loader requirements alongside Orca's headless-host dependencies.
@@ -437,6 +444,7 @@ module.exports = {
     '!resources/native-chat-visuals/**',
     // The connector is a Node script agents run from process.resourcesPath; inside the archive it would
     // only duplicate extraResources and add loose .mjs scripts to the asar quarantine surface.
+    '!connectors{,/**/*}',
     '!resources/connectors{,/**/*}',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',
