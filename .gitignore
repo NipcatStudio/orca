@@ -165,3 +165,6 @@ ci-shards/
 /.build/windows-native-benchmark/
 
 .local/static-analysis-research/
+
+/resources/connectors/orca-discord-connector/
+!/connectors/orca-discord-connector/package-lock.json

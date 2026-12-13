@@ -239,6 +239,10 @@ const gemlatchConnectorResource = {
   from: 'resources/connectors/gemlatch',
   to: 'connectors/gemlatch'
 }
+const orcaDiscordConnectorResource = {
+  from: 'resources/connectors/orca-discord-connector',
+  to: 'connectors/orca-discord-connector'
+}
 const journalFileLockBuildDir = 'native/journal-file-lock/.build'
 const orcaSidecarBuildDir = 'native/orca-sidecar/.build'
 const orcaTerminalHostBuildDir = 'native/orca-terminal-host/.build'
@@ -274,7 +278,8 @@ const commonExtraResources = [
   ...agentBrowserSkillResources,
   nativeChatVisualsResource,
   emojiShortcodeDatasetResource,
-  gemlatchConnectorResource
+  gemlatchConnectorResource,
+  orcaDiscordConnectorResource
 ]
 // electron-builder replaces these defaults when `depends` is configured; retain
 // Electron's loader requirements alongside Orca's headless-host dependencies.
@@ -432,6 +437,7 @@ module.exports = {
     '!resources/native-chat-visuals/**',
     // The connector is a Node script agents run from process.resourcesPath; inside the archive it would
     // only duplicate extraResources and add loose .mjs scripts to the asar quarantine surface.
+    '!connectors{,/**/*}',
     '!resources/connectors{,/**/*}',
     // extraResources already ships plugin bytes; exclude source duplicates.
     '!resources/plugins/launch/**',

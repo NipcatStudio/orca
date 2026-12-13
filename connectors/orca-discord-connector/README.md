@@ -1,0 +1,51 @@
+# Discord Connector
+
+A trusted worker for Orca hosts with the local channel API (1.4.309 or later). Its source is `discord-bot`, separate from the cloud connector. It uses Discord’s Gateway, not a public HTTP endpoint.
+
+## Build and review
+
+Use Node 24.12 or newer. From this directory:
+
+```sh
+npm ci --workspaces=false --no-fund --no-audit
+npm run typecheck
+npm test
+node scripts/stage-orca-plugin.mjs
+```
+
+The last step bundles the worker, rejects symlinks, unexpected files and non-builtin external dependencies, and activates the staged module with an offline host double. It does not sign in or modify an Orca installation. From the repository root:
+
+```sh
+pnpm validate:plugin resources/connectors/orca-discord-connector
+orca plugin dev load ./resources/connectors/orca-discord-connector
+```
+
+For a persistent installation use `orca plugin install ./resources/connectors/orca-discord-connector` **instead** of dev load. Review the capabilities and approval fingerprint before granting access. Release builds ship the directory as a resource, not an enabled plugin. Rebuild after changes and review the new fingerprint. Use Orca’s plugin manager to disable or uninstall.
+
+## Configure a Bot
+
+1. Use a dedicated Discord bot and a private Forum accessible only to the intended owners. **All open Items for the selected Orca Bot, including their comments, can appear there.** Limit which other channels the bot can view. Enable Message Content Intent in the Discord developer portal.
+2. Allow View Channel, Read Message History, Send Messages, Send Messages in Threads, Manage Threads, Embed Links, Attach Files and Add Reactions. Create the tags `planned`, `in_progress`, `needs_you`, `waiting`, `done`, `canceled` or allow Manage Channels so the connector can add them. Leave room for all six tags.
+3. In the plugin’s **Discord settings** panel, select an existing Orca Bot. Provide Guild ID, Forum Channel ID, owner User IDs, and optionally an active default Lane ID or slug. Enter the Bot Token only in the password field; the panel uses Orca’s encrypted secrets store. Use a separate Discord bot per connection. Leave proactive writes off unless needed. Save, then check the status and sync.
+4. Send an owner DM, create a forum post, or mention the bot in the configured guild. Start a message with `[lane]` or `#lane` to override the default. Existing Item threads always route back to that Item, without a mention. In an owner-created thread the bot maintains its own summary instead of editing the owner’s message. For a single-choice decision, choose one button; answer multi-part questions in Orca.
+
+## Bot-session actions
+
+The worker accepts the verbs below. The host CLI checks a fixed list **before** dispatch. Use its shared spellings after `orca channel discord-bot`; literal `send`, `reply`, `threads`, `topic-update`, `topic-archive` and `doctor` are not host CLI verbs. `REF` is a known `discord:msg:<id>` returned by `find` or `read`.
+
+| Worker action | Host CLI arguments                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| status        | `status`                                                                                    |
+| doctor        | `check --ref discord-bot:forum`                                                             |
+| threads       | `find --ref discord-bot:forum`                                                              |
+| read          | `read --ref REF --limit 20` (older messages: `--before ID`; snapshots: `--text offset=100`) |
+| send          | `post --ref REF --text TEXT`                                                                |
+| reply         | `post --ref REF/reply --text TEXT`                                                          |
+| react         | `react --ref REF --emoji 👀` (optionally `--remove`)                                        |
+| attach        | `attach --ref REF --text STORE_PATH` (Orca attachment store only)                           |
+| topic-update  | `edit --ref REF --text TEXT` (bot-owned message)                                            |
+| topic-archive | `edit --ref REF --text archive` (bound Item thread)                                         |
+
+Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Files are limited to 8 MiB each. Replies over four parts become Markdown files.
+
+The worker keeps a separate WAL database and a content-addressed media cache under `~/.orca/discord-bot/<profile>/<account>/`. Treat those files as private. Forget the token in the panel before removal, then stop the worker before deleting local data. Deleting `state.db` loses topic mapping and deduplication, so reconnecting can create duplicate topics. Removing local data does not delete messages or attachments in Discord or Orca.

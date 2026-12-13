@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Discord settings</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: var(--orca-background);
+        color: var(--orca-foreground);
+        font-family: var(--orca-font-sans, system-ui);
+        font-size: var(--orca-font-size, small);
+        line-height: 1.5;
+      }
+      form,
+      label {
+        display: grid;
+        gap: 0.35rem;
+      }
+      form {
+        max-width: 36rem;
+        gap: 0.85rem;
+      }
+      input,
+      select,
+      button {
+        color: inherit;
+        font: inherit;
+        border: 1px solid var(--orca-border);
+        border-radius: var(--orca-radius);
+        background: var(--orca-input);
+        padding: 0.4rem 0.6rem;
+        min-width: 0;
+      }
+      button {
+        cursor: pointer;
+        background: var(--orca-secondary);
+        color: var(--orca-secondary-foreground);
+      }
+      button[type='submit'] {
+        background: var(--orca-primary);
+        color: var(--orca-primary-foreground);
+      }
+      :focus-visible {
+        outline: 2px solid var(--orca-ring);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      p {
+        color: var(--orca-muted-foreground);
+        margin: 0;
+      }
+      .row {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <form id="settings" autocomplete="off">
+      <label>Orca Bot<select id="bot" required></select></label>
+      <p>
+        Use a private forum. Open Items and their comments will be visible to everyone with access
+        to it. Only the owners below can send requests.
+      </p>
+      <label
+        >Guild ID<input id="guildId" inputmode="numeric" required pattern="[0-9]{16,20}"
+      /></label>
+      <label
+        >Forum Channel ID<input id="forumId" inputmode="numeric" required pattern="[0-9]{16,20}"
+      /></label>
+      <label>Owner Discord User IDs (comma separated)<input id="owners" required /></label>
+      <label
+        >Default inbound Lane ID or slug<input
+          id="lane"
+          placeholder="Use the Bot’s home chat"
+          maxlength="128"
+      /></label>
+      <label
+        >Bot Token<input
+          id="secret"
+          type="password"
+          autocomplete="new-password"
+          placeholder="Leave blank to keep the saved token"
+      /></label>
+      <p>
+        Enable Message Content Intent in Discord. This host stores the token in Orca’s encrypted
+        secret store.
+      </p>
+      <label class="row"><input id="enabled" type="checkbox" checked />Connect on this host</label>
+      <label class="row"
+        ><input id="writes" type="checkbox" />Allow proactive writes to known conversations</label
+      >
+      <div class="row">
+        <button type="submit">Save settings</button
+        ><button id="sync" type="button">Sync Items</button
+        ><button id="forget" type="button">Disconnect and forget token</button>
+      </div>
+      <output id="notice" aria-live="polite">Loading Bots…</output>
+    </form>
+    <script>
+      const el = (id) => document.getElementById(id)
+      let bots = []
+      const selected = () => bots.find((b) => b.id === el('bot').value)
+      function show() {
+        const bot = selected(),
+          config = bot?.config
+        el('secret').value = ''
+        el('guildId').value = config?.guildId ?? ''
+        el('forumId').value = config?.forumId ?? ''
+        el('owners').value = config?.ownerIds.join(', ') ?? ''
+        el('lane').value = config?.defaultInboundLaneId ?? ''
+        el('enabled').checked = config?.enabled !== false
+        el('writes').checked = !!config?.allowWrites
+        el('notice').textContent = bot
+          ? bot.status.lastError || bot.status.state
+          : 'Create an Orca Bot first.'
+      }
+      async function load(id) {
+        bots = await window.orca.plugin.request('discord.list')
+        el('bot').replaceChildren(
+          ...bots.map((bot) => new Option(bot.name, bot.id, false, bot.id === id))
+        )
+        show()
+      }
+      async function run(fn) {
+        const controls = document.querySelectorAll('button,select')
+        controls.forEach((b) => (b.disabled = true))
+        try {
+          await fn()
+        } catch {
+          el('notice').textContent =
+            'Unable to apply settings. Check IDs, permissions and encrypted secret storage.'
+        } finally {
+          controls.forEach((b) => (b.disabled = false))
+          el('secret').value = ''
+        }
+      }
+      el('bot').onchange = show
+      el('settings').onsubmit = (e) => {
+        e.preventDefault()
+        run(async () => {
+          const bot = selected(),
+            ownerIds = el('owners')
+              .value.trim()
+              .split(/[\s,]+/)
+          if (!ownerIds.every((id) => /^\d{16,20}$/.test(id)) || ownerIds.length > 20) throw Error()
+          const config = {
+            guildId: el('guildId').value,
+            forumId: el('forumId').value,
+            ownerIds,
+            defaultInboundLaneId: el('lane').value.trim(),
+            enabled: el('enabled').checked,
+            allowWrites: el('writes').checked
+          }
+          if (el('secret').value.trim())
+            await window.orca.secrets.set(bot.key, el('secret').value.trim())
+          await window.orca.plugin.request('discord.save', { botId: bot.id, config })
+          await load(bot.id)
+          el('notice').textContent = 'Settings saved. ' + el('notice').textContent
+        })
+      }
+      el('forget').onclick = () =>
+        run(async () => {
+          const bot = selected()
+          if (bot.config)
+            await window.orca.plugin.request('discord.save', {
+              botId: bot.id,
+              config: { ...bot.config, enabled: false }
+            })
+          await window.orca.secrets.delete(bot.key)
+          await load(bot.id)
+        })
+      el('sync').onclick = () =>
+        run(async () => {
+          await window.orca.plugin.request('discord.sync', { botId: selected().id })
+          el('notice').textContent = 'Sync requested.'
+        })
+      run(async () => {
+        for (let i = 0; i < 100 && !window.orca?.plugin; i++)
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        const parts = window.name.split(':')
+        await load(parts[parts.indexOf('discord-settings') + 1])
+      })
+    </script>
+  </body>
+</html>
