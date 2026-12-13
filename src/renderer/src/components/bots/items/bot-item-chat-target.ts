@@ -61,10 +61,7 @@ export function botItemChatTarget(
   }
   const movedPastOriginal =
     chatId !== null &&
-    (archived ||
-      ((currentChatId !== null || currentSessionId !== null) &&
-        chatId !== currentChatId &&
-        chatId !== currentSessionId))
+    (archived || (live !== undefined && chatId !== currentChatId && chatId !== currentSessionId))
   const originalChat =
     !gone && movedPastOriginal && chatId !== null
       ? {

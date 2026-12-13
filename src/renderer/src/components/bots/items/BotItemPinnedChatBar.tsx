@@ -2,8 +2,10 @@
 // reading long activity threads never hides the jump back to the originating conversation.
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
-import type { BotItem } from '../../../../../shared/bots/bot-items'
+import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
 import { useBotLanes } from '../use-bot-lanes'
+import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
+import { BotItemMoveLane } from './BotItemMoveLane'
 import { BotItemChatLink } from './BotItemChatLink'
 import {
   botItemChatTarget,
@@ -12,6 +14,7 @@ import {
 } from './bot-item-chat-target'
 
 export type BotItemChatLocation = {
+  lanes: readonly BotLaneView[]
   chat: BotItemChatTarget
   hasChat: boolean
   title: string
@@ -35,7 +38,7 @@ export function useBotItemChatLocation(
   const fieldLabel = chat.lane
     ? t('bots.items.field.lane', 'Lane')
     : t('bots.items.field.chat', 'Chat')
-  return { chat, hasChat, title, fieldLabel }
+  return { chat, hasChat, title, fieldLabel, lanes }
 }
 
 export function BotItemPinnedChatBar({
@@ -44,10 +47,15 @@ export function BotItemPinnedChatBar({
   hasChat,
   title,
   fieldLabel,
-  itemNumber
+  item,
+  lastEvent,
+  lanes,
+  deleted
 }: BotItemChatLocation & {
   bot: Bot
-  itemNumber: number
+  item: BotItem
+  lastEvent?: BotItemEvent
+  deleted: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
   if (!hasChat) {
@@ -56,7 +64,7 @@ export function BotItemPinnedChatBar({
   return (
     <div
       data-bot-item-pinned-chat-bar=""
-      className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
     >
       <span className="shrink-0 text-xs text-muted-foreground">{fieldLabel}</span>
       <BotItemChatLink
@@ -64,12 +72,21 @@ export function BotItemPinnedChatBar({
         chat={chat}
         title={title}
         appearance="pill"
-        className="min-w-0"
+        className="min-w-0 flex-1"
         ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
-          number: itemNumber,
+          number: item.number,
           chat: title
         })}
       />
+      {!deleted && (
+        <BotItemMoveLane
+          key={`${item.uid}:${item.lastEventId}`}
+          bot={bot}
+          item={item}
+          lanes={lanes}
+          lastEvent={lastEvent}
+        />
+      )}
     </div>
   )
 }

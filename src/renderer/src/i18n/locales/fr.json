@@ -32764,6 +32764,24 @@
         "stale": "Inactifs",
         "snoozed": "Reportés"
       },
+      "originalChat": "Discussion d’origine",
+      "viewOriginalChat": "Afficher la discussion d’origine",
+      "viewOriginalChatNamed": "Afficher la discussion d’origine: {{title}}",
+      "moveLane": {
+        "busy": "Seuls les éléments ouverts sans tâche active peuvent être déplacés.",
+        "continue": "Transmettre et continuer",
+        "deliveryFailed": "Élément déplacé, mais la transmission n’a pas été confirmée. Vérifiez le canal.",
+        "failed": "Déplacement non confirmé. Vérifiez l’élément et le canal.",
+        "label": "Déplacer vers un canal",
+        "moved": "Nº {{number}} déplacé vers « {{lane}} » sans réveiller le bot.",
+        "openFirst": "Ouvrez d’abord le canal de destination, puis revenez ici pour confirmer le transfert.",
+        "scope": "Seules les prochaines réponses sont redirigées. La discussion d’origine, l’espace de travail, les baux et les agents en cours d’exécution restent en place.",
+        "sent": "Relais transmis",
+        "unavailable": "La session de la voie est indisponible. Restaurez-la ou annulez le déplacement et choisissez à nouveau une voie.",
+        "undo": "Annuler",
+        "undoFailed": "Annulation impossible. Vérifiez l’élément et le canal.",
+        "undone": "Déplacement annulé"
+      },
       "homeChat": "Home Chat",
       "row": {
         "cancel": "Annuler",

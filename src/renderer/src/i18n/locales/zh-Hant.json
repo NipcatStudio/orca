@@ -32227,6 +32227,24 @@
         "stale": "已停滯",
         "snoozed": "已推遲"
       },
+      "originalChat": "原始聊天",
+      "viewOriginalChat": "查看原始聊天",
+      "viewOriginalChatNamed": "查看原始聊天: {{title}}",
+      "moveLane": {
+        "busy": "僅可移動尚未關閉且沒有進行中任務的事項。",
+        "continue": "交接並繼續",
+        "deliveryFailed": "事項已移動，但無法確認交接訊息是否送達。請檢查目標專線。",
+        "failed": "無法確認移線結果，請檢查事項和專線。",
+        "label": "移至專線",
+        "moved": "已將 #{{number}} 移至「{{lane}}」，未喚醒機器人。",
+        "openFirst": "請先開啟目標專線，再回到這裡確認交接。",
+        "scope": "僅後續回覆改送到目標專線。原聊天、工作區、租約和執行中的工作執行緒不會移轉。",
+        "sent": "已傳送交接訊息",
+        "unavailable": "專線工作階段無法使用。請還原工作階段，或復原移動後重新選擇專線。",
+        "undo": "復原",
+        "undoFailed": "無法復原，請檢查事項和專線。",
+        "undone": "已復原移線"
+      },
       "homeChat": "Home Chat",
       "link": {
         "fileIsFolder": "{{path}} 是資料夾",

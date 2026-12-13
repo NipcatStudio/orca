@@ -32813,6 +32813,24 @@
         "remove": "Remover filtro {{name}}",
         "owner": "Proprietário"
       },
+      "originalChat": "Conversa original",
+      "viewOriginalChat": "Ver conversa original",
+      "viewOriginalChatNamed": "Ver conversa original: {{title}}",
+      "moveLane": {
+        "busy": "Só é possível mover itens abertos sem tarefas ativas.",
+        "continue": "Transferir e continuar",
+        "deliveryFailed": "Item movido, mas a entrega da transferência não foi confirmada. Verifique o canal.",
+        "failed": "Não foi possível confirmar a mudança. Verifique o item e o canal.",
+        "label": "Mover para o canal",
+        "moved": "Item #{{number}} movido para “{{lane}}” sem ativar o bot.",
+        "openFirst": "Abra primeiro o canal de destino e volte aqui para confirmar a transferência.",
+        "scope": "Só as próximas respostas vão para o novo canal. A conversa original, o espaço de trabalho, as reservas e os agentes em execução não mudam de lugar.",
+        "sent": "Transferência enviada",
+        "unavailable": "A sessão da faixa está indisponível. Restaure-a ou desfaça a mudança e escolha uma faixa novamente.",
+        "undo": "Desfazer",
+        "undoFailed": "Não foi possível desfazer. Verifique o item e o canal.",
+        "undone": "Mudança desfeita"
+      },
       "homeChat": "Home Chat",
       "pill": {
         "clear": "Limpar seleção",

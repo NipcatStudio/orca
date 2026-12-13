@@ -42,6 +42,7 @@ export type BotLaneItemCounts = Partial<
 >
 
 export type BotLaneView = {
+  readonly canMoveItems?: boolean
   readonly currentSessionId: string | null
   readonly activeWorkerCount?: number
   readonly openItemCount?: number

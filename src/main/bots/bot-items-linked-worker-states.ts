@@ -92,6 +92,16 @@ export class LinkedWorkerStates {
     }
   }
 
+  unchangedSinceNow(): (ids: readonly string[]) => boolean {
+    const seq = this.dispatchWrites.current()
+    const db = this.workRuntime.getOrchestrationDb()
+    const barrier = this.dispatchBarrier(db)
+    return (ids) =>
+      barrier !== null &&
+      this.dispatchBarrier(db) === barrier &&
+      !this.dispatchWrites.hasWriteSince(ids, seq)
+  }
+
   /** Each ref's worker, report and stop reason: kept ones when their rows are unchanged, the rest read in
    *  one batch. Left out when unreadable; null when its records are gone. */
   async readStates(
@@ -243,8 +253,14 @@ export class LinkedWorkerStates {
     return version === null ? null : `${this.writes}:${version}:${dockRevision(db)}`
   }
 
-  private barrierOf(db: OrchestrationDb, version = linkedWorkerRevision(db)): string | null {
-    return version === null ? null : `${this.unscopedWrites}:${version}:${dockRevision(db)}`
+  private dispatchBarrier(db: OrchestrationDb): string | null {
+    const version = linkedWorkerRevision(db)
+    return version === null ? null : `${this.unscopedWrites}:${version}`
+  }
+
+  private barrierOf(db: OrchestrationDb): string | null {
+    const barrier = this.dispatchBarrier(db)
+    return barrier === null ? null : `${barrier}:${dockRevision(db)}`
   }
 
   private keep(ref: string, kept: Kept): void {
