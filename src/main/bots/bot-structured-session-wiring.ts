@@ -1,7 +1,6 @@
 // A host's structured-session wiring for bots: preambles, own tools, the turn context, and look-around turns.
 import type { Bot } from '../../shared/bot-types'
 import type { BotLaneStore } from '../../shared/bots/bot-lanes'
-import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { BoundedMap } from '../../shared/collections/bounded-map'
 import type { KnownPairedBotRoster } from './paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
@@ -25,7 +24,7 @@ import type { BotRecentChatsSection } from './bot-recent-chats'
 import { botSessionAgent } from './bot-preamble'
 import { botFirstRun } from './bot-first-run'
 import { botOwnSkillFolders, linkBotOwnSkills } from './bot-own-skills'
-import { botSessionInstructions } from './bot-session-instructions'
+import { botSessionInstructions, botSessionLane } from './bot-session-instructions'
 import { createBotSessionMentions } from './bot-session-mentions'
 import type { BotController } from './bot-controller'
 import type { BotWorkRecord } from './bot-work-record'
@@ -106,12 +105,7 @@ export function botStructuredSessionWiring(deps: {
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   const botById = (botId: string): Bot | undefined => lookup.byId(botId)
-  const sessionLane = (sessionId: string) => {
-    const state = deps.store().getBotLanes?.()
-    const root = createChatOrcaSessionIdResolver()(sessionId)
-    const member = state?.memberships.find((entry) => entry.chatId === root)
-    return member && state?.lanes.find((lane) => lane.id === member.laneId)
-  }
+  const sessionLane = (id: string) => botSessionLane(deps.store().getBotLanes?.(), id)
   /** The projects & disabled skills each session's launch scanned, so a later change is detected. */
   const launchScans = new Map<
     string,

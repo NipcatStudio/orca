@@ -64,14 +64,13 @@ export function sendPointToPointMessage(args: {
   const {
     legacyCoordinatorRunId,
     resolveProcessIncarnation,
-    revalidateLegacyCoordinator,
     recordMutationReceipt,
     markWorkerDoneMutationEffectFree,
     sentSessionRequest,
     mutationReceiptKey,
     withSendWarnings
   } = args
-  revalidateLegacyCoordinator?.()
+  args.revalidateLegacyCoordinator?.()
   const messageType = (params.type ?? 'status') as MessageType
   const processIncarnation = isDispatchMutationMessageType(messageType)
     ? resolveProcessIncarnation()

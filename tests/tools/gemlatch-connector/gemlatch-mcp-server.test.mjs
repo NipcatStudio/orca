@@ -1,6 +1,6 @@
 // The GemLatch connector as an agent meets it: a real child process speaking MCP over stdio, a fake
 // gateway on loopback, and a fake GemLatch CLI whose exit codes the connector has to report.
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -251,7 +251,8 @@ describe('GemLatch connector over MCP', () => {
     expect(data.gateway.tools).toBe(10)
     expect(data.gateway.delegate_enabled).toBe(true)
     expect(data.key_file.found).toBe(true)
-    expect(data.key_file.mode).toBe('0600')
+    const mode = process.platform === 'win32' ? statSync(keyPath).mode & 0o777 : 0o600
+    expect(data.key_file.mode).toBe(`0${mode.toString(8)}`)
     expect(text).not.toContain(SECRET)
   })
 

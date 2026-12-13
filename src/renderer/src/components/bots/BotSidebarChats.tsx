@@ -255,6 +255,7 @@ export function BotSidebarChats({
         <BotSidebarPinnedLanes
           bot={bot}
           lanes={activeLanes}
+          frontId={front?.entityId}
           chats={chats}
           items={items}
           workspaces={workspaces}

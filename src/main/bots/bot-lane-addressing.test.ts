@@ -128,7 +128,13 @@ describe('lane addressing, validation and cross-person boundaries', () => {
   it('enforces post-resolution self-loop, no lazy create on status, and item lane isolation in routeBotMail', async () => {
     const db = new OrchestrationDb(':memory:')
     const items = BotItemsStore.open(':memory:')
-    const bot = makeTestBot({ id: 'bot-1', name: 'Helper', agent: 'claude', chatSessionId: HOME })
+    const bot = makeTestBot({
+      id: 'bot-1',
+      name: 'Helper',
+      agent: 'claude',
+      chatSessionId: HOME,
+      chatAgent: 'claude'
+    })
     const makeRecord = (id: string, workspaceId = folderWorkspaceKey(bot.folderWorkspaceId)) =>
       agentSessionConversationView(
         agentSessionRecordFixture({

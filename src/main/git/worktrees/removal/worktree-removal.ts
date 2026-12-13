@@ -33,11 +33,13 @@ import { withRepoRefMaintenancePaused } from '../../refs/maintenance/local-repo-
 import { bumpWorktreeScanGeneration, listWorktreeGraph } from '../catalog/worktree-scan-cache'
 import { invalidateSparseCheckoutState } from '../sparse-checkout/worktree-sparse-checkout-cache'
 import { runUnderWorktreeDeleteLimit } from './worktree-delete-limit'
-import { recheckSubmoduleCheckoutBeforeForce } from './worktree-removal-preflight'
+import {
+  assertWindowsCheckoutMissing,
+  recheckSubmoduleCheckoutBeforeForce
+} from './worktree-removal-preflight'
 import { creatorManifestRemoval } from './worktree-removal-creator'
 import { removeWindowsCheckout, usesNativeWindowsRemoval } from './windows-worktree-removal'
 import { listWorktreesStrict } from '../catalog/worktree-listing'
-import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
 import { readCheckoutMarkerState } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import { runKeyedSerializedOperation } from '../../../../shared/concurrency/keyed-serialized-operations'
 import { removeMissingWorktreeRegistration } from './missing-worktree-registration-removal'
@@ -119,7 +121,6 @@ async function performRemoveWorktree(
   // Enforce locks even for callers that bypass IPC/runtime preflight.
   assertWorktreeUnlockedForRemoval(removedWorktree ?? undefined)
 
-  // Avoid default deadlines during large deletes.
   const creatorRemoval = creatorManifestRemoval(options, worktreePath, force)
   if (creatorRemoval) {
     return creatorRemoval
@@ -135,11 +136,7 @@ async function performRemoveWorktree(
     ...finalizationOptions,
     ...(options.checkoutDeleteSignal ? { signal: options.checkoutDeleteSignal } : {})
   }
-  const args = ['worktree', 'remove']
-  if (force) {
-    args.push('--force')
-  }
-  args.push(worktreePath)
+  const args = ['worktree', 'remove', ...(force ? ['--force'] : []), worktreePath]
   const listedPath =
     removedWorktree && 'path' in removedWorktree && typeof removedWorktree.path === 'string'
       ? removedWorktree.path
@@ -223,12 +220,6 @@ async function performRemoveWorktree(
   }
 
   return deleteBranchOfRemovedWorktree(repoPath, branchName, branchHead, options)
-}
-
-async function assertWindowsCheckoutMissing(worktreePath: string): Promise<void> {
-  if (!(await isWorktreePathMissing(worktreePath))) {
-    throw new Error(`Worktree path appeared during deletion: ${worktreePath}. Retry deletion.`)
-  }
 }
 
 function deleteBranchOfRemovedWorktree(

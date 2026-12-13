@@ -8,10 +8,8 @@ import {
 import type { PublicKnownRuntimeEnvironment } from '../../../../../shared/remote-runtime/host-catalog/runtime-environments'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type * as WorktreeActivation from '@/lib/workspace/activation/worktree-activation'
-import {
-  openDesktopStructuredSession,
-  structuredSessionOpenFeedbackText
-} from './activate-ai-vault-structured-session'
+import { openDesktopStructuredSession } from './activate-ai-vault-structured-session'
+import { structuredSessionOpenFeedbackText } from './structured-session-open-feedback-text'
 
 const rpc = vi.hoisted(() =>
   vi.fn<(host: RuntimeClientTarget, method: string) => Promise<unknown>>()

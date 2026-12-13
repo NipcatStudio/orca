@@ -6,6 +6,7 @@ import { agentSessionConversationView } from '../../../../shared/agent-session/l
 import { agentSessionAttachmentUploadIdOfPath } from '../../../../shared/agent-session/agent-session-attachments'
 import { botItemEventId } from '../../../../shared/bots/bot-items'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
+import { BotItemWriteRevisions } from '../../../bots/bot-item-write-revisions'
 import { BotItemsStore } from '../../../bots/bot-items-store'
 import { runtimeBotChats } from '../../../bots/bot-chat-session'
 import { AgentSessionAttachmentStore } from '../../../native-chat/agent-session-attachments/agent-session-attachment-store'
@@ -155,6 +156,7 @@ it('claims an item answer for the chat it actually mails and replays the same an
       bots: { list: () => [bot], assertEnabled: () => {}, setHome: async () => bot },
       botItems: {
         store: () => items,
+        itemWrites: new BotItemWriteRevisions(),
         openedStore: () => items,
         changed: () => {},
         sendOwedMail: async () => {}

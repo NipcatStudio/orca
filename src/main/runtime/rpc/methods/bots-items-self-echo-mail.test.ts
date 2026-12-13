@@ -10,6 +10,7 @@ import type { AgentJournalBotItemNoteItem } from '../../../../shared/bots/bot-it
 import { botItemEventId } from '../../../../shared/bots/bot-items'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { noteBotItemWrite } from '../../../bots/bot-item-chat-notes'
+import { BotItemWriteRevisions } from '../../../bots/bot-item-write-revisions'
 import { BotItemsStore } from '../../../bots/bot-items-store'
 import type { BotItemMail } from '../../../bots/bot-items-schema'
 import { createTrackedJournalOpener } from '../../../native-chat/agent-session-journal/store-lifecycle/journal-host-database-test-support'
@@ -195,6 +196,7 @@ async function createRig() {
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       bots: { list: () => [bot, otherBot] },
       botItems: {
+        itemWrites: new BotItemWriteRevisions(),
         openedStore: () => items,
         chatRootOf: (sessionId: string) => sessionId,
         chatSource: (
