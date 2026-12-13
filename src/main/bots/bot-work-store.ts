@@ -6,19 +6,20 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import SyncDatabase from '../sqlite/sync-database'
 import { hardenSqliteDatabaseFiles } from '../sqlite/harden-database-files'
-import type { ConnectorSource } from '../../shared/connectors/external-conversation-link'
+import type { ConversationSource } from '../../shared/connectors/external-conversation-link'
 import {
   ADDED_COLUMNS,
   BOT_WORK_SCHEMA,
   integer,
-  isKnownBotWorkSource,
+  readWorkSource,
+  storedWorkSource,
   rowOf,
   text,
   type BotWorkCloseReason
 } from './bot-work-rows'
 
 /** A connector conversation the work came from: a Slack thread, a Linear issue, a GitHub thread. */
-export type BotConversationAddress = { source: ConnectorSource; externalId: string }
+export type BotConversationAddress = { source: ConversationSource; externalId: string }
 
 /** One of the bot's own chats in Orca, by its session id: it has no reply address. */
 export type BotChatAddress = { source: 'chat'; externalId: string }
@@ -118,7 +119,7 @@ export class BotWorkStore {
     return this.rows(
       'bot_id = ? AND source = ? AND external_id = ? AND closed_at IS NULL',
       botId,
-      address.source,
+      storedWorkSource(address.source),
       address.externalId
     )
   }
@@ -155,7 +156,7 @@ export class BotWorkStore {
         )
         .all(JSON.stringify(refs))
         .flatMap((row) =>
-          isKnownBotWorkSource(row.source)
+          readWorkSource(row.source) !== null
             ? [`${text(row, 'id')}\0${integer(row, 'generation') ?? 0}`]
             : []
         )
@@ -166,6 +167,7 @@ export class BotWorkStore {
   /** A new generation for this address as its current row, unless one is: storage refuses a second. */
   bind(input: BotWorkBind, now = Date.now()): BotWorkRow | null {
     const { botId, address } = input
+    const source = storedWorkSource(address.source)
     const id = randomUUID()
     const [row] = this.db
       .prepare(
@@ -179,7 +181,7 @@ export class BotWorkStore {
       .all(
         id,
         botId,
-        address.source,
+        source,
         address.externalId,
         input.taskId,
         input.dispatchId,
@@ -187,7 +189,7 @@ export class BotWorkStore {
         input.askedInApp ? 1 : 0,
         now,
         botId,
-        address.source,
+        source,
         address.externalId
       )
     return row ? rowOf(row) : null

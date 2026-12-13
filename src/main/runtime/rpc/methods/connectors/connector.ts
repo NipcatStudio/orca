@@ -4,6 +4,7 @@ import {
   cloudConversation,
   CONNECTOR_REPLIES_OUTBOX_FEATURE
 } from '../../../../../shared/connectors/connector-cloud-contract'
+import { resolveChannelDispatch } from '../../../../external-conversations/local-channel-registry'
 import { botReplyRefusal } from '../../../../external-conversations/external-conversation-bots'
 import {
   ConnectorPostOwner,
@@ -97,49 +98,9 @@ export const CONNECTOR_METHODS = [
         })
         return { status: 'posted' as const, messageId: replyId, place: target.place }
       }
-      const conversation = cloudConversation(target.key)
-      if (!conversation) {
-        throw new Error('not_a_cloud_conversation')
-      }
       if (target.turnId === null) {
         throw new Error('no_current_turn')
       }
-      if (!conversation) {
-        // Line notes need a pull request. The connector's own drainer posts the words, in order
-        // with the turn's final message.
-        if (review) {
-          throw localTextOnlyRefusal(target.key.source)
-        }
-        const journal = getStructuredAgentSessionHost()?.deps.store.connectorReplies()
-        if (files?.length) {
-          return sendLocalFiles({
-            runtime: context.runtime,
-            journal,
-            paneKey,
-            replyId,
-            target: { ...target, turnId: target.turnId },
-            text,
-            files
-          })
-        }
-        await queueLocalReply(journal, {
-          paneKey,
-          replyId,
-          key: target.key,
-          text: text!,
-          turnId: target.turnId
-        })
-        wakeReplyDrainers(context.runtime)
-        return { status: 'queued' as const, place: target.place, local: true as const }
-      }
-      if (!text) {
-        throw new InvalidArgumentError('Missing text')
-      }
-      const cloud = context.runtime.getConnectorCloud()
-      const acknowledge =
-        cloud && 'sessionId' in params
-          ? connectorAcknowledgement(params.sessionId, target)
-          : undefined
       const turnFor =
         'sessionId' in params
           ? await botTurnFor(context.runtime, params.sessionId, {
@@ -147,6 +108,44 @@ export const CONNECTOR_METHODS = [
             })
           : // A terminal pane's reply names no chat whose turn Orca can read.
             'someone_else'
+      const route = resolveChannelDispatch(
+        context.runtime.getLocalChannelRegistry?.(),
+        target.key.source
+      )
+      if (route.kind === 'local') {
+        const refused = connectorPostAttempts.attempted(paneKey, replyId, target.key.externalId)
+        const sent = await route.adapter.sendReply({
+          conversation: { source: target.key.source, externalId: target.key.externalId },
+          replyId,
+          turnId: target.turnId,
+          text,
+          turnFor,
+          ...(target.answerDeliveryId ? { answerDeliveryId: target.answerDeliveryId } : {})
+        })
+        if (!sent.ok && sent.status !== null && sent.status < 500) {
+          refused()
+        }
+        if (!sent.ok) {
+          throw new Error(
+            sent.status === null ? 'connector_not_connected' : 'connector_unavailable'
+          )
+        }
+        return {
+          status: sent.status,
+          ...(sent.messageId ? { messageId: sent.messageId } : {}),
+          ...(sent.notices ? { notices: sent.notices } : {}),
+          place: target.place
+        }
+      }
+      const conversation = cloudConversation(target.key)
+      if (!conversation) {
+        throw new Error('not_a_cloud_conversation')
+      }
+      const cloud = context.runtime.getConnectorCloud()
+      const acknowledge =
+        cloud && 'sessionId' in params
+          ? connectorAcknowledgement(params.sessionId, target)
+          : undefined
       // Slack shows a whole page as an .html file; a caller that asked resends it with the page attached.
       const features = cloud?.cloudFeatures()
       if (

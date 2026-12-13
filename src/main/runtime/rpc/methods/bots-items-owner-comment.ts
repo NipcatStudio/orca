@@ -25,46 +25,61 @@ export const BOT_ITEM_OWNER_COMMENT_METHOD = defineMethod({
   share: SHARE_BY_BOT,
   params: BotItemsOwnerComment,
   handler: async (params, context) => {
-    const actor = ownerActor(context)
-    const { botItems } = context.runtime
-    const store = botItems.store()
-    const item = await resolveItem(store, params.item)
-    assertItemsOfBot(params.botId, [item])
-    const eventId = await postOwnerComment(store, item, params, context, actor)
-    botItems.changed([item])
-    if (eventId !== null) {
-      const origin = runtimeBotItemQuestionOrigin(context.runtime)
-      const tracked = origin.posted.get(item.uid)
-      if (tracked) {
-        const after = await store.get(item.uid)
-        if (
-          after &&
-          (after.status !== 'needs_you' ||
-            (after.questionEvent !== null && after.questionEvent !== tracked.askEventId))
-        ) {
-          void settleBotItemQuestionOrigin(
-            origin,
-            item.uid,
-            tracked.askEventId,
-            'answered',
-            after.title
-          )
-        }
-      }
-    }
-    // The comment is stored and its mail owed: the reply never waits on the chat taking it.
-    void botItems
-      .sendOwedMail()
-      .catch((error: unknown) => console.warn('[bots] items: mailing a comment failed', error))
+    const { eventId } = await submitOwnerItemComment(
+      context.runtime,
+      params,
+      ownerActor(context),
+      context.caller?.kind === 'desktop'
+    )
     return { eventId: eventId === null ? null : botItemEventId(eventId) }
   }
 })
+
+export async function submitOwnerItemComment(
+  runtime: RpcContext['runtime'],
+  params: z.output<typeof BotItemsOwnerComment>,
+  actor: BotItemOwnerActor,
+  local: boolean
+) {
+  const { botItems } = runtime
+  const store = botItems.store()
+  const item = await resolveItem(store, params.item)
+  assertItemsOfBot(params.botId, [item])
+  const eventId = await postOwnerComment(store, item, params, runtime, local, actor)
+  botItems.changed([item])
+  if (eventId !== null) {
+    const origin = runtimeBotItemQuestionOrigin(runtime)
+    const tracked = origin.posted.get(item.uid)
+    if (tracked) {
+      const after = await store.get(item.uid)
+      if (
+        after &&
+        (after.status !== 'needs_you' ||
+          (after.questionEvent !== null && after.questionEvent !== tracked.askEventId))
+      ) {
+        void settleBotItemQuestionOrigin(
+          origin,
+          item.uid,
+          tracked.askEventId,
+          'answered',
+          after.title
+        )
+      }
+    }
+  }
+  // The comment is stored and its mail owed: the reply never waits on the chat taking it.
+  void botItems
+    .sendOwedMail()
+    .catch((error: unknown) => console.warn('[bots] items: mailing a comment failed', error))
+  return { eventId }
+}
 
 async function postOwnerComment(
   store: BotItemsRemote,
   item: BotItemRecord,
   params: z.output<typeof BotItemsOwnerComment>,
-  { runtime, caller }: RpcContext,
+  runtime: RpcContext['runtime'],
+  local: boolean,
   actor: BotItemOwnerActor
 ): Promise<number | null> {
   const hasAttachments =
@@ -82,7 +97,7 @@ async function postOwnerComment(
   const attached = await admitBotItemCommentAttachments(
     {
       store: getAgentSessionAttachmentStore(),
-      local: caller?.kind === 'desktop',
+      local,
       claim: getAgentSessionAttachmentClaimer(),
       chat: async () => {
         const bot = runtime.bots.list().find((entry) => entry.id === item.ownerBotId)

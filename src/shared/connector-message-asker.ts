@@ -5,7 +5,10 @@ import {
   ConnectorAskerVia,
   type ConnectorAsker
 } from './connector-asker-contract'
-import { CONNECTOR_SOURCES, type ConnectorSource } from './connectors/external-conversation-link'
+import {
+  conversationSourceSchema,
+  type ConversationSource
+} from './connectors/external-conversation-link'
 
 /** A message someone without access wrote in the thread, held until this one carried it. */
 export type ConnectorNoAccessLine = { name?: string; text: string }
@@ -25,11 +28,11 @@ export type ConnectorMessageAsker = Pick<
   | 'via'
   | 'app'
   | 'viaAccount'
-> & { source: ConnectorSource; noAccess?: ConnectorNoAccessLine[] }
+> & { source: ConversationSource; noAccess?: ConnectorNoAccessLine[] }
 
 /** The part of a delivered asker the journal keeps, with only links a tag may open or fetch. */
 export function storedConnectorAsker(
-  source: ConnectorSource,
+  source: ConversationSource,
   {
     userId,
     name,
@@ -64,10 +67,25 @@ export function storedConnectorAsker(
 }
 
 // Where each source's own links and avatars live; anything else is dropped, never opened or fetched.
-const LINK_HOSTS: Partial<Record<ConnectorSource, readonly string[]>> = {
+const LINK_HOSTS: Partial<Record<ConversationSource, readonly string[]>> = {
   slack: ['app.slack.com'],
   github: ['github.com'],
   linear: ['linear.app']
+}
+// A locally hosted channel a plugin contributes names its own hosts when it registers.
+const LOCAL_CHANNEL_LINK_HOSTS = new Map<string, readonly string[]>()
+
+/** Tells the asker's tag where a locally hosted channel's links live; returns its unregister. */
+export function registerLocalChannelLinkHosts(
+  source: string,
+  hosts: readonly string[]
+): () => void {
+  LOCAL_CHANNEL_LINK_HOSTS.set(source, hosts)
+  return () => {
+    if (LOCAL_CHANNEL_LINK_HOSTS.get(source) === hosts) {
+      LOCAL_CHANNEL_LINK_HOSTS.delete(source)
+    }
+  }
 }
 const AVATAR_HOSTS = [
   '.slack-edge.com',
@@ -90,8 +108,10 @@ function httpsHostIn(value: string, hosts: readonly string[]): boolean {
   )
 }
 
-export function isConnectorAskerLink(source: ConnectorSource, value: string): boolean {
-  const hosts = LINK_HOSTS[source]
+export function isConnectorAskerLink(source: ConversationSource, value: string): boolean {
+  const hosts = Object.hasOwn(LINK_HOSTS, source)
+    ? LINK_HOSTS[source]
+    : LOCAL_CHANNEL_LINK_HOSTS.get(source)
   return hosts !== undefined && httpsHostIn(value, hosts)
 }
 
@@ -127,7 +147,7 @@ const noAccessLine = lazyZodSchema(() =>
 const askerSchema = lazyZodSchema(() =>
   z
     .object({
-      source: z.enum(CONNECTOR_SOURCES),
+      source: conversationSourceSchema,
       userId: z.string().min(1).max(128),
       name: z.string().min(1).max(200).optional().catch(undefined),
       role: z.enum(['owner', 'member']),

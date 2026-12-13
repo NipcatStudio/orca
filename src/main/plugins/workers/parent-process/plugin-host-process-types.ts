@@ -10,9 +10,18 @@ import type {
   PluginPanelCaller,
   PluginWorkerPanelPost
 } from '../../../../shared/plugins/workers/plugin-panel-bridge-protocol'
+import type { PluginChannelWorkerMethod } from '../../../../shared/plugins/workers/plugin-channel-worker-protocol'
 
 /** A worker answer that failed, with the code the worker (or the host) gave. */
 export type PluginWorkerRequestError = Error & { code: PluginErrorCode }
+
+export type PluginWorkerChannelRequest = {
+  method: PluginChannelWorkerMethod
+  source: string
+  params: unknown
+  timeoutMs: number
+  signal?: AbortSignal
+}
 
 export type PluginWorkerPanelRequest = {
   name: string
@@ -40,6 +49,8 @@ export type PluginWorkerHandle = {
   requestFromPanel(request: PluginWorkerPanelRequest): Promise<unknown>
   /** One hook's handlers; resolves with the worker's raw decision, which the host validates. */
   runHook(event: PluginHookName, payload: unknown, timeoutMs: number): Promise<unknown>
+  /** One local-channel provider call; rejects with a {@link PluginWorkerRequestError}. */
+  requestChannel(request: PluginWorkerChannelRequest): Promise<unknown>
   /** Fire-and-forget: the worker's `storage`/`settings` `onDidChange` listeners. */
   notifyDataChanged(change: PluginDataChanged): void
   /** Last completed work timestamp, in milliseconds, for idle reaping. */
