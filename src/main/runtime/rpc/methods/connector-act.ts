@@ -1,3 +1,4 @@
+import { actOnLocalChannel } from './connector-local-channel-act'
 import {
   cloudConversation,
   type ConnectorCloudFeature
@@ -30,13 +31,12 @@ import {
 import { orcaSignInServer } from '../../../bots/orca-sign-in-server'
 import {
   ConnectorActError,
+  signedOutError,
   requireCardCapability,
   requireChoicesCapability
 } from './connector-act-error'
 import {
-  hostNotSignedIn,
   orcaCloudNeedsSignIn,
-  serverSignInSteps,
   type OrcaSignInServer
 } from '../../../../shared/bots/host-orca-sign-in'
 
@@ -53,17 +53,6 @@ function searchedWorkspace(key: { source: string; externalId: string } | undefin
     )
   }
   return `slack:${workspace}:workspace`
-}
-
-/** The host signed out of Orca, for the bot to relay: a headless server names itself and how it signs in. */
-function signedOutError(host: { server: OrcaSignInServer; botName: string }): ConnectorActError {
-  const steps = serverSignInSteps(host.server, host.botName, 'bot')
-  return new ConnectorActError(
-    'connector_not_connected',
-    steps
-      ? `${hostNotSignedIn(host.server)}, so it can't reach Orca Cloud. ${steps} Then try again.`
-      : `${hostNotSignedIn(host.server)}: sign in to Orca Cloud on this computer, then try again.`
-  )
 }
 
 /** A cloud failure in words; only an answer that never came is "didn't answer". */
@@ -121,10 +110,11 @@ export function actFailure(
 
 /** `turn`: the chat's running turn when the caller already read it, so it is not read again. */
 export async function actAsBot(
-  { sessionId, verb, ref, args }: z.infer<typeof ConnectorAct>,
+  params: z.infer<typeof ConnectorAct>,
   context: RpcContext,
   turn?: BotActingTurn
 ) {
+  const { sessionId, verb, ref, args } = params
   const { runtime } = context
   const bot = runtime.bots.enabled() ? botOfSession(runtime.bots, sessionId) : null
   if (!bot) {
@@ -138,6 +128,9 @@ export async function actAsBot(
   }
   if (runtime.lookAround.botOfLook(sessionId) && !lookAroundConnectorVerbAllowed(verb, args)) {
     throw new ConnectorActError('look_around_reads_only', LOOK_AROUND_REFUSAL)
+  }
+  if (params.localChannel || args.nativeCard) {
+    return actOnLocalChannel(bot.id, params, context, turn)
   }
   const proactiveCard = verb === 'post' && args.card !== undefined
   if (proactiveCard && args.postAt !== undefined) {

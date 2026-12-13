@@ -168,17 +168,17 @@ describe('who may make a bot leave its Slack thread', () => {
 })
 
 describe('the mark a delivered batch carries', () => {
-  it('is set only when a person in the thread wrote every message of it', () => {
+  it('is set only when a person in the thread wrote every message of it', async () => {
     const link = { ...THREAD, bot: { kind: 'bot' } }
-    expect(leaveEligibleBatch(link, person(), [{ asker: person('owner') }])).toEqual({
+    expect(await leaveEligibleBatch(link, person(), [{ asker: person('owner') }])).toEqual({
       leaveEligible: true
     })
     expect(
-      leaveEligibleBatch(link, person(), [{ asker: person('member', { app: true }) }])
+      await leaveEligibleBatch(link, person(), [{ asker: person('member', { app: true }) }])
     ).toEqual({})
-    expect(leaveEligibleBatch(link, person(), [{}])).toEqual({})
-    expect(leaveEligibleBatch(link, undefined)).toEqual({})
-    expect(leaveEligibleBatch({ ...link, bot: undefined }, person())).toEqual({})
-    expect(leaveEligibleBatch({ ...link, source: 'github' }, person())).toEqual({})
+    expect(await leaveEligibleBatch(link, person(), [{}])).toEqual({})
+    expect(await leaveEligibleBatch(link, undefined)).toEqual({})
+    expect(await leaveEligibleBatch({ ...link, bot: undefined }, person())).toEqual({})
+    expect(await leaveEligibleBatch({ ...link, source: 'github' }, person())).toEqual({})
   })
 })

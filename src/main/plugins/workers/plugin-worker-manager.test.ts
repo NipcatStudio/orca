@@ -16,6 +16,7 @@ const handle: PluginWorkerHandle = {
   deliverEvent: () => undefined,
   requestFromPanel: async () => undefined,
   runHook: async () => undefined,
+  requestChannel: async () => undefined,
   notifyDataChanged: () => undefined,
   lastActivityAt: () => 0,
   inFlightCount: () => 0,

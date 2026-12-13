@@ -4,19 +4,24 @@ import { defineMethod } from '../core'
 import { ConnectorActError, actAsBot } from './connector-act'
 import { readBotTurn } from './orchestration/messaging/bot-recipient'
 import type { BotRequestConversation, BotWakingPlace } from '../../../bots/bot-request-asker'
+import type { LocalChannelProvider } from '../../../../shared/connectors/local-channel-contract'
 
 /** The message a react goes on: the one the cloud named. From an older cloud, on GitHub the comment
  *  by its link, in Slack the thread's first message; Linear's links name no message it can find. */
 export function wakingMessageRef(
   woken: BotWakingPlace,
-  conversation: BotRequestConversation
-): string | null {
+  conversation: BotRequestConversation,
+  local?: Pick<LocalChannelProvider, 'wakingMessageRef'> | null
+) {
   if (woken.messageRef) {
     return woken.messageRef
   }
   // An older cloud names no message: the closest it can.
   if (woken.source === 'github') {
     return woken.url ?? null
+  }
+  if (local) {
+    return local.wakingMessageRef?.(conversation) ?? null
   }
   if (woken.source !== 'slack' || conversation.source !== 'slack') {
     return null
@@ -29,7 +34,7 @@ export function wakingMessageRef(
 }
 
 const NO_MESSAGE =
-  'Nothing to react to: no Slack or GitHub message woke this run. Reply with `orca bot reply --text` instead.'
+  'Nothing to react to: no supported message woke this run. Reply with `orca bot reply --text` instead.'
 
 export const CONNECTOR_REACT_METHOD = defineMethod({
   name: 'connector.react',
@@ -41,13 +46,28 @@ export const CONNECTOR_REACT_METHOD = defineMethod({
     const { turn, conversation } = runtime.bots.enabled()
       ? await readBotTurn(runtime, runtime.getOrchestrationDb(), sessionId)
       : { turn: null, conversation: null }
-    const ref = conversation && turn?.wokenAt ? wakingMessageRef(turn.wokenAt, conversation) : null
+    const ref =
+      conversation && turn?.wokenAt
+        ? await wakingMessageRef(
+            turn.wokenAt,
+            conversation,
+            runtime.getLocalChannelRegistry?.()?.get(conversation.source) ?? null
+          )
+        : null
     if (!ref) {
       throw new ConnectorActError('no_waking_message', NO_MESSAGE)
     }
     // The same path as any verb, so the bot, look-around and cloud checks hold.
     const answer = await actAsBot(
-      { sessionId, verb: 'react', ref, args: { emoji } },
+      {
+        sessionId,
+        verb: 'react',
+        ref,
+        args: { emoji },
+        ...(conversation && runtime.getLocalChannelRegistry?.()?.has(conversation.source)
+          ? { localChannel: conversation.source }
+          : {})
+      },
       context,
       turn ?? undefined
     )

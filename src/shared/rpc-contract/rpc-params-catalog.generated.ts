@@ -328,6 +328,11 @@ import {
 } from './bots-tools-params'
 import { BotWorkForget, BotWorkList } from './bots-work-params'
 import {
+  BotChannelsCatalogParams,
+  BotChannelsInvokeParams,
+  BotChannelsStatusParams
+} from './bots/bot-channel-params'
+import {
   AudioMuted,
   CertificateProceed,
   FindInPage,
@@ -1461,6 +1466,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.avatar.slackIcon.upload': BotSlackIconUpload,
   'bots.avatar.slackIcon.wanted': BotSlackIconWanted,
   'bots.avatar.upload': BotAvatarUpload,
+  'bots.channels.catalog': BotChannelsCatalogParams,
+  'bots.channels.invoke': BotChannelsInvokeParams,
+  'bots.channels.status': BotChannelsStatusParams,
   'bots.chat.open': BotChat,
   'bots.chat.reset': BotChatReset,
   'bots.chatTree': BotChatTreeRead,

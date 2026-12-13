@@ -37,13 +37,20 @@ export type JournalConnectorReplyReader = {
   ): Promise<JournalConnectorReplyRow[]>
 }
 
-/** Slack, Discord, Telegram, Feishu/Lark and iMessage conversations are answered through the outbox; others keep their turn's end. */
+const REGISTERED_OUTBOX_SOURCES = new Set<string>()
+
+/** Marks a locally hosted source as outbox-answered; returns its unregister. */
+export function registerOutboxSource(source: string): () => void {
+  REGISTERED_OUTBOX_SOURCES.add(source)
+  return () => void REGISTERED_OUTBOX_SOURCES.delete(source)
+}
 export const answersThroughOutbox = (source: string): boolean =>
   source === 'slack' ||
   source === 'discord' ||
   source === 'telegram' ||
   source === 'lark' ||
-  source === 'imessage'
+  source === 'imessage' ||
+  REGISTERED_OUTBOX_SOURCES.has(source)
 
 /** Who may still settle a row (Phase 1): a cut a continuation is owed, and the committed
  *  continuation message that claimed it. A restart cut names a turn or a send; a usage-limit cut

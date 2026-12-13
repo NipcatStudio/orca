@@ -16271,7 +16271,8 @@
           "editorReplacesViewer": "Opens {{value0}} instead of Orca’s viewer",
           "editorMayReplaceViewer": "May open {{value0}} instead of Orca’s viewer",
           "statusBar": "Status bar",
-          "font": "Font for the terminal, editor or interface"
+          "font": "Font for the terminal, editor or interface",
+          "localChannel": "Channel a Bot talks on from this computer"
         },
         "PluginCardAction": {
           "installed": "Installed",
@@ -34207,6 +34208,30 @@
       "viewCurrentSession": "Retired lane session. Open current session for {{name}}.",
       "workerCount_one": "{{count}} worker",
       "workerCount_other": "{{count}} workers"
+    },
+    "channels": {
+      "status": {
+        "checkFailed": "Check failed",
+        "error": "Needs a look",
+        "connected": "Connected",
+        "setup": "Set up",
+        "offline": "Not connected"
+      },
+      "description": "A channel this computer hosts through a plugin.",
+      "checkAgain": "Check again",
+      "source": "Channel",
+      "state": "State",
+      "unknown": "Unknown",
+      "lastError": "Last error",
+      "settings": "Settings",
+      "settingsHint": "Open the channel’s plugin panel to change how it connects.",
+      "connect": "Connect",
+      "connectHint": "Finish setting this channel up for the Bot.",
+      "panelComponents": "This channel draws its settings with Orca’s own controls.",
+      "openPanel": "Open its panel",
+      "panelLoading": "Loading the channel’s settings…",
+      "panelUnresponsive": "The channel’s settings panel stopped responding.",
+      "panelFailed": "The channel’s settings panel could not be loaded."
     }
   },
   "plugins": {

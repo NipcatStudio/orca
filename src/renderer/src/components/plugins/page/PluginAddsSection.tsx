@@ -19,6 +19,7 @@ import {
   PanelRight,
   PenTool,
   Plug,
+  Radio,
   Server,
   SquareTerminal,
   Type
@@ -105,7 +106,8 @@ const CONTRIBUTION_ICON: Record<PluginContributionKind, React.ReactNode> = {
   vmRecipes: <Server />,
   mcpServers: <Plug />,
   newFiles: <FilePlus />,
-  statusBarItems: <PanelBottom />
+  statusBarItems: <PanelBottom />,
+  localChannels: <Radio />
 }
 
 type AddsCommand = {
@@ -250,6 +252,9 @@ function useContributionRowActions(
         const newFile = collectActivePluginNewFiles([plugin])[Number(id)]
         return newFile ? <PluginContributionActionNewFile newFile={newFile} /> : null
       }
+      case 'localChannels':
+        // A channel's settings live in the Bot it serves, not in this plugin page.
+        return null
       case 'iconThemes': {
         const theme = iconThemes.find(
           (entry) => entry.id === id && entry.pluginKey === plugin.pluginKey

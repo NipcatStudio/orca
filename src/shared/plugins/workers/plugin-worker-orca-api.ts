@@ -11,6 +11,11 @@ import {
   type PluginPanelCaller,
   type PluginWorkerPanelPost
 } from './plugin-panel-bridge-protocol'
+import {
+  isPluginChannelWorkerMethod,
+  type PluginChannelWorkerHandler,
+  type PluginChannelWorkerMethod
+} from './plugin-channel-worker-protocol'
 
 export type PluginDisposable = { dispose(): void }
 
@@ -48,6 +53,11 @@ export type PluginWorkerOrcaApi = {
     call: HostCall
     /** Whether this host implements `method` for workers. */
     has(method: string): boolean
+  }
+  /** The locally hosted Bot channel this plugin contributes (`contributes.localChannels`). */
+  channels: {
+    /** Answers one host call: status, sendReply, act, react, settingsInvoke, ... */
+    handle(method: PluginChannelWorkerMethod, handler: PluginChannelWorkerHandler): PluginDisposable
   }
   /** The plugin's own panels and custom editors. */
   panels: {
@@ -105,6 +115,7 @@ export type PluginWorkerApiTables = {
   events: Map<string, Set<(payload: unknown) => void | Promise<void>>>
   hooks: Map<PluginHookName, Set<PluginHookHandler>>
   panelRequests: Map<string, PluginPanelRequestHandler>
+  channelHandlers: Map<string, PluginChannelWorkerHandler>
   dataListeners: Record<PluginDataChanged['area'], Set<DataListener>>
 }
 
@@ -114,6 +125,7 @@ export function createPluginWorkerApiTables(): PluginWorkerApiTables {
     events: new Map(),
     hooks: new Map(),
     panelRequests: new Map(),
+    channelHandlers: new Map(),
     dataListeners: { storage: new Set(), settings: new Set() }
   }
 }
@@ -194,6 +206,24 @@ export function createPluginWorkerOrcaApi(input: {
       call: (method: string, params?: unknown, options?: { signal?: AbortSignal }) =>
         hostCall(method, params, options),
       has: (method: string) => methodNames.has(method)
+    }),
+    channels: Object.freeze({
+      handle(method: PluginChannelWorkerMethod, handler: PluginChannelWorkerHandler) {
+        if (!isPluginChannelWorkerMethod(method)) {
+          throw new TypeError(`orca.channels.handle: unknown channel method ${String(method)}`)
+        }
+        if (typeof handler !== 'function') {
+          throw new TypeError('orca.channels.handle needs a handler function')
+        }
+        tables.channelHandlers.set(method, handler)
+        return {
+          dispose: () => {
+            if (tables.channelHandlers.get(method) === handler) {
+              tables.channelHandlers.delete(method)
+            }
+          }
+        }
+      }
     }),
     panels: Object.freeze({
       handle(name: string, handler: PluginPanelRequestHandler) {

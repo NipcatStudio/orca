@@ -2,7 +2,7 @@
 // answers, until someone @mentions it. Orca decides which bot, which thread and whether this turn
 // may, from its own records; the agent names nothing. The thread is then owed Orca's own
 // confirmation, saved with the mute, which the turn's end posts.
-import type { ConnectorConversation } from '../../../../shared/connectors/connector-cloud-contract'
+import type { ConversationKey } from '../../../external-conversations/external-conversation-types'
 import { ConnectorLeaveThread } from '../../../../shared/rpc-contract/connectors/connector-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
 import { sameSession } from '../../../bots/bot-turn-for'
@@ -59,16 +59,27 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
     const seam = runtime.getExternalConversationSeam()
     const target = seam?.replyTarget(chatPaneKey(sessionId)) ?? null
     const key = target?.key
-    if (!seam || !key || key.source !== 'slack' || !slackThreadBotUser(key.externalId)) {
+    // The channel's own provider says whether this conversation is a thread it can leave.
+    const localAdapter =
+      key !== undefined ? (runtime.getLocalChannelRegistry?.()?.get(key.source) ?? null) : null
+    const isSlackThread = key?.source === 'slack' && Boolean(slackThreadBotUser(key.externalId))
+    const isLocalThread =
+      key !== undefined &&
+      localAdapter !== null &&
+      ((await localAdapter.canLeaveThread?.({ source: key.source, externalId: key.externalId })) ??
+        false)
+    if (!seam || !key || (!isSlackThread && !isLocalThread)) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }
-    const slackKey: ConnectorConversation = { source: 'slack', externalId: key.externalId }
-    // Only an @mention brings it back: never leave where the cloud can't say there was one.
-    if (!runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_CLOUD_MENTIONED_FEATURE)) {
+    // Only an @mention brings it back: cloud threads need the cloud's mentioned feature; local channels handle mentions locally.
+    if (
+      !isLocalThread &&
+      !runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_CLOUD_MENTIONED_FEATURE)
+    ) {
       throw new ConnectorActError('leave_unavailable', LEAVE_THREAD_REFUSALS.leave_unavailable)
     }
     const store = runtime.requireStore()
-    const thread = readThreadMute(store, slackKey)
+    const thread = readThreadMute(store, key)
     if (!thread || thread === 'not_bot' || thread.botId !== bot.id) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }
@@ -80,14 +91,20 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
     // Answered only once it is on disk: a leave still saving, or one whose save's outcome was
     // unknown, is saved again first.
     if (thread.muted && thread.leaveLine === turnId) {
-      await alreadyLeft(store, slackKey, turnId)
+      await alreadyLeft(store, key, turnId)
       return { ok: true as const, already: true as const }
     }
     // Replies arriving from now on wait for this leave to save or be refused, so none slips past it
     // while its turn is read or it waits in the thread's queue.
-    const release = reserveThreadMuteSave(slackKey)
+    const release = reserveThreadMuteSave(key)
     try {
-      await leaveFrom(runtime, sessionId, slackKey, turnId, seam, store)
+      await leaveFrom(runtime, sessionId, key, turnId, seam, store)
+      if (isLocalThread) {
+        localAdapter?.onThreadMuteChanged?.(
+          { source: key.source, externalId: key.externalId },
+          true
+        )
+      }
     } finally {
       release()
     }
@@ -98,7 +115,7 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
 
 async function alreadyLeft(
   store: Parameters<typeof threadMuteSaves>[0],
-  key: ConnectorConversation,
+  key: ConversationKey,
   turnId: number
 ): Promise<void> {
   await threadMuteSaving(key)?.catch(() => undefined)
@@ -117,11 +134,11 @@ async function alreadyLeft(
 function leaveFrom(
   runtime: Parameters<typeof CONNECTOR_LEAVE_THREAD_METHOD.handler>[1]['runtime'],
   sessionId: string,
-  key: ConnectorConversation,
+  key: ConversationKey,
   turnId: number,
   seam: {
     queued: (
-      key: ConnectorConversation,
+      key: ConversationKey,
       work: (signal: AbortSignal) => Promise<unknown>
     ) => Promise<{ outcome: string } | undefined>
   },

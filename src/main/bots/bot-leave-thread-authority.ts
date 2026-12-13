@@ -9,7 +9,11 @@ import type {
 import { isRunningAgentJournalTurn } from '../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import { personSendsOf, typedInOrcaByPerson, type PersonSends } from './bot-typed-in-orca'
 import { isRootTurnRecord, turnMessages } from './bot-turn-messages'
-import { askedInThread } from '../external-conversations/external-conversation-leave-eligibility'
+import {
+  askedInThread,
+  isThreadedChannel,
+  mayAsk
+} from '../external-conversations/external-conversation-leave-eligibility'
 
 /** stale: no turn is running, or it took no message. mixed: it took a message that isn't from a
  *  person who can ask the bot here (another app, a bot, an automation, agent mail, someone Orca
@@ -38,7 +42,9 @@ function eligible(
     return false
   }
   return (
-    askedInThread(body.asker, conversation.externalId) &&
+    (conversation.source === 'slack'
+      ? askedInThread(body.asker, conversation.externalId)
+      : isThreadedChannel(conversation.source) && mayAsk(body.asker)) &&
     body.connectorConversation?.source === conversation.source &&
     body.connectorConversation.externalId === conversation.externalId &&
     // Every message of its batch was such a person's too, as Orca found when it delivered it.

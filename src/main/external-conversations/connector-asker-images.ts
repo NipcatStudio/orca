@@ -139,7 +139,7 @@ export function connectorAskerImages(deps: {
       conversation: { source: string; externalId: string }
     },
     signal: AbortSignal
-  ) => Promise<ConnectorResult<ConnectorActionResponse> | null>
+  ) => Promise<ConnectorResult<ConnectorActionResponse> | { bytes: Buffer; name: string } | null>
   store: (name: string, bytes: Buffer) => Promise<string>
   fetch?: typeof fetch
   budgetMs?: number
@@ -178,6 +178,9 @@ export function connectorAskerImages(deps: {
           deps.read({ botId, ref, fileId, conversation }, bounded),
           bounded
         )
+        if (answer && 'bytes' in answer) {
+          return answer
+        }
         const told = answer?.ok && answer.value.ok ? answer.value.result.download : undefined
         const download = isDownload(told) ? told : undefined
         const bytes =

@@ -15,10 +15,8 @@ import type { Bot } from '../../shared/bot-types'
 import type { BotRunResult } from './bot-run-results'
 import type { ConnectorResult } from '../connector-cloud/connector-cloud-request'
 import type { BotHomeOf } from '../../shared/bots/bot-home-of'
-import {
-  cloudConversation,
-  type ConnectorTurnFor
-} from '../../shared/connectors/connector-cloud-contract'
+import type { ConnectorTurnFor } from '../../shared/connectors/connector-cloud-contract'
+import { dispatchThreadReply } from '../external-conversations/local-channel-reply-bridge'
 import type { ConversationKey } from '../external-conversations/external-conversation-types'
 
 export type BotRunNoteDependencies = {
@@ -112,11 +110,6 @@ export function runtimeReplyInThread(
             : { ok: false, status: 503, error: 'telegram_delivery_failed', retryAfterMs: null }
         )
     }
-    const cloud = cloudConversation(conversation)
-    return cloud
-      ? (runtime
-          .getConnectorCloud()
-          ?.reply({ replyId, conversation: cloud, turnId: Date.now(), text, turnFor }) ?? null)
-      : null
+    return dispatchThreadReply(runtime, conversation, replyId, text, turnFor)
   }
 }

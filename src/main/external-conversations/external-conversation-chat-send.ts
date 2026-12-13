@@ -107,7 +107,7 @@ export async function deliverToChat(
 // Reads of the carried cards before the message goes alone: each retry follows a person's change.
 const CARRY_READS = 3
 
-function sendConnectorTurn(
+async function sendConnectorTurn(
   chat: ConversationChat,
   link: ExternalConversationLink,
   delivery: Parameters<typeof deliverToChat>[2],
@@ -154,10 +154,10 @@ function sendConnectorTurn(
         ...(link.bot
           ? { connectorConversation: { source: link.source, externalId: link.externalId } }
           : {}),
-        ...leaveEligibleBatch(link, asker, [
+        ...(await leaveEligibleBatch(link, asker, [
           ...carried.askers.map((each) => ({ asker: each })),
           ...(delivery.later ?? [])
-        ]),
+        ])),
         ...carriedFields(carried),
         // Its reply outbox rows commit with this admission (design item 125).
         ...(delivery.reply && delivery.deliveryId

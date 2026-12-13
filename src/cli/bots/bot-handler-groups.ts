@@ -175,5 +175,10 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'slack attach'
     ],
     load: async () => (await import('../slack/slack.js')).SLACK_HANDLERS
+  },
+  {
+    name: 'channel',
+    keys: ['channel'],
+    load: async () => (await import('../channels/channel.js')).CHANNEL_HANDLERS
   }
 ]

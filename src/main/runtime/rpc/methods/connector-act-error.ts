@@ -1,3 +1,8 @@
+import {
+  hostNotSignedIn,
+  serverSignInSteps,
+  type OrcaSignInServer
+} from '../../../../shared/bots/host-orca-sign-in'
 import type {
   ConnectorActErrorCode,
   ConnectorActionArgs
@@ -53,4 +58,18 @@ export function requireChoicesCapability(
       "Orca Cloud can't clear reply buttons on edit yet."
     )
   }
+}
+
+/** The host signed out of Orca, for the bot to relay: a headless server names itself and how it signs in. */
+export function signedOutError(host: {
+  server: OrcaSignInServer
+  botName: string
+}): ConnectorActError {
+  const steps = serverSignInSteps(host.server, host.botName, 'bot')
+  return new ConnectorActError(
+    'connector_not_connected',
+    steps
+      ? `${hostNotSignedIn(host.server)}, so it can't reach Orca Cloud. ${steps} Then try again.`
+      : `${hostNotSignedIn(host.server)}: sign in to Orca Cloud on this computer, then try again.`
+  )
 }

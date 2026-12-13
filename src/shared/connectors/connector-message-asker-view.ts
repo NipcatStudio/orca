@@ -1,13 +1,13 @@
 // What a chat draws for a message Orca delivered from a connector, on desktop and phone alike: the
 // "Sam Lee · Slack" tag over it and the folded lines from people without access that came with it.
 import type { ConnectorMessageAsker, ConnectorNoAccessLine } from '../connector-message-asker'
-import { CONNECTOR_SOURCE_NAMES, type ConnectorSource } from './external-conversation-link'
+import { connectorSourceName, type ConversationSource } from './external-conversation-link'
 import { slackMarkupPlainText } from './slack-message-markup'
 
 type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string
 
 export type ConnectorAskerTagView = {
-  source: ConnectorSource
+  source: ConversationSource
   /** The owner reads as "You" and draws no avatar. */
   own: boolean
   name: string
@@ -38,7 +38,7 @@ export function connectorAskerInitials(name: string): string {
 /** Where it was written, as short as the tag allows: an issue or pull request by its own id; a
  *  Slack conversation by its kind, since Slack sends no channel name. */
 export function connectorAskerPlaceLabel(asker: ConnectorMessageAsker, t: Translate): string {
-  const source = CONNECTOR_SOURCE_NAMES[asker.source]
+  const source = connectorSourceName(asker.source)
   switch (asker.place.kind) {
     case 'issue':
     case 'pull_request':
@@ -89,7 +89,7 @@ export function connectorAskerTagView(
       ? {
           url: asker.url,
           label: t('components.native-chat.connectorAsker.open', 'Open in {{source}}', {
-            source: CONNECTOR_SOURCE_NAMES[asker.source]
+            source: connectorSourceName(asker.source)
           })
         }
       : null
@@ -116,7 +116,7 @@ export function connectorNoAccessView(
   if (lines.length === 0) {
     return null
   }
-  const sourceName = CONNECTOR_SOURCE_NAMES[asker.source]
+  const sourceName = connectorSourceName(asker.source)
   const someone = t('components.native-chat.connectorAsker.someone', 'Someone')
   const noAccessLabel = t('components.native-chat.connectorAsker.noAccess', 'no access')
   const keys = lineKeys(lines)
