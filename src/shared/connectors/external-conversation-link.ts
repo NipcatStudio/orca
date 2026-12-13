@@ -1,4 +1,7 @@
+import * as z from 'zod'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import type { NativeChatAgent } from '../agent-launch/permissions/agent-chat-permission-support'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from './local-channel-contract'
 
 /** Where a connector conversation comes from. */
 export const CONNECTOR_SOURCES = [
@@ -12,6 +15,34 @@ export const CONNECTOR_SOURCES = [
   'bridge'
 ] as const
 export type ConnectorSource = (typeof CONNECTOR_SOURCES)[number]
+/** Where a conversation comes from: one of the connectors above, or a locally hosted channel a
+ *  plugin registers on this computer. Links, askers and activity carry these. */
+export type ConversationSource = string
+
+export function isBuiltInConnectorSource(source: string): source is ConnectorSource {
+  return Object.hasOwn(CONNECTOR_SOURCE_NAMES, source)
+}
+
+export function isAvailableChannelSource(source: string): boolean {
+  return (
+    LOCAL_CHANNEL_SOURCE_PATTERN.test(source) &&
+    !isBuiltInConnectorSource(source) &&
+    source !== 'orca' &&
+    source !== 'app' &&
+    source !== 'chat' &&
+    !Object.hasOwn(Object.prototype, source)
+  )
+}
+
+/** A persisted conversation's source: a built-in connector, or a locally hosted channel. */
+export const conversationSourceSchema = lazyZodSchema(() =>
+  z.union([z.enum(CONNECTOR_SOURCES), z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN)])
+)
+
+/** The name to show for a source: its own name when this build knows one, else the source itself. */
+export function connectorSourceName(source: ConversationSource): string {
+  return isBuiltInConnectorSource(source) ? CONNECTOR_SOURCE_NAMES[source] : source
+}
 
 /** How agent-facing text names where a conversation comes from. */
 export const CONNECTOR_SOURCE_NAMES: Record<ConnectorSource, string> = {
@@ -26,8 +57,11 @@ export const CONNECTOR_SOURCE_NAMES: Record<ConnectorSource, string> = {
 }
 
 /** Where a conversation's replies land, as a bot reads it: "the Slack thread in #orca", "ENG-42 on Linear". */
-export function conversationPlaceText(link: { source: ConnectorSource; place?: string }): string {
-  const source = CONNECTOR_SOURCE_NAMES[link.source]
+export function conversationPlaceText(link: {
+  source: ConversationSource
+  place?: string
+}): string {
+  const source = connectorSourceName(link.source)
   if (!link.place) {
     return `the ${source} conversation that woke you`
   }
@@ -77,7 +111,7 @@ export type SlackPlace = { teamId: string; channelId: string; threadTs: string |
 
 /** An outside thread's native chat, persisted on the workspace it runs in (system-owned). */
 export type ExternalConversationLink = {
-  source: ConnectorSource
+  source: ConversationSource
   externalId: string
   /** Slack only, for opaque external ids (e.g. automation-adopted threads): validated coordinates. */
   slackPlace?: SlackPlace

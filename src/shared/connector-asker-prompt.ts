@@ -8,10 +8,8 @@ import type {
   ConnectorContextItem,
   ConnectorEarlierOwn
 } from './connectors/connector-cloud-contract'
-import {
-  CONNECTOR_SOURCE_NAMES,
-  type ConnectorSource
-} from './connectors/external-conversation-link'
+import { connectorSourceName } from './connectors/external-conversation-link'
+import type { ConversationSource } from './connectors/external-conversation-link'
 import type { NativeChatBlock } from './native-chat/native-chat-types'
 import { fenceQuotedText, joinQuotedParts } from './quoted-text-fence'
 import { slackMarkupShownText } from './connectors/slack-message-markup'
@@ -51,12 +49,10 @@ function shownName(name: string | undefined): string | null {
   return shown ? shown : null
 }
 
-function placeText(source: ConnectorSource, { kind, id }: ConnectorAsker['place']): string {
+function placeText(source: ConversationSource, { kind, id }: ConnectorAsker['place']): string {
   const shown = kind === 'direct_message' ? null : sourceId(id)
-  if (shown === null) {
-    return PLACE_KINDS[kind]
-  }
-  return `${source === 'slack' ? `<#${shown}>` : shown} (${PLACE_KINDS[kind]})`
+  const place = source === 'slack' ? `<#${shown}>` : shown
+  return shown === null ? PLACE_KINDS[kind] : `${place} (${PLACE_KINDS[kind]})`
 }
 
 // The cloud's label for who someone is when they aren't a full member (a guest, someone from another
@@ -79,7 +75,7 @@ function shownPersonName(name: string | undefined): string | null {
 }
 
 function personText(
-  source: ConnectorSource,
+  source: ConversationSource,
   person: { userId: string; name?: string | undefined }
 ): string {
   const name = shownPersonName(person.name)
@@ -95,7 +91,7 @@ function personText(
 }
 
 /** One line, built only from the cloud's facts; the role comes from the id, whatever the name says. */
-export function connectorAskerHeader(source: ConnectorSource, asker: ConnectorAsker): string {
+export function connectorAskerHeader(source: ConversationSource, asker: ConnectorAsker): string {
   // Another Slack app the owner lets ask is no person, never the owner: the agent weighs its words
   // as an app's.
   const person = asker.role === 'owner' ? ' (your owner)' : ', who has access (not your owner)'
@@ -104,7 +100,7 @@ export function connectorAskerHeader(source: ConnectorSource, asker: ConnectorAs
   const via = asker.via
     ? ` · written for them by their Orca bot ${personText(source, asker.via)}, so the words are that bot's`
     : ''
-  return `[Orca: ${CONNECTOR_SOURCE_NAMES[source]} · ${placeText(source, asker.place)} · from ${personText(source, asker)}${role}${via}]`
+  return `[Orca: ${connectorSourceName(source)} · ${placeText(source, asker.place)} · from ${personText(source, asker)}${role}${via}]`
 }
 
 // A Slack message's ref as its thread's ref and the message's own ts; only source ids pass.
@@ -116,7 +112,7 @@ function slackThreadOf(asker: ConnectorAsker): { thread: string; reply: boolean 
 }
 
 // How the bot reads the whole thread where more was posted than its context carries.
-function threadReadCommand(source: ConnectorSource, asker: ConnectorAsker): string | null {
+function threadReadCommand(source: ConversationSource, asker: ConnectorAsker): string | null {
   if (source === 'slack') {
     const thread = slackThreadOf(asker)
     return thread ? `orca slack read ${thread.thread}` : null
@@ -128,7 +124,7 @@ function threadReadCommand(source: ConnectorSource, asker: ConnectorAsker): stri
 }
 
 function contextPart(
-  source: ConnectorSource,
+  source: ConversationSource,
   asker: ConnectorAsker,
   item: ConnectorContextItem
 ): string {
@@ -206,7 +202,10 @@ export function isThreadPost(item: ConnectorContextItem): boolean {
  *  the thread is, and a bounded way to read it. What the cloud read of the thread can be partial or
  *  empty, and without this the bot can't tell it is in one. Where the `more` line already names the
  *  read, the note only bounds it. Null for a top-level post, a DM, or any other source. */
-export function connectorThreadNote(source: ConnectorSource, asker: ConnectorAsker): string | null {
+export function connectorThreadNote(
+  source: ConversationSource,
+  asker: ConnectorAsker
+): string | null {
   const thread = source === 'slack' ? slackThreadOf(asker) : null
   if (!thread?.reply) {
     return null
@@ -273,7 +272,7 @@ export function connectorPlainMessages(
 /** The prompt, and the spans of it that quote what wasn't the owner's own request: the thread
  *  around it, and the words of anyone else (another app's, or another bot's for them). */
 export function connectorAskerPrompt(
-  source: ConnectorSource,
+  source: ConversationSource,
   asker: ConnectorAsker,
   note?: string,
   // When it was sent, and the same person's later messages that waited with it: one turn reads all.

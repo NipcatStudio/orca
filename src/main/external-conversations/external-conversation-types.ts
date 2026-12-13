@@ -3,7 +3,7 @@ import type { AgentJournalConnectorDelivery } from '../../shared/agent-session/j
 import type { ConnectorMessageTiming } from '../../shared/connector-asker-prompt'
 import {
   conversationPlaceText,
-  type ConnectorSource,
+  type ConversationSource,
   type ExternalConversationBot,
   type ExternalConversationLink,
   type SlackPlace
@@ -14,7 +14,7 @@ import type {
   ConnectorFailure
 } from '../../shared/connectors/connector-cloud-contract'
 
-export type ConversationKey = { source: ConnectorSource; externalId: string }
+export type ConversationKey = { source: ConversationSource; externalId: string }
 
 /** The delivery that opens a conversation's chat: whose it is, as the cloud stamped them. */
 export type ConversationOpener = {

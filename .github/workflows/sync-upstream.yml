@@ -212,6 +212,10 @@ jobs:
             src/shared/connectors/external-conversation-link.ts \
             src/shared/updater/release-channel.ts \
             src/main/local-bridge-connector \
+            src/main/external-conversations \
+            src/shared/connectors/local-channel-contract.ts \
+            src/main/runtime/rpc/methods/bots-channels.ts \
+            src/cli/channels \
             src/main/connector-cloud/connector-host-install.ts \
             src/main/runtime/rpc/methods/connectors/connector.ts \
             src/main/window/main-window/main-window-swipe-navigation.ts \
@@ -224,6 +228,9 @@ jobs:
             src/main/browser/guest-lifecycle/input/history-swipe-tracking.ts
           pnpm run check:process-host-imports
           pnpm exec vitest run --config config/vitest.config.ts \
+            src/main/external-conversations/local-channel-plugin-channel.test.ts \
+            src/main/external-conversations/local-channel-reply-outbox.test.ts \
+            src/shared/plugins/manifest/plugin-manifest-local-channels.test.ts \
             src/main/local-bridge-connector/local-bridge-connector.test.ts \
             src/shared/history-swipe/history-swipe-gesture.test.ts \
             src/main/browser/guest-lifecycle/input/history-swipe-tracking.test.ts \

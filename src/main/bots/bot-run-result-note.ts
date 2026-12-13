@@ -21,7 +21,6 @@ import type { BotRunResult } from './bot-run-results'
 import type { ConnectorResult } from '../connector-cloud/connector-cloud-request'
 import type { BotHomeOf } from '../../shared/bots/bot-home-of'
 import {
-  cloudConversation,
   type ConnectorTurnFor
 } from '../../shared/connectors/connector-cloud-contract'
 import { ANSWERED_TOGETHER_NOTICE } from '../../shared/automations/history/automation-run-answered-together'
@@ -31,6 +30,7 @@ import {
   type OrcaSignInServer
 } from '../../shared/bots/host-orca-sign-in'
 import type { BotRunUnavailable } from './bot-run-turn-watch'
+import { dispatchThreadReply } from '../external-conversations/local-channel-reply-bridge'
 import type { ConversationKey } from '../external-conversations/external-conversation-types'
 import { localReplyAccount } from '../external-conversations/local-connector-replies'
 import { enqueueLocalConversationPost } from '../local-connectors/post-to-owner'
@@ -155,12 +155,7 @@ export function runtimeReplyInThread(
           : { ok: false, status: 503, error: 'local_delivery_failed', retryAfterMs: null }
       )
     }
-    const cloud = cloudConversation(conversation)
-    return cloud
-      ? (runtime
-          .getConnectorCloud()
-          ?.reply({ replyId, conversation: cloud, turnId: Date.now(), text, turnFor }) ?? null)
-      : null
+    return dispatchThreadReply(runtime, conversation, replyId, text, turnFor)
   }
 }
 

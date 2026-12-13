@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import {
   CONNECTOR_SOURCES,
-  type ConnectorSource
+  type ConversationSource
 } from '../../shared/connectors/external-conversation-link'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
@@ -33,12 +33,12 @@ export const CONNECTOR_PENDING_RECEIPT_LIMIT = 1_000
 // Headroom only cancels may use, so a full backlog can still be cancelled away.
 export const CONNECTOR_CANCEL_RECEIPT_RESERVE = 100
 
-const callerFingerprint = (source: ConnectorSource): string => `connector:${source}`
-const CONNECTOR_FINGERPRINTS = CONNECTOR_SOURCES.map(callerFingerprint)
+const callerFingerprint = (source: ConversationSource): string => `connector:${source}`
 
 /** Deduplicate durable delivery IDs; interrupted writes remain unknown and refused deliveries leave no receipt. */
 export class DeliveryReceipts {
   private readonly inFlight = new Map<string, Promise<Delivery>>()
+  private readonly fingerprints = CONNECTOR_SOURCES.map(callerFingerprint)
   private leftoversSettled = false
 
   constructor(
@@ -66,7 +66,7 @@ export class DeliveryReceipts {
       payloadHash: hashCanonical(payload)
     }
     const flightKey = JSON.stringify([identity.callerFingerprint, identity.requestId])
-    const db = this.settledDb()
+    const db = this.settledDb(key.source)
     if (!this.admits(key, deliveryId, method)) {
       return Promise.resolve(refused('delivery_backlog_full'))
     }
@@ -115,7 +115,7 @@ export class DeliveryReceipts {
     deliveryId: string,
     method: 'connector.start' | 'connector.send' | 'connector.cancel' | 'connector.mute'
   ): boolean {
-    const db = this.settledDb()
+    const db = this.settledDb(key.source)
     return (
       Boolean(
         db.getMutationReceipt(
@@ -123,7 +123,7 @@ export class DeliveryReceipts {
           JSON.stringify([key.externalId, deliveryId])
         )
       ) ||
-      db.countPendingMutationReceipts(CONNECTOR_FINGERPRINTS) <
+      db.countPendingMutationReceipts(this.fingerprints) <
         CONNECTOR_PENDING_RECEIPT_LIMIT +
           (method === 'connector.cancel' ? CONNECTOR_CANCEL_RECEIPT_RESERVE : 0)
     )
@@ -153,7 +153,7 @@ export class DeliveryReceipts {
     const fingerprint = callerFingerprint(key.source)
     return (
       this.inFlight.has(JSON.stringify([fingerprint, requestId])) ||
-      Boolean(this.recordedDb()?.getMutationReceipt(fingerprint, requestId))
+      Boolean(this.recordedDb(key.source)?.getMutationReceipt(fingerprint, requestId))
     )
   }
 
@@ -165,7 +165,7 @@ export class DeliveryReceipts {
     if (running) {
       return running
     }
-    const row = this.recordedDb()?.getMutationReceipt(fingerprint, requestId)
+    const row = this.recordedDb(key.source)?.getMutationReceipt(fingerprint, requestId)
     if (row?.state !== 'completed') {
       return Promise.resolve(null)
     }
@@ -177,7 +177,7 @@ export class DeliveryReceipts {
    *  null for any other delivery. Another payload under its id is refused, as `run` refuses it. */
   heldByMute(key: ConversationKey, deliveryId: string, payload: unknown): Promise<Delivery> | null {
     const requestId = JSON.stringify([key.externalId, deliveryId])
-    const row = this.recordedDb()?.getMutationReceipt(callerFingerprint(key.source), requestId)
+    const row = this.recordedDb(key.source)?.getMutationReceipt(callerFingerprint(key.source), requestId)
     if (row?.method !== 'connector.mute') {
       return null
     }
@@ -186,15 +186,23 @@ export class DeliveryReceipts {
       : Promise.resolve(refused('delivery_id_reused'))
   }
 
-  private recordedDb(): DeliveryReceiptDb | null {
-    return this.codeLoading() ? null : this.settledDb()
+  private recordedDb(source: ConversationSource): DeliveryReceiptDb | null {
+    return this.codeLoading() ? null : this.settledDb(source)
   }
 
-  private settledDb(): DeliveryReceiptDb {
+  private settledDb(source: ConversationSource): DeliveryReceiptDb {
     const db = this.db()
+    const fingerprint = callerFingerprint(source)
+    if (!this.fingerprints.includes(fingerprint)) {
+      // A plugin may mount after boot. Only its own leftovers are safe to settle now.
+      if (this.leftoversSettled) {
+        db.settlePendingMutationReceipts([fingerprint], JSON.stringify(LOST))
+      }
+      this.fingerprints.push(fingerprint)
+    }
     if (!this.leftoversSettled) {
       // Settle old pending rows as unknown; deleting them could repeat effects they already wrote.
-      db.settlePendingMutationReceipts(CONNECTOR_FINGERPRINTS, JSON.stringify(LOST))
+      db.settlePendingMutationReceipts(this.fingerprints, JSON.stringify(LOST))
       this.leftoversSettled = true
     }
     return db

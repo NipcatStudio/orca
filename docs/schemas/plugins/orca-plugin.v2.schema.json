@@ -355,6 +355,16 @@
             "$ref": "#/$defs/McpServerContribution"
           }
         },
+        "localChannels": {
+          "default": [],
+          "description": "Channels hosted on this machine, shown in a Bot’s Connectors and served by this plugin’s worker through the `channel.*` host API. At most 4.",
+          "x-orca-since": "1.4.309",
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LocalChannelContribution"
+          }
+        },
         "agentHarnesses": {
           "description": "Reserved for coding-agent harness definitions; must be empty until their format is defined.",
           "x-orca-since": "1.4.245",
@@ -1692,6 +1702,120 @@
       "additionalProperties": false,
       "description": "An MCP server Orca offers to the agents it launches, beside the user’s own."
     },
+    "LocalChannelContribution": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{1,31}$",
+          "description": "The channel id its refs and conversations use (`testchan`). Unique among the channels installed on a computer; only the first approved provider is mounted.",
+          "x-orca-since": "1.4.309",
+          "examples": [
+            "testchan"
+          ]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Name the Bot connector list shows.",
+          "x-orca-since": "1.4.309",
+          "examples": [
+            "Testchan"
+          ]
+        },
+        "linkHosts": {
+          "description": "Hosts this channel’s links may open in the tag a message carries, such as `applink.example.com`. Anything else is dropped, never opened.",
+          "x-orca-since": "1.4.309",
+          "examples": [
+            [
+              "applink.example.com"
+            ]
+          ],
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
+          }
+        },
+        "settingsPanelId": {
+          "description": "The `contributes.panels` id that renders this channel’s settings inside the Bot’s connector row. Without one the row shows only status.",
+          "x-orca-since": "1.4.309",
+          "examples": [
+            "testchan-settings"
+          ],
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "preambleToolLine": {
+          "description": "One short line a bot’s instructions add about this channel’s read-only tools.",
+          "x-orca-since": "1.4.309",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "preambleRuleLine": {
+          "description": "One short line a bot’s instructions add about this channel’s writing rules.",
+          "x-orca-since": "1.4.309",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "capabilities": {
+          "description": "What the channel can do. Each capability off means the host never asks for it.",
+          "x-orca-since": "1.4.309",
+          "$ref": "#/$defs/LocalChannelCapabilities"
+        }
+      },
+      "required": [
+        "source",
+        "displayName",
+        "capabilities"
+      ],
+      "additionalProperties": false,
+      "description": "A channel hosted on this machine through the plugin’s worker. Requires `trusted-worker` and the `bots:channel` capability."
+    },
+    "LocalChannelCapabilities": {
+      "type": "object",
+      "properties": {
+        "outbox": {
+          "default": false,
+          "type": "boolean"
+        },
+        "leaveThread": {
+          "default": false,
+          "type": "boolean"
+        },
+        "askerImages": {
+          "default": false,
+          "type": "boolean"
+        },
+        "itemTopics": {
+          "default": false,
+          "type": "boolean"
+        },
+        "nativeCardFormats": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9.-]{1,47}$"
+          }
+        },
+        "readOnlyVerbs": {
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a contributed local channel can do."
+    },
     "Capability": {
       "type": "object",
       "properties": {
@@ -1712,7 +1836,8 @@
             "workspace:create",
             "automation:read",
             "automation:write",
-            "history:read"
+            "history:read",
+            "bots:channel"
           ],
           "description": "Capability granted on user consent.",
           "x-orca-since": "1.4.160",
@@ -1731,7 +1856,8 @@
             "workspace:create": "1.4.259",
             "automation:read": "1.4.259",
             "automation:write": "1.4.259",
-            "history:read": "1.4.259"
+            "history:read": "1.4.259",
+            "bots:channel": "1.4.309"
           }
         }
       },

@@ -47,6 +47,7 @@ Add `"$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schem
 | `contributes.settings` | [SettingContribution](#settingcontribution)[] | no | 1.4.246 | Settings Orca shows under the plugin in Settings; code reads them with `settings.get` (`settings:own`). At most 64. |
 | `contributes.statusBarItems` | [StatusBarItemContribution](#statusbaritemcontribution)[] | no | 1.4.248 | Items in the status bar; pressing one runs its `command`, and a worker changes them with `statusBar.update`. With `main`, the worker runs for as long as the plugin is enabled. At most 8. |
 | `contributes.mcpServers` | [McpServerContribution](#mcpservercontribution)[] | no | 1.4.276 | MCP servers Orca offers to the agents it launches on this host, listed under From plugins in Settings → MCP servers. At most 16. |
+| `contributes.localChannels` | [LocalChannelContribution](#localchannelcontribution)[] | no | 1.4.309 | Channels hosted on this machine, shown in a Bot’s Connectors and served by this plugin’s worker through the `channel.*` host API. At most 4. |
 | `contributes.agentHarnesses` | any[] | no | 1.4.245 | Reserved for coding-agent harness definitions; must be empty until their format is defined. |
 | `contributes.skills` | any[] | no | 1.4.245 | Reserved for agent skills; must be empty until their format is defined. |
 | `contributes.taskSources` | any[] | no | 1.4.245 | Reserved for task sources; must be empty until their format is defined. |
@@ -245,13 +246,40 @@ An MCP server Orca offers to the agents it launches, beside the user’s own.
 | `args` | string[] | no | 1.4.276 | Arguments for `command`. Example: `["-y","@acme/mcp-server"]` |
 | `env` | object | no | 1.4.276 | Environment variables for `command`; nothing secret. |
 
+## LocalChannelContribution
+
+A channel hosted on this machine through the plugin’s worker. Requires `trusted-worker` and the `bots:channel` capability.
+
+| Field | Type | Required | Since | Description |
+| --- | --- | --- | --- | --- |
+| `source` | string | yes | 1.4.309 | The channel id its refs and conversations use (`testchan`). Unique among the channels installed on a computer; only the first approved provider is mounted. Example: `"testchan"` |
+| `displayName` | string | yes | 1.4.309 | Name the Bot connector list shows. Example: `"Testchan"` |
+| `linkHosts` | string[] | no | 1.4.309 | Hosts this channel’s links may open in the tag a message carries, such as `applink.example.com`. Anything else is dropped, never opened. Example: `["applink.example.com"]` |
+| `settingsPanelId` | string | no | 1.4.309 | The `contributes.panels` id that renders this channel’s settings inside the Bot’s connector row. Without one the row shows only status. Example: `"testchan-settings"` |
+| `preambleToolLine` | string | no | 1.4.309 | One short line a bot’s instructions add about this channel’s read-only tools. |
+| `preambleRuleLine` | string | no | 1.4.309 | One short line a bot’s instructions add about this channel’s writing rules. |
+| `capabilities` | [LocalChannelCapabilities](#localchannelcapabilities) | yes | 1.4.309 | What a contributed local channel can do. |
+
+## LocalChannelCapabilities
+
+What a contributed local channel can do.
+
+| Field | Type | Required | Since | Description |
+| --- | --- | --- | --- | --- |
+| `outbox` | boolean | no |  |  |
+| `leaveThread` | boolean | no |  |  |
+| `askerImages` | boolean | no |  |  |
+| `itemTopics` | boolean | no |  |  |
+| `nativeCardFormats` | string[] | no |  |  |
+| `readOnlyVerbs` | string[] | no |  |  |
+
 ## Capability
 
 A host API the plugin may call once the user consents.
 
 | Field | Type | Required | Since | Description |
 | --- | --- | --- | --- | --- |
-| `kind` | `"workspace:read"` \| `"workspace:write"` \| `"agent:read"` \| `"agent:launch"` \| `"terminal:send"` \| `"terminal:read"` \| `"notifications:show"` \| `"storage:own"` \| `"secrets:own"` \| `"settings:own"` \| `"appearance:write"` \| `"workspace:create"` \| `"automation:read"` \| `"automation:write"` \| `"history:read"` | yes | 1.4.160 | Capability granted on user consent. |
+| `kind` | `"workspace:read"` \| `"workspace:write"` \| `"agent:read"` \| `"agent:launch"` \| `"terminal:send"` \| `"terminal:read"` \| `"notifications:show"` \| `"storage:own"` \| `"secrets:own"` \| `"settings:own"` \| `"appearance:write"` \| `"workspace:create"` \| `"automation:read"` \| `"automation:write"` \| `"history:read"` \| `"bots:channel"` | yes | 1.4.160 | Capability granted on user consent. |
 
 ## Screenshot
 

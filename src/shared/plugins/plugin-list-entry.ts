@@ -123,6 +123,8 @@ export type PluginHostListEntry = {
   hasWorker: boolean
   /** The MCP servers its manifest adds, each with its URL or command line. Absent on older hosts. */
   mcpServers?: { name: string; detail: string }[]
+  /** The locally hosted Bot channels its manifest contributes. Absent on older hosts. */
+  localChannels?: { displayName: string; source: string }[]
   vmRecipes?: {
     id: string
     name: string

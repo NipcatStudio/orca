@@ -5,10 +5,7 @@ import type {
   AgentJournalRenderItem,
   AgentJournalSubmission
 } from '../../shared/agent-session/journal/agent-session-journal-types'
-import type {
-  ConnectorSource,
-  SlackPlace
-} from '../../shared/connectors/external-conversation-link'
+import type { ConversationSource, SlackPlace } from '../../shared/connectors/external-conversation-link'
 import {
   actsForOwner,
   distinctAskers,
@@ -22,7 +19,7 @@ import { readTurnWindow } from './bot-turn-window'
 
 /** The conversation a request came in, as Orca Cloud names it. */
 export type BotRequestConversation = {
-  source: ConnectorSource
+  source: ConversationSource
   externalId: string
   slackPlace?: SlackPlace
 }
@@ -30,7 +27,7 @@ export type BotRequestConversation = {
 /** Where the turn's message was asked: an issue key, owner/repo#N or Slack channel id, with a link
  *  to the message when the source gave one. */
 export type BotWakingPlace = {
-  source: ConnectorSource
+  source: ConversationSource
   placeId: string
   url?: string
   /** The message itself as an action ref, from the cloud; a reaction goes on it. */

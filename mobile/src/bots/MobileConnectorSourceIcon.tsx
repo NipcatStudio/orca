@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 import Svg, { Path } from 'react-native-svg'
-import type { ConnectorSource } from '../../../src/shared/connectors/external-conversation-link'
+import {
+  isBuiltInConnectorSource,
+  type ConnectorSource,
+  type ConversationSource
+} from '../../../src/shared/connectors/external-conversation-link'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 
 // Slack's mark in its four colours; joined, its one-colour mark.
@@ -60,12 +64,15 @@ export function MobileConnectorSourceIcon({
   mask,
   children
 }: {
-  source: ConnectorSource
+  source: ConversationSource
   size?: number
   mask?: string
   children?: ReactNode
 }) {
   const colors = useMobileColors()
+  if (!isBuiltInConnectorSource(source)) {
+    return null
+  }
   const side = SOURCE_ICON_VIEW_BOX[source]
   return (
     <Svg width={size} height={size} viewBox={`0 0 ${side} ${side}`} fill={colors.textSecondary}>

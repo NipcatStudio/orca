@@ -1,7 +1,10 @@
 import type { BotChatTreeChat } from './bot-chat-tree'
 import { findBotGroupRoomOfSession, type BotGroup } from './bot-group'
 import type { BotItem } from './bot-items'
-import { CONNECTOR_SOURCE_NAMES } from '../connectors/external-conversation-link'
+import {
+  connectorSourceName,
+  type ConversationSource
+} from '../connectors/external-conversation-link'
 
 export type BotGroupItemsScope = 'group' | 'all'
 export type BotGroupSourceLabels = { home: string; chatFallback: string; botSettings: string }
@@ -19,7 +22,7 @@ export type BotScopeRow =
       origin: { kind: string; label?: string }
     }
   | { kind: 'run'; sessionId: string | null; automationName?: string }
-  | { kind: 'thread'; sessionId: string | null; source: keyof typeof CONNECTOR_SOURCE_NAMES }
+  | { kind: 'thread'; sessionId: string | null; source: ConversationSource }
 export type BotScopeNeed =
   | { kind: 'chat' }
   | { kind: 'side-chat'; sessionId: string }
@@ -105,7 +108,7 @@ export function botGroupNeedSource(
   if (row.kind !== 'worker') {
     return row.kind === 'run'
       ? row.automationName || lb.botSettings
-      : CONNECTOR_SOURCE_NAMES[row.source]
+      : connectorSourceName(row.source)
   }
   const item = row.dispatchId ? itemOf(row.dispatchId) : null
   return (

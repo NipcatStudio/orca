@@ -218,30 +218,30 @@ describe('who may make a bot leave its Slack thread', () => {
 })
 
 describe('the mark a delivered batch carries', () => {
-  it('is set only when a person in the thread wrote every message of it', () => {
+  it('is set only when a person in the thread wrote every message of it', async () => {
     const link = { ...THREAD, bot: { kind: 'bot' } }
-    expect(leaveEligibleBatch(link, person(), [{ asker: person('owner') }])).toEqual({
+    expect(await leaveEligibleBatch(link, person(), [{ asker: person('owner') }])).toEqual({
       leaveEligible: true
     })
     expect(
-      leaveEligibleBatch(link, person(), [{ asker: person('member', { app: true }) }])
+      await leaveEligibleBatch(link, person(), [{ asker: person('member', { app: true }) }])
     ).toEqual({})
-    expect(leaveEligibleBatch(link, person(), [{}])).toEqual({})
-    expect(leaveEligibleBatch(link, undefined)).toEqual({})
-    expect(leaveEligibleBatch({ ...link, bot: undefined }, person())).toEqual({})
-    expect(leaveEligibleBatch({ ...link, source: 'github' }, person())).toEqual({})
+    expect(await leaveEligibleBatch(link, person(), [{}])).toEqual({})
+    expect(await leaveEligibleBatch(link, undefined)).toEqual({})
+    expect(await leaveEligibleBatch({ ...link, bot: undefined }, person())).toEqual({})
+    expect(await leaveEligibleBatch({ ...link, source: 'github' }, person())).toEqual({})
     expect(
       leaveEligibleBatch({ ...link, externalId: 'T1:D1:1800000000.000100:U0BOT' }, person())
     ).toEqual({})
   })
 
-  it('matches both the Slack thread and the opaque conversation', () => {
+  it('matches both the Slack thread and the opaque conversation', async () => {
     const key = { source: 'slack', externalId: 'trigger:abc123deadbeef' }
     const slackPlace = { teamId: 'T1', channelId: 'C1', threadTs: '1800000000.000100' }
     const thread = { ...key, slackPlace }
     const message = fromThread(person(), { connectorConversation: key })
     const { items, submissions } = running(message)
-    expect(leaveEligibleBatch({ ...thread, bot: { kind: 'bot' } }, person())).toEqual({
+    expect(await leaveEligibleBatch({ ...thread, bot: { kind: 'bot' } }, person())).toEqual({
       leaveEligible: true
     })
     expect(leaveThreadRefusal(items, submissions, thread)).toBeNull()

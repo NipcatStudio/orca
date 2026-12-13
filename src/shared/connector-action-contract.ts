@@ -125,6 +125,13 @@ export const ConnectorActionArgs = lazyZodSchema(() =>
       clearChoices: z.literal(true).optional(),
       // reply and post: a structured Slack card, gated by `reply.card` or `post.card` respectively.
       card: SlackCardSchema.optional(),
+      // A locally hosted channel's own card, validated by that channel (`nativeCardFormats`).
+      nativeCard: z
+        .object({
+          format: z.string().min(1).max(64),
+          payload: z.record(z.string(), z.unknown())
+        })
+        .optional(),
       // read, with download: answer a link the CLI streams the bytes from. Sent only to a cloud listing
       // `files.direct`.
       stream: z.literal(true).optional(),
