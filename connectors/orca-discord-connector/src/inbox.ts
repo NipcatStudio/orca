@@ -1,0 +1,247 @@
+import { ChannelType } from 'discord.js'
+import { readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
+import { admit, Limiter, Problem, ref, routing, source, type Host } from './config.ts'
+import { type Downloads, containedFile, type Media, hash } from './media.ts'
+import { parseMessage, type Entry } from './messages.ts'
+import type { Discord } from './discord.ts'
+import type { Route } from './state.ts'
+
+export type Incoming = Entry & {
+  id: string
+  content: string
+  author: { id: string; bot: boolean; displayName: string }
+  channelId: string
+  guildId?: string | null
+  webhookId?: string | null
+  system?: boolean
+  url?: string
+  mentions: { users: { has(id: string): boolean } }
+  channel: {
+    type: ChannelType
+    isThread(): boolean
+    parentId?: string | null
+    name?: string | null
+    messages: { fetch(id: string): Promise<Entry> }
+  }
+}
+export class Inbox {
+  api: Discord
+  host: Host
+  botId: string
+  account: string
+  files: Downloads
+  rate = new Limiter()
+  warn: (operation: string, error: unknown) => void
+  constructor(
+    api: Discord,
+    host: Host,
+    botId: string,
+    account: string,
+    files: Downloads,
+    warn: Inbox['warn']
+  ) {
+    this.api = api
+    this.host = host
+    this.botId = botId
+    this.account = account
+    this.files = files
+    this.warn = warn
+  }
+  async bytes(file: Media) {
+    const path = await this.files.load(file)
+    if (!path) {
+      return null
+    }
+    const bytes = await readFile(await containedFile(this.files.root, basename(path)))
+    if (hash(bytes) !== basename(path)) {
+      throw new Problem('Attachment cache changed.')
+    }
+    return { name: file.name, mimeType: file.mimeType, bytes: bytes.toString('base64') }
+  }
+  async media(files: Media[]) {
+    const images: string[] = [],
+      notes: string[] = []
+    for (const file of files) {
+      try {
+        const blob = await this.bytes(file)
+        if (!blob) {
+          notes.push(`[unavailable: ${file.name}]`)
+          continue
+        }
+        const { paths } = await this.host.call('channel.attachments.store', { files: [blob] })
+        if (paths[0]) {
+          if (file.mimeType.startsWith('image/')) {
+            images.push(paths[0])
+          } else {
+            notes.push(`[file: ${file.name}] ${paths[0]}`)
+          }
+        }
+      } catch (e) {
+        notes.push(`[unavailable: ${file.name}]`)
+        this.warn('attachment', e)
+      }
+    }
+    return { images, notes }
+  }
+  async muted(externalId: string) {
+    const result = await this.host.call('channel.seam.readMute', { source, externalId })
+    return result.muted || !!(result.botId && result.botId !== this.botId)
+  }
+  async clear(external?: string, cutoff = Infinity) {
+    for (const r of this.api.state.receipts()) {
+      if ((external && r.external !== external) || r.at > cutoff) {
+        continue
+      }
+      try {
+        await this.api.react(r.channel, r.message, '👀', true)
+      } catch (e) {
+        this.warn('clear reaction', e)
+        if (Date.now() - r.at < 6 * 3600000) {
+          continue
+        }
+      }
+      this.api.state.clear(r.message)
+    }
+  }
+  async receive(m: Incoming) {
+    const { state, config, client } = this.api
+    const self = client.user?.id
+    if (
+      !self ||
+      !m.author ||
+      !admit(m.author, m.webhookId, self, config.ownerIds) ||
+      state.received(m.id) ||
+      m.system
+    ) {
+      return
+    }
+    const dm = m.channel.type === ChannelType.DM
+    const thread = m.channel.isThread()
+    const forum = thread && m.channel.parentId === config.forumId
+    if (!dm && m.guildId !== config.guildId) {
+      return
+    }
+    const item = forum ? state.bound(m.channelId) : undefined
+    const starter = forum && m.id === m.channelId
+    if (!dm && !item && !starter && !m.mentions.users.has(self)) {
+      return
+    }
+    this.rate.take()
+    const incoming = m.content.replace(new RegExp(`^\\s*<@!?${self}>\\s*`), '')
+    const lane = item
+      ? null
+      : routing(
+          incoming,
+          (await this.host.call('channel.botItems.lanes', { botId: this.botId })).lanes,
+          config.defaultInboundLaneId
+        )
+    const channel = m.channelId
+    const external = `${this.account}:${channel}${!item && !starter && lane?.laneId ? `:${lane.laneId}` : ''}`
+    const route: Route = { channel, external, thread: Number(thread), message: m.id }
+    if (state.get(`mute:${channel}`) === '1' || (await this.muted(external))) {
+      return
+    }
+    const parsed = await parseMessage(
+      m,
+      (id) => m.channel.messages.fetch(id),
+      {},
+      lane?.body ?? incoming
+    )
+    const { images, notes } = await this.media(parsed.media)
+    const main = parsed.text
+    const body = [main, ...notes].join('\n').trim() || '[empty message]'
+    const requestId = ref(m.id)
+    state.bind(route)
+    state.watch(route)
+    try {
+      await this.api.react(channel, m.id, '👀')
+    } catch (e) {
+      this.warn('thinking reaction', e)
+    }
+    try {
+      if (item || starter) {
+        const data = { botId: this.botId, text: body.slice(0, 8000), imagePaths: images, requestId }
+        if (item) {
+          await this.host.call('channel.botItems.comment', { ...data, itemUid: item.uid })
+        } else {
+          const created = await this.host.call('channel.botItems.add', {
+            ...data,
+            title: m.channel.name || body.slice(0, 80),
+            laneId: lane?.laneId
+          })
+          state.save({
+            uid: created.itemUid,
+            thread: channel,
+            root: '',
+            digest: '',
+            cursor: 0,
+            closed: 0
+          })
+        }
+      } else {
+        const key = { source, externalId: external }
+        const link = await this.host.call('channel.seam.readLink', key)
+        if (link.muted || (link.botId && link.botId !== this.botId)) {
+          throw new Problem('Conversation unavailable.')
+        }
+        const prompt = [body, ...images.map((path) => `[image] ${path}`)].join('\n')
+        const common = {
+          ...key,
+          account: this.account,
+          deliveryId: requestId,
+          asker: {
+            userId: m.author.id,
+            name: m.author.displayName,
+            role: 'owner' as const,
+            place: { kind: dm ? ('direct_message' as const) : ('channel' as const), id: channel },
+            context: [],
+            messageRef: requestId,
+            text: prompt,
+            url: m.url
+          }
+        }
+        const result = link.linked
+          ? await this.host.call('channel.seam.send', { ...common, text: prompt })
+          : await this.host.call('channel.seam.start', {
+              ...common,
+              agent: lane?.agent ?? 'codex',
+              botId: this.botId,
+              prompt,
+              laneId: lane?.laneId
+            })
+        if (result.outcome === 'refused') {
+          throw new Problem('Orca refused the delivery. Check the Lane and Bot.')
+        }
+      }
+      state.set(`wake:${external}`, m.id)
+      if (parsed.replyTo) {
+        state.set(`reply:${m.id}`, parsed.replyTo)
+      }
+      state.accept(channel, m.id)
+    } catch (e) {
+      await this.clear(external)
+      throw e
+    }
+  }
+  async backfill() {
+    for (const { channel, message } of this.api.state.cursors()) {
+      try {
+        const c = await this.api.channel(channel)
+        let after = message
+        for (let page = 0; page < 4; page++) {
+          const list = await c.messages.fetch({ after, limit: 100 })
+          for (const m of [...list.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+            await this.receive(m)
+            after = m.id
+          }
+          if (list.size < 100) {
+            break
+          }
+        }
+      } catch (e) {
+        this.warn('backfill', e)
+      }
+    }
+  }
+}
