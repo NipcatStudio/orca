@@ -2,7 +2,11 @@
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/store'
+import { publicRuntimeEnvironment } from '@/runtime/rpc/testing/paired-runtime-environment-test-fixture'
+import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
+import { openWorkspaceBrowserTab } from '@/lib/browser/workspace/workspace-browser-tab-open'
 import { makeFolderWorkspace } from '@/store/folder-workspaces/folder-workspace.test-fixture'
+import { getDefaultSettings } from '../../../../../shared/orca-profiles/constants'
 import type { Bot } from '../../../../../shared/bot-types'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 import { BotItemPinnedChatBar } from './BotItemPinnedChatBar'
@@ -173,5 +177,73 @@ it('keeps a remote bot page off the active local workspace and reports the refus
   }
   fireEvent.click(chip)
   expect(openRoutedHttpLink).not.toHaveBeenCalled()
-  expect(showBrowserOpenFailure).toHaveBeenCalledWith(null)
+  expect(showBrowserOpenFailure).toHaveBeenCalledWith(expect.any(Error))
+})
+
+it('refuses remote loopback on an SSH deployment browsing from This device even with in-app links', async () => {
+  const createBrowserTab = vi.fn()
+  const settings = {
+    ...getDefaultSettings('/tmp/mock-home'),
+    openLinksInApp: true,
+    browserSshWorkspaceRoutingEnabled: true
+  }
+  useAppStore.setState({
+    settings: {
+      ...settings,
+      browserSshWorkspaceRoutingDisabledTargetIds: ['ssh-1']
+    },
+    runtimeEnvironments: [
+      publicRuntimeEnvironment({
+        id: 'env-1',
+        orcadDeployment: {
+          kind: 'ssh',
+          sshTargetId: 'ssh-1',
+          sshTargetGeneration: 1,
+          localPort: 6768,
+          remotePort: 6768
+        }
+      })
+    ],
+    folderWorkspaces: [
+      makeFolderWorkspace({ id: 'fw-remote', executionHostId: REMOTE_BOT.hostId })
+    ],
+    createBrowserTab
+  })
+  const workspaceId = 'folder:fw-remote'
+  const url = 'http://localhost:5173/board'
+  const canOpen = (link: string) =>
+    canOpenRemoteLinkInWorkspaceBrowser(
+      useAppStore.getState(),
+      workspaceId,
+      {
+        kind: 'runtime',
+        runtimeEnvironmentId: 'env-1'
+      },
+      link
+    )
+  expect(canOpen('https://example.com/board')).toBe(true)
+  expect(canOpen('http://127.0.0.1:5173/board')).toBe(false)
+  expect(canOpen('http://[::1]:5173/board')).toBe(false)
+  const { getByRole } = render(
+    <BotItemPinnedPageChip
+      bot={REMOTE_BOT}
+      page={{ kind: 'web', url, label: 'Board', tip: url }}
+      fileContext={undefined}
+    />
+  )
+  fireEvent.click(getByRole('button'))
+  expect(openRoutedHttpLink).not.toHaveBeenCalled()
+  expect(showBrowserOpenFailure).toHaveBeenCalledWith(expect.any(Error))
+  await expect(
+    openWorkspaceBrowserTab({
+      workspaceId,
+      url,
+      intent: { kind: 'url' },
+      expectedRuntimeEnvironmentId: 'env-1',
+      allowSshDeviceBrowser: true
+    })
+  ).rejects.toMatchObject({ display: { code: 'browser_unavailable' } })
+  expect(createBrowserTab).not.toHaveBeenCalled()
+  useAppStore.setState({ settings })
+  expect(canOpen(url)).toBe(true)
 })

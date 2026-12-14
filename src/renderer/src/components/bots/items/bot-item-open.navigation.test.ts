@@ -5,6 +5,7 @@ import type { BotRef } from '@/lib/bot-hosts'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { useAppStore } from '@/store'
 import { makeFolderWorkspace } from '@/store/folder-workspaces/folder-workspace.test-fixture'
+import { makeWorktree } from '@/store/slices/worktrees/worktree.test-fixture'
 import { setWorktreeNavActivator } from '@/store/slices/ui/workspace-navigation-history'
 import { hasPendingBotItemOpenRequest, openBotItem, useBotItemOpenRequest } from './bot-item-open'
 
@@ -108,6 +109,34 @@ it('returns from a worker to its item on the bot workspace and keeps item steps 
   expect(remounted.opened).toEqual(['uid-A', 'uid-B', 'uid-A'])
   expect(hasPendingBotItemOpenRequest(BOT)).toBe(false)
 })
+
+it.each([HOME, 'repo::/project'])(
+  'replays %s on its saved host when a local twin is listed first',
+  (workspaceId) => {
+    const remote: BotRef = { id: 'bot-a', hostId: 'runtime:env-1' }
+    useAppStore.setState({
+      activeWorktreeId: workspaceId,
+      activeWorkspaceExecutionHostId: remote.hostId,
+      worktreesByRepo: {
+        repo: [
+          makeWorktree({ id: 'repo::/project', repoId: 'repo', hostId: 'local' }),
+          makeWorktree({ id: 'repo::/project', repoId: 'repo', hostId: remote.hostId })
+        ]
+      },
+      folderWorkspaces: [
+        ...useAppStore.getState().folderWorkspaces,
+        makeFolderWorkspace({ id: 'fw-home', executionHostId: remote.hostId })
+      ]
+    })
+    openBotItem(remote, 'uid-remote')
+    useAppStore.setState({ activeWorktreeId: WORKER, activeWorkspaceExecutionHostId: 'local' })
+    useAppStore.getState().recordWorktreeVisit(WORKER)
+    useAppStore.getState().goBackWorktree()
+    expect(useAppStore.getState().activeWorktreeId).toBe(workspaceId)
+    expect(useAppStore.getState().activeWorkspaceExecutionHostId).toBe('runtime:env-1')
+    expect(mountPanel(remote).opened).toEqual(['uid-remote'])
+  }
+)
 
 it('keeps only the newest bot ask, so an old ask for another bot never opens later', () => {
   const panel = mountPanel()

@@ -22,7 +22,7 @@ import {
 } from '../../../../../shared/execution-host/execution-host'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { getClientCreationActionPolicy } from '../../workspace/creation/surface-policy/client-creation-action-policy'
-import type { ClientCreationActionAvailability } from '../../workspace/creation/surface-policy/client-creation-action-policy'
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
 import { resolveWorktreeOperationRoute } from '../../workspace/ownership/worktree-operation-route'
 import { getFixedWorkspaceOperationRoute } from '../../workspace/ownership/fixed-workspace-operation-route'
 import {
@@ -109,15 +109,6 @@ async function createClientBrowserTab(
   }
 }
 
-function assertManagedBrowserEnabled(
-  availability: ClientCreationActionAvailability,
-  presentation: { error: string }
-): asserts availability is Extract<ClientCreationActionAvailability, { state: 'enabled' }> {
-  if (availability.state !== 'enabled') {
-    throw routeFailure(presentation.error, availability.reason, 'browser_unavailable')
-  }
-}
-
 /** Resolves to the page id when the page renders on this desktop, else null. */
 export async function openWorkspaceBrowserTab(
   request: OpenWorkspaceBrowserTabRequest
@@ -132,7 +123,9 @@ export async function openWorkspaceBrowserTab(
   }
   const state = useAppStore.getState()
   const availability = getClientCreationActionPolicy(state, request.workspaceId)['managed-browser']
-  assertManagedBrowserEnabled(availability, presentation)
+  if (availability.state !== 'enabled') {
+    throw routeFailure(presentation.error, availability.reason, 'browser_unavailable')
+  }
   const route =
     getFixedWorkspaceOperationRoute(request.workspaceId) ??
     resolveWorktreeOperationRoute(state, request.workspaceId)
@@ -162,6 +155,10 @@ export async function openWorkspaceBrowserTab(
       'owner_ambiguous'
     )
   }
+  // A remote owner's loopback must stay on its network even if the caller permits a desktop fallback.
+  const { allowClientBrowserFallback, allowSshDeviceBrowser } = isLoopbackBrowserUrl(request.url)
+    ? {}
+    : request
   const runtimeOwnerRoute =
     expectedEnvironmentId !== null &&
     isExpectedRuntimeBrowserRoute(
@@ -170,7 +167,7 @@ export async function openWorkspaceBrowserTab(
       route,
       request.workspaceId,
       expectedEnvironmentId,
-      request.allowClientBrowserFallback
+      allowClientBrowserFallback
     )
   const sshDeploymentClientRoute =
     expectedEnvironmentId !== null &&
@@ -181,7 +178,7 @@ export async function openWorkspaceBrowserTab(
       route,
       request.workspaceId,
       expectedEnvironmentId,
-      request.allowSshDeviceBrowser
+      allowSshDeviceBrowser
     )
   if (expectedEnvironmentId !== null && !runtimeOwnerRoute && !sshDeploymentClientRoute) {
     throw routeFailure(
@@ -198,7 +195,7 @@ export async function openWorkspaceBrowserTab(
       route,
       request.workspaceId,
       expectedSshConnectionId,
-      request.allowClientBrowserFallback || request.allowSshDeviceBrowser
+      allowClientBrowserFallback || allowSshDeviceBrowser
     )
   ) {
     throw routeFailure(
@@ -225,7 +222,7 @@ export async function openWorkspaceBrowserTab(
     (request.browseFromThisDevice && expectedEnvironmentId === null && host?.kind === 'runtime') ||
     ((expectedEnvironmentId === null ||
       sshDeploymentClientRoute ||
-      (request.allowClientBrowserFallback && runtimeOwnerRoute)) &&
+      (allowClientBrowserFallback && runtimeOwnerRoute)) &&
       availability.provider === 'local-client')
   ) {
     const localHostId = host && host.kind !== 'runtime' ? host.id : LOCAL_EXECUTION_HOST_ID

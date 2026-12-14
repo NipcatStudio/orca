@@ -1,14 +1,14 @@
 // One bot item open in the right sidebar's Activity panel, so Back from the chat it links to reopens
 // it. The activator is injected: the Items panel owns the open-item request, which imports the store.
-import {
-  getRepoExecutionHostId,
-  LOCAL_EXECUTION_HOST_ID,
-  type ExecutionHostId
-} from '../../../../../shared/execution-host/execution-host'
+import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { FolderWorkspace } from '../../../../../shared/folder-workspaces/folder-workspace-types'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
-import { findFirstIndexedWorktree } from '../../../lib/workspace/ownership/worktree-runtime-owner-index'
+import {
+  findIndexedFolderWorkspaceOwner,
+  findIndexedWorktreeOwner,
+  findIndexedWorktreeOwnerForHost
+} from '../../../lib/workspace/ownership/worktree-runtime-owner-index'
 import {
   selectFolderWorkspaces,
   selectWorktreesByRepo
@@ -41,19 +41,21 @@ export function isBotItemHistoryEntryLive(
   if (!workspaceId) {
     return true
   }
-  const savedHost = entry.workspaceExecutionHostId ?? LOCAL_EXECUTION_HOST_ID
+  const savedHost = entry.workspaceExecutionHostId ?? undefined
   const workspaceScope = parseWorkspaceKey(workspaceId)
   if (workspaceScope?.type === 'folder') {
-    const folder = selectFolderWorkspaces(state).find(
-      (workspace) => workspace.id === workspaceScope.folderWorkspaceId
+    return (
+      findIndexedFolderWorkspaceOwner(
+        selectFolderWorkspaces(state),
+        workspaceScope.folderWorkspaceId,
+        savedHost
+      ) !== null
     )
-    return folder !== undefined && getRepoExecutionHostId(folder) === savedHost
   }
-  const worktree = findFirstIndexedWorktree(selectWorktreesByRepo(state), workspaceId)
-  return (
-    worktree !== undefined &&
-    getRepoExecutionHostId({ executionHostId: worktree.hostId }) === savedHost
-  )
+  const worktrees = selectWorktreesByRepo(state)
+  return savedHost
+    ? findIndexedWorktreeOwnerForHost(worktrees, workspaceId, savedHost) !== null
+    : findIndexedWorktreeOwner(worktrees, workspaceId) !== null
 }
 
 export function botItemHistoryEntryKey(entry: WorktreeNavHistoryBotItemEntry): string {
