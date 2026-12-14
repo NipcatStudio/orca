@@ -12,7 +12,7 @@ type Forum = Pick<
   Discord,
   'create' | 'update' | 'archive' | 'send' | 'edit' | 'editCard' | 'react'
 > &
-  Partial<Pick<Discord, 'config' | 'onWarn'>>
+  Partial<Pick<Discord, 'config' | 'onWarn' | 'channelsFor'>>
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
@@ -148,8 +148,12 @@ export async function syncTopic(
   host: Host,
   account: string,
   owners: string[],
-  item: Item
+  item: Item,
+  clearReceipts?: (external: string) => Promise<void>
 ) {
+  if (state.botId && state.botId !== item.ownerBotId) {
+    throw new Problem('Item belongs to another Bot.')
+  }
   const prior = state.topic(item.uid)
   if (
     prior &&
@@ -218,6 +222,7 @@ export async function syncTopic(
       await askItem(events[0])
     }
   }
+  let replied = false
   let ownerReply = ''
   while (topic.cursor < item.lastEventId) {
     const { events } = await host.call('channel.botItems.events', {
@@ -235,14 +240,22 @@ export async function syncTopic(
       const body = echo(event)
       if (event.id === item.questionEvent && item.status === 'needs_you') {
         await askItem(event)
+        replied = true
       } else if (body) {
-        const messages = outgoing(body, await eventFiles(host, event))
+        const messages = outgoing(
+          body,
+          await eventFiles(host, event),
+          api.channelsFor?.(topic.thread)
+        )
         for (const [index, part] of messages.entries()) {
           const message = await api.send(topic.thread, `event:${item.uid}:${event.id}:${index}`, {
             ...part,
             flags: MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications
           })
           state.bind({ ...route, message })
+        }
+        if (event.actor.kind !== 'owner') {
+          replied = true
         }
         if (
           event.kind === 'commented' &&
@@ -259,6 +272,9 @@ export async function syncTopic(
       topic.cursor = event.id
       state.save(topic)
     }
+  }
+  if (replied || item.status !== 'working') {
+    await clearReceipts?.(external)
   }
   if (previous && previous !== String(question)) {
     await settleAsk(previous, ownerReply)

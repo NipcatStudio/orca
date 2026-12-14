@@ -5,6 +5,7 @@ import {
   snowflake,
   streamProgressOf,
   type CardStyle,
+  type ForumBinding,
   type StreamProgress,
   topicAgentOf,
   topicEffortOf,
@@ -26,6 +27,7 @@ export type DraftInspection = {
 }
 
 export type Draft = {
+  forumBindings?: ForumBinding[]
   guildId: string
   forumId: string
   watchedChannelIds: string[]
@@ -131,6 +133,17 @@ export function sanitizeDraft(value: unknown): Draft | null {
   const lane = text(c.defaultInboundLaneId).trim()
   const extraList = snowflakeList(text(c.extraOwners).split(/[\s,]+/), 20)
   return {
+    ...(Array.isArray(c.forumBindings)
+      ? {
+          forumBindings: c.forumBindings
+            .slice(0, 255)
+            .map(record)
+            .map((row) => ({
+              botId: text(row.botId).trim().slice(0, 128),
+              forumChannelId: snowflake(text(row.forumChannelId)) ? text(row.forumChannelId) : ''
+            }))
+        }
+      : {}),
     guildId: snowflake(guildId) ? guildId : '',
     forumId: snowflake(forumId) ? forumId : '',
     watchedChannelIds: snowflakeList(c.watchedChannelIds, 50),
