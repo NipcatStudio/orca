@@ -14,7 +14,7 @@ import {
 } from './config.ts'
 import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
-import { parseMessage } from './messages.ts'
+import { parseMessage, record } from './messages.ts'
 import { gone, type Discord } from './discord.ts'
 import type { Route } from './state.ts'
 
@@ -96,7 +96,7 @@ export class Inbox {
       try {
         await this.api.react(r.channel, r.message, '👀', true)
       } catch (e) {
-        if (!gone(e)) {
+        if (!gone(e) && record(e).code !== 50083) {
           this.warn('clear reaction', e)
           continue
         }

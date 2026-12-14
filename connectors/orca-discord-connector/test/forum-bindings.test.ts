@@ -91,7 +91,8 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   const dir = await mkdtemp(join(tmpdir(), 'forums-'))
   const { HOME, USERPROFILE } = process.env
   process.env.HOME = process.env.USERPROFILE = dir
-  const bots = [bot('a', legacy), bot('b')]
+  const retired = bot('retired', { ...legacy, enabled: false })
+  const bots = [bot('a', legacy), bot('b'), retired]
   const items: Item[] = [
     { ...item, ownerBotId: 'a', uid: 'ua', status: 'working', questionEvent: null, lastEventId: 0 },
     { ...item, uid: 'ub' }
@@ -160,11 +161,23 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
     return a
   }
   await runtime.refresh()
+  assert.deepEqual([...runtime.accounts.keys()], ['a'])
+  assert.equal(runtime.issues.size, 0)
   const old = ready()
+  await runtime.refresh()
+  assert.equal(runtime.accounts.get('a'), old)
+  assert.deepEqual(retired.config, { ...legacy, enabled: false })
   await old.sync()
   assert.equal(old.api.state.topic('ua')?.thread, `thread-${first}`)
   assert.equal(bots[1].config, null)
   await runtime.settings('save', { botId: 'a', config: multi })
+  assert.deepEqual(bots[1].config, { forumOnly: true, enabled: false })
+  await runtime.settings('save', { botId: 'a', config: legacy })
+  const disabled = { ...legacy, enabled: false }
+  bots[1].config = disabled
+  await runtime.settings('save', { botId: 'a', config: multi })
+  assert.deepEqual(bots[1].config, disabled)
+  assert.throws(() => validateBindings(bots, 'b', configOf(legacy, 'b')), /only be linked once/)
   const a = ready(),
     b = runtime.accounts.get('b')!
   const client = a.api.client
