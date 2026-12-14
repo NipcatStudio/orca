@@ -3,9 +3,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ChannelWorkerMethod, OrcaWorkerApi } from 'orca/worker'
 import type { Disposable, HostResult } from 'orca/host'
-import { Account } from './account.ts'
+import { Account, reconnectNeeded } from './account.ts'
 import type { Params } from './actions.ts'
-import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
+import { configOf, diagnostic, keyFor, seamWatch, Problem, Serial, source } from './config.ts'
 import { inspectToken, listForums } from './discovery.ts'
 import { draftKeyFor, readBotExtras, writeDraft } from './draft.ts'
 import { hash } from './media.ts'
@@ -14,12 +14,6 @@ import { record, text } from './messages.ts'
 import { handlers as buildHandlers, type Handler } from './handlers.ts'
 
 type Bot = HostResult<'channel.bots.list'>['bots'][number]
-type Previous = Pick<Account, 'revision' | 'stopped' | 'lastError' | 'api'>
-export const reconnectNeeded = (previous: Previous | undefined, revision: string) =>
-  !previous ||
-  previous.revision !== revision ||
-  previous.stopped ||
-  (!previous.api.client.isReady() && !!previous.lastError)
 export class Runtime {
   orca: OrcaWorkerApi
   accounts = new Map<string, Account>()
@@ -97,7 +91,8 @@ export class Runtime {
             join(homedir(), '.orca', 'discord-bot', partition),
             revision,
             () => this.notify(),
-            (line) => this.orca.log(line)
+            (line) => this.orca.log(line),
+            Number(this.orca.api?.minor ?? 0)
           )
           this.accounts.set(bot.id, account)
           start.push(() => account.login(token))
@@ -113,10 +108,15 @@ export class Runtime {
         await account.close()
       }
     }
-    const accounts = [...this.accounts.values()].map((a) => a.key)
+    const active = [...this.accounts.values()]
+    const accounts = active.map((a) => a.key)
+    const watch = seamWatch(
+      Number(this.orca.api?.minor ?? 0),
+      active.map((a) => a.api.config)
+    )
     try {
       await host.call('channel.register', { source, accounts, status: this.status('') })
-      await host.call('channel.seam.watch', { source })
+      await host.call('channel.seam.watch', watch)
     } finally {
       if (!this.stopped) {
         for (const launch of start) {

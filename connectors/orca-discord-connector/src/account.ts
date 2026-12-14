@@ -31,7 +31,8 @@ export class Account {
     base: string,
     revision: string,
     notify: () => void,
-    log: (line: string) => void
+    log: (line: string) => void,
+    apiMinor = 0
   ) {
     const key = hash(JSON.stringify([bot, config.guildId, config.forumId]))
     const dir = join(base, key)
@@ -48,7 +49,8 @@ export class Account {
       bot,
       this.key,
       new Downloads(join(dir, 'media')),
-      (op, e) => this.warn(op, e)
+      (op, e) => this.warn(op, e),
+      apiMinor
     )
   }
   summary() {
@@ -231,7 +233,9 @@ export class Account {
   async event(p: Params) {
     const external = externalOf(p)
     const { state } = this.api
-    await this.api.progress?.event(p)
+    await (p.kind === 'turn-progress'
+      ? this.api.progress?.onProgress(p)
+      : this.api.progress?.event(p))
     const route = state.route(external)
     if (!route) {
       return
@@ -291,3 +295,4 @@ export class Account {
     this.api.state.close()
   }
 }
+export { reconnectNeeded } from './config.ts'
