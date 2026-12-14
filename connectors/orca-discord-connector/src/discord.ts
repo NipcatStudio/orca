@@ -10,8 +10,8 @@ import {
   type MessageEditOptions,
   type ForumChannel
 } from 'discord.js'
-import { Problem, type Config } from './config.ts'
-import { quiet } from './markdown.ts'
+import { Problem, type Config, type Item } from './config.ts'
+import { clipText, quiet, safeText } from './markdown.ts'
 import { hash } from './media.ts'
 import type { State } from './state.ts'
 import type { Progress } from './progress.ts'
@@ -19,7 +19,28 @@ export const gone = (e: unknown) => {
   const raw = (e ?? {}) as { status?: unknown; code?: unknown }
   return raw.status === 404 || raw.code === 10008
 }
-export const statuses = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
+export const statusTags = {
+  planned: { name: '已规划', emoji: '🟣', legacy: 'planned' },
+  in_progress: { name: '进行中', emoji: '🔵', legacy: 'in_progress' },
+  needs_you: { name: '待你拍板', emoji: '🟠', legacy: 'needs_you' },
+  waiting: { name: '等待中', emoji: '🟡', legacy: 'waiting' },
+  done: { name: '已完成', emoji: '✅', legacy: 'done' },
+  canceled: { name: '已取消', emoji: '⚪', legacy: 'canceled' }
+} as const
+export type StatusKey = keyof typeof statusTags
+export const statuses: StatusKey[] = [
+  'planned',
+  'in_progress',
+  'needs_you',
+  'waiting',
+  'done',
+  'canceled'
+]
+export function statusTagNames(status: string) {
+  const meta = statusTags[status as StatusKey]
+  return meta ? [meta.name, meta.legacy] : [status]
+}
+const statusTagNamesAll = new Set(statuses.flatMap((s) => statusTagNames(s)))
 export function gateway() {
   return new Client({
     intents: [
@@ -40,6 +61,33 @@ export type Root = {
   footer: { text: string }
   timestamp?: string
   name?: string
+}
+function tagFor<T extends { name: string }>(tags: readonly T[], status: string): T | undefined {
+  const names = statusTagNames(status)
+  return tags.find((t) => names.includes(t.name))
+}
+const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim()
+function excerpt(raw: string) {
+  const line =
+    safeText(raw ?? '')
+      .split('\n')
+      .map((l) => l.replace(/^\s{0,3}#{1,6}\s+|^\s*(?:[-*+]|\d+\.)\s+/, '').trim())
+      .find(Boolean) ?? ''
+  return oneLine(line.split(/[。！？!?]\s*|\.\s+/)[0] ?? line)
+}
+export function previewOf(
+  item: Pick<Item, 'number' | 'title' | 'description' | 'doneMeans'>,
+  status: string,
+  label: string,
+  waitReason: string
+) {
+  const tail =
+    status === 'waiting' && waitReason
+      ? oneLine(waitReason)
+      : excerpt(item.description ?? '') ||
+        excerpt(item.doneMeans ?? '') ||
+        oneLine(`#${item.number} ${item.title}`)
+  return clipText(safeText(oneLine(`${label} · ${tail}`)), 140)
 }
 function embedOf(root: Root) {
   return {
@@ -74,21 +122,46 @@ export class Discord {
     return c
   }
   async tags(forum: ForumChannel) {
-    const missing = statuses.filter((name) => !forum.availableTags.some((tag) => tag.name === name))
-    if (!missing.length) {
-      return forum.availableTags
+    const current = forum.availableTags
+    const updates: {
+      id: string
+      name: string
+      emoji: { id: null; name: string }
+      moderated: boolean
+    }[] = []
+    const missing: { name: string; emoji: { id: null; name: string } }[] = []
+    for (const status of statuses) {
+      const meta = statusTags[status]
+      const existing = tagFor(current, status)
+      if (!existing) {
+        missing.push({ name: meta.name, emoji: { id: null, name: meta.emoji } })
+      } else if (existing.name !== meta.name || existing.emoji?.name !== meta.emoji) {
+        updates.push({
+          id: existing.id,
+          name: meta.name,
+          emoji: { id: null, name: meta.emoji },
+          moderated: existing.moderated
+        })
+      }
     }
-    if (
-      !forum.guild.members.me?.permissionsIn(forum).has(Perm.ManageChannels) ||
-      forum.availableTags.length + missing.length > 20
-    ) {
+    if (!updates.length && !missing.length) {
+      return current
+    }
+    if (!forum.guild.members.me?.permissionsIn(forum).has(Perm.ManageChannels)) {
+      if (!missing.length) {
+        return current
+      }
       throw new Problem(
         'Create the six forum tags or allow ManageChannels and leave room for them.'
       )
     }
-    return (
-      await forum.setAvailableTags([...forum.availableTags, ...missing.map((name) => ({ name }))])
-    ).availableTags
+    if (current.length + missing.length > 20) {
+      throw new Problem(
+        'Create the six forum tags or allow ManageChannels and leave room for them.'
+      )
+    }
+    const migrated = current.map((tag) => updates.find((u) => u.id === tag.id) ?? tag)
+    return (await forum.setAvailableTags([...migrated, ...missing])).availableTags
   }
   async channel(id: string) {
     const c = await this.client.channels.fetch(id)
@@ -118,33 +191,43 @@ export class Discord {
     }
     return c
   }
-  async create(root: Root, status: string) {
+  async create(root: Root, status: string, preview?: string) {
     const forum = await this.forum()
     const tags = await this.tags(forum)
     const thread = await forum.threads.create({
       name: (root.name || root.title).slice(0, 100),
-      appliedTags: [tags.find((t) => t.name === status)!.id],
-      message: { embeds: [embedOf(root)], allowedMentions: quiet }
+      appliedTags: [tagFor(tags, status)!.id],
+      message: {
+        ...(preview ? { content: preview } : {}),
+        embeds: [embedOf(root)],
+        allowedMentions: quiet
+      }
     })
     return thread.id
   }
-  async update(thread: string, message: string, root: Root, status: string) {
+  async update(thread: string, message: string, root: Root, status: string, preview?: string) {
     const c = await this.thread(thread)
     const tags = await this.tags(await this.forum())
     const extra = c.appliedTags.filter(
-      (id) => !tags.some((t) => t.id === id && statuses.includes(t.name))
+      (id) => !tags.some((t) => t.id === id && statusTagNamesAll.has(t.name))
     )
     if (c.archived) {
       await c.setArchived(false)
     }
     await c.edit({
       name: (root.name || root.title).slice(0, 100),
-      appliedTags: [tags.find((t) => t.name === status)!.id, ...extra.slice(0, 4)]
+      appliedTags: [tagFor(tags, status)!.id, ...extra.slice(0, 4)]
     })
     if (!message) {
-      return this.send(thread, `overview:${thread}`, { embeds: [embedOf(root)] })
+      return this.send(thread, `overview:${thread}`, {
+        ...(preview ? { content: preview } : {}),
+        embeds: [embedOf(root)]
+      })
     }
-    await this.edit(thread, message, { embeds: [embedOf(root)] })
+    await this.edit(thread, message, {
+      ...(preview ? { content: preview } : {}),
+      embeds: [embedOf(root)]
+    })
     return message
   }
   async archive(thread: string) {
