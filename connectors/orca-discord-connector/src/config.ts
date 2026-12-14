@@ -12,6 +12,85 @@ export const keyFor = (bot: string) => `bot.${hash(bot).slice(0, 32)}`
 export type StreamProgress = 'off' | 'status' | 'thinking'
 export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
+export const TOPIC_AGENTS = [
+  'claude',
+  'codex',
+  'antigravity',
+  'grok',
+  'opencode',
+  'omp',
+  'pi',
+  'cursor',
+  'hermes',
+  'copilot',
+  'opencode2',
+  'kimi',
+  'kiro',
+  'aug',
+  'goose',
+  'kilo',
+  'mimo-code',
+  'gemini',
+  'droid',
+  'qwen-code',
+  'cline',
+  'devin',
+  'codebuddy',
+  'dsh',
+  'qoder-cn'
+] as const
+export type TopicAgent = (typeof TOPIC_AGENTS)[number]
+const topicAgents: ReadonlySet<string> = new Set(TOPIC_AGENTS)
+export const TOPIC_EFFORTS = [
+  'none',
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+  'persistent'
+] as const
+export type TopicEffort = (typeof TOPIC_EFFORTS)[number]
+const topicEfforts: ReadonlySet<string> = new Set(TOPIC_EFFORTS)
+const TOPIC_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
+export const topicAgentOf = (value: unknown): TopicAgent | '' => {
+  const s = text(value).trim()
+  return topicAgents.has(s) ? (s as TopicAgent) : ''
+}
+export const topicModelOf = (value: unknown) => {
+  const s = text(value).trim()
+  return s && s.length <= 128 && TOPIC_MODEL_PATTERN.test(s) ? s : ''
+}
+export const topicEffortOf = (value: unknown): TopicEffort | '' => {
+  const s = text(value).trim().toLowerCase()
+  return topicEfforts.has(s) ? (s as TopicEffort) : ''
+}
+export type PreviousAccount = {
+  revision: string
+  stopped: boolean
+  lastError: string | undefined
+  api: { client: { isReady(): boolean } }
+}
+export const reconnectNeeded = (previous: PreviousAccount | undefined, revision: string) =>
+  !previous ||
+  previous.revision !== revision ||
+  previous.stopped ||
+  (!previous.api.client.isReady() && !!previous.lastError)
+export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>[]) => {
+  const live = configs.some((c) => c.streamProgress !== 'off')
+  if (minor < 13 || !live) {
+    return { source }
+  }
+  return {
+    source,
+    progress: configs.some((c) => c.streamProgress === 'thinking')
+      ? ('thinking' as const)
+      : ('status' as const)
+  }
+}
 export type Config = {
   guildId: string
   forumId: string
@@ -22,6 +101,9 @@ export type Config = {
   watchedChannelIds: string[]
   watchedIncludeBots: boolean
   streamProgress: StreamProgress
+  defaultTopicAgent: string
+  defaultTopicModel: string
+  defaultTopicEffort: string
 }
 export class Problem extends Error {}
 export function configOf(value: unknown): Config {
@@ -35,6 +117,9 @@ export function configOf(value: unknown): Config {
     ? [...new Set(c.watchedChannelIds.map((x) => text(x).trim()).filter(Boolean))]
     : []
   const lane = text(c.defaultInboundLaneId).trim()
+  const defaultTopicAgent = text(c.defaultTopicAgent).trim()
+  const defaultTopicModel = text(c.defaultTopicModel).trim()
+  const defaultTopicEffort = text(c.defaultTopicEffort).trim().toLowerCase()
   if (
     !snowflake(guildId) ||
     !snowflake(forumId) ||
@@ -47,6 +132,13 @@ export function configOf(value: unknown): Config {
   ) {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
+  if (
+    (defaultTopicAgent && !topicAgents.has(defaultTopicAgent)) ||
+    (defaultTopicModel && !topicModelOf(defaultTopicModel)) ||
+    (defaultTopicEffort && !topicEfforts.has(defaultTopicEffort))
+  ) {
+    throw new Problem('Check the default topic agent, model and effort.')
+  }
   return {
     guildId,
     forumId,
@@ -56,7 +148,24 @@ export function configOf(value: unknown): Config {
     allowWrites: c.allowWrites === true,
     watchedChannelIds,
     watchedIncludeBots: c.watchedIncludeBots !== false,
-    streamProgress: streamProgressOf(c.streamProgress)
+    streamProgress: streamProgressOf(c.streamProgress),
+    defaultTopicAgent,
+    defaultTopicModel,
+    defaultTopicEffort
+  }
+}
+export function topicOverrides(config: Config): {
+  agentOverride?: TopicAgent
+  model?: string
+  effort?: TopicEffort
+} {
+  const agent = topicAgentOf(config.defaultTopicAgent)
+  const model = topicModelOf(config.defaultTopicModel)
+  const effort = topicEffortOf(config.defaultTopicEffort)
+  return {
+    ...(agent ? { agentOverride: agent } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {})
   }
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {

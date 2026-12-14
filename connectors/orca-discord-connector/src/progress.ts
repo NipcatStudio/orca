@@ -7,8 +7,25 @@ import { record, text } from './messages.ts'
 
 export type Step = { title: string; status: 'pending' | 'in_progress' | 'completed' }
 const TIMING = { create: 1500, edit: 1500, fallback: 45000 } as const
-type Live = { turn: number; startedAt: number; text: string; steps: Step[]; closed: boolean }
+type Phase = 'thinking' | 'tool' | 'answering'
+type Live = {
+  turn: number
+  startedAt: number
+  text: string
+  steps: Step[]
+  closed: boolean
+  phase?: Phase
+  tail: string
+}
 const marks: Record<Step['status'], string> = { completed: '✓', in_progress: '▸', pending: '·' }
+const phases: Record<Phase, string> = {
+  thinking: '🧠 思考中…',
+  tool: '🛠 执行中…',
+  answering: '✍️ 生成回复中…'
+}
+const phaseOf = (value: unknown): Phase | undefined =>
+  value === 'thinking' || value === 'tool' || value === 'answering' ? value : undefined
+const clip = (value: string, limit: number) => [...value].slice(0, limit).join('')
 
 function stepsOf(value: unknown): Step[] {
   return (Array.isArray(value) ? value.slice(0, 20).map(record) : []).flatMap((s) => {
@@ -19,10 +36,18 @@ function stepsOf(value: unknown): Step[] {
 }
 export function renderProgress(live: Live, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - live.startedAt) / 1000))
-  const summary = text(live.text).replace(/\s+/g, ' ').trim().slice(0, 120)
+  const summary = clip(text(live.text).replace(/\s+/g, ' ').trim(), 120)
+  const tail = live.tail ? clip(text(safeText(live.tail)).replace(/\s+/g, ' ').trim(), 200) : ''
   const shown = (live.steps ?? []).slice(0, 8).map((s) => `${marks[s.status]} ${s.title}`)
   const folded = live.steps.length > 8 ? [`+${live.steps.length - 8} more`] : []
-  const lines = [`⏳ 处理中… · ${seconds}s`, ...(summary ? [summary] : []), ...shown, ...folded]
+  const heading = `${live.phase ? phases[live.phase] : '⏳ 处理中…'} · ${seconds}s`
+  const lines = [
+    heading,
+    ...(summary ? [summary] : []),
+    ...(tail ? [`> 💭 ${tail}`] : []),
+    ...shown,
+    ...folded
+  ]
   return safeText(lines.join('\n')).slice(0, 1900)
 }
 
@@ -52,6 +77,12 @@ export class Progress {
     this.timers.clear()
     this.live.clear()
   }
+  async onProgress(p: Params) {
+    if (p.kind !== 'turn-progress') {
+      return
+    }
+    await this.track(p)
+  }
   async event(p: Params) {
     const external = externalOf(p)
     if (!external) {
@@ -66,6 +97,13 @@ export class Progress {
     if (p.kind !== 'activity' && p.kind !== 'turn-progress') {
       return
     }
+    await this.track(p)
+  }
+  private async track(p: Params) {
+    const external = externalOf(p)
+    if (!external) {
+      return
+    }
     const state = this.api.state
     const route = state.route(external)
     const notice = state.get(`extnotice:${external}`) === '1'
@@ -78,10 +116,19 @@ export class Progress {
     if (!live || live.closed || (turn && live.turn !== turn)) {
       this.stop(`${external}:create`)
       this.stop(`${external}:edit`)
-      live = { turn, startedAt: turn || now, text: '', steps: [], closed: false }
+      live = { turn, startedAt: turn || now, text: '', steps: [], closed: false, tail: '' }
       this.live.set(external, live)
     }
-    live.text = text(p.text) || live.text
+    if (p.kind === 'turn-progress') {
+      const phase = phaseOf(p.phase)
+      if (phase) {
+        live.phase = phase
+      }
+      live.tail = this.api.config.streamProgress === 'thinking' ? text(p.reasoningTail) : ''
+      live.text = text(p.summary) || text(p.toolName) || text(p.text) || live.text
+    } else {
+      live.text = text(p.text) || live.text
+    }
     const steps = stepsOf(p.steps)
     live.steps = steps.length ? steps : live.steps
     const row = state.getProgress(external)

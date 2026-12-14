@@ -6,12 +6,13 @@ import { test, type TestContext } from 'node:test'
 import { ChannelType } from 'discord.js'
 import { act, sendReply } from '../src/actions.ts'
 import { Account } from '../src/account.ts'
+import type { Config } from '../src/config.ts'
 import { testHost } from './host.ts'
 import type { Incoming } from '../src/inbox.ts'
 import { canView } from '../src/discord.ts'
 import { locate } from '../src/messages.ts'
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, options: { minor?: number; config?: Partial<Config> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'inbound-'))
   const deliveries: Record<string, unknown>[] = []
   const logs: string[] = []
@@ -50,12 +51,17 @@ async function setup(t: TestContext) {
       enabled: true,
       watchedChannelIds: [],
       watchedIncludeBots: true,
-      streamProgress: 'status'
+      streamProgress: 'status',
+      defaultTopicAgent: '',
+      defaultTopicModel: '',
+      defaultTopicEffort: '',
+      ...options.config
     },
     dir,
     'test',
     () => {},
-    (line) => logs.push(line)
+    (line) => logs.push(line),
+    options.minor ?? 0
   )
   t.after(async () => {
     await a.close()
@@ -426,5 +432,72 @@ test('a subscribed thread started with a lane keeps the original external on lat
       [external, 'hello'],
       [external, 'later']
     ]
+  )
+})
+
+test('blank topic defaults never send agentOverride, model or effort to channel.seam.start', async (t) => {
+  const { a, message, deliveries } = await setup(t, {
+    minor: 13,
+    config: { defaultInboundLaneId: '' }
+  })
+  await a.inbox.receive(message({ content: 'hello' }))
+  assert.equal(deliveries.length, 1)
+  assert.deepEqual(
+    ['agentOverride', 'model', 'effort'].filter((key) => key in deliveries[0]),
+    []
+  )
+})
+
+test('topic defaults reach channel.seam.start on host API 1.13 when no Lane is hit', async (t) => {
+  const { a, message, deliveries } = await setup(t, {
+    minor: 13,
+    config: {
+      defaultInboundLaneId: '',
+      defaultTopicAgent: 'pi',
+      defaultTopicModel: 'deepseek/deepseek-flash',
+      defaultTopicEffort: 'max'
+    }
+  })
+  await a.inbox.receive(message({ content: 'hello' }))
+  assert.equal(deliveries.length, 1)
+  assert.deepEqual(
+    [deliveries[0].agentOverride, deliveries[0].model, deliveries[0].effort, deliveries[0].laneId],
+    ['pi', 'deepseek/deepseek-flash', 'max', undefined]
+  )
+})
+
+test('topic defaults are withheld on host APIs before 1.13 so older hosts accept the start', async (t) => {
+  const { a, message, deliveries } = await setup(t, {
+    minor: 12,
+    config: {
+      defaultInboundLaneId: '',
+      defaultTopicAgent: 'pi',
+      defaultTopicModel: 'deepseek/deepseek-flash',
+      defaultTopicEffort: 'max'
+    }
+  })
+  await a.inbox.receive(message({ content: 'hello' }))
+  assert.equal(deliveries.length, 1)
+  assert.deepEqual(
+    ['agentOverride', 'model', 'effort'].filter((key) => key in deliveries[0]),
+    []
+  )
+})
+
+test('an explicit Lane keeps its own agent, model and effort over topic defaults', async (t) => {
+  const { a, message, deliveries } = await setup(t, {
+    minor: 13,
+    config: {
+      defaultTopicAgent: 'pi',
+      defaultTopicModel: 'deepseek/deepseek-flash',
+      defaultTopicEffort: 'max'
+    }
+  })
+  await a.inbox.receive(message({ content: '#work hello' }))
+  assert.equal(deliveries.length, 1)
+  assert.equal(deliveries[0].laneId, 'w')
+  assert.deepEqual(
+    ['agentOverride', 'model', 'effort'].filter((key) => key in deliveries[0]),
+    []
   )
 })

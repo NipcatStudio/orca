@@ -1,5 +1,13 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import { keyFor, snowflake, streamProgressOf, type StreamProgress } from './config.ts'
+import {
+  keyFor,
+  snowflake,
+  streamProgressOf,
+  type StreamProgress,
+  topicAgentOf,
+  topicEffortOf,
+  topicModelOf
+} from './config.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
 
@@ -26,6 +34,9 @@ export type Draft = {
   enabled: boolean
   allowWrites: boolean
   streamProgress: StreamProgress
+  defaultTopicAgent: string
+  defaultTopicModel: string
+  defaultTopicEffort: string
   inspection: DraftInspection | null
 }
 
@@ -127,6 +138,9 @@ export function sanitizeDraft(value: unknown): Draft | null {
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
     streamProgress: streamProgressOf(c.streamProgress),
+    defaultTopicAgent: topicAgentOf(c.defaultTopicAgent),
+    defaultTopicModel: topicModelOf(c.defaultTopicModel),
+    defaultTopicEffort: topicEffortOf(c.defaultTopicEffort),
     inspection: sanitizeInspection(c.inspection)
   }
 }
