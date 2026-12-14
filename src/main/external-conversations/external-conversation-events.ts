@@ -1,3 +1,4 @@
+import { registerWatch } from './external-conversation-watch'
 import type { ConversationEvent } from './external-conversation-event-types'
 export type { ConversationEvent } from './external-conversation-event-types'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
@@ -162,23 +163,28 @@ export class ConversationEvents {
     })
   }
 
-  watch(listener: ConversationWatchListener): () => void {
+  watch(listener: ConversationWatchListener, watched?: () => void): () => void {
     if (!this.release) {
-      const unsubscribe = this.deps.onAgentPaneChange((change) => {
-        // The turn's start first, then what that turn is doing.
-        for (const watcher of [this.chats, this.activity, this.progress]) {
-          watcher.observe(change.paneKey)
-        }
-        this.answered.settle(change.paneKey)
+      this.release = registerWatch((cleanup) => {
+        cleanup.defer(
+          this.deps.onAgentPaneChange((change) => {
+            // The turn's start first, then what that turn is doing.
+            for (const watcher of [this.chats, this.activity, this.progress]) {
+              watcher.observe(change.paneKey)
+            }
+            this.answered.settle(change.paneKey)
+          })
+        )
+        cleanup.defer(this.deps.onChatNews((news) => this.chats.news(news)))
       })
-      const releaseChats = this.deps.onChatNews((news) => this.chats.news(news))
-      this.release = () => {
-        unsubscribe()
-        releaseChats()
-      }
     }
-    this.listeners.add(listener)
-    try {
+    return registerWatch((cleanup) => {
+      this.listeners.add(listener)
+      cleanup.defer(() => {
+        if (this.listeners.delete(listener) && this.listeners.size === 0) {
+          this.dispose()
+        }
+      })
       // Subscribe before reading the snapshot to avoid losing intervening changes.
       const snapshot = this.snapshot()
       // Chats closed or unlinked while nothing watched leave no turn dates behind.
@@ -189,20 +195,8 @@ export class ConversationEvents {
       for (const { paneKey } of snapshot.conversations) {
         this.progress.observe(paneKey)
       }
-    } catch (error) {
-      this.listeners.delete(listener)
-      if (this.listeners.size === 0 && this.release) {
-        this.release()
-        this.release = null
-      }
-      throw error
-    }
-    return () => {
-      this.listeners.delete(listener)
-      if (this.listeners.size === 0) {
-        this.dispose()
-      }
-    }
+      watched?.()
+    })
   }
 
   linked({ workspace, link }: LinkedConversation, actsFor?: ConnectorActsFor): void {
@@ -247,14 +241,20 @@ export class ConversationEvents {
 
   /** The last watch went: what the chat's turns were is read afresh next time; shown prompts stay. */
   dispose(): void {
-    this.release?.()
+    const release = this.release
     this.release = null
     this.listeners.clear()
-    this.chats.clear()
-    this.activity.clear()
-    this.progress.clear()
-    this.answered.clear()
-    this.deps.onWatchDisposed?.()
+    try {
+      release?.()
+    } finally {
+      this.chats.clear()
+      this.activity.clear()
+      this.progress.clear()
+      this.answered.clear()
+      if (release) {
+        this.deps.onWatchDisposed?.()
+      }
+    }
   }
 
   /** A source stopped asking for progress: release its journal observers and pending timers. */

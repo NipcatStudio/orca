@@ -120,8 +120,10 @@ export function connectorReasoningTail(text: string): string {
   if (leftOut > 0) {
     return ''
   }
-  const shown = redacted.replace(/\s+/g, ' ').trim()
-  if (!shown) {
+  const { text: shown, leftOut: foldedLeftOut } = redactBotText(
+    redacted.replace(/\s+/g, ' ').trim()
+  )
+  if (foldedLeftOut > 0 || !shown) {
     return ''
   }
   const max = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningTailChars

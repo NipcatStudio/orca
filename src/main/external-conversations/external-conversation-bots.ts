@@ -50,6 +50,12 @@ export function connectorSessionOverrides(
   }
 }
 
+export class ConversationLaunchRefusal extends Error {
+  constructor(readonly reason: 'invalid_effort') {
+    super(reason)
+  }
+}
+
 export type ConversationBots = {
   /** Why the bot takes no conversation now; null when it does. */
   refusal(botId: string): 'bot_not_found' | 'bot_paused' | null
@@ -88,10 +94,6 @@ export async function botChatFor(
   if (refusal) {
     return refused(refusal)
   }
-  const launch = connectorSessionOverrides(message.overrides)
-  if (!launch.ok) {
-    return refused(launch.refusal)
-  }
   // A DM that ran in the bot's Chat, then given its own chat, opens one rather than keep the Chat.
   const linked = findLink(store, key)
   if (bot.kind === 'bot' && message.deliveryId && parseBotItemAskChoice(message.choice)) {
@@ -116,14 +118,26 @@ export async function botChatFor(
   if (bot.kind === 'bot' && linked && linked.link.bot?.kind !== 'bot-chat') {
     return linkedChat(linked.workspace.worktreeId, linked.link)
   }
-  const { overrides: _rawOverrides, ...opener } = message
-  return {
-    ...(await bots.open(bot, {
+  const { overrides, ...opener } = message
+  if (bot.kind !== 'bot') {
+    return { ...(await bots.open(bot, { key, ...opener })), bot }
+  }
+  const launch = connectorSessionOverrides(overrides)
+  if (!launch.ok) {
+    return refused(launch.refusal)
+  }
+  try {
+    const chat = await bots.open(bot, {
       key,
       ...opener,
       ...(launch.overrides ? { overrides: launch.overrides } : {})
-    })),
-    bot
+    })
+    return { ...chat, bot }
+  } catch (error) {
+    if (error instanceof ConversationLaunchRefusal) {
+      return refused(error.reason)
+    }
+    throw error
   }
 }
 

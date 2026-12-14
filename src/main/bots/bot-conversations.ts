@@ -5,7 +5,10 @@ import {
   ConnectorWorkLink
 } from '../../shared/connector-work-link-contract'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import type { ConversationBots } from '../external-conversations/external-conversation-bots'
+import {
+  ConversationLaunchRefusal,
+  type ConversationBots
+} from '../external-conversations/external-conversation-bots'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimeBotChats, startBotSession } from './bot-chat-session'
 import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
@@ -56,7 +59,7 @@ export function botConversations(deps: {
       } else {
         const refusal = botSessionOverridesRefusal(bot, opener.overrides)
         if (refusal) {
-          throw new Error(refusal)
+          throw new ConversationLaunchRefusal(refusal)
         }
         effectiveBot = botWithSessionOverrides(bot, opener.overrides)
         const actsFor = connectorOpenerActsFor(opener)
@@ -99,8 +102,8 @@ export function runtimeBotConversations(runtime: OrcaRuntimeService): Conversati
     ensureLaneChat: async (bot, laneId) =>
       (await laneMailTarget(runtime, bot, laneId, null, 'owner', true)).sessionId,
     // Stamped as it is made, so whose its work is never waits on its first message being read.
-    startSession: (bot, actsFor, overrides) =>
-      startBotSession(runtime, botWithSessionOverrides(bot, overrides), {
+    startSession: (bot, actsFor) =>
+      startBotSession(runtime, bot, {
         background: true,
         actsFor: { actsFor }
       }),

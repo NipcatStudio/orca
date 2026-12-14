@@ -86,6 +86,7 @@ export const CONNECTOR_REFUSALS = [
   'agent_not_reachable',
   'disk_full',
   'unsupported_agent',
+  'invalid_effort',
   'delivery_id_reused',
   'delivery_backlog_full',
   // An answer's: the prompt was answered or moved on, only Orca can answer it, or no such option.
