@@ -9,12 +9,12 @@ import type { State, Topic } from './state.ts'
 
 type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
 const STATUS_CARD: Record<string, { label: string; color: number }> = {
-  planned: { label: '🟣 已规划', color: 0x6366f1 },
-  in_progress: { label: '🔵 进行中', color: 0x3b82f6 },
-  needs_you: { label: '🟠 待你拍板', color: 0xf59e0b },
-  waiting: { label: '🟡 等待中', color: 0xeab308 },
+  planned: { label: '⚪ ◌ 计划中', color: 0x71717a },
+  in_progress: { label: '🟡 ◑ 进行中', color: 0xeab308 },
+  needs_you: { label: '🟠 ● 待你决定', color: 0xf97316 },
+  waiting: { label: '⏳ ◒ 等待中', color: 0x71717a },
   done: { label: '✅ 已完成', color: 0x22c55e },
-  canceled: { label: '⚪ 已取消', color: 0x64748b }
+  canceled: { label: '🚫 ⊘ 已取消', color: 0x52525b }
 }
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {

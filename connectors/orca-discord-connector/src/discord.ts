@@ -20,12 +20,12 @@ export const gone = (e: unknown) => {
   return raw.status === 404 || raw.code === 10008
 }
 export const statusTags = {
-  planned: { name: '已规划', emoji: '🟣', legacy: 'planned' },
-  in_progress: { name: '进行中', emoji: '🔵', legacy: 'in_progress' },
-  needs_you: { name: '待你拍板', emoji: '🟠', legacy: 'needs_you' },
-  waiting: { name: '等待中', emoji: '🟡', legacy: 'waiting' },
-  done: { name: '已完成', emoji: '✅', legacy: 'done' },
-  canceled: { name: '已取消', emoji: '⚪', legacy: 'canceled' }
+  planned: { name: '计划中', emoji: '⚪', aliases: ['planned', '已规划'] },
+  in_progress: { name: '进行中', emoji: '🟡', aliases: ['in_progress', 'working'] },
+  needs_you: { name: '待你决定', emoji: '🟠', aliases: ['needs_you', '待你拍板'] },
+  waiting: { name: '等待中', emoji: '⏳', aliases: ['waiting'] },
+  done: { name: '已完成', emoji: '✅', aliases: ['done'] },
+  canceled: { name: '已取消', emoji: '🚫', aliases: ['canceled'] }
 } as const
 export type StatusKey = keyof typeof statusTags
 export const statuses: StatusKey[] = [
@@ -38,7 +38,7 @@ export const statuses: StatusKey[] = [
 ]
 export function statusTagNames(status: string) {
   const meta = statusTags[status as StatusKey]
-  return meta ? [meta.name, meta.legacy] : [status]
+  return meta ? [meta.name, ...meta.aliases] : [status]
 }
 const statusTagNamesAll = new Set(statuses.flatMap((s) => statusTagNames(s)))
 export function gateway() {
