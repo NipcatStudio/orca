@@ -19,7 +19,7 @@ import {
   linkedChat,
   type LinkableChat
 } from './external-conversation-chat-delivery'
-import { cancelConversation } from './external-conversation-cancel'
+import { cancelSeam } from './external-conversation-cancel'
 import { resumeRefusal } from './external-conversation-resume'
 import { ConversationChain, type QueuedWork } from './external-conversation-chain'
 import { GoneChats, unlinkedByRelink, unlinkedOf } from './external-conversation-gone-chats'
@@ -140,16 +140,13 @@ export class ExternalConversationSeam {
     id: string,
     turnId?: number
   ): Promise<Delivery> {
-    const seam = { ...this.deps, chain: this.chain }
-    const args = turnId === undefined ? [] : [turnId]
-    // A Stop bound to a turn never lands on a later one.
-    const turnIsCurrent = () =>
-      turnId === undefined ||
-      this.replyTarget(findLink(this.deps.store, key)?.link.paneKey ?? '')?.turnId === turnId
-    return this.deps.receipts.run(key, id, 'connector.cancel', args, async () =>
-      turnIsCurrent()
-        ? cancelConversation(host, seam, key, this.abort.signal, turnIsCurrent)
-        : refused('turn_not_running')
+    return cancelSeam(
+      host,
+      key,
+      id,
+      turnId,
+      { ...this.deps, chain: this.chain, signal: this.abort.signal },
+      (paneKey) => this.replyTarget(paneKey)?.turnId ?? null
     )
   }
 
@@ -224,7 +221,7 @@ export class ExternalConversationSeam {
       key,
       deliveryId,
       'connector.start',
-      [agent, target, prompt],
+      input.overrides ? [agent, target, prompt, input.overrides] : [agent, target, prompt],
       () =>
         this.chain.enqueue(conversationId(key), async (signal) => {
           if (!isBotAgent(agent)) {

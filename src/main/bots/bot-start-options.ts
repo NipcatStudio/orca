@@ -1,6 +1,8 @@
 // The model and options a bot's new conversation starts on.
-import type { Bot } from '../../shared/bot-types'
+import { isBotAgent, type Bot } from '../../shared/bot-types'
+import { botOnSetup } from '../../shared/bots/bot-agent-setup'
 import { botLaunchSeedOptions } from '../../shared/bots/bot-launch'
+import type { BotSessionOverrides } from './bot-session-start'
 import {
   explicitStructuredLaunchSeedOptions,
   STRUCTURED_LAUNCH_SEED_OPTION_IDS
@@ -29,6 +31,31 @@ export function botStartOptions(
   return {
     ...explicitStructuredLaunchSeedOptions(settings(), bot.agent),
     ...own
+  }
+}
+
+/**
+ * A new-topic conversation on the session overrides: only non-empty fields win. An agent override
+ * resets the launch (a launch belongs to its agent), then model/effort overrides apply on top.
+ */
+export function botWithSessionOverrides(bot: Bot, overrides: BotSessionOverrides | undefined): Bot {
+  const agent = overrides?.agent?.trim()
+  const model = overrides?.model?.trim()
+  const effort = overrides?.effort?.trim()
+  if (!agent && !model && !effort) {
+    return bot
+  }
+  const base = agent && isBotAgent(agent) && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
+  if (!model && !effort) {
+    return base
+  }
+  return {
+    ...base,
+    launch: {
+      ...base.launch,
+      ...(model ? { model } : {}),
+      ...(effort ? { options: { ...base.launch?.options, effort } } : {})
+    }
   }
 }
 

@@ -34881,6 +34881,30 @@
       "viewCurrentSession": "已退役的 Lane 会话。打开 {{name}} 的当前会话。",
       "workerCount_one": "{{count}} 个工作者",
       "workerCount_other": "{{count}} 个工作者"
+    },
+    "channels": {
+      "status": {
+        "checkFailed": "检查失败",
+        "error": "需要检查",
+        "connected": "已连接",
+        "setup": "待设置",
+        "offline": "未连接"
+      },
+      "description": "由插件托管在此电脑上的频道。",
+      "checkAgain": "重新检查",
+      "source": "频道",
+      "state": "状态",
+      "unknown": "未知",
+      "lastError": "最近错误",
+      "settings": "设置",
+      "settingsHint": "打开该频道的插件面板以更改连接方式。",
+      "connect": "连接",
+      "connectHint": "完成该频道的 Bot 设置。",
+      "panelComponents": "该频道使用 Orca 自带的控件绘制设置。",
+      "openPanel": "打开其面板",
+      "panelLoading": "正在加载频道设置…",
+      "panelUnresponsive": "该频道的设置面板已停止响应。",
+      "panelFailed": "无法加载该频道的设置面板。"
     }
   },
   "speechModelUpdate": {

@@ -34816,36 +34816,31 @@
       "copyAddress": "複製地址",
       "prefix": "回覆將以 <code>[{{name}}]</code> 開頭。",
       "loginActive": "保持 {{host}} 喚醒，並維持 {{name}} 的 Mac 登入狀態。",
-      "listens": "在 {{host}} 處於喚醒狀態時監聽。",
-      "ownerPlaceholder": "+1 415 555 0123 或 maya@example.com",
-      "invalidOwner": "請輸入電子郵件地址，或加上 + 與國碼的電話號碼。",
-      "sameOwner": "請使用與這部 Mac 上帳號不同的地址。"
+      "listens": "在 {{host}} 處於喚醒狀態時監聽。"
     },
-    "homeAgentSwitch": {
-      "title": "要將 {{name}} 切換到 {{agent}} 嗎？",
-      "action": "切換到 {{agent}}",
-      "body": "此聊天、新聊天和自動化將使用 {{agent}}。其他聊天和 Slack 討論串不會變更。"
-    },
-    "followUpsChangeNotice": {
-      "title": "新變化：機器人會更早讀取訊息",
-      "details": "詳情"
-    },
-    "followUpsChangeDialog": {
-      "title": "傳訊息給忙碌中的機器人",
-      "description": "機器人正在工作時，你傳的新訊息會如何處理？",
-      "steerTitle": "在下一步處理",
-      "steerTag": "新的預設方式",
-      "steerDescription": "機器人能更快收到更正，也可能在工作中途改變方向。",
-      "queueTitle": "等工作完成",
-      "queueTag": "原本的方式",
-      "queueDescription": "目前的工作不會中斷，新訊息會排隊等候。",
-      "footnote": "Slack 訊息不受影響。你可以隨時在「設定 › 機器人」中變更此選項。",
-      "usePrevious": "恢復原本的方式",
-      "keepNew": "保留新預設方式"
-    },
-    "chatAgentSwitch": {
-      "thisChatOnly": "僅限此聊天",
-      "defaultStays": "{{name}} 的預設代理程式仍為 {{agent}}。若要變更，請在 Home Chat 中切換。"
+    "channels": {
+      "status": {
+        "checkFailed": "檢查失敗",
+        "error": "需要檢查",
+        "connected": "已連線",
+        "setup": "待設定",
+        "offline": "未連線"
+      },
+      "description": "由外掛託管在此電腦上的頻道。",
+      "checkAgain": "重新檢查",
+      "source": "頻道",
+      "state": "狀態",
+      "unknown": "未知",
+      "lastError": "最近錯誤",
+      "settings": "設定",
+      "settingsHint": "開啟該頻道的外掛面板以變更連線方式。",
+      "connect": "連線",
+      "connectHint": "完成該頻道的 Bot 設定。",
+      "panelComponents": "該頻道使用 Orca 內建的控制項繪製設定。",
+      "openPanel": "開啟其面板",
+      "panelLoading": "正在載入頻道設定…",
+      "panelUnresponsive": "該頻道的設定面板已停止回應。",
+      "panelFailed": "無法載入該頻道的設定面板。"
     }
   },
   "plugins": {
