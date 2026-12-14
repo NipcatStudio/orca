@@ -230,6 +230,7 @@ export function installExternalConversations(
 function connectorReplyOutbox(
   store: ExternalConversationLinkStore,
   runtime: {
+    getOrchestrationDb: () => OrchestrationDb
     getLocalChannelRegistry?: () => LocalChannelRegistry
     getConnectorCloud?: () => { repliesFilled(): void } | null
     telegramHost?: { repliesFilled(): void } | null
@@ -251,7 +252,8 @@ function connectorReplyOutbox(
   const handoff = replyHandoff(
     getStructuredAgentSessionHost,
     (id) => findLinksForSession(store, id).map(({ link }) => link),
-    async (id) => (await getStructuredAgentSessionHost()?.conversation(id))?.journal.queuedMessages
+    async (id) => (await getStructuredAgentSessionHost()?.conversation(id))?.journal.queuedMessages,
+    () => runtime.getOrchestrationDb()
   )
   const fill = conversationReplyFill(
     journal,
