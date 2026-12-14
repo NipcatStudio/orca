@@ -4,17 +4,20 @@ import {
   parseEmoji,
   ChannelType,
   GatewayIntentBits as Intents,
+  MessageFlags,
   Partials,
   PermissionFlagsBits as Perm,
   type MessageCreateOptions,
   type MessageEditOptions,
   type ForumChannel
 } from 'discord.js'
-import { Problem, type Config, type Item } from './config.ts'
-import { clipText, quiet, safeText } from './markdown.ts'
+import { Problem, type Config } from './config.ts'
+import { quiet } from './markdown.ts'
 import { hash } from './media.ts'
+import type { Root } from './root.ts'
 import type { State } from './state.ts'
 import type { Progress } from './progress.ts'
+export type { Root } from './root.ts'
 export const gone = (e: unknown) => {
   const raw = (e ?? {}) as { status?: unknown; code?: unknown }
   return raw.status === 404 || raw.code === 10008
@@ -36,6 +39,10 @@ export const statuses: StatusKey[] = [
   'done',
   'canceled'
 ]
+export const statusTagList = statuses.map((key) => {
+  const { name, emoji } = statusTags[key]
+  return { key, name, emoji }
+})
 export function statusTagNames(status: string) {
   const meta = statusTags[status as StatusKey]
   return meta ? [meta.name, ...meta.aliases] : [status]
@@ -53,52 +60,16 @@ export function gateway() {
     allowedMentions: quiet
   })
 }
-export type Root = {
-  title: string
-  description: string
-  color?: number
-  fields?: { name: string; value: string; inline?: boolean }[]
-  footer: { text: string }
-  timestamp?: string
-  name?: string
-}
 function tagFor<T extends { name: string }>(tags: readonly T[], status: string): T | undefined {
   const names = statusTagNames(status)
   return tags.find((t) => names.includes(t.name))
 }
-const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim()
-function excerpt(raw: string) {
-  const line =
-    safeText(raw ?? '')
-      .split('\n')
-      .map((l) => l.replace(/^\s{0,3}#{1,6}\s+|^\s*(?:[-*+]|\d+\.)\s+/, '').trim())
-      .find(Boolean) ?? ''
-  return oneLine(line.split(/[。！？!?]\s*|\.\s+/)[0] ?? line)
-}
-export function previewOf(
-  item: Pick<Item, 'number' | 'title' | 'description' | 'doneMeans'>,
-  status: string,
-  label: string,
-  waitReason: string
-) {
-  const tail =
-    status === 'waiting' && waitReason
-      ? oneLine(waitReason)
-      : excerpt(item.description ?? '') ||
-        excerpt(item.doneMeans ?? '') ||
-        oneLine(`#${item.number} ${item.title}`)
-  return clipText(safeText(oneLine(`${label} · ${tail}`)), 140)
-}
-function embedOf(root: Root) {
-  return {
-    title: root.title,
-    description: root.description,
-    ...(root.color !== undefined ? { color: root.color } : {}),
-    ...(root.fields ? { fields: root.fields } : {}),
-    footer: root.footer,
-    ...(root.timestamp ? { timestamp: root.timestamp } : {})
-  }
-}
+// Plain-text root: Forum list, gallery and push previews all read the first message content.
+const rootBody = (root: Root) => ({
+  content: root.content,
+  embeds: [],
+  flags: MessageFlags.SuppressEmbeds as const
+})
 export function canView(visible: boolean) {
   if (!visible) {
     throw new Problem('ViewChannel is missing for the configured forum.')
@@ -191,21 +162,17 @@ export class Discord {
     }
     return c
   }
-  async create(root: Root, status: string, preview?: string) {
+  async create(root: Root, status: string) {
     const forum = await this.forum()
     const tags = await this.tags(forum)
     const thread = await forum.threads.create({
-      name: (root.name || root.title).slice(0, 100),
+      name: root.name.slice(0, 100),
       appliedTags: [tagFor(tags, status)!.id],
-      message: {
-        ...(preview ? { content: preview } : {}),
-        embeds: [embedOf(root)],
-        allowedMentions: quiet
-      }
+      message: { ...rootBody(root), allowedMentions: quiet }
     })
     return thread.id
   }
-  async update(thread: string, message: string, root: Root, status: string, preview?: string) {
+  async update(thread: string, message: string, root: Root, status: string) {
     const c = await this.thread(thread)
     const tags = await this.tags(await this.forum())
     const extra = c.appliedTags.filter(
@@ -215,19 +182,13 @@ export class Discord {
       await c.setArchived(false)
     }
     await c.edit({
-      name: (root.name || root.title).slice(0, 100),
+      name: root.name.slice(0, 100),
       appliedTags: [tagFor(tags, status)!.id, ...extra.slice(0, 4)]
     })
     if (!message) {
-      return this.send(thread, `overview:${thread}`, {
-        ...(preview ? { content: preview } : {}),
-        embeds: [embedOf(root)]
-      })
+      return this.send(thread, `overview:${thread}`, rootBody(root))
     }
-    await this.edit(thread, message, {
-      ...(preview ? { content: preview } : {}),
-      embeds: [embedOf(root)]
-    })
+    await this.edit(thread, message, rootBody(root))
     return message
   }
   async archive(thread: string) {

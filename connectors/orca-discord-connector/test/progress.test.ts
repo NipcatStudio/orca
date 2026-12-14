@@ -132,12 +132,14 @@ test('a long turn posts one suppressed placeholder after 1500ms, folds steps and
   assert.equal(placeholder.key, `progress:${external}:${T0}`)
   assert.equal(placeholder.body.flags, MessageFlags.SuppressNotifications)
   const content = String(placeholder.body.content)
-  assert.match(content, /^⏳ 处理中… · 1s\n/)
-  assert.match(content, /Reading the question/)
-  assert.match(content, /✓ Step 1/)
-  assert.match(content, /Step 8/)
-  assert.ok(!content.includes('Step 9'))
-  assert.match(content, /\+2 more/)
+  const lines = content.split('\n')
+  assert.equal(lines.length, 8)
+  assert.ok(lines.every((line) => line.startsWith('-# ')))
+  assert.equal(lines[0], '-# ⏳ 处理中 · 1s')
+  assert.equal(lines[1], '-# Reading the question')
+  assert.equal(lines[2], '-# ✓ Step 1')
+  assert.ok(content.includes('Step 5') && !content.includes('Step 6'))
+  assert.equal(lines[7], '-# +5 more')
   const sentBefore = progressSends().length
   for (const text of ['Searching', 'Editing files', 'Running tests']) {
     await seam({ kind: 'activity', turnId: T0, text, steps })
@@ -269,24 +271,30 @@ test('a turn-ended placeholder without a reply is removed by the 45s fallback sw
   assert.deepEqual(deletes, [placeholder])
 })
 
-test('turn-progress in thinking mode renders a phase heading and a clamped single-line reasoning tail', async (t) => {
+test('turn-progress in thinking mode renders subtext lines with an escaped italic reasoning tail', async (t) => {
   const { seam, progressSends } = await setup(t, 'thinking')
   await seam({
     kind: 'turn-progress',
     turnId: T0,
     phase: 'thinking',
     summary: 'Planning the fix',
-    reasoningTail: `first\nsecond ${'x'.repeat(300)}`
+    reasoningTail: `first\nsecond *x* ${'x'.repeat(300)}`,
+    steps: [
+      { title: 'Inspect', status: 'completed' },
+      { title: 'Plan 🚀', status: 'in_progress' },
+      { title: 'Verify', status: 'pending' }
+    ]
   })
   t.mock.timers.tick(1500)
   await settle()
   const content = String(progressSends()[0].body.content)
   const lines = content.split('\n')
-  assert.equal(lines[0], '🧠 思考中… · 1s')
-  assert.equal(lines[1], 'Planning the fix')
-  assert.equal(lines.length, 3)
-  assert.ok(lines[2].startsWith('> 💭 first second '))
-  assert.equal([...lines[2].replace(/^> 💭 /, '')].length, 200)
+  assert.equal(lines[0], '-# 🧠 思考中 · 1s')
+  assert.equal(lines[1], '-# Planning the fix')
+  assert.equal(lines.length, 4)
+  assert.ok(lines[2].startsWith('-# *first second \\*x\\* '))
+  assert.ok(lines[2].endsWith('*'))
+  assert.equal(lines[3], '-# ✓ Inspect\u3000▸ Plan\u3000· Verify')
 })
 
 test('turn-progress in status mode keeps phase headings but never renders the reasoning tail', async (t) => {
@@ -301,9 +309,8 @@ test('turn-progress in status mode keeps phase headings but never renders the re
   t.mock.timers.tick(1500)
   await settle()
   const first = String(progressSends()[0].body.content)
-  assert.equal(first, '🛠 执行中… · 1s\nReading files')
+  assert.equal(first, '-# 🛠 执行中 · 1s\n-# Reading files')
   assert.ok(!first.includes('private chain of thought'))
-  assert.ok(!first.includes('💭'))
   await seam({
     kind: 'turn-progress',
     turnId: T0,
@@ -314,6 +321,6 @@ test('turn-progress in status mode keeps phase headings but never renders the re
   t.mock.timers.tick(1500)
   await settle()
   assert.equal(edits.length, 1)
-  assert.equal(edits[0].content, '✍️ 生成回复中… · 3s\nWriting the reply')
+  assert.equal(edits[0].content, '-# ✍️ 生成回复中 · 3s\n-# Writing the reply')
   assert.ok(!edits[0].content.includes('still private'))
 })

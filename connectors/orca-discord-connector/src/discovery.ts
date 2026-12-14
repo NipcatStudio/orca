@@ -1,6 +1,6 @@
 import { ChannelType, PermissionFlagsBits as Perm } from 'discord.js'
 import { Problem, snowflake } from './config.ts'
-import { statuses, statusTagNames } from './discord.ts'
+import { statuses, statusTagList, statusTagNames } from './discord.ts'
 import { record, text } from './messages.ts'
 
 const API_BASE = 'https://discord.com/api/v10'
@@ -311,7 +311,7 @@ export async function listForums(
     botUserId: resolvedBotUserId,
     forums,
     textChannels,
-    requiredTags: [...statuses],
+    requiredTags: statusTagList,
     maxTags: MAX_FORUM_TAGS
   }
 }

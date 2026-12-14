@@ -24,7 +24,7 @@
         padding: 1rem;
         background: var(--orca-background, #0f1115);
         color: var(--orca-foreground, #e5e7eb);
-        font-family: var(--orca-font-sans, system-ui, -apple-system, sans-serif);
+        font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
         font-size: 13px;
         line-height: 1.45;
       }
@@ -137,6 +137,38 @@
         color: var(--orca-muted-foreground, #9ca3af);
         font-size: 12px;
         margin: 0;
+      }
+      .muted,
+      .badge,
+      .card-title,
+      .perm-item {
+        font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+      }
+      .muted.warn {
+        color: var(--warn);
+      }
+      .bad-text {
+        color: var(--bad);
+      }
+      .badge.missing {
+        opacity: 0.55;
+        border-style: dashed;
+      }
+      details.compact {
+        border: 0;
+        padding: 0;
+        background: none;
+      }
+      details.compact summary {
+        font-size: 12px;
+        font-weight: 400;
+      }
+      details.compact[open] summary {
+        margin-bottom: 0.45rem;
+      }
+      .compact-body {
+        display: grid;
+        gap: 0.5rem;
       }
       .mono {
         font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, monospace);
@@ -355,13 +387,16 @@
           </div>
         </label>
         <div id="forumChecklist" class="checklist" hidden>
-          <div class="row between">
-            <span id="privacyBadge" class="badge"></span>
-            <span id="tagCountBadge" class="badge"></span>
-          </div>
-          <div id="tagChips" class="row"></div>
-          <p id="tagHint" class="muted"></p>
-          <div id="permGrid" class="perm-grid"></div>
+          <p id="privacyNote" class="muted"></p>
+          <p id="tagSummary" class="muted"></p>
+          <p id="permSummary" class="muted"></p>
+          <details id="forumDetails" class="compact">
+            <summary>Show details</summary>
+            <div class="compact-body">
+              <div id="tagChips" class="row"></div>
+              <div id="permGrid" class="perm-grid"></div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -562,6 +597,7 @@
         Server: '服务器',
         Refresh: '刷新',
         'Private Forum Channel': '工单论坛频道',
+        'Show details': '查看明细',
         '3. Authorized Owners': '3. 授权主人与入站设置',
         'Owners are detected from your Discord application or team. Only checked owners can trigger this Bot from Discord.':
           '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
@@ -592,7 +628,8 @@
         '16–20 digit Discord Server ID': '16–20 位 Discord 服务器 ID',
         'Manual Forum Channel ID': '手动填写论坛频道 ID',
         '16–20 digit Forum Channel ID': '16–20 位论坛频道 ID',
-        'Additional Owner Discord User IDs (comma separated)': '额外主人 Discord 用户 ID（逗号分隔）',
+        'Additional Owner Discord User IDs (comma separated)':
+          '额外主人 Discord 用户 ID（逗号分隔）',
         'Optional extra 16–20 digit User IDs': '可选，额外 16–20 位用户 ID',
         'Connect on this host': '在本机连接',
         'Allow proactive writes to known conversations': '允许主动写入',
@@ -610,9 +647,12 @@
       const ERROR_ZH = {
         'Invalid Bot Token. Check or reset it in Discord.':
           'Bot 令牌无效，请在 Discord 中检查或重置。',
-        'Access denied. Check the bot’s server permissions.': '访问被拒绝，请检查机器人的服务器权限。',
-        'Server or bot not found. Refresh the server list.': '未找到服务器或机器人，请刷新服务器列表。',
-        'Discord rate limit reached. Wait before retrying.': '已达到 Discord 速率限制，请稍后重试。',
+        'Access denied. Check the bot’s server permissions.':
+          '访问被拒绝，请检查机器人的服务器权限。',
+        'Server or bot not found. Refresh the server list.':
+          '未找到服务器或机器人，请刷新服务器列表。',
+        'Discord rate limit reached. Wait before retrying.':
+          '已达到 Discord 速率限制，请稍后重试。',
         'Unexpected Discord response. Refresh and try again.': 'Discord 响应异常，请刷新后重试。',
         'Enter a valid Bot Token.': '请输入有效的 Bot 令牌。',
         'Discord request failed. Try again later.': 'Discord 请求失败，请稍后重试。',
@@ -624,7 +664,8 @@
         'Verify the Bot Token first.': '请先验证 Bot 令牌。',
         'Check Guild, Forum, owner IDs, watched channels and Lane.':
           '请检查服务器、论坛频道、主人 ID、监听频道和专线设置。',
-        'Check the default topic agent, model and effort.': '请检查新话题默认 Agent、模型与推理强度。',
+        'Check the default topic agent, model and effort.':
+          '请检查新话题默认 Agent、模型与推理强度。',
         'Check the default model name (max 128 characters, no spaces).':
           '请检查默认模型名称（最多 128 个字符，不能含空格）。',
         'Check the default effort (choose from the suggested levels).':
@@ -661,7 +702,14 @@
         ['AddReactions', 'Add Reactions', '添加反应'],
         ['ManageChannels', 'Manage Channels', '管理频道']
       ]
-      const REQUIRED_TAGS = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
+      const REQUIRED_TAGS = [
+        { key: 'planned', name: '计划中', emoji: '⚪' },
+        { key: 'in_progress', name: '进行中', emoji: '🟡' },
+        { key: 'needs_you', name: '待你决定', emoji: '🟠' },
+        { key: 'waiting', name: '等待中', emoji: '⏳' },
+        { key: 'done', name: '已完成', emoji: '✅' },
+        { key: 'canceled', name: '已取消', emoji: '🚫' }
+      ]
 
       let bots = []
       let activeBotId = null
@@ -812,12 +860,7 @@
           el('laneSelectField').hidden = false
           el('laneManualField').hidden = true
           const options = [
-            new Option(
-              L('Use the Bot’s home chat', '使用机器人主聊天'),
-              '',
-              false,
-              saved === ''
-            )
+            new Option(L('Use the Bot’s home chat', '使用机器人主聊天'), '', false, saved === '')
           ]
           let matched = saved === ''
           for (const lane of lanes) {
@@ -828,9 +871,7 @@
             options.push(new Option(label, lane.id, false, isMatch))
           }
           if (saved && !matched) {
-            options.push(
-              new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true)
-            )
+            options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
           }
           select.replaceChildren(...options)
           manual.value = ''
@@ -850,14 +891,8 @@
           options.push(
             new Option(
               selectedGuildId
-                ? L(
-                    `Saved Server (${selectedGuildId})`,
-                    `已保存服务器（${selectedGuildId}）`
-                  )
-                : L(
-                    'Verify token to load Discord servers…',
-                    '验证令牌以加载 Discord 服务器…'
-                  ),
+                ? L(`Saved Server (${selectedGuildId})`, `已保存服务器（${selectedGuildId}）`)
+                : L('Verify token to load Discord servers…', '验证令牌以加载 Discord 服务器…'),
               selectedGuildId || '',
               false,
               true
@@ -881,10 +916,7 @@
           if (selectedGuildId && !found) {
             options.push(
               new Option(
-                L(
-                  `Saved Server (${selectedGuildId})`,
-                  `已保存服务器（${selectedGuildId}）`
-                ),
+                L(`Saved Server (${selectedGuildId})`, `已保存服务器（${selectedGuildId}）`),
                 selectedGuildId,
                 false,
                 true
@@ -1042,80 +1074,81 @@
         }
         box.hidden = false
 
-        const privacy = el('privacyBadge')
-        if (forum.isPrivateHint) {
-          privacy.textContent = L(
-            'Private forum (@everyone cannot view)',
-            '私有论坛（@everyone 无法查看）'
-          )
-          privacy.className = 'badge ok'
-        } else {
-          privacy.textContent = L(
-            'Public warning: @everyone can view — make this forum private',
-            '公开警告：@everyone 可查看，请将此论坛设为私有'
-          )
-          privacy.className = 'badge warn'
-        }
+        const privacy = el('privacyNote')
+        privacy.textContent = forum.isPrivateHint
+          ? L('Private forum · @everyone cannot view', '私有论坛 · @everyone 无法查看')
+          : L(
+              '⚠ @everyone can view this forum — make it private',
+              '⚠ 该论坛对 @everyone 可见，建议设为私有'
+            )
+        privacy.className = forum.isPrivateHint ? 'muted' : 'muted warn'
 
-        const tagCount = el('tagCountBadge')
         const maxTags = forumData?.maxTags ?? 20
         const missing = Array.isArray(forum.missingTags) ? forum.missingTags : []
-        tagCount.textContent = forum.isAdministrator
-          ? L(
-              `Admin · ${forum.availableTagCount}/${maxTags} tags`,
-              `管理员 · ${forum.availableTagCount}/${maxTags} 个标签`
-            )
-          : L(
-              `${forum.availableTagCount}/${maxTags} tags`,
-              `${forum.availableTagCount}/${maxTags} 个标签`
-            )
-        tagCount.className =
-          missing.length === 0 ? 'badge ok' : forum.tagRoomOk ? 'badge warn' : 'badge bad'
+        const required = (forumData?.requiredTags ?? REQUIRED_TAGS).map((tag) =>
+          typeof tag === 'string'
+            ? REQUIRED_TAGS.find((t) => t.key === tag) || { key: tag, name: tag, emoji: '' }
+            : tag
+        )
+        const ready = required.length - missing.length
+        const canCreate = forum.permissions.ManageChannels && forum.tagRoomOk
+        const tagState =
+          missing.length === 0
+            ? L('ready', '已就绪')
+            : canCreate
+              ? L('created automatically when the Bot connects', '机器人连接时自动创建')
+              : !forum.tagRoomOk
+                ? L(
+                    `no room under the ${maxTags}-tag limit (${forum.availableTagCount}/${maxTags} used)`,
+                    `标签空位不足（已用 ${forum.availableTagCount}/${maxTags}）`
+                  )
+                : L('needs Manage Channels', '需要「管理频道」权限')
+        const tagSummary = el('tagSummary')
+        tagSummary.textContent = L(
+          `Status tags ${ready}/${required.length} · ${tagState}`,
+          `状态标签 ${ready}/${required.length} · ${tagState}`
+        )
+        tagSummary.className = missing.length && !canCreate ? 'muted warn' : 'muted'
 
-        const chips = (forumData?.requiredTags ?? REQUIRED_TAGS).map((name) => {
+        const chips = required.map((tag) => {
           const span = document.createElement('span')
-          const has = !missing.includes(name)
-          span.className = `badge ${has ? 'ok' : 'warn'}`
-          span.textContent = has ? `✓ ${name}` : L(`Missing: ${name}`, `缺少：${name}`)
+          span.className = missing.includes(tag.key) ? 'badge missing' : 'badge'
+          span.textContent = `${tag.emoji} ${tag.name}`.trim()
           return span
         })
         el('tagChips').replaceChildren(...chips)
 
-        const hint = el('tagHint')
-        if (missing.length === 0) {
-          hint.textContent = L(
-            'All 6 Item status tags are ready on this forum.',
-            '此论坛的 6 个 Item 状态标签已全部就绪。'
+        const perms = PERM_LABELS.map(([key, en, zh]) => {
+          const ok = !!forum.permissions?.[key]
+          const optional = key === 'ManageChannels' && !ok && missing.length === 0
+          return { label: L(en, zh), ok, optional }
+        })
+        const lacking = perms.filter((p) => !p.ok && !p.optional).map((p) => p.label)
+        const optionalOff = perms.filter((p) => p.optional).map((p) => p.label)
+        const permSummary = el('permSummary')
+        permSummary.replaceChildren(
+          L(
+            `Permissions ${perms.filter((p) => p.ok).length}/${perms.length} ready`,
+            `权限 ${perms.filter((p) => p.ok).length}/${perms.length} 就绪`
           )
-        } else if (forum.permissions.ManageChannels && forum.tagRoomOk) {
-          hint.textContent = L(
-            `${missing.length} missing tag(s) will be created automatically when the Bot connects.`,
-            `机器人连接时会自动创建缺少的 ${missing.length} 个状态标签。`
-          )
-        } else if (!forum.tagRoomOk) {
-          hint.textContent = L(
-            `Not enough room under Discord’s ${maxTags}-tag limit for ${missing.length} missing status tag(s). Remove unused tags first.`,
-            `Discord 最多允许 ${maxTags} 个标签，剩余空间不足以添加 ${missing.length} 个缺少的状态标签，请先删除未使用的标签。`
-          )
-        } else {
-          hint.textContent = L(
-            `Missing ${missing.length} tag(s): create them manually in Discord or grant Manage Channels.`,
-            `缺少 ${missing.length} 个状态标签：请在 Discord 手动创建或授予「管理频道」权限。`
-          )
+        )
+        if (lacking.length) {
+          const bad = document.createElement('span')
+          bad.className = 'bad-text'
+          bad.textContent = lacking.join(L(', ', '、'))
+          permSummary.append(L(' · Missing: ', ' · 缺少：'), bad)
+        }
+        if (optionalOff.length) {
+          permSummary.append(L(` · ${optionalOff[0]} (optional)`, ` · ${optionalOff[0]}（可选）`))
         }
 
-        const permNodes = PERM_LABELS.map(([key, en, zh]) => {
-          const label = L(en, zh)
-          const ok = !!forum.permissions?.[key]
-          const optionalManage = key === 'ManageChannels' && !ok && missing.length === 0
+        const permNodes = perms.map(({ label, ok, optional }) => {
           const row = document.createElement('div')
           row.className = 'perm-item'
           const dot = document.createElement('span')
-          dot.className = `dot ${ok ? 'ok' : optionalManage ? 'warn' : 'bad'}`
+          dot.className = `dot ${ok ? 'ok' : optional ? 'warn' : 'bad'}`
           const text = document.createElement('span')
-          text.textContent = optionalManage
-            ? L(`${label} (optional)`, `${label}（可选）`)
-            : label
+          text.textContent = optional ? L(`${label} (optional)`, `${label}（可选）`) : label
           row.append(dot, text)
           return row
         })
@@ -1136,16 +1169,10 @@
 
         const badge = el('intentBadge')
         if (messageContentIntent) {
-          badge.textContent = L(
-            'Message Content Intent: Enabled',
-            'Message Content Intent：已开启'
-          )
+          badge.textContent = L('Message Content Intent: Enabled', 'Message Content Intent：已开启')
           badge.className = 'badge ok'
         } else {
-          badge.textContent = L(
-            'Message Content Intent: Missing',
-            'Message Content Intent：未开启'
-          )
+          badge.textContent = L('Message Content Intent: Missing', 'Message Content Intent：未开启')
           badge.className = 'badge bad'
         }
 
@@ -1360,7 +1387,10 @@
           renderWatchedChannels()
           if (!silent) {
             setNotice(
-              safeError(err, L('Unable to load channels for this server.', '无法加载此服务器的频道。')),
+              safeError(
+                err,
+                L('Unable to load channels for this server.', '无法加载此服务器的频道。')
+              ),
               'error'
             )
           }
@@ -1423,9 +1453,7 @@
           if (!silent) {
             dirty = true
             flushDraftSave(true)
-            const parts = [
-              L(`Verified @${result.bot.username}`, `已验证 @${result.bot.username}`)
-            ]
+            const parts = [L(`Verified @${result.bot.username}`, `已验证 @${result.bot.username}`)]
             if (result.tokenSaved) parts.push(L('token saved securely', '令牌已安全保存'))
             parts.push(L(`${result.guilds.length} server(s)`, `${result.guilds.length} 个服务器`))
             if (!result.messageContentIntent) {
@@ -1441,7 +1469,10 @@
         } catch (err) {
           if (expectedEpoch !== epoch) return
           if (!silent) {
-            setNotice(safeError(err, L('Unable to verify Bot Token.', '无法验证 Bot 令牌。')), 'error')
+            setNotice(
+              safeError(err, L('Unable to verify Bot Token.', '无法验证 Bot 令牌。')),
+              'error'
+            )
           }
         } finally {
           if (!silent) {

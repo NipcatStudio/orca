@@ -1,44 +1,59 @@
+import { ButtonBuilder as BB, ButtonStyle as BS, ActionRowBuilder as AR } from 'discord.js'
 import { clipText, safeText } from './markdown.ts'
+import { tidyMarkdown } from './root.ts'
 import type { Option } from './cards.ts'
 
 export const ORANGE = 0xf97316
-export const GREEN = 0x22c55e
-export const FOOTER_BUTTON = '点按钮确认，或直接回复'
-export const FOOTER_FORM = '下拉可切换，点按钮提交或直接回复'
-export const FOOTER_REPLY = '请在本帖回复你的决定，或到 Orca 确认'
+export const NEUTRAL = 0x4e5058
+export const FOOTER_REPLY = '也可以直接回复本帖'
+export const META_DISCORD = '在 Discord 选择 · 已同步回 Orca'
+export const META_ORCA = '在 Orca 确认'
+export const META_ORCA_ECHO = '在 Orca 确认 · 回复见上条'
 export type Field = { name: string; value: string; inline: boolean }
 
-export function compactLines(options: Option[], withDetail: boolean) {
-  return options
-    .map((option) => {
-      const detail = withDetail && option.detail ? ` — ${safeText(option.detail).trim()}` : ''
-      const icon = option.recommended ? '⭐' : '·'
-      return clipText(`${icon} ${safeText(option.label).trim()}${detail}`, 90)
-    })
-    .join('\n')
+export const flat = (value: string) => safeText(value).replace(/\s+/g, ' ').trim()
+
+// Long or multi-paragraph background goes out as its own text message before the card.
+export function longContext(context: string) {
+  const text = context.trim()
+  return Array.from(text).length > 280 || /\n\s*\n/.test(text)
 }
 
-export function archiveOptionLines(options: Option[], selected: string[]) {
-  return options
-    .map((option) => {
-      const label = safeText(option.label).trim()
-      const detail = option.detail ? ` — ${safeText(option.detail).trim()}` : ''
-      const picked = selected.some((value) => safeText(value).trim() === label)
-      const star = option.recommended ? '⭐ ' : ''
-      const mark = picked ? '✅' : '·'
-      return clipText(`${mark} ${star}${label}${detail}${picked ? '（已选）' : ''}`, 90)
-    })
-    .join('\n')
+export function contextText(context: string) {
+  return tidyMarkdown(context)
 }
 
-export function buttonLabel(choice: Option, index: number) {
-  return clipText(safeText(`${choice.recommended ? '⭐ ' : ''}${index + 1}. ${choice.label}`), 80)
+export function optionLabel(option: Option, index: number) {
+  return clipText(flat(option.label) || `选项 ${index + 1}`, 100)
 }
 
-export function buttonTruncated(choices: Option[]) {
-  return choices.some(
-    (choice, index) =>
-      Array.from(safeText(`${choice.recommended ? '⭐ ' : ''}${index + 1}. ${choice.label}`))
-        .length > 80
+export function buttonLabel(choice: Option) {
+  return clipText(flat(choice.label), 80)
+}
+
+export function plainChoices(choices: Option[]) {
+  return (
+    choices.length <= 5 && choices.every((c) => !c.detail && Array.from(flat(c.label)).length <= 20)
   )
+}
+
+export function choiceLines(choices: Option[]) {
+  return choices
+    .map((c) => {
+      const detail = c.detail ? ` — ${flat(c.detail)}` : ''
+      return clipText(`**${flat(c.label)}**${detail}`, 120)
+    })
+    .join('\n')
+}
+
+export function recommendedOf(options: Option[]) {
+  return options.filter((o) => o.recommended).map((o) => flat(o.label))
+}
+
+export function toggleRow(archiveId: string, expanded: boolean) {
+  const button = new BB()
+    .setStyle(BS.Secondary)
+    .setLabel(expanded ? '收起' : '原问题')
+    .setCustomId(`orca:exp:${archiveId}:${expanded ? 0 : 1}`)
+  return new AR<BB>().addComponents(button)
 }
