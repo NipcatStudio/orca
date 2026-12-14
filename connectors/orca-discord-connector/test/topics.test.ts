@@ -133,12 +133,12 @@ test('reopened Item unarchives, clears closed, and best-effort removes the done 
 
 test('overview builds a colored structured Embed with Chinese status badges, lane and wait fields', () => {
   const badges = {
-    planned: ['🟣 已规划', 0x6366f1],
-    working: ['🔵 进行中', 0x3b82f6],
-    needs_you: ['🟠 待你拍板', 0xf59e0b],
-    waiting: ['🟡 等待中', 0xeab308],
+    planned: ['⚪ ◌ 计划中', 0x71717a],
+    working: ['🟡 ◑ 进行中', 0xeab308],
+    needs_you: ['🟠 ● 待你决定', 0xf97316],
+    waiting: ['⏳ ◒ 等待中', 0x71717a],
     done: ['✅ 已完成', 0x22c55e],
-    canceled: ['⚪ 已取消', 0x64748b]
+    canceled: ['🚫 ⊘ 已取消', 0x52525b]
   } as const
   for (const [status, [badge, color]] of Object.entries(badges)) {
     const { root } = overview({ ...item, status } as Item)
@@ -159,7 +159,7 @@ test('overview builds a colored structured Embed with Chinese status badges, lan
   assert.equal(root.name, '[交付专线] #1 Example')
   assert.equal(root.description, '**背景**\n\n正文')
   assert.deepEqual(root.fields, [
-    { name: '状态', value: '🟡 等待中', inline: true },
+    { name: '状态', value: '⏳ ◒ 等待中', inline: true },
     { name: '所属专线', value: '交付专线', inline: true },
     { name: '当前等待', value: '等待 CI', inline: false },
     { name: '验收标准', value: '**验收**\n全部通过', inline: false }
@@ -175,7 +175,7 @@ test('overview builds a single-line preview with waitReason priority and digest 
     waitReason: '等待 CI\n通过后发布'
   } as Item
   const { preview, digest } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
-  assert.equal(preview, '🟡 等待中 · 等待 CI 通过后发布')
+  assert.equal(preview, '⏳ ◒ 等待中 · 等待 CI 通过后发布')
   assert.ok(!preview.includes('\n'))
   const other = overview({ ...waiting, waitReason: '等待评审' } as Item, [
     { id: 'lane-1', name: '交付专线' }
@@ -194,7 +194,7 @@ test('overview builds a single-line preview with waitReason priority and digest 
   assert.equal(doneMeans.preview, '✅ 已完成 · 验收：全部测试通过')
 
   const bare = overview({ ...item, status: 'working' } as Item)
-  assert.equal(bare.preview, '🔵 进行中 · #1 Example')
+  assert.equal(bare.preview, '🟡 ◑ 进行中 · #1 Example')
 
   const long = overview({
     ...item,
@@ -303,8 +303,8 @@ test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange r
     embeds?: Record<string, unknown>[]
     components?: { toJSON(): { components: { style: number; label: string }[] } }[]
   }
-  assert.equal(ask.content, '<@owner> 🟠 **需要你拍板**')
-  assert.equal(ask.embeds?.[0]?.color, 0xf59e0b)
+  assert.equal(ask.content, '<@owner> 🟠 ● **待你决定**')
+  assert.equal(ask.embeds?.[0]?.color, 0xf97316)
   assert.equal(ask.embeds?.[0]?.title, '用哪个方案？')
   assert.match(String(ask.embeds?.[0]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
   const button = ask.components?.[0]?.toJSON().components[0]

@@ -346,12 +346,12 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
 
 test('listForums accepts Chinese status tags with emoji as complete and reports only truly missing ones', async (t) => {
   const chinese = [
-    { name: '已规划', emoji: { id: null, name: '🟣' } },
-    { name: '进行中', emoji: { id: null, name: '🔵' } },
-    { name: '待你拍板', emoji: { id: null, name: '🟠' } },
-    { name: '等待中', emoji: { id: null, name: '🟡' } },
+    { name: '计划中', emoji: { id: null, name: '⚪' } },
+    { name: '进行中', emoji: { id: null, name: '🟡' } },
+    { name: '待你决定', emoji: { id: null, name: '🟠' } },
+    { name: '等待中', emoji: { id: null, name: '⏳' } },
     { name: '已完成', emoji: { id: null, name: '✅' } },
-    { name: '已取消', emoji: { id: null, name: '⚪' } }
+    { name: '已取消', emoji: { id: null, name: '🚫' } }
   ]
   mockDiscordFetch(t, {
     [`/guilds/${GUILD_ID}/channels`]: () =>
