@@ -1,14 +1,14 @@
 import { previewWorkspaceHistory } from './app-rail-preview-history'
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
-import { findFirstIndexedWorktree } from '../../../lib/workspace/ownership/worktree-runtime-owner-index'
-import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { isPersonWorkspaceKey } from '../../../../../shared/workspace/identity/person-workspace-key'
 import {
   automationsPageLocationKey,
   isAutomationsHistoryEntry,
   type AutomationsPageLocation
 } from './automations-page-location'
+import type { WindowOwnershipSnapshot as OwnershipSnap } from '../../../../../shared/window-ownership/window-claims'
+import { isLiveWorkspaceHistoryEntry } from './workspace-navigation-live-entry'
 import {
   activateBotItemHistoryEntry,
   botItemHistoryEntryKey,
@@ -25,10 +25,6 @@ import {
   taskDetailHistoryEntryKey,
   type WorktreeNavHistoryTaskDetailEntry
 } from './workspace-navigation-task-detail'
-import {
-  selectFolderWorkspaces,
-  selectWorktreesByRepo
-} from '../../workspaces/catalog/workspace-record-fields'
 
 // Why: bound per-session history growth; 50 keeps goBack/goForward's linear scans cheap yet is never hit in normal use.
 export const MAX_WORKSPACE_HISTORY = 50
@@ -111,20 +107,21 @@ export function getHistoryEntryKey(entry: WorktreeNavHistoryEntry): string {
 
 type WorkspaceCatalog = Pick<AppState, 'folderWorkspaces' | 'worktreesByRepo'>
 
-export function isLiveEntry(entry: WorktreeNavHistoryEntry, state: WorkspaceCatalog): boolean {
-  if (typeof entry === 'object' && entry.kind === 'bot-item') {
-    return isBotItemHistoryEntryLive(entry, state)
-  }
-  if (isViewEntry(entry)) {
-    return true
-  }
-  const workspaceScope = parseWorkspaceKey(entry)
-  if (workspaceScope?.type === 'folder') {
-    return selectFolderWorkspaces(state).some(
-      (workspace) => workspace.id === workspaceScope.folderWorkspaceId
-    )
-  }
-  return findFirstIndexedWorktree(selectWorktreesByRepo(state), entry) !== undefined
+export function isLiveEntry(
+  entry: WorktreeNavHistoryEntry,
+  state: WorkspaceCatalog,
+  snap?: OwnershipSnap
+): boolean {
+  if (typeof entry !== "string" && entry.kind === "bot-item") return isBotItemHistoryEntryLive(entry,state)
+  return isViewEntry(entry) || isLiveWorkspaceHistoryEntry(entry, state, snap)
+}
+
+// A duplicate returns the whole state, which would overwrite the activation's other changes.
+export function appendWorkspaceVisit(state: AppState, id: string): Partial<AppState> | null {
+  const next = appendHistoryEntry(state, id)
+  const preview = state.appRailPreview && previewWorkspaceHistory(state, id, appendHistoryEntry)
+  const patch = next === state ? null : next
+  return preview?.appRailPreview ? { ...patch, ...preview } : patch
 }
 
 export function appendHistoryEntry(
@@ -309,9 +306,9 @@ function navigateToIndex(
         return
       }
       // Why: `false` is the activator's only failure signal — advance the index only on success.
-      const result = activator(targetEntry)
-      if (result !== false) {
-        set({ worktreeNavHistoryIndex: targetIndex })
+      if (activator(targetEntry) !== false) {
+        const preview = previewWorkspaceHistory(get(), targetEntry, direction, targetIndex)
+        set({ worktreeNavHistoryIndex: targetIndex, ...preview })
       }
     }
   } finally {

@@ -1,14 +1,12 @@
-import type { ConnectorAsker } from '../../shared/connector-asker-contract'
-import type { ConnectorAnswer } from '../../shared/connectors/connector-cloud-contract'
+import type {
+  ConnectorAsker,
+  ConnectorAnswer
+} from '../../shared/connectors/connector-cloud-contract'
+import { slackChannelPlaceOf, type SlackPlace } from '../../shared/connectors/slack-place'
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
-import {
-  type ConversationChatHost,
-  chatProgressReads,
-  chatTurnFacts,
-  watchChatNews
-} from './external-conversation-chat'
+import * as chatHost from './external-conversation-chat'
 import { answerConversation } from './external-conversation-answer'
 import { botChatFor } from './external-conversation-bots'
 import {
@@ -113,7 +111,7 @@ export class ExternalConversationSeam {
   /** Signed out or switched account: drop what the last account's cloud was shown; keep working. */
   resetAccount(): void {
     this.sourceProgress.clear()
-    this.events?.reset()
+    this.audiences.reset(this.events)
     this.chatDeliveries.clear()
   }
 
@@ -159,11 +157,8 @@ export class ExternalConversationSeam {
   turnAnswerDeliveryId = (chats: chatHost.ConversationChatHost | undefined, sessionId: string) =>
     chatHost.runningTurnAnswerDeliveryId(chats, sessionId, this.linkForSession(sessionId))
   linkForSession = (sessionId: string) => findLinkForSession(this.deps.store, sessionId)?.link
-
-  private turnFacts = (chats: ConversationChatHost | undefined) =>
-    chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
-
-  /** Null unless a watch runs (replies need the connector) and the chat is linked. */
+  private turnFacts = (chats: chatHost.ConversationChatHost | undefined) =>
+    chatHost.chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
   replyTarget = (paneKey: string): ReturnType<ConversationEvents['replyTarget']> =>
     this.events?.replyTarget(paneKey) ?? null
 
@@ -182,34 +177,15 @@ export class ExternalConversationSeam {
     if (this.abort.signal.aborted) {
       throw new Error('connectors_disabled')
     }
-    this.events ??= new ConversationEvents({
-      store: this.deps.store,
-      readHookRow: this.deps.readHookRow,
-      onAgentPaneChange: this.deps.onAgentPaneChange,
-      ...chatPromptReads(host.chat),
-      onChatNews: (listener) => (host.chat ? watchChatNews(host.chat, listener) : () => {}),
-      onWatchDisposed: () => {
-        this.sourceProgress.clear()
-        this.chatDeliveries.followUnwatched(host.chat)
-      },
-      chatTurnOrigin: (sessionId, turnAt) => this.chatDeliveries.origin(sessionId, turnAt),
-      ...(this.deps.actsForOf ? { actsForOf: this.deps.actsForOf } : {}),
-      chatTurnDelivered: this.turnFacts(host.chat).delivered,
-      runningTurnReported: this.turnFacts(host.chat).reported,
-      chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
-      chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
-      workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
-      progressFor: (source) => this.sourceProgress.get(source) ?? 'off',
-      ...chatProgressReads(host.chat),
-      workerActivities: (links, options) => conversationWorkerActivities(host, links, options),
-      promptsAudience: () => this.deps.promptsAudience?.() === true,
-      mirrorTurn: (sessionId) => this.deps.slackMirror?.()?.turnEnded(sessionId) ?? null,
-      replyFill: () => this.deps.replyFill?.() ?? null,
-      ...chatPromptFacts(host.chat),
-      ...HOST_CLOCK
-    })
+    const events = (this.events ??= createSeamEvents(
+      this.deps,
+      this.chatDeliveries,
+      this.abort.signal,
+      host,
+      this.audiences.any, this.sourceProgress
+    ))
     this.chatDeliveries.stopFollowing()
-    return this.events.watch(listener, this.deps.watched)
+    return this.audiences.watch(host, listener, (heard) => events.watch(heard), this.deps.watched)
   }
 
   /** A turn end held for the owner's Slack posts, told now; false while nothing watches. */
