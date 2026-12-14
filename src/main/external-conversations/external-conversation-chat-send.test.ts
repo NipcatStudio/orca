@@ -1,3 +1,4 @@
+import { registerOutboxSource } from '../../shared/agent-session/journal/journal-connector-reply'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { agentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
@@ -91,6 +92,37 @@ async function lastSent(): Promise<{ id: string; body: AgentJournalMessageItem }
   }
   return { id, body }
 }
+
+it('preserves a mounted channel’s routing stamp through the separate journal writer', async () => {
+  rig = await createQueuedMessageTestRig({ starting: true })
+  const key = { source: 'testchan', externalId: 'opaque' }
+  const unregister = registerOutboxSource(key.source)
+  try {
+    const aliases: LinkableChat['localDm'][] = []
+    const deliveries = new ChatDeliveries((_key, chat) => aliases.push(chat.localDm))
+    await deliveries.deliver(chatHost(rig.host), key, CHAT, {
+      text: 'hello',
+      asker: {
+        role: 'owner',
+        name: 'Alice',
+        userId: 'person',
+        place: { kind: 'direct_message', id: 'direct' },
+        text: 'hello',
+        context: []
+      },
+      deliveryId: 'd',
+      signal: new AbortController().signal,
+      reply: { account: 'testchan:a', routeKind: 'default_dm' }
+    })
+    expect(aliases).toEqual([{ ownerId: 'person', ownerName: 'Alice', placeId: 'direct' }])
+    expect((await lastSent()).body.connectorDelivery?.routeKind).toBe('default_dm')
+    expect(await rig.store.connectorReplies().read()).toMatchObject([
+      { deliveryId: 'd', sessionId: SESSION, routeKind: 'default_dm' }
+    ])
+  } finally {
+    unregister()
+  }
+})
 
 it('carries the failed message into the next one through send admission, once', async () => {
   rig = await createQueuedMessageTestRig({ starting: true })

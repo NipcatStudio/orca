@@ -237,6 +237,7 @@ export async function claimCut(
                 account: row.account,
                 conversation: row.conversation,
                 deliveryId: row.deliveryId,
+                ...(row.routeKind ? { routeKind: row.routeKind } : {}),
                 ...(row.directedSlack ? { directedSlack: [{ deliveryId: row.deliveryId }] } : {})
               }))
       return { cutTurnId: cut.turnId, cutKind: cut.kind, origin }

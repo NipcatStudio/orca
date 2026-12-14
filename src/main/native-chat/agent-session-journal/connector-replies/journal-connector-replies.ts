@@ -18,8 +18,7 @@ import {
 type Target = { sessionId: string; epoch: string }
 
 /** One row per delivery a committed admission takes (its head and each carried id); a repeat keeps
- *  the first. Only Slack's conversations are answered through the outbox. A continuation's
- *  admission claims, in the same transaction, the unclaimed rows its cut owes. */
+ *  the first. A continuation's admission claims the unclaimed rows its cut owes. */
 export function recordJournalConnectorReplies(
   db: Database.Database,
   target: Target,
@@ -29,12 +28,12 @@ export function recordJournalConnectorReplies(
 ): void {
   claimJournalConnectorReplies(db, target, messageId, body)
   const stamp = body.connectorDelivery
-  if (!stamp || !answersThroughOutbox(stamp.conversation.source)) {
+  if (!stamp || (!stamp.localOutbox && !answersThroughOutbox(stamp.conversation.source))) {
     return
   }
   const insert = db.prepare(`INSERT INTO journal_connector_replies
-    (account,delivery_id,source,external_id,session_id,epoch,message_id,queued,quiet_rule,directed_slack_ref,ack_message_id)
-    VALUES(?,?,?,?,?,?,?,?,'trailing',?,?) ON CONFLICT(account,delivery_id) DO NOTHING`)
+    (account,delivery_id,source,external_id,session_id,epoch,message_id,queued,quiet_rule,route_kind,directed_slack_ref,ack_message_id)
+    VALUES(?,?,?,?,?,?,?,?,'trailing',?,?,?) ON CONFLICT(account,delivery_id) DO NOTHING`)
   const directed = new Map(
     stamp.directedSlack?.map(({ deliveryId, messageRef }) => [deliveryId, messageRef ?? ''])
   )
@@ -48,6 +47,7 @@ export function recordJournalConnectorReplies(
       target.epoch,
       messageId,
       Number(queued),
+      stamp.routeKind ?? null,
       directed.get(deliveryId) ?? null,
       directed.has(deliveryId) ? messageId : null
     )

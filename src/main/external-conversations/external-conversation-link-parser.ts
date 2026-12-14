@@ -46,6 +46,14 @@ const ExternalConversationLinkSchema = lazyZodSchema(() =>
         })
       ])
       .optional(),
+    localDm: z
+      .object({
+        placeId: z.string().optional(),
+        ownerId: z.string().optional(),
+        ownerName: z.string().max(200).optional()
+      })
+      .optional()
+      .catch(undefined),
     title: z.string().optional(),
     place: z.string().optional(),
     lastTurn: z.enum(['conversation', 'orca']).optional(),

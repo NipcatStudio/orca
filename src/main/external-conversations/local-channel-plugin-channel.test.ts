@@ -1,3 +1,4 @@
+import { PLUGIN_CHANNEL_HOST_API } from '../../shared/plugins/workers/plugin-host-api-channel'
 import { PluginLocalChannelProvider } from './plugin-local-channel-provider'
 import { CONNECTOR_SOURCES } from '../../shared/connectors/external-conversation-link'
 import { describe, expect, it, vi } from 'vitest'
@@ -62,6 +63,26 @@ describe('LocalChannelRegistry with a plugin-contributed channel', () => {
     expect(registry.catalog()).toEqual([])
   })
 
+  it('keeps the optional route through both channel admission codecs and rejects unknown grants', () => {
+    const common = {
+      source: 'testchan',
+      externalId: 'direct',
+      account: 'testchan:a',
+      deliveryId: 'd'
+    }
+    const start = { ...common, botId: 'bot', agent: 'codex', prompt: 'hello' }
+    const send = { ...common, text: 'again' }
+    const startParams = PLUGIN_CHANNEL_HOST_API['channel.seam.start'].params
+    const sendParams = PLUGIN_CHANNEL_HOST_API['channel.seam.send'].params
+    expect(startParams.parse(start)).toEqual(start)
+    expect(sendParams.parse(send)).toEqual(send)
+    expect(startParams.parse({ ...start, routeKind: 'default_dm' }).routeKind).toBe('default_dm')
+    expect(sendParams.parse({ ...send, routeKind: 'explicit_target' }).routeKind).toBe(
+      'explicit_target'
+    )
+    expect(sendParams.safeParse({ ...send, routeKind: 'other' }).success).toBe(false)
+  })
+
   it('never guesses between outbox accounts or accepts an account from another source', () => {
     const provider = new PluginLocalChannelProvider({
       declaration: {
@@ -80,7 +101,10 @@ describe('LocalChannelRegistry with a plugin-contributed channel', () => {
     expect(() => provider.replyAccount()).toThrow()
     expect(() => provider.announce({ accounts: ['another:a'] })).toThrow()
     expect(() => provider.replyAccount('another:a')).toThrow()
-    expect(provider.replyAccount('testchan:b')).toEqual({ account: 'testchan:b' })
+    expect(provider.replyAccount('testchan:b', 'thread')).toEqual({
+      account: 'testchan:b',
+      routeKind: 'thread'
+    })
   })
 
   it('refuses a source that is not a channel id', () => {

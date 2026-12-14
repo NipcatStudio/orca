@@ -139,6 +139,8 @@ export type ExternalConversationLink = {
   adoptedTurn?: { itemId: string; at: number }
   /** Who began the conversation, as its first delivery said; absent on links an older Orca wrote. */
   opener?: ExternalConversationOpener
+  /** A local channel's direct conversation, including any raw post aliases supplied by its asker. */
+  localDm?: { placeId?: string; ownerId?: string; ownerName?: string }
   /** Slack only: whether the owner's Orca-typed messages, and the bot's replies to them, post to the
    *  thread too. Absent is off, as on chats from before it. */
   mirror?: boolean

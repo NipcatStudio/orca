@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS } from '../../../../shared/agent-session/journal/journal-connector-reply'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import {
   AgentJournalKnownSchemas,
@@ -136,6 +137,8 @@ const storedConnectorDelivery = lazyZodSchema(() =>
     conversation: z.object({ source: z.string(), externalId: z.string() }),
     deliveryId: z.string(),
     carried: z.array(z.string()).optional(),
+    routeKind: z.enum(JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS).optional(),
+    localOutbox: z.literal(true).optional(),
     directedSlack: z
       .array(
         z.object({ deliveryId: z.string(), messageRef: z.string().min(1).max(2048).optional() })

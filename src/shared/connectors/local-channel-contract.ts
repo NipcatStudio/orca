@@ -1,3 +1,4 @@
+import type { JournalConnectorReplyRouteKind } from '../agent-session/journal/journal-connector-reply'
 import type {
   ConnectorActionResponse,
   ConnectorActionVerb,
@@ -118,6 +119,7 @@ export type LocalChannelSendReplyInput = {
   text: string
   turnFor?: ConnectorTurnFor
   answerDeliveryId?: string
+  routeKind?: JournalConnectorReplyRouteKind
   mentionIds?: readonly string[]
   files?: readonly LocalChannelReplyFile[]
   choices?: readonly string[]
@@ -155,6 +157,8 @@ export type LocalChannelActInput = {
   args: ConnectorActionArgs
   conversation?: LocalChannelConversationKey | null
   turnId?: number | null
+  answerDeliveryId?: string
+  routeKind?: JournalConnectorReplyRouteKind
   turnFor?: ConnectorTurnFor
   signal?: AbortSignal
 }

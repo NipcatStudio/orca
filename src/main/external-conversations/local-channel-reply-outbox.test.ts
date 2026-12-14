@@ -47,6 +47,7 @@ function journalOf(rows: readonly JournalConnectorReplyRow[]): {
 
 function outboxOf(input: {
   journal: ConnectorReplyJournal
+  dmOwner?: () => string | null
   sendReply: (reply: LocalChannelSendReplyInput) => Promise<LocalChannelSendReplyResult>
 }): LocalChannelReplyOutbox {
   return new LocalChannelReplyOutbox({
@@ -54,12 +55,97 @@ function outboxOf(input: {
     accounts: () => [ACCOUNT],
     journal: () => input.journal,
     sendReply: input.sendReply,
+    dmOwner: input.dmOwner,
     replyId: ({ account, answerDeliveryId }) => `outbox:${account}:${answerDeliveryId}`,
     hostName: () => 'test-host'
   })
 }
 
 describe('LocalChannelReplyOutbox', () => {
+  it('settles non-owner DM rows without suppressing a separately targeted answer', async () => {
+    const { journal, sent } = journalOf([
+      filledRow({ routeKind: 'default_dm' }),
+      filledRow({
+        deliveryId: 'd-2',
+        routeKind: 'explicit_target',
+        fill: { outcome: 'answered', answerDeliveryId: 'd-2', prose: 'Targeted.', filledAt: 1001 }
+      })
+    ])
+    const posted: LocalChannelSendReplyInput[] = []
+    await outboxOf({
+      journal,
+      dmOwner: () => 'main',
+      sendReply: async (reply) => {
+        posted.push(reply)
+        return { ok: true, status: 'posted' }
+      }
+    }).drain()
+    expect(posted.map((reply) => reply.routeKind)).toEqual(['explicit_target'])
+    expect(sent.mock.calls).toEqual([
+      [[{ account: ACCOUNT, deliveryId: 'd-1' }]],
+      [[{ account: ACCOUNT, deliveryId: 'd-2' }]]
+    ])
+  })
+
+  it('does not silently discard default DMs when a provider has no owner resolver', async () => {
+    const { journal } = journalOf([filledRow({ routeKind: 'default_dm' })])
+    const posted: string[] = []
+    await outboxOf({
+      journal,
+      sendReply: async (reply) => {
+        posted.push(reply.replyId)
+        return { ok: true, status: 'posted' }
+      }
+    }).drain()
+    expect(posted).toEqual(['outbox:testchan:acct-1:d-1'])
+  })
+
+  it('sends one answer when a turn took two differently routed deliveries', async () => {
+    const { journal } = journalOf([
+      filledRow({ routeKind: 'default_dm' }),
+      filledRow({ deliveryId: 'd-2', routeKind: 'explicit_target' })
+    ])
+    const posted: string[] = []
+    await outboxOf({
+      journal,
+      dmOwner: () => 'sess-1',
+      sendReply: async (reply) => {
+        posted.push(reply.replyId)
+        return { ok: true, status: 'posted' }
+      }
+    }).drain()
+    expect(posted).toEqual(['outbox:testchan:acct-1:d-1'])
+  })
+
+  it('observes legacy non-owners unless enforcement is enabled, without filtering threads', async () => {
+    const { journal } = journalOf([
+      filledRow(),
+      filledRow({
+        deliveryId: 'd-2',
+        routeKind: 'thread',
+        fill: { outcome: 'answered', answerDeliveryId: 'd-2', prose: 'Thread.', filledAt: 1001 }
+      })
+    ])
+    const posted: LocalChannelSendReplyInput[] = []
+    const outbox = outboxOf({
+      journal,
+      dmOwner: () => 'main',
+      sendReply: async (reply) => {
+        posted.push(reply)
+        return { ok: true, status: 'posted' }
+      }
+    })
+    try {
+      vi.stubEnv('ORCA_DM_EGRESS_LEGACY_MODE', undefined)
+      await outbox.drain()
+      vi.stubEnv('ORCA_DM_EGRESS_LEGACY_MODE', 'enforce')
+      await outbox.drain()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(posted.map((reply) => reply.routeKind)).toEqual([undefined, 'thread', 'thread'])
+  })
+
   it('sends an owed answer once with the channel’s idempotency key, then settles it', async () => {
     const { journal, sent } = journalOf([filledRow()])
     const sendReply = vi.fn(async (_reply: LocalChannelSendReplyInput) => ({

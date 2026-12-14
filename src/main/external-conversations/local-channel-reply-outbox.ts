@@ -4,6 +4,7 @@ import type {
   LocalChannelSendReplyResult
 } from '../../shared/connectors/local-channel-contract'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
+import { enforceLegacyDm } from './local-channel-dm-owner'
 import { outcomeSentence } from '../connector-cloud/connector-reply-outcome-sentence'
 
 const PAGE_ROWS = 200
@@ -24,6 +25,9 @@ export type LocalChannelReplyOutboxDeps = {
   replyId: (key: { account: string; answerDeliveryId: string }) => string
   hostName: () => string
   onSettled?: (conversation: { source: string; externalId: string }) => void | Promise<void>
+  dmOwner?: (
+    row: JournalConnectorReplyRow
+  ) => string | null | undefined | Promise<string | null | undefined>
   retryMs?: number
 }
 
@@ -150,6 +154,29 @@ export class LocalChannelReplyOutbox {
       return true
     }
 
+    // A carried delivery cannot change the route of the turn's answer.
+    const head = group.find((row) => row.deliveryId === answerDeliveryId) ?? first
+    const route = head.routeKind
+    if (this.deps.dmOwner && route !== 'thread' && route !== 'explicit_target') {
+      const resolved = await this.deps.dmOwner(head)
+      const owner = route === 'default_dm' ? (resolved ?? null) : resolved
+      if (this.stopped) {
+        return true
+      }
+      if (owner !== undefined && owner !== first.sessionId) {
+        const suppress = route === 'default_dm' || enforceLegacyDm()
+        console.warn(
+          `[${this.deps.source}][egress-guard] ${suppress ? 'suppressed' : 'allowing'} non-owner ${route ?? 'legacy'} reply`,
+          { sessionId: first.sessionId, owner, answerDeliveryId }
+        )
+        if (suppress) {
+          await journal.sent(keys)
+          await this.deps.onSettled?.(conversation)
+          return true
+        }
+      }
+    }
+
     const text =
       outcome === 'answered' && prose
         ? prose
@@ -161,6 +188,7 @@ export class LocalChannelReplyOutbox {
       replyId: this.deps.replyId({ account, answerDeliveryId }),
       turnId: turnStartedAt ?? filledAt,
       text,
+      ...(route ? { routeKind: route } : {}),
       answerDeliveryId
     })
 
@@ -203,6 +231,7 @@ function groupFilledRows(rows: readonly FilledRow[]): FilledRow[][] {
   for (const row of rows) {
     const key = JSON.stringify([
       row.conversation.externalId,
+      row.sessionId,
       row.fill.answerDeliveryId,
       row.fill.outcome,
       row.fill.turnStartedAt,

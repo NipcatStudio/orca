@@ -1,3 +1,4 @@
+import { conversationIndexKey, workspaceIndexKey } from './external-conversation-link-buckets'
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { isConversationReport } from './external-conversation-turn-opener'
 import {
@@ -41,6 +42,7 @@ export function writeLink(
   workspace: AgentPaneWorkspace,
   link: ExternalConversationLink
 ): void {
+  const previous = index.findLinks(store, link)
   const prior = readLinks(store, workspace)
   const others = prior.filter(
     (existing) => !sameConversation(existing, link) && existing.paneKey !== link.paneKey
@@ -50,6 +52,7 @@ export function writeLink(
   )
   const before = replaced[0]
   if (
+    previous.length !== 1 ||
     replaced.length !== 1 ||
     !before ||
     before.sessionId !== link.sessionId ||
@@ -63,9 +66,18 @@ export function writeLink(
   const validated = parseExternalConversationLink(link) ?? link
   writeWorkspaceRecord(store, workspace, { externalConversations: [...others, validated] })
   // The record writer refuses ambiguous hosts; verify that the link actually persisted.
-  if (!readLinks(store, workspace).some((current) => current.paneKey === link.paneKey)) {
+  if (
+    !readLinks(store, workspace).some(
+      (current) =>
+        current.paneKey === link.paneKey &&
+        current.sessionId === link.sessionId &&
+        sameConversation(current, link)
+    )
+  ) {
     throw new Error('external_conversation_link_unwritten')
   }
+  // Only release the old owner after the destination accepted the new binding.
+  dropConversationLinks(store, link, previous, workspace)
 }
 
 /** Drops a conversation's link, as when its chat is gone; null when there was none. */
@@ -73,15 +85,61 @@ export function removeLink(
   store: ExternalConversationLinkStore,
   key: ConversationKey
 ): LinkedConversation | null {
-  const linked = findLink(store, key)
-  if (linked) {
+  const entries = index.findLinks(store, key)
+  if (entries.length) {
     revokeAgentSessionPublicationFences([
       JSON.stringify(['conversation', key.source, key.externalId])
     ])
-    const kept = readLinks(store, linked.workspace).filter((link) => !sameConversation(link, key))
-    writeWorkspaceRecord(store, linked.workspace, { externalConversations: kept })
+    dropConversationLinks(store, key, entries)
   }
-  return linked
+  return entries[0] ?? null
+}
+
+function dropConversationLinks(
+  store: ExternalConversationLinkStore,
+  key: ConversationKey,
+  entries: readonly LinkedConversation[],
+  except?: AgentPaneWorkspace
+): void {
+  const visited = new Set(except ? [workspaceIndexKey(except)] : [])
+  for (const { workspace } of entries) {
+    const id = workspaceIndexKey(workspace)
+    if (visited.has(id)) {
+      continue
+    }
+    visited.add(id)
+    const kept = readLinks(store, workspace).filter((link) => !sameConversation(link, key))
+    writeWorkspaceRecord(store, workspace, { externalConversations: kept })
+  }
+}
+
+export function reconcileDuplicateConversationLinks(
+  store: ExternalConversationLinkStore,
+  source: string,
+  preferredOwner: (link: ExternalConversationLink) => string | undefined
+): number {
+  const seen = new Set<string>()
+  let removed = 0
+  for (const entry of allLinks(store)) {
+    if (entry.link.source !== source) {
+      continue
+    }
+    const id = conversationIndexKey(entry.link)
+    if (seen.has(id)) {
+      continue
+    }
+    seen.add(id)
+    const entries = index.findLinks(store, entry.link)
+    if (entries.length < 2) {
+      continue
+    }
+    const newest = entries.reduce((a, b) => (a.link.createdAt >= b.link.createdAt ? a : b))
+    const owner = preferredOwner(newest.link)
+    const winner = entries.find(({ link }) => link.sessionId === owner) ?? newest
+    writeLink(store, winner.workspace, winner.link)
+    removed += entries.length - 1
+  }
+  return removed
 }
 
 const index = createExternalConversationLinkIndex((value) => linksOf(value))

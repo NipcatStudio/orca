@@ -1,3 +1,4 @@
+import type { JournalConnectorReplyRouteKind } from './journal-connector-reply'
 import type { AutomationTriggeredBy } from '../../bots/bot-acts-for'
 import type { BotItemOwner } from '../../bots/bot-item-owner'
 import type { TookOverNotice } from '../../native-chat/took-over-notice'
@@ -10,6 +11,9 @@ export type AgentJournalConnectorDelivery = {
   conversation: { source: string; externalId: string }
   deliveryId: string
   carried?: string[]
+  routeKind?: JournalConnectorReplyRouteKind
+  /** The writer runs in another isolate and cannot see the host’s mounted providers. */
+  localOutbox?: true
   /** The human Slack requests among this delivery and its carried deliveries. */
   directedSlack?: { deliveryId: string; messageRef?: string }[]
 }

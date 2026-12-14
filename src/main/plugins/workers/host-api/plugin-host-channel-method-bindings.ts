@@ -1,3 +1,4 @@
+import type { JournalConnectorReplyRouteKind } from '../../../../shared/agent-session/journal/journal-connector-reply'
 import { PLUGIN_HOST_API } from '../../../../shared/plugins/workers/plugin-host-api'
 import type { PluginHostMethodName } from '../../../../shared/plugins/workers/plugin-host-api'
 import type { PLUGIN_CHANNEL_HOST_API } from '../../../../shared/plugins/workers/plugin-host-api-channel'
@@ -46,6 +47,7 @@ export type PluginChannelConversationHostServices = {
     externalId: string
     deliveryId: string
     account?: string
+    routeKind?: JournalConnectorReplyRouteKind
     botId: string
     laneId?: string
     agent: string
@@ -59,6 +61,7 @@ export type PluginChannelConversationHostServices = {
     externalId: string
     deliveryId: string
     account?: string
+    routeKind?: JournalConnectorReplyRouteKind
     text: string
     asker?: ConnectorAsker
     note?: string
@@ -128,6 +131,7 @@ export const PLUGIN_CHANNEL_HANDLERS: Record<ChannelHostMethodName, BoundPluginH
       externalId: params.externalId,
       deliveryId: params.deliveryId,
       ...(params.account ? { account: params.account } : {}),
+      ...(params.routeKind ? { routeKind: params.routeKind } : {}),
       botId: params.botId,
       agent: params.agent,
       prompt: params.prompt,
@@ -143,6 +147,7 @@ export const PLUGIN_CHANNEL_HANDLERS: Record<ChannelHostMethodName, BoundPluginH
       externalId: params.externalId,
       deliveryId: params.deliveryId,
       ...(params.account ? { account: params.account } : {}),
+      ...(params.routeKind ? { routeKind: params.routeKind } : {}),
       text: params.text,
       ...(params.asker ? { asker: params.asker } : {}),
       ...(params.note ? { note: params.note } : {})
