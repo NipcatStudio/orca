@@ -174,6 +174,11 @@ export class State {
   cursors() {
     return this.db.prepare('SELECT * FROM backfill_cursors').all().map(readMessage)
   }
+  dropCursor(channel: string, message: string) {
+    this.db
+      .prepare('DELETE FROM backfill_cursors WHERE channel=? AND message=?')
+      .run(channel, message)
+  }
   sent(id: string) {
     const value = this.db.prepare('SELECT message FROM sent_messages WHERE id=?').get(id)?.message
     return typeof value === 'string' ? value : undefined
