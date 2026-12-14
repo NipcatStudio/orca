@@ -7,6 +7,8 @@ export type WorktreeNavHistoryBotItemEntry = {
   botId: string
   hostId: ExecutionHostId
   itemUid: string
+  /** The workspace the item was shown from, so Back restores its bot panel. */
+  workspaceId?: string
 }
 
 export function botItemHistoryEntryKey(entry: WorktreeNavHistoryBotItemEntry): string {
