@@ -257,6 +257,24 @@ describe('handleBotItemFileLinkClick invariants', () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("isn't in this bot's folder"))
   })
 
+  it('opens a pinned page directly in Orca browser whatever the link setting says', async () => {
+    vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: false, escapesWorktree: false })
+    const request = vi.fn()
+    const host = { request, rootRef: { current: null } }
+
+    const opened = handleBotItemFileLinkClick('report.html', LOCAL_CTX, makeClickEvent(), host, {
+      explicitDestination: 'orca-browser'
+    })
+    await flush()
+
+    expect(opened).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+    expect(openFilePathMock).not.toHaveBeenCalled()
+    expect(openTerminalHtmlFileInBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: '/bots/cos/report.html' })
+    )
+  })
+
   it('resolves reassigned same-host bot-folder absolute paths to the owning bot workspace', async () => {
     vi.mocked(readHostBots).mockReturnValue([
       { ...fixtureCos, id: 'bot-other', folderWorkspaceId: 'fw-other' }

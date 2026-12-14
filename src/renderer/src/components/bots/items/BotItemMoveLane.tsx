@@ -38,6 +38,29 @@ async function moveLane(bot: Bot, params: BotItemsOwnerMoveLaneParams): Promise<
   }
 }
 
+export type BotItemLaneMoveOptions = {
+  available: BotLaneView[]
+  source: BotLaneView | undefined
+  choices: BotLaneView[]
+}
+
+/** The lanes an item can move to, or null when its host cannot move it. */
+export function botItemLaneMoveOptions(
+  bot: Bot,
+  item: BotItem,
+  lanes: readonly BotLaneView[]
+): BotItemLaneMoveOptions | null {
+  if (bot.id !== item.owner.botId || !botHostTakes(bot, BOTS_ITEM_MOVE_LANE_CAPABILITY)) {
+    return null
+  }
+  const available = lanes.filter((lane) => matchesItemLane(item, lane))
+  const source = available.find((lane) => lane.id === item.lane?.id)
+  if (item.lane && !source) {
+    return null
+  }
+  return { available, source, choices: available.filter((lane) => lane.id !== source?.id) }
+}
+
 export function BotItemMoveLane({
   bot,
   item,
@@ -54,15 +77,11 @@ export function BotItemMoveLane({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<{ handoff: boolean; message: string } | null>(null)
   const [sent, setSent] = useState(false)
-  if (bot.id !== item.owner.botId || !botHostTakes(bot, BOTS_ITEM_MOVE_LANE_CAPABILITY)) {
+  const options = botItemLaneMoveOptions(bot, item, lanes)
+  if (!options) {
     return null
   }
-  const available = lanes.filter((lane) => matchesItemLane(item, lane))
-  const source = available.find((lane) => lane.id === item.lane?.id)
-  const choices = available.filter((lane) => lane.id !== source?.id)
-  if (item.lane && !source) {
-    return null
-  }
+  const { available, source, choices } = options
   const movable = canMoveBotItem(item)
   const identity = { botId: bot.id, item: item.uid, expectedVersion: item.version }
   const receipt =
