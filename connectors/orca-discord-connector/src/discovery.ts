@@ -177,6 +177,54 @@ export async function inspectToken(token: string, signal?: AbortSignal) {
   }
 }
 
+type EvalCtx = {
+  guildId: string
+  botUserId: string
+  guildBits: bigint
+  everyoneCanView: boolean
+  isAdministrator: boolean
+  roleIds: Set<string>
+}
+
+function evaluateChannel(c: Record<string, unknown>, ctx: EvalCtx) {
+  const overwrites = rows(c.permission_overwrites ?? [])
+  const everyone = overwrites.find((o) => o.type === 0 && o.id === ctx.guildId)
+  const denyView = !!(everyone && bits(everyone.deny) & Perm.ViewChannel)
+  const allowView = !!(everyone && bits(everyone.allow) & Perm.ViewChannel)
+  const isPrivateHint = denyView || (!ctx.everyoneCanView && !allowView)
+  let effective = ctx.guildBits
+  if (ctx.isAdministrator) {
+    effective |= invitePermissionBits
+  } else {
+    if (everyone) {
+      effective = (effective & ~bits(everyone.deny)) | bits(everyone.allow)
+    }
+    let roleDeny = 0n
+    let roleAllow = 0n
+    for (const o of overwrites) {
+      if (o.type === 0 && ctx.roleIds.has(text(o.id))) {
+        roleDeny |= bits(o.deny)
+        roleAllow |= bits(o.allow)
+      }
+    }
+    effective = (effective & ~roleDeny) | roleAllow
+    const member = overwrites.find((o) => o.type === 1 && o.id === ctx.botUserId)
+    if (member) {
+      effective = (effective & ~bits(member.deny)) | bits(member.allow)
+    }
+    if (!(effective & Perm.ViewChannel)) {
+      effective = 0n
+    }
+    if (!(effective & (Perm.SendMessages | Perm.SendMessagesInThreads))) {
+      effective &= ~(Perm.EmbedLinks | Perm.AttachFiles)
+    }
+  }
+  return { isPrivateHint, effective }
+}
+
+const byPosition = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  (Number(a.position) || 0) - (Number(b.position) || 0) || text(a.id).localeCompare(text(b.id))
+
 export async function listForums(
   token: string,
   guildId: string,
@@ -211,60 +259,25 @@ export async function listForums(
     }
   }
   const isAdministrator = !!(guildBits & Perm.Administrator)
-  const everyoneGuildCanView = !!(everyoneBits & Perm.ViewChannel)
+  const ctx: EvalCtx = {
+    guildId,
+    botUserId: resolvedBotUserId,
+    guildBits,
+    everyoneCanView: !!(everyoneBits & Perm.ViewChannel),
+    isAdministrator,
+    roleIds
+  }
 
   const forums = channels
     .filter((c) => c.type === ChannelType.GuildForum)
-    .sort(
-      (a, b) =>
-        (Number(a.position) || 0) - (Number(b.position) || 0) ||
-        text(a.id).localeCompare(text(b.id))
-    )
+    .sort(byPosition)
     .map((c) => {
-      const overwrites = rows(c.permission_overwrites ?? [])
-      const everyoneOverwrite = overwrites.find((o) => o.type === 0 && o.id === guildId)
-      const everyoneDenyView = !!(
-        everyoneOverwrite && bits(everyoneOverwrite.deny) & Perm.ViewChannel
-      )
-      const everyoneAllowView = !!(
-        everyoneOverwrite && bits(everyoneOverwrite.allow) & Perm.ViewChannel
-      )
-      const isPrivateHint = everyoneDenyView || (!everyoneGuildCanView && !everyoneAllowView)
-
-      let effective = guildBits
-      if (isAdministrator) {
-        effective |= invitePermissionBits
-      } else {
-        if (everyoneOverwrite) {
-          effective = (effective & ~bits(everyoneOverwrite.deny)) | bits(everyoneOverwrite.allow)
-        }
-        let roleDeny = 0n
-        let roleAllow = 0n
-        for (const o of overwrites) {
-          if (o.type === 0 && roleIds.has(text(o.id))) {
-            roleDeny |= bits(o.deny)
-            roleAllow |= bits(o.allow)
-          }
-        }
-        effective = (effective & ~roleDeny) | roleAllow
-        const memberOverwrite = overwrites.find((o) => o.type === 1 && o.id === resolvedBotUserId)
-        if (memberOverwrite) {
-          effective = (effective & ~bits(memberOverwrite.deny)) | bits(memberOverwrite.allow)
-        }
-        if (!(effective & Perm.ViewChannel)) {
-          effective = 0n
-        }
-        if (!(effective & (Perm.SendMessages | Perm.SendMessagesInThreads))) {
-          effective &= ~(Perm.EmbedLinks | Perm.AttachFiles)
-        }
-      }
-
+      const { isPrivateHint, effective } = evaluateChannel(c, ctx)
       const tags = rows(c.available_tags ?? [])
       const missingTags = statuses.filter((s) => !tags.some((t) => text(t.name) === s))
       const permissions = Object.fromEntries(
         Object.entries(requiredPermissions).map(([name, bit]) => [name, !!(effective & bit)])
       ) as Record<RequiredPermission, boolean>
-
       return {
         id: id(c.id),
         name: text(c.name) || id(c.id),
@@ -277,10 +290,25 @@ export async function listForums(
       }
     })
 
+  const textChannels = channels
+    .filter((c) => c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement)
+    .sort(byPosition)
+    .map((c) => {
+      const { isPrivateHint, effective } = evaluateChannel(c, ctx)
+      return {
+        id: id(c.id),
+        name: text(c.name) || id(c.id),
+        type: Number(c.type),
+        isPrivateHint,
+        canView: !!(effective & Perm.ViewChannel)
+      }
+    })
+
   return {
     guildId,
     botUserId: resolvedBotUserId,
     forums,
+    textChannels,
     requiredTags: [...statuses],
     maxTags: MAX_FORUM_TAGS
   }

@@ -16,6 +16,8 @@ export type Config = {
   defaultInboundLaneId: string
   enabled: boolean
   allowWrites: boolean
+  watchedChannelIds: string[]
+  watchedIncludeBots: boolean
 }
 export class Problem extends Error {}
 export function configOf(value: unknown): Config {
@@ -25,6 +27,9 @@ export function configOf(value: unknown): Config {
   const ownerIds = Array.isArray(c.ownerIds)
     ? [...new Set(c.ownerIds.map((x) => text(x).trim()))]
     : []
+  const watchedChannelIds = Array.isArray(c.watchedChannelIds)
+    ? [...new Set(c.watchedChannelIds.map((x) => text(x).trim()).filter(Boolean))]
+    : []
   const lane = text(c.defaultInboundLaneId).trim()
   if (
     !snowflake(guildId) ||
@@ -32,9 +37,11 @@ export function configOf(value: unknown): Config {
     !ownerIds.length ||
     ownerIds.length > 20 ||
     !ownerIds.every(snowflake) ||
+    watchedChannelIds.length > 50 ||
+    !watchedChannelIds.every(snowflake) ||
     !/^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
   ) {
-    throw new Problem('Check Guild, Forum, owner IDs and Lane.')
+    throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
   return {
     guildId,
@@ -42,7 +49,9 @@ export function configOf(value: unknown): Config {
     ownerIds,
     defaultInboundLaneId: lane,
     enabled: c.enabled !== false,
-    allowWrites: c.allowWrites === true
+    allowWrites: c.allowWrites === true,
+    watchedChannelIds,
+    watchedIncludeBots: c.watchedIncludeBots !== false
   }
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
@@ -71,6 +80,24 @@ export function admit(
   owners: string[]
 ) {
   return !author.bot && !webhook && author.id !== self && owners.includes(author.id)
+}
+export function admitWatched(
+  author: { id: string; bot: boolean },
+  webhook: unknown,
+  self: string,
+  owners: string[],
+  includeBots: boolean
+): 'owner' | 'external' | null {
+  if (author.id === self) {
+    return null
+  }
+  if (!author.bot && !webhook && owners.includes(author.id)) {
+    return 'owner'
+  }
+  if ((author.bot || !!webhook) && includeBots) {
+    return 'external'
+  }
+  return null
 }
 export class Limiter {
   events: number[] = []
