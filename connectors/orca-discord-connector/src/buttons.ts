@@ -107,7 +107,7 @@ export async function ask(
     ).trim() || '需要你拍板'
   const title = clipText(safeText(prompt).replace(/\s+/g, ' ').trim() || '需要你拍板', 256)
   const context = details?.context ?? (questions.length ? '' : body)
-  const mention = `${owners.map((id) => `<@${id}>`).join(' ')} 🟠 **需要你拍板**`.trim()
+  const mention = `${owners.map((id) => `<@${id}>`).join(' ')} 🟠 ● **待你决定**`.trim()
   const built = multiple ? { entries: [], rows: [] } : buttons(groupId, choices)
   const { entries, rows } = built
   const hasButtons = rows.length > 0
@@ -126,7 +126,7 @@ export async function ask(
             ),
             256
           ),
-          color: 0xf59e0b,
+          color: 0xf97316,
           description: clipText(parts.join('\n\n') || '请选择你的决定', 4096),
           footer: { text: '请在本帖逐题回复，或到 Orca 确认' }
         }
@@ -134,7 +134,7 @@ export async function ask(
     : [
         {
           title,
-          color: 0xf59e0b,
+          color: 0xf97316,
           description: clipText(
             [
               normalizeEmbedText(context, 2400),
