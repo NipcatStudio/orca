@@ -17,7 +17,10 @@ const config: Config = {
   enabled: true,
   watchedChannelIds: [],
   watchedIncludeBots: true,
-  streamProgress: 'status'
+  streamProgress: 'status',
+  defaultTopicAgent: '',
+  defaultTopicModel: '',
+  defaultTopicEffort: ''
 }
 
 test('delete removes only bot-owned messages and tolerates already-gone ones', async (t) => {

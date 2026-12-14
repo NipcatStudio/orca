@@ -45,7 +45,10 @@ async function setup(t: TestContext, streamProgress: StreamProgress = 'status') 
       enabled: true,
       watchedChannelIds: [],
       watchedIncludeBots: true,
-      streamProgress
+      streamProgress,
+      defaultTopicAgent: '',
+      defaultTopicModel: '',
+      defaultTopicEffort: ''
     },
     dir,
     'test',
@@ -264,4 +267,53 @@ test('a turn-ended placeholder without a reply is removed by the 45s fallback sw
   t.mock.timers.tick(1)
   await settle()
   assert.deepEqual(deletes, [placeholder])
+})
+
+test('turn-progress in thinking mode renders a phase heading and a clamped single-line reasoning tail', async (t) => {
+  const { seam, progressSends } = await setup(t, 'thinking')
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'thinking',
+    summary: 'Planning the fix',
+    reasoningTail: `first\nsecond ${'x'.repeat(300)}`
+  })
+  t.mock.timers.tick(1500)
+  await settle()
+  const content = String(progressSends()[0].body.content)
+  const lines = content.split('\n')
+  assert.equal(lines[0], '🧠 思考中… · 1s')
+  assert.equal(lines[1], 'Planning the fix')
+  assert.equal(lines.length, 3)
+  assert.ok(lines[2].startsWith('> 💭 first second '))
+  assert.equal([...lines[2].replace(/^> 💭 /, '')].length, 200)
+})
+
+test('turn-progress in status mode keeps phase headings but never renders the reasoning tail', async (t) => {
+  const { seam, progressSends, edits } = await setup(t, 'status')
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'tool',
+    summary: 'Reading files',
+    reasoningTail: 'private chain of thought'
+  })
+  t.mock.timers.tick(1500)
+  await settle()
+  const first = String(progressSends()[0].body.content)
+  assert.equal(first, '🛠 执行中… · 1s\nReading files')
+  assert.ok(!first.includes('private chain of thought'))
+  assert.ok(!first.includes('💭'))
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'answering',
+    summary: 'Writing the reply',
+    reasoningTail: 'still private'
+  })
+  t.mock.timers.tick(1500)
+  await settle()
+  assert.equal(edits.length, 1)
+  assert.equal(edits[0].content, '✍️ 生成回复中… · 3s\nWriting the reply')
+  assert.ok(!edits[0].content.includes('still private'))
 })
