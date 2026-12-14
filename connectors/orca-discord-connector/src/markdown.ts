@@ -1,3 +1,4 @@
+import { formatLinks, type GuildChannels } from './format-links.ts'
 export const quiet: { parse: never[]; repliedUser: false } = { parse: [], repliedUser: false }
 
 export function trustedLink(value: string, cdnOnly = false) {
@@ -113,8 +114,8 @@ export function chunks(body: string) {
 }
 
 export type FilePart = { name: string; attachment: Buffer }
-export function outgoing(text: string, files: FilePart[] = []) {
-  const body = safeText(text)
+export function outgoing(text: string, files: FilePart[] = [], channels?: GuildChannels) {
+  const body = formatLinks(safeText(text), channels)
   const parts = chunks(body)
   if (parts.length > 4) {
     files = [...files, { name: 'reply.md', attachment: Buffer.from(body) }]

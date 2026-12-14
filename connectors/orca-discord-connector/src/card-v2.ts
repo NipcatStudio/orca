@@ -5,7 +5,7 @@ import { arrayOf, cardTitle, type Card, type CardArchive, type FormState } from 
 import type { Option } from './cards.ts'
 import { FOOTER_REPLY, NEUTRAL, ORANGE, V2, contextText, flat, longContext } from './card-format.ts'
 import { formRows } from './card-view.ts'
-import { doneContent, optionLines } from './card-done.ts'
+import { doneContent, optionLines, toggleId } from './card-done.ts'
 
 export const MAX_COMPONENTS = 40
 export const MAX_TEXT = 4000
@@ -122,7 +122,7 @@ export function doneV2(archive: Done, archiveId?: string): V2Payload {
   return { flags: V2, components: [container([inner])] }
 }
 
-export const collapsedV2 = (archive: CardArchive) => doneV2(archive, archive.id)
+export const collapsedV2 = (archive: CardArchive) => doneV2(archive, toggleId(archive.id, archive))
 
 export function expandedV2(archive: CardArchive): V2Payload {
   const context = archive.context ? clipBlock(contextText(archive.context), 600, '…') : ''

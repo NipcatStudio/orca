@@ -1,5 +1,5 @@
-import { cardId, readArchive, writeArchive } from './cards.ts'
-import { confirmedEdit } from './card-done.ts'
+import { cardId, readArchive } from './cards.ts'
+import { confirmedEdit, writeConfirmation } from './card-done.ts'
 import { META_ORCA, META_ORCA_ECHO } from './card-format.ts'
 import { doneV2 } from './card-v2.ts'
 import type { State } from './state.ts'
@@ -19,7 +19,7 @@ export function orcaArchiveEdit(
 ) {
   const existing = readArchive(state, cardId(group))
   const summary = input.reply ? META_ORCA_ECHO : META_ORCA
-  const id = writeArchive(state, group, {
+  const id = writeConfirmation(state, group, {
     prompt: input.prompt,
     context: existing?.context ?? '',
     questions: existing?.questions ?? [],
