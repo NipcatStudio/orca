@@ -2,13 +2,17 @@
 // lane pills. Files use the item's explicit Orca browser destination; web pages reuse the item's own
 // host-aware source resolver, so a remote bot's page never borrows an unrelated active workspace.
 import { ExternalLink, Globe, LayoutDashboard } from 'lucide-react'
+import { useTranslate } from '@/i18n/use-translate'
+import { resolveSshWorkspaceBrowserRouteEligibility } from '@/lib/browser/workspace/ssh-workspace-browser-route-eligibility'
 import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
 import { showBrowserOpenFailure } from '@/lib/browser/workspace/workspace-browser-open-failure-toast'
 import { openRoutedHttpLink } from '@/lib/browser/navigation/http-link-destinations'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
 import type { BotItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
+import { remoteBrowserServiceUnavailableNotice } from '../../browser-pane/stream-remote/remote-browser-stream-status'
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import { handleBotItemFileLinkClick, type BotItemFileContext } from './bot-item-file-open'
 import { resolveBotItemWebLinkTarget } from './bot-item-link-context'
@@ -25,26 +29,36 @@ export function BotItemPinnedPageChip({
   fileContext: BotItemFileContext | undefined
   className?: string
 }): React.JSX.Element {
+  const t = useTranslate()
   const onLinkOpened = useBotItemLinkOpened()
   const disabled = page.kind === 'file' && !fileContext
   const Icon = page.kind === 'file' ? LayoutDashboard : Globe
   const openWeb = (url: string): void => {
     const state = useAppStore.getState()
     const target = resolveBotItemWebLinkTarget(state, bot)
-    if (!target) {
-      showBrowserOpenFailure(null)
-      return
-    }
-    const sourceOwner = resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
+    const sourceOwner = target && resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
     if (
-      sourceOwner.kind === 'unknown' ||
-      (sourceOwner.kind !== 'local' &&
-        !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner))
+      !target ||
+      !sourceOwner ||
+      (sourceOwner.kind === 'local'
+        ? bot.hostId !== 'local'
+        : !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner, url))
     ) {
-      showBrowserOpenFailure(null)
+      if (bot.hostId === 'local' || !isLoopbackBrowserUrl(url)) {
+        showBrowserOpenFailure(null)
+        return
+      }
+      const ssh = resolveSshWorkspaceBrowserRouteEligibility(
+        bot.hostId,
+        state.settings,
+        state.runtimeEnvironments
+      )
+      const message = ssh
+        ? t('browser.sshRoute.errorTitle', 'SSH browser routing unavailable')
+        : remoteBrowserServiceUnavailableNotice()
+      showBrowserOpenFailure(new Error(message))
       return
     }
-    // Why: forceDestination 'orca' maps to forceInApp, keeping the page in its owning host's browser.
     openRoutedHttpLink(url, {
       worktreeId: target.worktreeId,
       ...(target.sourceTabId ? { sourceTabId: target.sourceTabId } : {}),

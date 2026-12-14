@@ -1,4 +1,5 @@
 import { parseExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../shared/workspace/identity/floating-workspace-id'
 import '../../../../../shared/remote-runtime/protocol/protocol-version'
 import { BROWSER_SCREENCAST_RUNTIME_CAPABILITY } from '../../../../../shared/browser/runtime/browser-runtime-capabilities'
@@ -137,13 +138,15 @@ export function isExpectedSshBrowserRoute(
 
 /** Whether a runtime- or SSH-owned link can open in a workspace browser tab. Links that open in
  *  Orca may also use a desktop tab that browses from this device when the SSH host is set to
- *  "This device". */
+ *  "This device", except for URLs that name the remote host's loopback. */
 export function canOpenRemoteLinkInWorkspaceBrowser(
   state: AppState,
   workspaceId: string,
-  owner: HttpLinkSourceOwner
+  owner: HttpLinkSourceOwner,
+  url?: string
 ): boolean {
-  const allowSshDeviceBrowser = state.settings?.openLinksInApp === true
+  const allowSshDeviceBrowser =
+    state.settings?.openLinksInApp === true && (url === undefined || !isLoopbackBrowserUrl(url))
   if (owner.kind === 'runtime') {
     return canOpenWorkspaceBrowserTabOnRuntime(
       state,
