@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { makeTestBot } from '../../shared/bots/bot.test-fixture'
+import {
+  createRestTestRig,
+  type RestTestRig
+} from '../native-chat/agent-session-wire/host/testing/structured-agent-session-rest-test-rig.test-fixture'
+import {
+  HOST_TEST_LOCATION,
+  HOST_TEST_NOW
+} from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
+import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { startBotSession } from './bot-chat-session'
+import { botWithSessionOverrides } from './bot-start-options'
+
+let rig: RestTestRig | undefined
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: HOST_TEST_NOW })
+})
+
+afterEach(async () => {
+  vi.useRealTimers()
+  setStructuredAgentSessionHost(null)
+  await rig?.dispose()
+  rig = undefined
+})
+
+async function bots() {
+  const running = await createRestTestRig()
+  rig = running
+  setStructuredAgentSessionHost(running.host)
+  const intents: string[] = []
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a bot conversation's start reads only these.
+  const runtime = {
+    ensureStructuredAgentSessionHost: async () => {},
+    requireStore: () => ({ getSettings: () => ({}) }),
+    getOrchestrationDb: () => ({ recordBotConversationActsFor: () => {} }),
+    resolveStructuredAgentSessionCreateIntent: async ({
+      envelope,
+      agent
+    }: {
+      envelope: { sessionId: string }
+      agent: 'claude' | 'codex'
+    }) => {
+      intents.push(agent)
+      return {
+        envelope,
+        location: HOST_TEST_LOCATION,
+        provider: agent,
+        agent,
+        accountHome:
+          agent === 'claude'
+            ? { variable: 'CLAUDE_CONFIG_DIR', path: '/home/dev/.claude' }
+            : { variable: 'CODEX_HOME', path: '/home/dev/.codex' },
+        runtimeKind: 'native'
+      }
+    }
+  } as unknown as OrcaRuntimeService
+  return { running, runtime, intents }
+}
+
+it('inherits the Bot defaults when every launch override is blank', () => {
+  const bot = makeTestBot({
+    agent: 'codex',
+    launch: { model: 'gpt-5.4', options: { effort: 'low' } }
+  })
+  expect(botWithSessionOverrides(bot, undefined)).toBe(bot)
+  expect(botWithSessionOverrides(bot, { agent: ' ', model: '', effort: ' ' })).toBe(bot)
+  expect(
+    botWithSessionOverrides(bot, { agent: 'codex', model: 'gpt-5.5', effort: 'high' }).launch
+  ).toEqual({ model: 'gpt-5.5', options: { effort: 'high' } })
+})
+
+it('passes agent, model and effort overrides into the new topic session launch', async () => {
+  const { running, runtime, intents } = await bots()
+  const bot = makeTestBot({
+    agent: 'codex',
+    launch: { model: 'gpt-5.4', options: { effort: 'low' } }
+  })
+  const plain = await startBotSession(runtime, bot, { background: true })
+  expect(intents.at(-1)).toBe('codex')
+  expect(running.store.getRecord(plain)?.options).toMatchObject({
+    model: 'gpt-5.4',
+    effort: 'low'
+  })
+  const configured = botWithSessionOverrides(bot, {
+    agent: 'claude',
+    model: 'claude-opus-4-6',
+    effort: 'high'
+  })
+  expect(configured.agent).toBe('claude')
+  const overridden = await startBotSession(runtime, configured, { background: true })
+  expect(intents.at(-1)).toBe('claude')
+  const record = running.store.getRecord(overridden)
+  expect(record?.provider).toBe('claude')
+  expect(record?.options).toMatchObject({ model: 'claude-opus-4-6', effort: 'high' })
+})

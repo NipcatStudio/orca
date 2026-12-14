@@ -243,11 +243,17 @@ export function installPluginLocalChannels(
         input.laneId !== undefined
           ? { kind: 'bot-lane' as const, botId: bot.id, laneId: input.laneId }
           : { kind: 'bot' as const, botId: bot.id }
+      const overrides = {
+        ...(input.agentOverride ? { agent: input.agentOverride } : {}),
+        ...(input.model ? { model: input.model } : {}),
+        ...(input.effort ? { effort: input.effort } : {})
+      }
       const started = await seam.start(runtimeConversationHost(runtime), key, input.deliveryId, {
         agent: input.agent,
         target,
         prompt: input.prompt,
         reply: provider.replyAccount(input.account, input.routeKind),
+        ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
         ...(input.asker ? { asker: input.asker } : {}),
         ...(input.note ? { note: input.note } : {})
       })

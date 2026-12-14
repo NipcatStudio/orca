@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ExternalConversationBot } from '../../shared/connectors/external-conversation-link'
+import type { ExternalConversationLinkStore } from './external-conversation-links'
+import { botChatFor, connectorSessionOverrides } from './external-conversation-bots'
+import type { ConversationBots } from './external-conversation-bots'
+import { botConversations } from '../bots/bot-conversations'
+import { makeTestBot } from '../bots/bot.test-fixture'
+
+const KEY = { source: 'testchan', externalId: 'thread-1' }
+const BOT_TARGET: ExternalConversationBot = { kind: 'bot', botId: 'bot-1' }
+const emptyStore: ExternalConversationLinkStore = {
+  getRepos: () => [],
+  getWorktreeMeta: () => undefined,
+  setWorktreeMeta: () => {},
+  getAllWorktreeMeta: () => ({}),
+  getFolderWorkspaces: () => [],
+  getFolderWorkspace: () => undefined,
+  updateFolderWorkspace: () => {}
+}
+
+describe('channel start overrides', () => {
+  it('treats blank overrides as absent and refuses an unknown agent', () => {
+    expect(connectorSessionOverrides(undefined)).toEqual({ ok: true, overrides: undefined })
+    expect(connectorSessionOverrides({ agent: ' ', model: '', effort: '\t' })).toEqual({
+      ok: true,
+      overrides: undefined
+    })
+    expect(
+      connectorSessionOverrides({
+        agent: ' claude ',
+        model: ' claude-opus-4-6 ',
+        effort: ' high '
+      })
+    ).toEqual({
+      ok: true,
+      overrides: { agent: 'claude', model: 'claude-opus-4-6', effort: 'high' }
+    })
+    expect(connectorSessionOverrides({ agent: 'not-an-agent' })).toEqual({
+      ok: false,
+      refusal: 'unsupported_agent',
+      overrides: undefined
+    })
+  })
+
+  it('passes overrides to a new bot topic opener and omits them by default', async () => {
+    const open = vi.fn(async () => ({
+      worktreeId: 'folder:home',
+      sessionId: 'session-1',
+      agent: 'claude' as const
+    }))
+    const bots: ConversationBots = {
+      refusal: () => null,
+      open,
+      workLinks: async () => []
+    }
+    const bot = { kind: 'bot' as const, botId: 'bot-1' }
+    await botChatFor(emptyStore, bots, KEY, bot, {})
+    expect(open).toHaveBeenLastCalledWith(bot, { key: KEY })
+    const overrides = { agent: 'claude', model: 'claude-opus-4-6', effort: 'high' }
+    await botChatFor(emptyStore, bots, KEY, bot, { overrides })
+    expect(open).toHaveBeenLastCalledWith(bot, { key: KEY, overrides })
+    await expect(
+      botChatFor(emptyStore, bots, KEY, bot, { overrides: { agent: 'not-an-agent' } })
+    ).resolves.toEqual({ outcome: 'refused', reason: 'unsupported_agent' })
+  })
+
+  it('applies overrides only to a new bot topic chat, not bot-chat or bot-lane targets', async () => {
+    const bot = makeTestBot({ id: 'bot-1', agent: 'codex' })
+    const startSession = vi.fn(async () => 'session-new')
+    const ensureChat = vi.fn(async () => 'session-chat')
+    const ensureLaneChat = vi.fn(async () => 'session-lane')
+    const conversations = botConversations({
+      bots: { enabled: () => true, list: () => [bot] },
+      ensureChat,
+      ensureLaneChat,
+      startSession,
+      botWork: { pullRequests: async () => [] }
+    })
+    const overrides = { agent: 'claude', model: 'claude-opus-4-6', effort: 'high' }
+    await conversations.open(BOT_TARGET, { key: KEY })
+    expect(startSession).toHaveBeenLastCalledWith(bot, [{ kind: 'unknown' }])
+    expect(startSession.mock.calls.at(-1)).toHaveLength(2)
+    await conversations.open(BOT_TARGET, {
+      key: KEY,
+      overrides
+    })
+    expect(startSession).toHaveBeenLastCalledWith(bot, [{ kind: 'unknown' }], overrides)
+    await conversations.open({ kind: 'bot-chat', botId: 'bot-1' }, { key: KEY, overrides })
+    expect(ensureChat).toHaveBeenLastCalledWith('bot-1')
+    await conversations.open(
+      { kind: 'bot-lane', botId: 'bot-1', laneId: 'lane-1' },
+      {
+        key: KEY,
+        overrides
+      }
+    )
+    expect(ensureLaneChat).toHaveBeenLastCalledWith(bot, 'lane-1')
+    expect(startSession).toHaveBeenCalledTimes(2)
+  })
+})

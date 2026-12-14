@@ -1,4 +1,5 @@
 import { JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS } from '../../agent-session/journal/journal-connector-reply'
+import { BOT_AGENTS } from '../../bots/bot-agents'
 import { localChannelConfig as channelBotConfig } from '../../connectors/local-channel-config'
 import { z } from 'zod'
 import { ConnectorAsker } from '../../connector-asker-contract'
@@ -74,6 +75,9 @@ const conversationKey = {
   externalId: channelExternalId
 }
 
+const CHANNEL_MODEL_OVERRIDE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
+const CHANNEL_EFFORT_OVERRIDE_PATTERN = /^[a-z][a-z0-9._-]*$/
+
 const channelSeamStartParams = lazyZodSchema(() =>
   z.strictObject({
     ...conversationKey,
@@ -84,6 +88,10 @@ const channelSeamStartParams = lazyZodSchema(() =>
     botId: z.string().min(1).max(128),
     laneId: z.string().min(1).max(128).optional(),
     agent: z.string().min(1).max(64),
+    /** New topic chats only: default agent/model/effort choices; absent or blank inherit Bot/Lane defaults. */
+    agentOverride: z.enum(BOT_AGENTS).optional(),
+    model: z.string().min(1).max(128).regex(CHANNEL_MODEL_OVERRIDE_PATTERN).optional(),
+    effort: z.string().min(1).max(32).regex(CHANNEL_EFFORT_OVERRIDE_PATTERN).optional(),
     prompt: z.string().min(1).max(200_000),
     asker: ConnectorAsker.optional(),
     note: z.string().min(1).max(4000).optional()
@@ -164,13 +172,14 @@ export const PLUGIN_CHANNEL_HOST_API = {
   }),
   'channel.seam.start': spec({
     summary:
-      'Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides.',
+      'Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides; optional agent/model/effort overrides apply only to a new topic chat.',
     since: PLUGIN_CHANNEL_SINCE,
     scope: 'bot-channel',
     capability: 'bots:channel',
     mutation: true,
     surfaces: WORKER_ONLY,
     params: channelSeamStartParams,
+    paramsSince: { agentOverride: 13, model: 13, effort: 13 },
     result: deliveryOutcome
   }),
   'channel.seam.send': spec({

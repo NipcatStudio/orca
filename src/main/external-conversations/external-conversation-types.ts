@@ -13,6 +13,7 @@ import type {
   ConnectorChoiceRef,
   ConnectorFailure
 } from '../../shared/connectors/connector-cloud-contract'
+import type { BotSessionOverrides } from '../bots/bot-session-start'
 
 export type ConversationKey = { source: ConversationSource; externalId: string }
 
@@ -21,6 +22,8 @@ export type ConversationOpener = {
   key: ConversationKey
   asker?: ConnectorAsker
   memorySource?: string
+  /** New topic chats only: overrides for the default agent/model/effort. */
+  overrides?: BotSessionOverrides
 }
 
 export type ConversationPane = {
@@ -155,6 +158,8 @@ export type ConnectorStartInput = Pick<
   agent: string
   target: ExternalConversationBot
   prompt: string
+  /** New topic chats only: overrides for the default agent/model/effort. */
+  overrides?: BotSessionOverrides
 }
 
 export type ConversationStart = { conversation: ConversationKey; initial: Delivery }

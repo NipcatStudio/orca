@@ -56,7 +56,7 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`editor.readTypography`](#editorreadtypography) | none | worker, panel, editor | no | 1.6 | The font family, size, weight, line height, ligatures, word wrap and minimap Orca's file editor uses now, editor zoom included. `editor.typography.changed` reports each change after. |
 | [`channel.register`](#channelregister) | `bots:channel` | worker | no | 1.11 | Announces a channel this plugin contributes, with the accounts whose owed replies it delivers and its current status. |
 | [`channel.statusChanged`](#channelstatuschanged) | `bots:channel` | worker | no | 1.11 | Tells Orca a channel’s status changed, so Bot rows and lists redraw. |
-| [`channel.seam.start`](#channelseam.start) | `bots:channel` | worker | yes | 1.11 | Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides. |
+| [`channel.seam.start`](#channelseam.start) | `bots:channel` | worker | yes | 1.11 (`agentOverride`: 1.13) (`model`: 1.13) (`effort`: 1.13) | Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides; optional agent/model/effort overrides apply only to a new topic chat. |
 | [`channel.seam.send`](#channelseam.send) | `bots:channel` | worker | yes | 1.11 | Sends a later message of this channel’s into a conversation Orca already linked. |
 | [`channel.seam.readMute`](#channelseam.readmute) | `bots:channel` | worker | no | 1.11 | Whether a person muted this conversation in Orca. |
 | [`channel.bots.list`](#channelbots.list) | `bots:channel` | worker | no | 1.11 | Every Bot on this host, with its saved configuration for this plugin’s channel. |
@@ -430,10 +430,10 @@ Tells Orca a channel’s status changed, so Bot rows and lists redraw.
 
 ### `channel.seam.start`
 
-Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides.
+Starts a Bot conversation for one of this channel’s threads: the bot’s chat, a Lane, or a new one Orca decides; optional agent/model/effort overrides apply only to a new topic chat.
 
 ```ts
-(params: { source: string; externalId: string; deliveryId: string; account?: string; routeKind?: "default_dm" | "explicit_target" | "thread"; botId: string; laneId?: string; agent: string; prompt: string; asker?: { userId: string; name?: string; role: "owner" | "member"; place: { kind: "direct_message" | "group_message" | "public_channel" | "private_channel" | "channel" | "issue" | "pull_request"; id: string }; text: string; context: JSON[]; url?: string; avatarUrl?: string; messageRef?: string; earlierOwn?: { messages: { text: string; at: number; messageRef?: string; files?: { id: string; name: string; type?: string; size?: number }[]; filesMore?: true; shared?: true; cut?: true }[]; more?: true }; via?: { userId: string; name: string }; app?: true; viaAccount?: string; note?: string }; note?: string }) => { outcome: "started" | "queued" | "refused"; reason?: string; sessionId?: string }
+(params: { source: string; externalId: string; deliveryId: string; account?: string; routeKind?: "default_dm" | "explicit_target" | "thread"; botId: string; laneId?: string; agent: string; agentOverride?: "claude" | "codex" | "antigravity" | "grok" | "opencode" | "omp" | "pi" | "cursor" | "hermes" | "copilot" | "opencode2" | "kimi" | "kiro" | "aug" | "goose" | "kilo" | "mimo-code" | "gemini" | "droid" | "qwen-code" | "cline" | "devin" | "codebuddy" | "dsh" | "qoder-cn"; model?: string; effort?: string; prompt: string; asker?: { userId: string; name?: string; role: "owner" | "member"; place: { kind: "direct_message" | "group_message" | "public_channel" | "private_channel" | "channel" | "issue" | "pull_request"; id: string }; text: string; context: JSON[]; url?: string; avatarUrl?: string; messageRef?: string; earlierOwn?: { messages: { text: string; at: number; messageRef?: string; files?: { id: string; name: string; type?: string; size?: number }[]; filesMore?: true; shared?: true; cut?: true }[]; more?: true }; via?: { userId: string; name: string }; app?: true; viaAccount?: string; note?: string }; note?: string }) => { outcome: "started" | "queued" | "refused"; reason?: string; sessionId?: string }
 ```
 
 ### `channel.seam.send`

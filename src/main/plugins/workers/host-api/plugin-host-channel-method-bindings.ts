@@ -51,6 +51,9 @@ export type PluginChannelConversationHostServices = {
     botId: string
     laneId?: string
     agent: string
+    agentOverride?: string
+    model?: string
+    effort?: string
     prompt: string
     asker?: ConnectorAsker
     note?: string
@@ -134,6 +137,9 @@ export const PLUGIN_CHANNEL_HANDLERS: Record<ChannelHostMethodName, BoundPluginH
       ...(params.routeKind ? { routeKind: params.routeKind } : {}),
       botId: params.botId,
       agent: params.agent,
+      ...(params.agentOverride ? { agentOverride: params.agentOverride } : {}),
+      ...(params.model ? { model: params.model } : {}),
+      ...(params.effort ? { effort: params.effort } : {}),
       prompt: params.prompt,
       ...(params.laneId ? { laneId: params.laneId } : {}),
       ...(params.asker ? { asker: params.asker } : {}),

@@ -3,6 +3,13 @@ import type { BotConversationActsFor } from '../runtime/orchestration/db/bot-req
 import type { InProcessCreateOptions } from '../native-chat/agent-session-wire/acquisition/structured-agent-session-create-options'
 import type { BotRunFields } from './bot-run-message-body'
 
+/** Optional new-topic launch overrides; absent or blank fields inherit the Bot/Lane defaults. */
+export type BotSessionOverrides = {
+  agent?: string
+  model?: string
+  effort?: string
+}
+
 export type BotSessionStart = {
   sessionId?: string
   message?: { text: string; clientMessageId: string; run?: BotRunFields }
