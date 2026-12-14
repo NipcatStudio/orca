@@ -19,10 +19,12 @@ type Live = {
 }
 const marks: Record<Step['status'], string> = { completed: '✓', in_progress: '▸', pending: '·' }
 const phases: Record<Phase, string> = {
-  thinking: '🧠 思考中…',
-  tool: '🛠 执行中…',
-  answering: '✍️ 生成回复中…'
+  thinking: '🧠 思考中',
+  tool: '🛠 执行中',
+  answering: '✍️ 生成回复中'
 }
+const MAX_LINES = 8
+const INLINE_STEPS = 4
 const phaseOf = (value: unknown): Phase | undefined =>
   value === 'thinking' || value === 'tool' || value === 'answering' ? value : undefined
 const clip = (value: string, limit: number) => [...value].slice(0, limit).join('')
@@ -34,21 +36,39 @@ function stepsOf(value: unknown): Step[] {
     return title ? [{ title, status }] : []
   })
 }
+const flatText = (value: unknown, limit: number) =>
+  clip(
+    safeText(text(value))
+      .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    limit
+  )
+// Every line is Discord subtext so the bubble reads like a transient system notice.
 export function renderProgress(live: Live, now = Date.now()) {
   const seconds = Math.max(0, Math.floor((now - live.startedAt) / 1000))
-  const summary = clip(text(live.text).replace(/\s+/g, ' ').trim(), 120)
-  const tail = live.tail ? clip(text(safeText(live.tail)).replace(/\s+/g, ' ').trim(), 200) : ''
-  const shown = (live.steps ?? []).slice(0, 8).map((s) => `${marks[s.status]} ${s.title}`)
-  const folded = live.steps.length > 8 ? [`+${live.steps.length - 8} more`] : []
-  const heading = `${live.phase ? phases[live.phase] : '⏳ 处理中…'} · ${seconds}s`
+  const summary = flatText(live.text, 120)
+  const tail = live.tail ? flatText(live.tail, 200).replace(/[\\*_~`|]/g, '\\$&') : ''
   const lines = [
-    heading,
+    `${live.phase ? phases[live.phase] : '⏳ 处理中'} · ${seconds}s`,
     ...(summary ? [summary] : []),
-    ...(tail ? [`> 💭 ${tail}`] : []),
-    ...shown,
-    ...folded
+    ...(tail ? [`*${tail}*`] : [])
   ]
-  return safeText(lines.join('\n')).slice(0, 1900)
+  const steps = (live.steps ?? []).map((s) => `${marks[s.status]} ${flatText(s.title, 120)}`)
+  if (steps.length <= INLINE_STEPS) {
+    lines.push(...(steps.length ? [steps.join('\u3000')] : []))
+  } else {
+    const room = MAX_LINES - lines.length
+    const shown = steps.length > room ? steps.slice(0, room - 1) : steps
+    lines.push(
+      ...shown,
+      ...(shown.length < steps.length ? [`+${steps.length - shown.length} more`] : [])
+    )
+  }
+  return lines
+    .map((line) => `-# ${line}`)
+    .join('\n')
+    .slice(0, 1900)
 }
 
 export class Progress {

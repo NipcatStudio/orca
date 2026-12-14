@@ -1,21 +1,14 @@
 import { MessageFlags } from 'discord.js'
 import { laneNameOf, source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
 import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
-import { previewOf, type Discord, type Root } from './discord.ts'
+import type { Discord } from './discord.ts'
 import { filename, hash } from './media.ts'
-import { clipText, normalizeEmbedText, outgoing, safeText, type FilePart } from './markdown.ts'
+import { clipText, outgoing, safeText, type FilePart } from './markdown.ts'
 import { record, text } from './messages.ts'
+import { rootContent, type Root } from './root.ts'
 import type { State, Topic } from './state.ts'
 
 type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
-const STATUS_CARD: Record<string, { label: string; color: number }> = {
-  planned: { label: '⚪ 计划中', color: 0x71717a },
-  in_progress: { label: '🟡 进行中', color: 0xeab308 },
-  needs_you: { label: '🟠 待你决定', color: 0xf97316 },
-  waiting: { label: '⏳ 等待中', color: 0x71717a },
-  done: { label: '✅ 已完成', color: 0x22c55e },
-  canceled: { label: '🚫 已取消', color: 0x52525b }
-}
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
@@ -32,44 +25,22 @@ export function echo(event: ItemEvent) {
 }
 export function overview(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {
   const status = item.status === 'working' ? 'in_progress' : item.status
-  const card = STATUS_CARD[status] ?? { label: status, color: 0x64748b }
-  const laneName = laneNameOf(item, lane)
-  const title = `#${item.number} ${item.title}`
   const waitReason = text(record(item).waitReason).trim()
-  const preview = previewOf(item, status, card.label, waitReason)
-  const fields: { name: string; value: string; inline?: boolean }[] = [
-    { name: '状态', value: card.label, inline: true }
-  ]
-  if (laneName) {
-    fields.push({ name: '所属专线', value: clipText(safeText(laneName), 1024), inline: true })
-  }
-  if (status === 'waiting' && waitReason) {
-    fields.push({
-      name: '当前等待',
-      value: clipText(safeText(waitReason), 1024),
-      inline: false
-    })
-  }
-  if (item.doneMeans) {
-    fields.push({
-      name: '验收标准',
-      value: normalizeEmbedText(item.doneMeans, 1024),
-      inline: false
-    })
-  }
   const root: Root = {
-    title: clipText(safeText(title), 256),
-    description: normalizeEmbedText(item.description || '暂无详细说明', 2400),
-    color: card.color,
-    fields,
-    footer: { text: `Orca Item #${item.number} · ${card.label}` },
-    ...(laneName ? { name: clipText(safeText(`[${laneName}] ${title}`), 100) } : {})
+    name: clipText(safeText(`#${item.number} ${item.title}`).replace(/\s+/g, ' '), 100),
+    content: rootContent({
+      number: item.number,
+      title: item.title,
+      description: item.description ?? '',
+      doneMeans: item.doneMeans ?? '',
+      lane: laneNameOf(item, lane),
+      waitReason: status === 'waiting' ? waitReason : ''
+    })
   }
   return {
     root,
     status,
-    preview,
-    digest: hash(JSON.stringify({ root, preview })),
+    digest: hash(JSON.stringify({ v: 6, status, root })),
     closed: Number(status === 'done' || status === 'canceled')
   }
 }
@@ -80,20 +51,20 @@ export async function syncRoot(
   account: string,
   lane?: string | readonly Record<string, unknown>[] | null
 ) {
-  const { root, status, preview, digest, closed } = overview(item, lane)
+  const { root, status, digest, closed } = overview(item, lane)
   let topic = state.topic(item.uid)
   if (!topic) {
     if (closed) {
       return null
     }
-    const thread = await api.create(root, status, preview)
+    const thread = await api.create(root, status)
     topic = { thread, root: thread, uid: item.uid, cursor: 0, closed: 0, digest }
     state.save(topic)
     state.accept(thread, thread)
     state.bind({ channel: thread, external: `${account}:${thread}`, message: thread, thread: 1 })
   } else if (topic.digest !== digest) {
     const reopened = topic.closed === 1 && !closed
-    topic.root = await api.update(topic.thread, topic.root, root, status, preview)
+    topic.root = await api.update(topic.thread, topic.root, root, status)
     state.bind({
       channel: topic.thread,
       external: `${account}:${topic.thread}`,
@@ -263,7 +234,7 @@ export async function syncTopic(
         for (const [index, part] of messages.entries()) {
           const message = await api.send(topic.thread, `event:${item.uid}:${event.id}:${index}`, {
             ...part,
-            flags: MessageFlags.SuppressEmbeds
+            flags: MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications
           })
           state.bind({ ...route, message })
         }

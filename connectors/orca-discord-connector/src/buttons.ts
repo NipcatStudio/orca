@@ -1,13 +1,18 @@
-import { ActionRowBuilder as AR, ButtonBuilder as BB, ButtonStyle as BS } from 'discord.js'
+import {
+  ActionRowBuilder as AR,
+  ButtonBuilder as BB,
+  ButtonStyle as BS,
+  MessageFlags
+} from 'discord.js'
 import { Problem, ref, source, type Host } from './config.ts'
 import { hash } from './media.ts'
-import { quiet } from './markdown.ts'
+import { outgoing, quiet } from './markdown.ts'
 import type { State, Choice, Route } from './state.ts'
 import type { Discord } from './discord.ts'
-import { archiveQuestion, cardTitle, cleanContext, defaultForm, saveCard } from './cards.ts'
+import { archiveQuestion, cleanContext, defaultForm, saveCard } from './cards.ts'
 import type { ArchiveQuestion, AskDetails, Decision, Option } from './cards.ts'
-import { buttonLabel } from './card-format.ts'
-import { askEmbeds, formRows } from './card-view.ts'
+import { buttonLabel, contextText, longContext } from './card-format.ts'
+import { askView, formRows } from './card-view.ts'
 import { groupFor, saveForm, writeArchive } from './cards.ts'
 export * from './cards.ts'
 export * from './card-orca.ts'
@@ -20,14 +25,9 @@ export function buttons(group: string, choices: Option[]) {
   const rows: AR<BB>[] = []
   for (let start = 0; start < entries.length; start += 5) {
     const row = new AR<BB>()
-    entries.slice(start, start + 5).forEach(({ id, choice }, offset) => {
+    entries.slice(start, start + 5).forEach(({ id, choice }) => {
       const style = choice.recommended ? BS.Primary : BS.Secondary
-      row.addComponents(
-        new BB()
-          .setStyle(style)
-          .setLabel(buttonLabel(choice, start + offset))
-          .setCustomId(id)
-      )
+      row.addComponents(new BB().setStyle(style).setLabel(buttonLabel(choice)).setCustomId(id))
     })
     rows.push(row)
   }
@@ -60,7 +60,7 @@ export async function ask(
   const buttonChoices = direct ? (choices.length ? choices : (single?.options ?? [])) : []
   const form = !direct && questions.some((question) => question.options.length > 0)
   const context = cleanContext(details?.context ?? (questions.length ? '' : body), questions)
-  const mention = `${owners.map((id) => `<@${id}>`).join(' ')} 🟠 待你决定`.trim()
+  const mention = owners.map((id) => `<@${id}>`).join(' ')
   const built = direct ? buttons(groupId, buttonChoices) : { entries: [], rows: [] }
   const asked: ArchiveQuestion[] = questions.length
     ? questions.filter((q) => q.options.length > 0).map(archiveQuestion)
@@ -79,18 +79,23 @@ export async function ask(
     mention
   }
   const formState = defaultForm(asked)
-  const embeds = askEmbeds({
-    prompt: cardTitle(prompt),
+  const view = askView({
+    mention,
+    prompt,
     context,
     questions,
     choices: buttonChoices,
-    form,
-    hasButtons: built.rows.length > 0
+    form
   })
+  if (longContext(context)) {
+    const silent = MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications
+    for (const [index, part] of outgoing(contextText(context)).entries()) {
+      await discord.send(r.channel, `askctx:${groupId}:${index}`, { ...part, flags: silent })
+    }
+  }
   const components = form ? formRows(card, formState) : built.rows
   const message = await discord.send(r.channel, `ask:${groupId}`, {
-    content: mention,
-    embeds,
+    ...view,
     components: components as never,
     allowedMentions: { ...quiet, users: owners }
   })
