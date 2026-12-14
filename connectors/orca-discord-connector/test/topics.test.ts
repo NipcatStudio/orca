@@ -3,9 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { Item } from '../src/config.ts'
+import { ButtonStyle, MessageFlags } from 'discord.js'
+import { Account } from '../src/account.ts'
+import type { Config, Item } from '../src/config.ts'
 import { State } from '../src/state.ts'
-import { finishTopic, syncRoot } from '../src/topics.ts'
+import { echo, finishTopic, overview, syncRoot, syncTopic } from '../src/topics.ts'
+import { testHost } from './host.ts'
 
 const item: Item = {
   uid: 'u',
@@ -36,13 +39,10 @@ async function store(t: TestContext) {
     }
     await rm(dir, { recursive: true, force: true })
   })
-  return { db }
+  return { db, dir }
 }
 
-function fakeApi(
-  log: string[],
-  options: { reactError?: unknown; removeError?: unknown } = {}
-) {
+function fakeApi(log: string[], options: { reactError?: unknown; removeError?: unknown } = {}) {
   return {
     async create() {
       log.push('create')
@@ -129,4 +129,297 @@ test('reopened Item unarchives, clears closed, and best-effort removes the done 
   await syncRoot(db, api, item, 'account')
   assert.deepEqual(log, ['update thread-1 root-2 in_progress', 'react thread-1 root-2 ✅ remove'])
   assert.equal(db.topic('u')?.closed, 0)
+})
+
+test('overview builds a colored structured Embed with Chinese status badges, lane and wait fields', () => {
+  const badges = {
+    planned: ['🟣 已规划', 0x6366f1],
+    working: ['🔵 进行中', 0x3b82f6],
+    needs_you: ['🟠 待你拍板', 0xf59e0b],
+    waiting: ['🟡 等待中', 0xeab308],
+    done: ['✅ 已完成', 0x22c55e],
+    canceled: ['⚪ 已取消', 0x64748b]
+  } as const
+  for (const [status, [badge, color]] of Object.entries(badges)) {
+    const { root } = overview({ ...item, status } as Item)
+    assert.equal(root.color, color)
+    assert.equal(root.fields?.[0]?.value, badge)
+    assert.equal(root.footer.text, `Orca Item #1 · ${badge}`)
+  }
+  const waiting = {
+    ...item,
+    status: 'waiting' as const,
+    laneId: 'lane-1',
+    description: '# 背景\n\n\n正文',
+    doneMeans: '# 验收\n全部通过',
+    waitReason: '等待 CI'
+  } as Item
+  const { root } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
+  assert.equal(root.title, '#1 Example')
+  assert.equal(root.name, '[交付专线] #1 Example')
+  assert.equal(root.description, '**背景**\n\n正文')
+  assert.deepEqual(root.fields, [
+    { name: '状态', value: '🟡 等待中', inline: true },
+    { name: '所属专线', value: '交付专线', inline: true },
+    { name: '当前等待', value: '等待 CI', inline: false },
+    { name: '验收标准', value: '**验收**\n全部通过', inline: false }
+  ])
+})
+
+test('echo renders bot bodies without prefix and prefixes owner replies', () => {
+  const botEvent = {
+    kind: 'commented',
+    id: 1,
+    actor: { kind: 'bot' },
+    data: { text: '### 标题' },
+    at: 1
+  }
+  assert.equal(echo(botEvent), '### 标题')
+  assert.equal(
+    echo({ ...botEvent, actor: { kind: 'owner' }, data: { text: '按方案 A' } }),
+    '🧑 **主人在 Orca 回复**\n按方案 A'
+  )
+})
+
+function cardApi(db: State, log: { sends: unknown[]; edits: unknown[] }) {
+  let counter = 0
+  return {
+    async create() {
+      return 'thread-1'
+    },
+    async update(_thread: string, _root: string, _card: unknown, _status: string) {
+      return 'root-1'
+    },
+    async archive() {},
+    async react() {},
+    async send(channel: string, key: string, body: unknown) {
+      const id = `m${++counter}`
+      db.remember(key, id, channel)
+      log.sends.push(body)
+      return id
+    },
+    async edit(channel: string, message: string, body: unknown) {
+      log.edits.push({ channel, message, body })
+    }
+  }
+}
+
+test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange recommended decision card', async (t) => {
+  const { db } = await store(t)
+  const log = { sends: [] as unknown[], edits: [] as unknown[] }
+  const api = cardApi(db, log)
+  const host = testHost(t, {
+    async call(name) {
+      if (name === 'channel.seam.readMute') {
+        return { muted: false }
+      }
+      if (name === 'channel.botItems.events') {
+        return {
+          events: [
+            {
+              id: 1,
+              kind: 'commented',
+              actor: { kind: 'bot' },
+              data: { text: '普通评论 https://github.com/x/y' }
+            },
+            {
+              id: 2,
+              kind: 'commented',
+              actor: { kind: 'bot' },
+              data: {
+                text: '背景',
+                ask: {
+                  context: '# 背景\n请选择方案',
+                  questions: [
+                    {
+                      prompt: '用哪个方案？',
+                      recommended: 0,
+                      options: [
+                        { label: '方案 A', detail: '快速上线' },
+                        { label: '方案 B', detail: '更稳妥' }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+      throw new Error(`Unexpected ${name}`)
+    }
+  })
+  await syncTopic(db, api as never, host, 'account', ['owner'], {
+    ...item,
+    status: 'needs_you',
+    questionEvent: 2,
+    lastEventId: 2
+  })
+  const comment = log.sends[0] as { flags?: number; content?: string }
+  assert.equal(comment.flags, MessageFlags.SuppressEmbeds)
+  assert.ok(comment.content?.includes('https://github.com/x/y'))
+  const ask = log.sends[1] as {
+    content?: string
+    embeds?: Record<string, unknown>[]
+    components?: { toJSON(): { components: { style: number; label: string }[] } }[]
+  }
+  assert.equal(ask.content, '<@owner> 🟠 **需要你拍板**')
+  assert.equal(ask.embeds?.[0]?.color, 0xf59e0b)
+  assert.equal(ask.embeds?.[0]?.title, '用哪个方案？')
+  assert.match(String(ask.embeds?.[0]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
+  const button = ask.components?.[0]?.toJSON().components[0]
+  assert.equal(button?.style, ButtonStyle.Primary)
+  assert.ok(button?.label.startsWith('⭐ 1. 方案 A'))
+  const choice = db.db.prepare('SELECT id FROM buttons LIMIT 1').get() as { id: string } | undefined
+  assert.equal(db.choice(choice!.id)?.prompt, '用哪个方案？')
+})
+
+test('Discord button click rewrites the decision card to a green confirmation with prompt and choice', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'topics-click-'))
+  const config: Config = {
+    guildId: '100000000000000000',
+    forumId: '200000000000000000',
+    ownerIds: ['300000000000000000'],
+    defaultInboundLaneId: '',
+    enabled: true,
+    allowWrites: false,
+    watchedChannelIds: [],
+    watchedIncludeBots: true,
+    streamProgress: 'status',
+    defaultTopicAgent: '',
+    defaultTopicModel: '',
+    defaultTopicEffort: ''
+  }
+  const host = testHost(t, {
+    async call(name) {
+      if (name === 'channel.seam.readMute') {
+        return { muted: false }
+      }
+      return { outcome: 'started' }
+    }
+  })
+  const account = new Account(
+    host,
+    'b',
+    config,
+    dir,
+    'rev',
+    () => {},
+    () => {}
+  )
+  t.after(async () => {
+    await account.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  Object.defineProperty(account.api.client, 'user', { value: { id: 'self' }, writable: true })
+  account.api.state.button('orca:click', {
+    channel: 'channel-1',
+    external: 'account:channel-1',
+    groupId: 'group-1',
+    promptId: 'prompt-1',
+    optionId: 'a',
+    label: '方案 A',
+    message: 'msg-1',
+    prompt: '用哪个方案？'
+  })
+  const edits: Record<string, unknown>[] = []
+  const interaction = {
+    customId: 'orca:click',
+    user: { id: '300000000000000000' },
+    channelId: 'channel-1',
+    message: { id: 'msg-1', author: { id: 'self' } },
+    async deferUpdate() {},
+    async editReply(body: Record<string, unknown>) {
+      edits.push(body)
+    },
+    async reply() {},
+    async followUp() {}
+  }
+  await account.click(interaction as never)
+  const edit = edits[0] as {
+    content?: string
+    components?: unknown[]
+    embeds?: { title?: string; description?: string; color?: number; footer?: { text?: string } }[]
+  }
+  assert.equal(edit.content, '')
+  assert.deepEqual(edit.components, [])
+  assert.equal(edit.embeds?.[0]?.color, 0x22c55e)
+  assert.equal(edit.embeds?.[0]?.title, '✅ 已确认 · 用哪个方案？')
+  assert.equal(edit.embeds?.[0]?.description, '**你的选择**：方案 A')
+  assert.equal(edit.embeds?.[0]?.footer?.text, '已同步回 Orca · 来自 Discord')
+})
+
+test('Orca answer sync rewrites the decision card to a green confirmation with reply summary', async (t) => {
+  const { db } = await store(t)
+  const log = { sends: [] as unknown[], edits: [] as unknown[] }
+  const api = cardApi(db, log)
+  let call = 0
+  const host = testHost(t, {
+    async call(name) {
+      if (name === 'channel.seam.readMute') {
+        return { muted: false }
+      }
+      if (name === 'channel.botItems.events') {
+        call++
+        if (call === 1) {
+          return {
+            events: [
+              {
+                id: 5,
+                kind: 'commented',
+                actor: { kind: 'bot' },
+                data: {
+                  text: 'Proceed?',
+                  ask: {
+                    questions: [
+                      { prompt: 'Proceed?', options: [{ label: 'Yes' }, { label: 'No' }] }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+        return {
+          events: [
+            {
+              id: 6,
+              kind: 'commented',
+              actor: { kind: 'owner' },
+              data: { text: '按方案 A 执行' }
+            }
+          ]
+        }
+      }
+      throw new Error(`Unexpected ${name}`)
+    }
+  })
+  const waiting = { ...item, status: 'needs_you' as const, questionEvent: 5, lastEventId: 5 }
+  await syncTopic(db, api as never, host, 'account', ['owner'], waiting)
+  await syncTopic(db, api as never, host, 'account', ['owner'], {
+    ...item,
+    status: 'working',
+    questionEvent: null,
+    lastEventId: 6
+  })
+  const edit = log.edits[0] as {
+    channel: string
+    body: {
+      content?: string
+      components?: unknown[]
+      embeds?: {
+        title?: string
+        description?: string
+        color?: number
+        footer?: { text?: string }
+      }[]
+    }
+  }
+  assert.equal(edit.channel, 'thread-1')
+  assert.equal(edit.body.content, '')
+  assert.deepEqual(edit.body.components, [])
+  assert.equal(edit.body.embeds?.[0]?.color, 0x22c55e)
+  assert.equal(edit.body.embeds?.[0]?.title, '✅ 已在 Orca 确认 · Proceed?')
+  assert.equal(edit.body.embeds?.[0]?.description, '**主人在 Orca 回复**：按方案 A 执行')
+  assert.equal(edit.body.embeds?.[0]?.footer?.text, '双向已同步 · 来自 Orca')
 })
