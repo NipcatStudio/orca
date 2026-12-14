@@ -1,16 +1,16 @@
 import { join } from 'node:path'
-import { Events, MessageFlags, type ButtonInteraction } from 'discord.js'
-import { ask, confirmedEdit, decide, groupFor, optionsOf, orcaConfirmedEdit } from './buttons.ts'
+import { Events, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js'
+import { ask, groupFor, optionsOf, orcaArchiveEdit } from './buttons.ts'
+import { handleClick } from './card-actions.ts'
 import { Discord } from './discord.ts'
 import { diagnostic, source, Serial, Problem, type Config, type Host, type Item } from './config.ts'
 import { Downloads, hash } from './media.ts'
 import { record, text } from './messages.ts'
-import { quiet, safeText } from './markdown.ts'
 import { Inbox } from './inbox.ts'
 import { Progress } from './progress.ts'
 import { syncTopic } from './topics.ts'
-import { State } from './state.ts'
 import { externalOf, type Params } from './actions.ts'
+import { State } from './state.ts'
 
 export class Account {
   api: Discord
@@ -108,7 +108,7 @@ export class Account {
     })
     client.on(Events.MessageCreate, (m) => this.run('receive', () => this.inbox.receive(m)))
     client.on(Events.InteractionCreate, (i) => {
-      if (i.isButton() && i.customId.startsWith('orca:')) {
+      if ((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith('orca:')) {
         void this.click(i).catch((e) => this.warn('decision', e))
       }
     })
@@ -116,48 +116,8 @@ export class Account {
       .login(token)
       .catch(() => this.warn('login', new Problem('Check Bot Token and Message Content Intent.')))
   }
-  async click(i: ButtonInteraction) {
-    const { state, config } = this.api
-    const choice = state.choice(i.customId)
-    if (
-      !choice ||
-      !config.ownerIds.includes(i.user.id) ||
-      i.channelId !== choice.channel ||
-      choice.message !== i.message.id ||
-      i.message.author.id !== this.api.client.user?.id
-    ) {
-      await i.reply({ content: 'This decision is not available.', flags: MessageFlags.Ephemeral })
-      return
-    }
-    await i.deferUpdate()
-    try {
-      if (await this.inbox.muted(choice.external)) {
-        throw new Problem('Thread muted.')
-      }
-      const accepted = await decide(
-        state,
-        this.host,
-        this.inbox.botId,
-        i.customId,
-        choice,
-        i.message.id
-      )
-      if (!accepted) {
-        await i.followUp({ content: 'Already handled.', flags: MessageFlags.Ephemeral })
-        return
-      }
-      await i.editReply({
-        ...confirmedEdit(
-          `✅ 已确认 · ${choice.prompt || choice.label}`,
-          `**你的选择**：${safeText(choice.label)}`,
-          '已同步回 Orca · 来自 Discord'
-        ),
-        allowedMentions: quiet
-      })
-    } catch (e) {
-      this.warn('decision', e)
-      await i.followUp({ content: 'Check this decision in Orca.', flags: MessageFlags.Ephemeral })
-    }
+  async click(i: ButtonInteraction | StringSelectMenuInteraction) {
+    await handleClick(this, i)
   }
   async catchUp(startup = false) {
     this.lastError = undefined
@@ -267,7 +227,11 @@ export class Account {
       const message = state.sent(`ask:${group}`)
       if (message && state.claim(group, 'orca')) {
         const title = state.get(`askPrompt:${group}`) || '决策'
-        await this.api.edit(route.channel, message, orcaConfirmedEdit(title))
+        await this.api.edit(
+          route.channel,
+          message,
+          orcaArchiveEdit(state, group, { prompt: title, channel: route.channel, message })
+        )
       }
       return
     }

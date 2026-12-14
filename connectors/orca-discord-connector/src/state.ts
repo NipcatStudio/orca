@@ -19,6 +19,7 @@ export type ProgressRow = {
   message: string
   at: number
 }
+export type Archive = Record<string, unknown> & { id: string; groupId: string }
 export type Choice = {
   channel: string
   external: string
@@ -59,6 +60,13 @@ function readMessage(row: Record<string, unknown>) {
 function readRoute(row: Record<string, unknown>): Route {
   return { ...readMessage(row), external: field(row.external), thread: integer(row.thread) }
 }
+function readArchive(row: Record<string, unknown>): Archive {
+  const raw = row.payload
+  if (typeof raw !== 'string') {
+    throw new Error('Invalid stored text')
+  }
+  return { ...record(JSON.parse(raw)), id: field(row.id), groupId: field(row.group_id) }
+}
 function readProgress(row: Record<string, unknown>): ProgressRow {
   return {
     ...readMessage(row),
@@ -83,7 +91,9 @@ export class State {
  CREATE INDEX IF NOT EXISTS by_external ON routes(external);
  CREATE TABLE IF NOT EXISTS buttons(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
  CREATE TABLE IF NOT EXISTS decisions(group_id TEXT PRIMARY KEY,choice TEXT,at INTEGER);
- CREATE TABLE IF NOT EXISTS progress(external TEXT PRIMARY KEY,turn INTEGER,channel TEXT,message TEXT,at INTEGER);`)
+ CREATE TABLE IF NOT EXISTS progress(external TEXT PRIMARY KEY,turn INTEGER,channel TEXT,message TEXT,at INTEGER);
+ CREATE TABLE IF NOT EXISTS card_archives(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
+ CREATE INDEX IF NOT EXISTS by_archive_group ON card_archives(group_id);`)
     const cutoff = Date.now() - 30 * 86400000
     this.db.prepare('DELETE FROM delivery_receipts WHERE at<?').run(cutoff)
   }
@@ -202,6 +212,21 @@ export class State {
       ...(typeof row.optionId === 'string' ? { optionId: row.optionId } : {}),
       ...(typeof row.prompt === 'string' ? { prompt: row.prompt } : {})
     } satisfies Choice
+  }
+  saveArchive(id: string, groupId: string, payload: Record<string, unknown>) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO card_archives VALUES(?,?,?)')
+      .run(id, groupId, JSON.stringify(payload))
+  }
+  getArchive(id: string) {
+    const row = this.db.prepare('SELECT * FROM card_archives WHERE id=?').get(id)
+    return row ? readArchive(row) : null
+  }
+  getArchiveByGroup(groupId: string) {
+    const row = this.db
+      .prepare('SELECT * FROM card_archives WHERE group_id=? ORDER BY rowid DESC LIMIT 1')
+      .get(groupId)
+    return row ? readArchive(row) : null
   }
   decided(groupId: string) {
     return !!this.db.prepare('SELECT 1 FROM decisions WHERE group_id=?').get(groupId)
