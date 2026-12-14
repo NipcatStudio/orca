@@ -71,19 +71,19 @@ test('delete removes only bot-owned messages and tolerates already-gone ones', a
 })
 
 const chineseTags = [
-  { id: 't-planned', name: '已规划', emoji: { id: null, name: '🟣' }, moderated: false },
-  { id: 't-in-progress', name: '进行中', emoji: { id: null, name: '🔵' }, moderated: false },
-  { id: 't-needs-you', name: '待你拍板', emoji: { id: null, name: '🟠' }, moderated: false },
-  { id: 't-waiting', name: '等待中', emoji: { id: null, name: '🟡' }, moderated: false },
+  { id: 't-planned', name: '计划中', emoji: { id: null, name: '⚪' }, moderated: false },
+  { id: 't-in-progress', name: '进行中', emoji: { id: null, name: '🟡' }, moderated: false },
+  { id: 't-needs-you', name: '待你决定', emoji: { id: null, name: '🟠' }, moderated: false },
+  { id: 't-waiting', name: '等待中', emoji: { id: null, name: '⏳' }, moderated: false },
   { id: 't-done', name: '已完成', emoji: { id: null, name: '✅' }, moderated: false },
-  { id: 't-canceled', name: '已取消', emoji: { id: null, name: '⚪' }, moderated: false }
+  { id: 't-canceled', name: '已取消', emoji: { id: null, name: '🚫' }, moderated: false }
 ]
 const root = {
   title: '#105 修复列表摘要',
   description: '详情',
-  color: 0x3b82f6,
-  fields: [{ name: '状态', value: '🔵 进行中', inline: true }],
-  footer: { text: 'Orca Item #105 · 🔵 进行中' }
+  color: 0xeab308,
+  fields: [{ name: '状态', value: '🟡 ◑ 进行中', inline: true }],
+  footer: { text: 'Orca Item #105 · 🟡 ◑ 进行中' }
 }
 function fakeMeta(availableTags: unknown[], saved: unknown[][]) {
   return {
@@ -135,7 +135,7 @@ test('tags migrates legacy English status tags in place without adding or reorde
   assert.equal(tags.find((tag) => tag.id === 't-waiting')?.name, '等待中')
   assert.deepEqual(tags.find((tag) => tag.id === 't-waiting')?.emoji, {
     id: null,
-    name: '🟡'
+    name: '⏳'
   })
   assert.deepEqual(tags.at(-1), custom)
   const again = await api.tags({ ...forum, availableTags: tags } as never)
@@ -162,13 +162,53 @@ test('tags appends missing status tags with emoji when room and ManageChannels a
   assert.deepEqual(
     tags.slice(1).map((tag) => [tag.name, tag.emoji?.name]),
     [
-      ['进行中', '🔵'],
-      ['待你拍板', '🟠'],
-      ['等待中', '🟡'],
+      ['进行中', '🟡'],
+      ['待你决定', '🟠'],
+      ['等待中', '⏳'],
       ['已完成', '✅'],
-      ['已取消', '⚪']
+      ['已取消', '🚫']
     ]
   )
+})
+
+test('tags migrates v0.5.1 Chinese tags and colors in place without adding tags', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'discord-tags-051-'))
+  const state = new State(dir)
+  const api = new Discord(config, state)
+  t.after(async () => {
+    await api.client.destroy()
+    state.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const custom = { id: 't-custom', name: '自定义', emoji: null, moderated: true }
+  const v051 = [
+    { id: 't-planned', name: '已规划', emoji: { id: null, name: '🟣' }, moderated: true },
+    { id: 't-in-progress', name: '进行中', emoji: { id: null, name: '🔵' }, moderated: false },
+    { id: 't-needs-you', name: '待你拍板', emoji: { id: null, name: '🟠' }, moderated: true },
+    { id: 't-waiting', name: '等待中', emoji: { id: null, name: '🟡' }, moderated: false },
+    { id: 't-done', name: '已完成', emoji: { id: null, name: '✅' }, moderated: false },
+    { id: 't-canceled', name: '已取消', emoji: { id: null, name: '⚪' }, moderated: false }
+  ]
+  const saved: unknown[][] = []
+  const forum = fakeMeta([...v051, custom], saved)
+  const tags = await api.tags(forum as never)
+  assert.equal(saved.length, 1)
+  assert.equal(tags.length, 7, 'migration must not add tags')
+  assert.deepEqual(
+    tags.map((tag) => [tag.id, tag.name, tag.emoji?.name, tag.moderated]),
+    [
+      ['t-planned', '计划中', '⚪', true],
+      ['t-in-progress', '进行中', '🟡', false],
+      ['t-needs-you', '待你决定', '🟠', true],
+      ['t-waiting', '等待中', '⏳', false],
+      ['t-done', '已完成', '✅', false],
+      ['t-canceled', '已取消', '🚫', false],
+      ['t-custom', '自定义', undefined, true]
+    ]
+  )
+  const again = await api.tags({ ...forum, availableTags: tags } as never)
+  assert.equal(saved.length, 1, 'migrated tags must not be rewritten again')
+  assert.deepEqual(again, tags)
 })
 
 test('create and update send the preview line as content alongside the root embed', async (t) => {
@@ -181,7 +221,7 @@ test('create and update send the preview line as content alongside the root embe
     await rm(dir, { recursive: true, force: true })
   })
   Object.defineProperty(api.client, 'user', { value: { id: 'self' }, writable: true })
-  const preview = '🔵 进行中 · 修复列表摘要'
+  const preview = '🟡 ◑ 进行中 · 修复列表摘要'
   const custom = { id: 't-custom', name: 'custom', emoji: null, moderated: false }
   const created: unknown[] = []
   const threadEdits: unknown[] = []
