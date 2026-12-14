@@ -1,6 +1,6 @@
 import { MessageFlags } from 'discord.js'
 import { laneNameOf, source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
-import { ask, optionsOf, groupFor, orcaConfirmedEdit, type AskQuestion } from './buttons.ts'
+import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
 import { previewOf, type Discord, type Root } from './discord.ts'
 import { filename, hash } from './media.ts'
 import { clipText, normalizeEmbedText, outgoing, safeText, type FilePart } from './markdown.ts'
@@ -9,12 +9,12 @@ import type { State, Topic } from './state.ts'
 
 type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
 const STATUS_CARD: Record<string, { label: string; color: number }> = {
-  planned: { label: '⚪ ◌ 计划中', color: 0x71717a },
-  in_progress: { label: '🟡 ◑ 进行中', color: 0xeab308 },
-  needs_you: { label: '🟠 ● 待你决定', color: 0xf97316 },
-  waiting: { label: '⏳ ◒ 等待中', color: 0x71717a },
+  planned: { label: '⚪ 计划中', color: 0x71717a },
+  in_progress: { label: '🟡 进行中', color: 0xeab308 },
+  needs_you: { label: '🟠 待你决定', color: 0xf97316 },
+  waiting: { label: '⏳ 等待中', color: 0x71717a },
   done: { label: '✅ 已完成', color: 0x22c55e },
-  canceled: { label: '🚫 ⊘ 已取消', color: 0x52525b }
+  canceled: { label: '🚫 已取消', color: 0x52525b }
 }
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
@@ -193,25 +193,16 @@ export async function syncTopic(
       return
     }
     const prompt = state.get(`askPrompt:${group}`) || item.title
-    await api.edit(topic.thread, message, orcaConfirmedEdit(prompt, reply))
+    await api.edit(
+      topic.thread,
+      message,
+      orcaArchiveEdit(state, group, { prompt, reply, channel: topic.thread, message })
+    )
     state.claim(group, 'orca')
   }
   const askItem = async (event: ItemEvent) => {
     const askData = record(event.data.ask)
-    const questions: AskQuestion[] = Array.isArray(askData.questions)
-      ? askData.questions.map((raw) => {
-          const question = record(raw)
-          const recommended = typeof question.recommended === 'number' ? question.recommended : -1
-          return {
-            prompt: text(question.prompt),
-            multi: question.multi === true,
-            options: optionsOf(question.options).map((option, index) => ({
-              ...option,
-              recommended: option.recommended === true || recommended === index
-            }))
-          }
-        })
-      : []
+    const questions = questionsOf(askData.questions)
     const fallback = text(event.data.text) || item.title
     const single = questions.length === 1 ? questions[0] : undefined
     const options = single?.options ?? []
