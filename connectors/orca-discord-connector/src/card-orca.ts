@@ -1,18 +1,21 @@
 import { cardId, readArchive, writeArchive } from './cards.ts'
 import { confirmedEdit } from './card-done.ts'
 import { META_ORCA, META_ORCA_ECHO } from './card-format.ts'
+import { doneV2 } from './card-v2.ts'
 import type { State } from './state.ts'
 
 // The owner's reply is already echoed above the card, so the card only points at it.
-export function orcaConfirmedEdit(prompt: string, reply?: string, archiveId?: string) {
+export function orcaConfirmedEdit(prompt: string, reply?: string, archiveId?: string, v2 = false) {
   const summary = reply ? META_ORCA_ECHO : META_ORCA
-  return confirmedEdit({ prompt, answer: reply ?? '', origin: 'orca', summary }, archiveId)
+  const done = { prompt, answer: reply ?? '', origin: 'orca' as const, summary }
+  return v2 ? doneV2(done, archiveId) : confirmedEdit(done, archiveId)
 }
 
 export function orcaArchiveEdit(
   state: State,
   group: string,
-  input: { prompt: string; reply?: string; channel: string; message: string }
+  input: { prompt: string; reply?: string; channel: string; message: string },
+  v2 = false
 ) {
   const existing = readArchive(state, cardId(group))
   const summary = input.reply ? META_ORCA_ECHO : META_ORCA
@@ -28,5 +31,5 @@ export function orcaArchiveEdit(
     channel: input.channel,
     message: input.message
   })
-  return orcaConfirmedEdit(input.prompt, input.reply, id)
+  return orcaConfirmedEdit(input.prompt, input.reply, id, v2)
 }
