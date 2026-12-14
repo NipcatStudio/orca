@@ -57,23 +57,30 @@ type InteractionOptions = {
 }
 function interaction(options: InteractionOptions) {
   const edits: Record<string, unknown>[] = []
+  const updates: Record<string, unknown>[] = []
   const replies: Record<string, unknown>[] = []
+  let deferred = 0
   const body = {
     customId: options.customId,
     user: { id: OWNER },
     channelId: options.channelId ?? THREAD,
     ...(options.values ? { values: options.values } : {}),
     message: { id: options.messageId, author: { id: 'self' } },
-    async deferUpdate() {},
+    async deferUpdate() {
+      deferred++
+    },
     async editReply(value: Record<string, unknown>) {
       edits.push(value)
+    },
+    async update(value: Record<string, unknown>) {
+      updates.push(value)
     },
     async reply(value: Record<string, unknown>) {
       replies.push(value)
     },
     async followUp() {}
   }
-  return { body, edits, replies }
+  return { body, edits, updates, replies, deferred: () => deferred }
 }
 
 type Row = { toJSON(): { components: Record<string, unknown>[] } }
@@ -256,7 +263,8 @@ test('selecting a dropdown stages it, and submit posts prompt → label answers 
     values: ['0']
   })
   await account.click(select.body as never)
-  const refreshed = select.edits[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(select.deferred(), 0)
+  const refreshed = select.updates[0] as { embeds: Embed[]; components: Row[] }
   assert.equal(refreshed.embeds[0]?.color, 0xf97316)
   const menu = refreshed.components[1]!.toJSON().components[0] as {
     options: { label: string; default?: boolean }[]
@@ -338,7 +346,8 @@ test('a multi-select question joins several picks with 、 and asks for a pick w
     values: ['2', '0']
   })
   await account.click(select.body as never)
-  const refreshed = select.edits[0] as { components: Row[] }
+  assert.equal(select.deferred(), 0)
+  const refreshed = select.updates[0] as { components: Row[] }
   const selectMenu = refreshed.components[0]!.toJSON().components[0] as {
     min_values: number
     max_values: number
@@ -373,7 +382,8 @@ test('a confirmed card expands original context, questions and picks, collapses 
   await account.click(submit.body as never)
   const expand = interaction({ customId: `orca:exp:${id}:1`, messageId: message })
   await account.click(expand.body as never)
-  const opened = expand.edits[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(expand.deferred(), 0)
+  const opened = expand.updates[0] as { embeds: Embed[]; components: Row[] }
   assert.equal(opened.embeds[0]?.color, 0x22c55e)
   assert.equal(opened.embeds[0]?.title, '📄 原问题 · 请帮我拍板')
   assert.match(String(opened.embeds[0]?.description), /设计背景/)
@@ -394,7 +404,8 @@ test('a confirmed card expands original context, questions and picks, collapses 
 
   const close = interaction({ customId: `orca:exp:${id}:0`, messageId: message })
   await account.click(close.body as never)
-  const closed = close.edits[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(close.deferred(), 0)
+  const closed = close.updates[0] as { embeds: Embed[]; components: Row[] }
   assert.equal(closed.embeds[0]?.title, '✅ 已确认 · 请帮我拍板')
   assert.equal(
     closed.embeds[0]?.description,
@@ -461,7 +472,7 @@ test('an answer given in Orca updates the card in place to a green expandable ca
   assert.equal(edit.message, message)
   assert.equal(body.embeds[0]?.color, 0x22c55e)
   assert.equal(body.embeds[0]?.title, '✅ 已在 Orca 确认 · 请帮我拍板')
-  assert.equal(body.embeds[0]?.description, '**主人在 Orca 回复**：按方案 A 执行')
+  assert.equal(body.embeds[0]?.description, '**回复内容**：按方案 A 执行')
   assert.equal(body.embeds[0]?.footer?.text, '双向已同步 · 来自 Orca')
   const expand = body.components[0]?.toJSON().components[0] as {
     label: string
@@ -475,7 +486,8 @@ test('an answer given in Orca updates the card in place to a green expandable ca
 
   const open = interaction({ customId: expand.custom_id, messageId: message })
   await account.click(open.body as never)
-  const opened = open.edits[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(open.deferred(), 0)
+  const opened = open.updates[0] as { embeds: Embed[]; components: Row[] }
   assert.equal(opened.embeds[0]?.title, '📄 原问题 · 请帮我拍板')
   assert.equal(opened.embeds[1]?.title, '问题 1/3：用哪个方案？')
   assert.match(String(opened.embeds[1]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
