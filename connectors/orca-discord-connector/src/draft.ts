@@ -1,5 +1,5 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import { keyFor, snowflake } from './config.ts'
+import { keyFor, snowflake, streamProgressOf, type StreamProgress } from './config.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
 
@@ -25,6 +25,7 @@ export type Draft = {
   defaultInboundLaneId: string
   enabled: boolean
   allowWrites: boolean
+  streamProgress: StreamProgress
   inspection: DraftInspection | null
 }
 
@@ -125,6 +126,7 @@ export function sanitizeDraft(value: unknown): Draft | null {
     defaultInboundLaneId: /^[\p{L}\p{N}_-]{0,128}$/u.test(lane) ? lane : '',
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
+    streamProgress: streamProgressOf(c.streamProgress),
     inspection: sanitizeInspection(c.inspection)
   }
 }
