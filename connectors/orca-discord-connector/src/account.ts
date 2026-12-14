@@ -22,13 +22,15 @@ export class Account {
   stopped = false
   interval?: NodeJS.Timeout
   notify: () => void
+  log: (line: string) => void
   constructor(
     host: Host,
     bot: string,
     config: Config,
     base: string,
     revision: string,
-    notify: () => void
+    notify: () => void,
+    log: (line: string) => void
   ) {
     const key = hash(JSON.stringify([bot, config.guildId, config.forumId]))
     const dir = join(base, key)
@@ -36,6 +38,7 @@ export class Account {
     this.host = host
     this.revision = revision
     this.notify = notify
+    this.log = log
     this.api = new Discord(config, new State(dir))
     this.inbox = new Inbox(
       this.api,
@@ -60,6 +63,7 @@ export class Account {
     const result = diagnostic(op, e)
     if (this.lastError !== result.error) {
       this.lastError = result.error
+      this.log(`[discord-bot] ${result.error}`)
       this.notify()
     }
     return result

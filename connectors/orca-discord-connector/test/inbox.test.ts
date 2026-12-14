@@ -14,6 +14,7 @@ import { locate } from '../src/messages.ts'
 async function setup(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'inbound-'))
   const deliveries: Record<string, unknown>[] = []
+  const logs: string[] = []
   const host = testHost(t, {
     async call(method: string, data: Record<string, unknown>) {
       switch (method) {
@@ -52,7 +53,8 @@ async function setup(t: TestContext) {
     },
     dir,
     'test',
-    () => {}
+    () => {},
+    (line) => logs.push(line)
   )
   t.after(async () => {
     await a.close()
@@ -83,7 +85,7 @@ async function setup(t: TestContext) {
     author: { id: 'owner', bot: false, displayName: 'Owner' },
     ...patch
   })
-  return { a, message, deliveries, reactions }
+  return { a, message, deliveries, reactions, logs }
 }
 test('an accepted DM records thinking before reaction, dedupes and releases on turn end', async (t) => {
   const { a, message, deliveries, reactions } = await setup(t)
@@ -310,4 +312,44 @@ test('watched channels admit webhook/bot embed notifications with untrusted head
     })
   )
   assert.equal(deliveries.length, 2)
+})
+
+test('warnings log a redacted diagnostic without leaking raw errors', async (t) => {
+  const { a, logs } = await setup(t)
+  a.warn('send', new Error('sensitive-token-value'))
+  a.warn('send', new Error('sensitive-token-value'))
+  assert.equal(logs.length, 1)
+  assert.match(
+    logs[0],
+    /^\[discord-bot\] send: retryable .*Check the connection and permissions\.$/
+  )
+  assert.ok(!logs[0].includes('sensitive-token-value'))
+})
+test('sendReply marks the original message done and keeps success when Add Reactions fails', async (t) => {
+  const { a, message, logs } = await setup(t)
+  await a.inbox.receive(message())
+  const external = a.api.state.lookup('discord:msg:123')?.external
+  a.api.send = async () => '500'
+  const marked: string[] = []
+  a.api.react = async (_channel, id, emoji) => {
+    marked.push(`${id}:${emoji}`)
+  }
+  const ok = await sendReply(a.inbox, {
+    conversation: { externalId: external },
+    text: 'done',
+    replyId: 'answer-1'
+  })
+  assert.deepEqual(ok, { ok: true, status: 'posted', messageId: '500' })
+  assert.deepEqual(marked, ['123:✅'])
+  a.api.react = async () => {
+    throw new Error('Missing Permissions')
+  }
+  const stillOk = await sendReply(a.inbox, {
+    conversation: { externalId: external },
+    text: 'done again',
+    replyId: 'answer-2'
+  })
+  assert.deepEqual(stillOk, { ok: true, status: 'posted', messageId: '500' })
+  assert.match(logs.join('\n'), /done reaction/)
+  assert.match(a.summary().lastError ?? '', /done reaction/)
 })
