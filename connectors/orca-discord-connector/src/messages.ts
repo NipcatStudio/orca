@@ -159,6 +159,7 @@ export async function parseMessage(
   content = msg.content
 ) {
   const media: Media[] = []
+  const quoteMedia: Media[] = []
   const parts: string[] = []
   let row = msg
   const seen = new Set([row.id])
@@ -179,10 +180,16 @@ export async function parseMessage(
         throw new Error('Unavailable')
       }
       row = await fetchReference(id)
+      const direct = replyTo === undefined
       replyTo ??= id
-      const quote = body(row, row.id ?? id, [], 0)
+      const quote = body(row, row.id ?? id, direct ? quoteMedia : [], direct ? 4 : 0)
       const first = quote.split('\n')[0].slice(0, 500)
-      parts.push(safeText(`> ${label(row)}: ${first}${first.length < quote.length ? '…' : ''}`))
+      const quotedImage = direct && quote.includes('[image]') && !first.includes('[image]')
+      parts.push(
+        safeText(
+          `> ${label(row)}: ${first}${first.length < quote.length ? '…' : ''}${quotedImage ? ' [image]' : ''}`
+        )
+      )
     } catch {
       parts.push('> 引用消息不可用')
       break
@@ -200,6 +207,7 @@ export async function parseMessage(
     media,
     10
   )
+  media.push(...quoteMedia.slice(0, Math.max(0, 10 - media.length)))
   const hasForward = msg.reference?.type === 1 || msg.messageSnapshots?.values().next().value
   if (!hasForward || own !== '[empty message]') {
     parts.push(safeText(own))
