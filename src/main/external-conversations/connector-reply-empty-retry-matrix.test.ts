@@ -1,4 +1,7 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, onTestFinished } from 'vitest'
+import { replyHandoff } from './external-conversation-reply-handoff'
+import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import { openReportContinuationStore } from './external-conversation-report-continuation.test-fixture'
 
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
@@ -19,7 +22,8 @@ import {
   admit,
   asked,
   start,
-  stampOf
+  stampOf,
+  submissionOf
 } from './connector-reply-matrix.test-fixture'
 
 // The empty-turn retry over the restart matrix's real journal, fill and recovery.
@@ -64,6 +68,86 @@ describe('an empty turn is asked once more, from its live end only', () => {
   })
   const liveEnd = (p: ReturnType<typeof start>, key: string, opener: string, toolsRan: boolean) =>
     p.fillTurn({ ...solo, ...end(opener, key, toolsRan) })
+
+  it.each(['answered', 'empty', 'claimed'])(
+    'preserves ownership across retry refusal, restart and live fill (%s)',
+    async (result) => {
+      const p = asking('accepted')
+      admit(p.db, 'm1', asked('d1'))
+      const first = [p.message('m1'), ...p.turn('t1', 'm1', 'completed')]
+      p.show(first)
+      await liveEnd(p, 't1', 'm1', false)
+      admit(p.db, 'retry', asks[0]!)
+      const retry = p.message('retry')
+      p.db.close()
+      const r = start({ bot: true })
+      const backing = openReportContinuationStore()
+      onTestFinished(backing.close)
+      admit(r.db, 'mail', backing.buildRealWorkerDoneBody())
+      const handoff = replyHandoff(
+        () => r.chat,
+        () => [{ ...stamps[0]!.conversation, createdAt: 1 }],
+        async () => undefined
+      )
+      const recovery = new ConnectorReplyRecovery({
+        chat: () => r.chat,
+        journal: () => r.journal,
+        fillTurn: r.fillTurn,
+        handoff,
+        isBot: () => true,
+        hasSession: () => true,
+        agentOf: () => '',
+        filled: () => {}
+      })
+      onTestFinished(() => recovery.dispose())
+      const items = [...first, retry, r.message('mail')]
+      r.show(items)
+      const show = (state: 'running' | 'completed') => {
+        const report = r.turn(
+          't2',
+          'mail',
+          state,
+          state === 'completed' && result !== 'empty' ? 'done' : ''
+        )
+        const body = report.at(-1)!.body
+        if (body.kind === 'turn') {
+          body.originTurnItemId = 't1'
+        }
+        r.show(
+          [...items, ...report],
+          [submissionOf('retry', { dispatchState: result === 'claimed' ? 'accepted' : 'rejected' })]
+        )
+      }
+      show('running')
+      await Promise.all([liveEnd(r, 't1', 'm1', false), recovery.boot()])
+      expect(r.outcomes().d1.outcome).toBeNull()
+      show('completed')
+      await r.publish()
+      if (result === 'claimed') {
+        expect(r.outcomes().d1.outcome).toBeNull()
+        await r.fillTurn({ ...solo, ...end('retry', 't3'), prose: 'mine' })
+      }
+      await recovery.boot()
+      expect(r.outcomes().d1.outcome).toBe(
+        result === 'answered' ? 'unattributed' : result === 'claimed' ? 'answered' : 'no_answer'
+      )
+    }
+  )
+
+  it('keeps the action warning on an unclaimed refused retry after restart', async () => {
+    const p = start()
+    admit(p.db, 'm1', asked('d1'))
+    await p.journal.holdForRetry({
+      keys: stamps,
+      claims: [],
+      cut: { turnId: 't1', kind: 'restart' },
+      toolsRan: true
+    })
+    const r = start({ bot: true })
+    r.show([r.message('m1'), ...r.turn('t1', 'm1', 'completed')])
+    await r.recovery.boot()
+    expect(r.outcomes().d1).toEqual({ head: 'd1', outcome: 'no_answer', toolsRan: true })
+  })
 
   it('asks once after reads; the retry still empty, its words before a tool included, closes with no answer', async () => {
     const p = asking('accepted')
