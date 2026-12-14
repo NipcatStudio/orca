@@ -1,6 +1,6 @@
 import { ChannelType, PermissionFlagsBits as Perm } from 'discord.js'
 import { Problem, snowflake } from './config.ts'
-import { statuses } from './discord.ts'
+import { statuses, statusTagNames } from './discord.ts'
 import { record, text } from './messages.ts'
 
 const API_BASE = 'https://discord.com/api/v10'
@@ -274,7 +274,9 @@ export async function listForums(
     .map((c) => {
       const { isPrivateHint, effective } = evaluateChannel(c, ctx)
       const tags = rows(c.available_tags ?? [])
-      const missingTags = statuses.filter((s) => !tags.some((t) => text(t.name) === s))
+      const missingTags = statuses.filter(
+        (s) => !tags.some((t) => statusTagNames(s).includes(text(t.name)))
+      )
       const permissions = Object.fromEntries(
         Object.entries(requiredPermissions).map(([name, bit]) => [name, !!(effective & bit)])
       ) as Record<RequiredPermission, boolean>

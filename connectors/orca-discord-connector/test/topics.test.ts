@@ -166,6 +166,46 @@ test('overview builds a colored structured Embed with Chinese status badges, lan
   ])
 })
 
+test('overview builds a single-line preview with waitReason priority and digest coverage', () => {
+  const waiting = {
+    ...item,
+    status: 'waiting' as const,
+    description: '# 背景\n正文',
+    doneMeans: '全部通过',
+    waitReason: '等待 CI\n通过后发布'
+  } as Item
+  const { preview, digest } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
+  assert.equal(preview, '🟡 等待中 · 等待 CI 通过后发布')
+  assert.ok(!preview.includes('\n'))
+  const other = overview({ ...waiting, waitReason: '等待评审' } as Item, [
+    { id: 'lane-1', name: '交付专线' }
+  ])
+  assert.notEqual(other.digest, digest)
+  assert.equal(
+    overview({ ...waiting } as Item, [{ id: 'lane-1', name: '交付专线' }]).digest,
+    digest
+  )
+
+  const doneMeans = overview({
+    ...item,
+    status: 'done' as const,
+    doneMeans: '验收：全部测试通过。需要发布。'
+  } as Item)
+  assert.equal(doneMeans.preview, '✅ 已完成 · 验收：全部测试通过')
+
+  const bare = overview({ ...item, status: 'working' } as Item)
+  assert.equal(bare.preview, '🔵 进行中 · #1 Example')
+
+  const long = overview({
+    ...item,
+    status: 'planned' as const,
+    description: `@everyone ${'很长的说明'.repeat(60)}`
+  } as Item)
+  assert.equal(Array.from(long.preview).length, 140)
+  assert.ok(long.preview.endsWith('…'))
+  assert.ok(!long.preview.includes('@everyone'))
+})
+
 test('echo renders bot bodies without prefix and prefixes owner replies', () => {
   const botEvent = {
     kind: 'commented',

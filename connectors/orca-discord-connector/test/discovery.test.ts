@@ -344,6 +344,48 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
   }
 })
 
+test('listForums accepts Chinese status tags with emoji as complete and reports only truly missing ones', async (t) => {
+  const chinese = [
+    { name: '已规划', emoji: { id: null, name: '🟣' } },
+    { name: '进行中', emoji: { id: null, name: '🔵' } },
+    { name: '待你拍板', emoji: { id: null, name: '🟠' } },
+    { name: '等待中', emoji: { id: null, name: '🟡' } },
+    { name: '已完成', emoji: { id: null, name: '✅' } },
+    { name: '已取消', emoji: { id: null, name: '⚪' } }
+  ]
+  mockDiscordFetch(t, {
+    [`/guilds/${GUILD_ID}/channels`]: () =>
+      jsonResponse([
+        {
+          id: FORUM_PUBLIC,
+          type: ChannelType.GuildForum,
+          name: 'localized',
+          position: 0,
+          permission_overwrites: [],
+          available_tags: chinese
+        },
+        {
+          id: FORUM_PRIVATE,
+          type: ChannelType.GuildForum,
+          name: 'partial',
+          position: 1,
+          permission_overwrites: [],
+          available_tags: [
+            { name: '已规划', emoji: { id: null, name: '🟣' } },
+            { name: 'waiting', emoji: { id: null, name: '🟡' } }
+          ]
+        }
+      ]),
+    [`/guilds/${GUILD_ID}/roles`]: () =>
+      jsonResponse([{ id: GUILD_ID, permissions: Perm.ViewChannel.toString() }]),
+    [`/guilds/${GUILD_ID}/members/${BOT_ID}`]: () => jsonResponse({ roles: [] })
+  })
+  const res = await listForums(TOKEN, GUILD_ID, BOT_ID)
+  assert.deepEqual(res.forums[0].missingTags, [])
+  assert.equal(res.forums[0].tagRoomOk, true)
+  assert.deepEqual(res.forums[1].missingTags, ['in_progress', 'needs_you', 'done', 'canceled'])
+})
+
 test('Runtime settings RPCs use saved encrypted token or inline token, expose active lanes, and never leak token', async (t) => {
   const secretsMap = new Map<string, string>()
   const storageMap = new Map<string, unknown>()
