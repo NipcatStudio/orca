@@ -1,12 +1,11 @@
 import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js'
 import { Problem } from './config.ts'
-import { quiet, safeText } from './markdown.ts'
+import { quiet } from './markdown.ts'
 import type { Account } from './account.ts'
 import type { Choice } from './state.ts'
 import {
   cardId,
   cardOf,
-  cardTitle,
   formAnswer,
   formOf,
   pickedLabels,
@@ -16,7 +15,8 @@ import {
   writeArchive
 } from './cards.ts'
 import type { ArchiveQuestion, Card } from './cards.ts'
-import { askEmbeds, collapsedEdit, confirmedEdit, expandedEdit, formRows } from './card-view.ts'
+import { askView, collapsedEdit, confirmedEdit, expandedEdit, formRows } from './card-view.ts'
+import { META_DISCORD } from './card-format.ts'
 import { decide } from './buttons.ts'
 type Interaction = ButtonInteraction | StringSelectMenuInteraction
 type Pick = { question: ArchiveQuestion; labels: string[]; index: number }
@@ -78,17 +78,16 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
   )
   form.picked[String(index)] = question.multi ? values : values.slice(0, 1)
   saveForm(state, card.groupId, form)
-  const embeds = askEmbeds({
-    prompt: cardTitle(card.prompt),
+  const view = askView({
+    mention: card.mention,
+    prompt: card.prompt,
     context: card.context,
     questions: card.questions,
     choices: [],
-    form: true,
-    hasButtons: false
+    form: true
   })
   await i.update({
-    content: card.mention,
-    embeds,
+    ...view,
     components: formRows(card, form) as never,
     allowedMentions: quiet
   })
@@ -159,9 +158,8 @@ async function confirm(
     await i.followUp({ content: 'Already handled.', flags: MessageFlags.Ephemeral })
     return
   }
-  const summary =
-    card.questions.length > 1 ? `**你的选择**：\n${answer}` : `**你的选择**：${answer}`
-  const footer = '已同步回 Orca · 来自 Discord'
+  const summary = ''
+  const footer = META_DISCORD
   const selected = card.questions.map((_, index) => {
     return picks.find((pick) => pick.index === index)?.labels ?? []
   })
@@ -177,7 +175,7 @@ async function confirm(
     channel: card.channel,
     message: card.message
   })
-  const edit = confirmedEdit(`✅ 已确认 · ${card.prompt}`, summary, footer, archiveId)
+  const edit = confirmedEdit({ prompt: card.prompt, answer, origin: 'discord', summary }, archiveId)
   await i.editReply({ ...edit, components: edit.components as never, allowedMentions: quiet })
 }
 async function choose(account: Account, i: ButtonInteraction) {
@@ -206,8 +204,8 @@ async function choose(account: Account, i: ButtonInteraction) {
       return
     }
     const prompt = choice.prompt || choice.label
-    const summary = `**你的选择**：${safeText(choice.label)}`
-    const footer = '已同步回 Orca · 来自 Discord'
+    const summary = ''
+    const footer = META_DISCORD
     const existing = readArchive(state, cardId(choice.groupId))
     const option = { label: choice.label, ...(choice.optionId ? { id: choice.optionId } : {}) }
     const question: ArchiveQuestion = { prompt, options: [option] }
@@ -223,10 +221,11 @@ async function choose(account: Account, i: ButtonInteraction) {
       channel: choice.channel,
       message: choice.message
     })
-    await i.editReply({
-      ...confirmedEdit(`✅ 已确认 · ${prompt}`, summary, footer, archiveId),
-      allowedMentions: quiet
-    })
+    const edit = confirmedEdit(
+      { prompt, answer: choice.label, origin: 'discord', summary },
+      archiveId
+    )
+    await i.editReply({ ...edit, components: edit.components as never, allowedMentions: quiet })
   } catch (e) {
     account.warn('decision', e)
     await i.followUp({ content: 'Check this decision in Orca.', flags: MessageFlags.Ephemeral })

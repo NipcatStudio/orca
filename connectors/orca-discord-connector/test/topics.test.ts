@@ -131,79 +131,34 @@ test('reopened Item unarchives, clears closed, and best-effort removes the done 
   assert.equal(db.topic('u')?.closed, 0)
 })
 
-test('overview builds a colored structured Embed with Chinese status badges, lane and wait fields', () => {
-  const badges = {
-    planned: ['⚪ 计划中', 0x71717a],
-    working: ['🟡 进行中', 0xeab308],
-    needs_you: ['🟠 待你决定', 0xf97316],
-    waiting: ['⏳ 等待中', 0x71717a],
-    done: ['✅ 已完成', 0x22c55e],
-    canceled: ['🚫 已取消', 0x52525b]
-  } as const
-  for (const [status, [badge, color]] of Object.entries(badges)) {
-    const { root } = overview({ ...item, status } as Item)
-    assert.equal(root.color, color)
-    assert.equal(root.fields?.[0]?.value, badge)
-    assert.equal(root.footer.text, `Orca Item #1 · ${badge}`)
-  }
+test('overview renders a plain-text root: no status prefix, scrubbed IDs, lane trailer and a 2000 char cap', () => {
   const waiting = {
     ...item,
     status: 'waiting' as const,
     laneId: 'lane-1',
-    description: '# 背景\n\n\n正文',
-    doneMeans: '# 验收\n全部通过',
-    waitReason: '等待 CI'
-  } as Item
-  const { root } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
-  assert.equal(root.title, '#1 Example')
-  assert.equal(root.name, '[交付专线] #1 Example')
-  assert.equal(root.description, '**背景**\n\n正文')
-  assert.deepEqual(root.fields, [
-    { name: '状态', value: '⏳ 等待中', inline: true },
-    { name: '所属专线', value: '交付专线', inline: true },
-    { name: '当前等待', value: '等待 CI', inline: false },
-    { name: '验收标准', value: '**验收**\n全部通过', inline: false }
-  ])
-})
-
-test('overview builds a single-line preview with waitReason priority and digest coverage', () => {
-  const waiting = {
-    ...item,
-    status: 'waiting' as const,
-    description: '# 背景\n正文',
-    doneMeans: '全部通过',
+    description:
+      '# 背景\n\n\n承接主人经 `msg_976008c99ce0` 转交的优化 @everyone\n参见 ctx_abcdef123456 的记录，see ctx_abcdef123456 for more',
+    doneMeans: '## 验收\n全部通过',
     waitReason: '等待 CI\n通过后发布'
   } as Item
-  const { preview, digest } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
-  assert.equal(preview, '⏳ 等待中 · 等待 CI 通过后发布')
-  assert.ok(!preview.includes('\n'))
-  const other = overview({ ...waiting, waitReason: '等待评审' } as Item, [
-    { id: 'lane-1', name: '交付专线' }
-  ])
-  assert.notEqual(other.digest, digest)
+  const lanes = [{ id: 'lane-1', name: '交付专线' }]
+  const { root, digest } = overview(waiting, lanes)
+  assert.equal(root.name, '#1 Example')
   assert.equal(
-    overview({ ...waiting } as Item, [{ id: 'lane-1', name: '交付专线' }]).digest,
-    digest
+    root.content,
+    '等待：等待 CI 通过后发布\n\n### 背景\n\n承接主人转交的优化 @\u200beveryone\n参见的记录，see for more\n\n**验收标准**\n### 验收\n全部通过\n-# 交付专线 · Item #1'
   )
-
-  const doneMeans = overview({
-    ...item,
-    status: 'done' as const,
-    doneMeans: '验收：全部测试通过。需要发布。'
-  } as Item)
-  assert.equal(doneMeans.preview, '✅ 已完成 · 验收：全部测试通过')
-
-  const bare = overview({ ...item, status: 'working' } as Item)
-  assert.equal(bare.preview, '🟡 进行中 · #1 Example')
+  assert.notEqual(overview({ ...waiting, waitReason: '等待评审' } as Item, lanes).digest, digest)
+  assert.equal(overview({ ...item } as Item).root.content, 'Example\n-# Item #1')
 
   const long = overview({
     ...item,
-    status: 'planned' as const,
-    description: `@everyone ${'很长的说明'.repeat(60)}`
-  } as Item)
-  assert.equal(Array.from(long.preview).length, 140)
-  assert.ok(long.preview.endsWith('…'))
-  assert.ok(!long.preview.includes('@everyone'))
+    description: `${'很长的说明。'.repeat(400)}`,
+    doneMeans: '验收'.repeat(400)
+  } as Item).root.content
+  assert.ok(Array.from(long).length <= 2000)
+  assert.match(long, /…（完整说明见 Orca）\n\n\*\*验收标准\*\*/)
+  assert.ok(long.endsWith('\n-# Item #1'))
 })
 
 test('echo renders bot bodies without prefix and quotes owner replies', () => {
@@ -248,7 +203,7 @@ function cardApi(db: State, log: { sends: unknown[]; edits: unknown[] }) {
   }
 }
 
-test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange recommended decision card', async (t) => {
+test('topic sync silences ordinary comments and builds a compact decision card with detail lines', async (t) => {
   const { db } = await store(t)
   const log = { sends: [] as unknown[], edits: [] as unknown[] }
   const api = cardApi(db, log)
@@ -300,7 +255,7 @@ test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange r
     lastEventId: 2
   })
   const comment = log.sends[0] as { flags?: number; content?: string }
-  assert.equal(comment.flags, MessageFlags.SuppressEmbeds)
+  assert.equal(comment.flags, MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications)
   assert.ok(comment.content?.includes('https://github.com/x/y'))
   const ask = log.sends[1] as {
     content?: string
@@ -314,24 +269,23 @@ test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange r
     }[]
     components?: { toJSON(): { components: { style: number; label: string }[] } }[]
   }
-  assert.equal(ask.content, '<@owner> 🟠 待你决定')
-  assert.equal(ask.embeds?.length, 1)
-  assert.equal(ask.embeds?.[0]?.color, 0xf97316)
-  assert.equal(ask.embeds?.[0]?.title, undefined)
-  assert.deepEqual(ask.embeds?.[0]?.author, { name: '🟠 待你决定' })
-  assert.equal(ask.embeds?.[0]?.description, '**背景**\n请选择方案')
-  assert.deepEqual(ask.embeds?.[0]?.fields, [
-    { name: '用哪个方案？', value: '直接点击下方按钮确认', inline: false }
+  assert.equal(ask.content, '<@owner> 需要你拍板：用哪个方案？')
+  assert.equal(log.sends.length, 2)
+  assert.deepEqual(ask.embeds, [
+    {
+      color: 0xf97316,
+      description: '### 背景\n请选择方案\n\n**方案 A** — 快速上线\n**方案 B** — 更稳妥',
+      footer: { text: '也可以直接回复本帖' }
+    }
   ])
-  assert.deepEqual(ask.embeds?.[0]?.footer, { text: '点按钮确认，或直接回复' })
   const button = ask.components?.[0]?.toJSON().components[0]
   assert.equal(button?.style, ButtonStyle.Primary)
-  assert.ok(button?.label.startsWith('⭐ 1. 方案 A'))
+  assert.equal(button?.label, '方案 A')
   const choice = db.db.prepare('SELECT id FROM buttons LIMIT 1').get() as { id: string } | undefined
   assert.equal(db.choice(choice!.id)?.prompt, '用哪个方案？')
 })
 
-test('Discord button click rewrites the decision card to a green confirmation with prompt and choice', async (t) => {
+test('Discord button click collapses the decision card to a plain confirmation line', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'topics-click-'))
   const config: Config = {
     guildId: '100000000000000000',
@@ -404,20 +358,19 @@ test('Discord button click rewrites the decision card to a green confirmation wi
       footer?: { text?: string }
     }[]
   }
-  assert.equal(edit.content, '')
-  assert.equal(edit.embeds?.length, 1)
-  assert.equal(edit.embeds?.[0]?.color, 0x22c55e)
-  assert.equal(edit.embeds?.[0]?.author?.name, '✅ 已确认')
-  assert.equal(edit.embeds?.[0]?.title, undefined)
-  assert.equal(edit.embeds?.[0]?.description, '**用哪个方案？**\n**你的选择**：方案 A')
-  assert.equal(edit.embeds?.[0]?.footer?.text, '已同步回 Orca · 来自 Discord')
+  assert.equal(
+    edit.content,
+    '✅ **已确认**：用哪个方案？\n> 方案 A\n-# 在 Discord 选择 · 已同步回 Orca'
+  )
+  assert.deepEqual(edit.embeds, [])
   const expand = (edit.components as { toJSON(): { components: Record<string, unknown>[] } }[])[0]
   const expandButton = expand?.toJSON().components[0]
-  assert.equal(expandButton?.label, '📄 展开原问题')
+  assert.equal(expandButton?.label, '原问题')
+  assert.equal(expandButton?.style, ButtonStyle.Secondary)
   assert.match(String(expandButton?.custom_id), /^orca:exp:[0-9a-f]+:1$/)
 })
 
-test('Orca answer sync rewrites the decision card to a green confirmation with reply summary', async (t) => {
+test('Orca answer sync points the decision card at the echoed reply instead of repeating it', async (t) => {
   const { db } = await store(t)
   const log = { sends: [] as unknown[], edits: [] as unknown[] }
   const api = cardApi(db, log)
@@ -485,17 +438,12 @@ test('Orca answer sync rewrites the decision card to a green confirmation with r
     }
   }
   assert.equal(edit.channel, 'thread-1')
-  assert.equal(edit.body.content, '')
-  assert.equal(edit.body.embeds?.length, 1)
-  assert.equal(edit.body.embeds?.[0]?.color, 0x22c55e)
-  assert.equal(edit.body.embeds?.[0]?.author?.name, '✅ 已确认')
-  assert.equal(edit.body.embeds?.[0]?.title, undefined)
-  assert.equal(edit.body.embeds?.[0]?.description, '**Proceed?**\n**回复内容**：按方案 A 执行')
-  assert.equal(edit.body.embeds?.[0]?.footer?.text, '双向已同步 · 来自 Orca')
+  assert.equal(edit.body.content, '✅ **已确认**：Proceed?\n-# 在 Orca 确认 · 回复见上条')
+  assert.deepEqual(edit.body.embeds, [])
   const expand = (
     edit.body.components as { toJSON(): { components: Record<string, unknown>[] } }[]
   )[0]
   const expandButton = expand?.toJSON().components[0]
-  assert.equal(expandButton?.label, '📄 展开原问题')
+  assert.equal(expandButton?.label, '原问题')
   assert.match(String(expandButton?.custom_id), /^orca:exp:[0-9a-f]+:1$/)
 })

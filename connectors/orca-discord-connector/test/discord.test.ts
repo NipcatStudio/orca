@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ChannelType, PermissionFlagsBits as Perm } from 'discord.js'
+import { ChannelType, MessageFlags, PermissionFlagsBits as Perm } from 'discord.js'
 import type { Config } from '../src/config.ts'
 import { Discord } from '../src/discord.ts'
 import { State } from '../src/state.ts'
@@ -79,11 +79,8 @@ const chineseTags = [
   { id: 't-canceled', name: '已取消', emoji: { id: null, name: '🚫' }, moderated: false }
 ]
 const root = {
-  title: '#105 修复列表摘要',
-  description: '详情',
-  color: 0xeab308,
-  fields: [{ name: '状态', value: '🟡 ◑ 进行中', inline: true }],
-  footer: { text: 'Orca Item #105 · 🟡 ◑ 进行中' }
+  name: '#105 修复列表摘要',
+  content: '修复列表摘要的截断问题\n-# Item #105'
 }
 function fakeMeta(availableTags: unknown[], saved: unknown[][]) {
   return {
@@ -211,7 +208,7 @@ test('tags migrates v0.5.1 Chinese tags and colors in place without adding tags'
   assert.deepEqual(again, tags)
 })
 
-test('create and update send the preview line as content alongside the root embed', async (t) => {
+test('create posts a plain-text root and update strips any legacy root embed', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'discord-card-'))
   const state = new State(dir)
   const api = new Discord(config, state)
@@ -221,7 +218,6 @@ test('create and update send the preview line as content alongside the root embe
     await rm(dir, { recursive: true, force: true })
   })
   Object.defineProperty(api.client, 'user', { value: { id: 'self' }, writable: true })
-  const preview = '🟡 ◑ 进行中 · 修复列表摘要'
   const custom = { id: 't-custom', name: 'custom', emoji: null, moderated: false }
   const created: unknown[] = []
   const threadEdits: unknown[] = []
@@ -267,16 +263,18 @@ test('create and update send the preview line as content alongside the root embe
   }
   api.client.channels.fetch = (async (id: string) =>
     id === 'forum' ? forum : threadChannel) as never
-  await api.create(root, 'in_progress', preview)
+  await api.create(root, 'in_progress')
   const createdMessage = (created[0] as { message: Record<string, unknown> }).message
-  assert.equal(createdMessage.content, preview)
-  assert.equal((createdMessage.embeds as { title: string }[])[0]?.title, root.title)
+  assert.equal(createdMessage.content, root.content)
+  assert.deepEqual(createdMessage.embeds, [])
+  assert.equal(createdMessage.flags, MessageFlags.SuppressEmbeds)
   assert.deepEqual(createdMessage.allowedMentions, { parse: [], repliedUser: false })
-  await api.update('thread-1', 'root-msg', root, 'in_progress', preview)
+  await api.update('thread-1', 'root-msg', root, 'in_progress')
   assert.deepEqual(threadEdits[0], {
     name: '#105 修复列表摘要',
     appliedTags: ['t-in-progress', 't-custom']
   })
-  assert.equal((messageEdits[0] as { content: string }).content, preview)
-  assert.equal((messageEdits[0] as { embeds: { title: string }[] }).embeds[0]?.title, root.title)
+  const edit = messageEdits[0] as { content: string; embeds: unknown[] }
+  assert.equal(edit.content, root.content)
+  assert.deepEqual(edit.embeds, [])
 })
