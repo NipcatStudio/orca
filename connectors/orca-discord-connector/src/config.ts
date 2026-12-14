@@ -9,6 +9,9 @@ export const source = 'discord-bot'
 export const ref = (id: string) => `discord:msg:${id}`
 export const snowflake = (id: string) => /^\d{16,20}$/.test(id)
 export const keyFor = (bot: string) => `bot.${hash(bot).slice(0, 32)}`
+export type StreamProgress = 'off' | 'status' | 'thinking'
+export const streamProgressOf = (value: unknown): StreamProgress =>
+  value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
 export type Config = {
   guildId: string
   forumId: string
@@ -18,6 +21,7 @@ export type Config = {
   allowWrites: boolean
   watchedChannelIds: string[]
   watchedIncludeBots: boolean
+  streamProgress: StreamProgress
 }
 export class Problem extends Error {}
 export function configOf(value: unknown): Config {
@@ -51,7 +55,8 @@ export function configOf(value: unknown): Config {
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
     watchedChannelIds,
-    watchedIncludeBots: c.watchedIncludeBots !== false
+    watchedIncludeBots: c.watchedIncludeBots !== false,
+    streamProgress: streamProgressOf(c.streamProgress)
   }
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {

@@ -14,6 +14,11 @@ import { Problem, type Config } from './config.ts'
 import { quiet } from './markdown.ts'
 import { hash } from './media.ts'
 import type { State } from './state.ts'
+import type { Progress } from './progress.ts'
+export const gone = (e: unknown) => {
+  const raw = (e ?? {}) as { status?: unknown; code?: unknown }
+  return raw.status === 404 || raw.code === 10008
+}
 export const statuses = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
 export function gateway() {
   return new Client({
@@ -37,6 +42,7 @@ export class Discord {
   client = gateway()
   config: Config
   state: State
+  progress?: Progress
   constructor(config: Config, state: State) {
     this.config = config
     this.state = state
@@ -136,6 +142,26 @@ export class Discord {
       throw new Problem('Message is not owned by this bot.')
     }
     await m.edit({ allowedMentions: quiet, ...body })
+  }
+  async delete(channel: string, id: string) {
+    const c = await this.channel(channel)
+    const m = await c.messages.fetch(id).catch((e: unknown) => {
+      if (gone(e)) {
+        return null
+      }
+      throw e
+    })
+    if (!m) {
+      return
+    }
+    if (m.author.id !== this.client.user?.id) {
+      throw new Problem('Message is not owned by this bot.')
+    }
+    await m.delete().catch((e: unknown) => {
+      if (!gone(e)) {
+        throw e
+      }
+    })
   }
   async send(channel: string, id: string, body: MessageCreateOptions) {
     const saved = this.state.sent(id)

@@ -89,6 +89,11 @@ export async function sendReply(inbox: Inbox, p: Params) {
       ? (api.state.get(`reply:${target.message}`) ?? target.message)
       : undefined
   )
+  try {
+    await api.progress?.clear(external)
+  } catch {
+    // The reply is already posted; a stale progress placeholder never fails it.
+  }
   if (!p.proactive && target && target.external === external) {
     try {
       await inbox.api.react(route.channel, target.message, '✅')
