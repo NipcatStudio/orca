@@ -76,10 +76,10 @@ export function useBotItemWalk(list: BotItemWalkList, botKey: string): BotItemWa
   }
 
   const open = (uid: string): void => {
-    const walk = botItemWalkOf(list.groups, list.closedTotal, uid)
-    const closedWalk =
-      walk && walk.total > walk.uids.length ? list.closedWalk?.capture() : undefined
-    settle({ uid, walk, closedWalk, gone: false })
+    if (current?.uid === uid && !current.gone) {
+      return
+    }
+    settle({ uid, walk: botItemWalkOf(list.groups, list.closedTotal, uid), gone: false })
   }
 
   const moved = (from: Open, walk: BotItemWalk, to: string): Open => ({

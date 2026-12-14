@@ -15,7 +15,15 @@ import { BotSettingsView } from './BotSettingsView'
 const guard = vi.hoisted((): { current: BotSettingsLeaveGuard | null } => ({ current: null }))
 
 vi.mock('@/store', () => ({
-  useAppStore: { getState: () => ({ setRightSidebarTab: () => {}, setRightSidebarOpen: () => {} }) }
+  useAppStore: {
+    getState: () => ({
+      isNavigatingHistory: false,
+      activeWorktreeId: null,
+      recordViewVisit: () => {},
+      setRightSidebarTab: () => {},
+      setRightSidebarOpen: () => {}
+    })
+  }
 }))
 vi.mock('../bot-connector-page', () => ({ useResetOtherBotConnectorPage: () => {} }))
 vi.mock('@/lib/bot-host-views', () => ({ useBotHostOffline: () => false }))
