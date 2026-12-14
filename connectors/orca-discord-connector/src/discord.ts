@@ -32,7 +32,25 @@ export function gateway() {
     allowedMentions: quiet
   })
 }
-export type Root = { title: string; description: string; footer: { text: string } }
+export type Root = {
+  title: string
+  description: string
+  color?: number
+  fields?: { name: string; value: string; inline?: boolean }[]
+  footer: { text: string }
+  timestamp?: string
+  name?: string
+}
+function embedOf(root: Root) {
+  return {
+    title: root.title,
+    description: root.description,
+    ...(root.color !== undefined ? { color: root.color } : {}),
+    ...(root.fields ? { fields: root.fields } : {}),
+    footer: root.footer,
+    ...(root.timestamp ? { timestamp: root.timestamp } : {})
+  }
+}
 export function canView(visible: boolean) {
   if (!visible) {
     throw new Problem('ViewChannel is missing for the configured forum.')
@@ -104,9 +122,9 @@ export class Discord {
     const forum = await this.forum()
     const tags = await this.tags(forum)
     const thread = await forum.threads.create({
-      name: root.title.slice(0, 100),
+      name: (root.name || root.title).slice(0, 100),
       appliedTags: [tags.find((t) => t.name === status)!.id],
-      message: { embeds: [root], allowedMentions: quiet }
+      message: { embeds: [embedOf(root)], allowedMentions: quiet }
     })
     return thread.id
   }
@@ -120,13 +138,13 @@ export class Discord {
       await c.setArchived(false)
     }
     await c.edit({
-      name: root.title.slice(0, 100),
+      name: (root.name || root.title).slice(0, 100),
       appliedTags: [tags.find((t) => t.name === status)!.id, ...extra.slice(0, 4)]
     })
     if (!message) {
-      return this.send(thread, `overview:${thread}`, { embeds: [root] })
+      return this.send(thread, `overview:${thread}`, { embeds: [embedOf(root)] })
     }
-    await this.edit(thread, message, { embeds: [root] })
+    await this.edit(thread, message, { embeds: [embedOf(root)] })
     return message
   }
   async archive(thread: string) {
