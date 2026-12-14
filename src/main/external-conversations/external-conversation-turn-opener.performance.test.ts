@@ -25,6 +25,11 @@ import { JournalSqlScope } from '../native-chat/agent-session-journal/journal-sq
 import Database from '../sqlite/sync-database'
 import type { ConversationChat } from './external-conversation-chat'
 import { endedTurn, turnOpenerOf } from './external-conversation-ended-turn'
+import { replyJournalFor } from './connector-reply-matrix.test-fixture'
+import { replyHandoff } from './external-conversation-reply-handoff'
+import { conversationReplyFill } from './external-conversation-reply-fill'
+import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import { readJournalDomainOperationWindow } from '../native-chat/agent-session-journal/journal-domain-operation-window'
 
 // STA-25186 (regression from #61239): resolving a background follow-up's origin opener via
 // turnOpenerOf previously issued an unbounded operationWindow scan from the origin turn through
@@ -54,7 +59,7 @@ afterEach(() => {
   }
 })
 
-function seedHistory(turnsBetween: number) {
+function seedHistory(turnsBetween: number, carried?: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'orca-turn-opener-perf-'))
   dirs.push(dir)
   const db = new Database(join(dir, 'journal.sqlite'))
@@ -77,7 +82,7 @@ function seedHistory(turnsBetween: number) {
   }
   let now = 1_700_000_000_000
 
-  const addUserTurn = (tag: string, body: AgentJournalMessageItem) => {
+  const addUserTurn = (tag: string, body: AgentJournalMessageItem, empty = false) => {
     const clientMessageId = `msg-${tag}`
     const userUuid = `u-${tag}`
     const userItemId = agentJournalSubmissionKey(clientMessageId)
@@ -122,11 +127,21 @@ function seedHistory(turnsBetween: number) {
       {
         kind: 'item',
         identity: turnIdentity,
-        body: { kind: 'turn', turnId: userUuid, state: 'completed', userItemId, startedAt: now },
+        body: {
+          kind: 'turn',
+          turnId: userUuid,
+          state: 'completed',
+          outcome: 'success',
+          userItemId,
+          startedAt: now
+        },
         options: { turnScope: AGENT_JOURNAL_THREAD_SCOPE, fence: 1, observedAt: now }
       },
       now++
     )
+    if (empty) {
+      return { userItemId, turnItemId }
+    }
     applyJournalDomainItem(
       db,
       target,
@@ -146,6 +161,7 @@ function seedHistory(turnsBetween: number) {
   }
 
   let originOpenerId = ''
+  let held = ''
   let originTurnItemId = ''
   const followupTurnId = 'wake-followup-1'
 
@@ -212,6 +228,23 @@ function seedHistory(turnsBetween: number) {
       },
       now++
     )
+    if (carried) {
+      held = addUserTurn(
+        'held',
+        {
+          kind: 'message',
+          role: 'user',
+          blocks: [],
+          connectorDelivery: {
+            account: 'acct-example',
+            conversation: THREAD,
+            deliveryId: 'head',
+            carried
+          }
+        },
+        true
+      ).turnItemId
+    }
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
@@ -243,6 +276,8 @@ function seedHistory(turnsBetween: number) {
 
   return {
     db,
+    held,
+    reads,
     chat,
     cursor,
     originOpenerId,
@@ -254,6 +289,73 @@ function seedHistory(turnsBetween: number) {
 }
 
 describe('turnOpenerOf and endedTurn origin resolution perf contract (STA-25186)', () => {
+  it('reads one indexed handoff window per held cut irrespective of history or delivery count', async () => {
+    const work: number[][] = []
+    for (const n of [10, 100, 1000]) {
+      const carried = Array.from({ length: 8 }, (_, i) => `extra-${i}`)
+      const { db, held, reads } = seedHistory(n, carried)
+      const journal = replyJournalFor(db)
+      const account = 'acct-example'
+      await journal.fillOutcomes([
+        {
+          account,
+          deliveryId: 'del-origin',
+          answerDeliveryId: 'del-origin',
+          outcome: 'answered',
+          prose: 'ok'
+        }
+      ])
+      await journal.holdForRetry({
+        keys: ['head', ...carried].map((deliveryId) => ({ account, deliveryId })),
+        claims: [],
+        cut: { turnId: held, kind: 'restart' }
+      })
+      const rows: number[] = []
+      const chat = {
+        conversation: async () => ({}),
+        observeJournalPublications: () => () => {},
+        journalReads: async () => ({
+          canonicalItemIds: reads.canonicalItemIds,
+          operationWindow: async (anchors: Parameters<typeof reads.operationWindow>[0]) => {
+            const scope = new JournalSqlScope(db, SESSION_ID, EPOCH)
+            const window = readJournalDomainOperationWindow(scope, anchors)
+            rows.push(scope.work.rows)
+            return window
+          }
+        })
+      }
+      const handoff = replyHandoff(
+        () => chat,
+        () => [],
+        async () => undefined,
+        () => {
+          throw new Error('unexpected report')
+        }
+      )
+      const recovery = new ConnectorReplyRecovery({
+        chat: () => chat,
+        journal: () => journal,
+        filled: () => {},
+        isBot: () => true,
+        hasSession: () => true,
+        agentOf: () => '',
+        fillTurn: conversationReplyFill(
+          () => journal,
+          () => {}
+        ),
+        handoff
+      })
+      await recovery.boot()
+      recovery.dispose()
+      const settled = (await journal.read()).filter((row) => row.fill?.outcome === 'no_answer')
+      expect(settled).toHaveLength(9)
+      expect(rows).toHaveLength(2)
+      work.push(rows)
+    }
+    expect(work).toEqual([work[0], work[0], work[0]])
+    expect(Math.max(...work.flat())).toBeLessThan(40)
+  })
+
   it('turnOpenerOf uses one indexed turn-attribution point read and zero history scans at 5 and 200 intervening turns', async () => {
     for (const turnsBetween of [5, 200]) {
       const h = seedHistory(turnsBetween)

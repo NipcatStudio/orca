@@ -79,6 +79,7 @@ export async function endedTurn(
             turnIds: [turnId],
             itemIds: [turnId],
             anchorsOnly: true,
+            placedOnly: true,
             withoutToolOutput: true
           })
         )

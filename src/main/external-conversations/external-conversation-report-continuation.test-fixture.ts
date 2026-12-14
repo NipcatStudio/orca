@@ -33,6 +33,7 @@ import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal
 import { applyJournalDomainSubmission } from '../native-chat/agent-session-journal/journal-domain-submission-admission'
 import type { ConnectorReplyCutJournal } from '../connector-cloud/connector-reply-outbox'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { toSqliteUtcTimestamp } from '../runtime/orchestration/db/utc-timestamp'
 import '../runtime/orchestration/db/contract-constants'
 import '../runtime/orchestration/db/messages/mailbox-routing-page'
 import '../runtime/orchestration/db/dispatch-row-writer'
@@ -224,14 +225,7 @@ export function openReportContinuationStore() {
     }
   }
 
-  function buildRealWorkerDoneBody(options?: {
-    turnSource?: 'connector' | null
-    answerDeliveryId?: string | null
-    workerHandle?: string
-    subject?: string
-  }): AgentJournalMessageItem {
-    const workerHandle = options?.workerHandle ?? 'worker_00000001'
-    const turnSource = options?.turnSource === undefined ? 'connector' : options.turnSource
+  function buildRealWorkerDoneBody(dispatchedAt?: number): AgentJournalMessageItem {
     const run = orchDb.createRun({
       objective: 'Finish example task',
       coordinatorHandle: null,
@@ -250,6 +244,12 @@ export function openReportContinuationStore() {
       },
       maxDepth: Number.MAX_SAFE_INTEGER
     })
+    // SQLite's clock is independent of the journal fixture's clock.
+    if (dispatchedAt !== undefined) {
+      orchDb.db
+        .prepare('UPDATE dispatch_contexts SET dispatched_at=? WHERE id=?')
+        .run(toSqliteUtcTimestamp(dispatchedAt), dispatch.id)
+    }
     const message = orchDb.insertMessage({
       runId: run.id,
       from: workerHandle,
