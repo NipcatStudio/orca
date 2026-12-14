@@ -11,6 +11,7 @@ import {
 } from '../external-conversations/external-conversation-bots'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimeBotChats, startBotSession } from './bot-chat-session'
+import { botEffectiveLaunchOptions } from './bot-start-options'
 import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 import { botSessionOverridesRefusal, botWithSessionOverrides } from './bot-start-options'
 import { handleBotItemAskPress, runtimeBotItemAskPress } from './bot-item-ask-press'
@@ -34,6 +35,8 @@ export function botConversations(deps: {
     actsFor: BotRequestAsker[],
     overrides?: BotSessionOverrides
   ) => Promise<string>
+  /** Live provider of an existing session; absent falls back to `bot.agent`. */
+  sessionProvider?: (sessionId: string) => string | undefined
   botWork: Pick<BotWorkRecord, 'pullRequests'>
   launchOptions: (bot: Bot) => Record<string, string>
   pressItemAsk?: ConversationBots['pressItemAsk']
@@ -73,7 +76,7 @@ export function botConversations(deps: {
       return {
         worktreeId: folderWorkspaceKey(bot.folderWorkspaceId),
         sessionId,
-        agent: effectiveBot.agent
+        agent: botSessionAgent(effectiveBot.agent, deps.sessionProvider?.(sessionId))
       }
     },
     workLinks: async ({ bot, source, externalId }) =>
@@ -113,10 +116,9 @@ export function runtimeBotConversations(runtime: OrcaRuntimeService): Conversati
       (await laneMailTarget(runtime, bot, laneId, null, 'owner', true)).sessionId,
     // Stamped as it is made, so whose its work is never waits on its first message being read.
     startSession: (bot, actsFor) =>
-      startBotSession(runtime, bot, {
-        background: true,
-        actsFor: { actsFor }
-      }),
+      startBotSession(runtime, bot, { background: true, actsFor: { actsFor } }),
+    sessionProvider: (sessionId) =>
+      getStructuredAgentSessionHost()?.deps.store.getConversation(sessionId)?.provider,
     botWork: runtime.botWork,
     launchOptions: (bot) => botEffectiveLaunchOptions(runtime.requireStore().getSettings(), bot),
     pressItemAsk: (input) => handleBotItemAskPress(runtimeBotItemAskPress(runtime), input)

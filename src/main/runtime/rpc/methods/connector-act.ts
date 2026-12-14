@@ -1,3 +1,4 @@
+import { slackPlaceOfConversation } from '../../../../shared/connectors/slack-place'
 import { actOnLocalChannel } from './connector-local-channel-act'
 import {
   cloudConversation,
@@ -32,6 +33,7 @@ import {
 import { orcaSignInServer } from '../../../bots/orca-sign-in-server'
 import {
   ConnectorActError,
+  localConnectorTextOnly,
   signedOutError,
   requireCardCapability,
   requireChoicesCapability

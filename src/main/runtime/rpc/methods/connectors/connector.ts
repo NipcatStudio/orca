@@ -1,3 +1,4 @@
+import { isBuiltInConnectorSource } from '../../../../../shared/connectors/external-conversation-link'
 /** connector.* conversation handlers act on this host's seam, regardless of caller. */
 
 import {
@@ -88,6 +89,7 @@ export const CONNECTOR_METHODS = [
         throw new Error(botRefusal)
       }
       if (target.key.source === 'bridge') {
+        if (!text) throw new InvalidArgumentError('Missing text')
         if (target.turnId === null) {
           throw new Error('no_current_turn')
         }
@@ -104,6 +106,37 @@ export const CONNECTOR_METHODS = [
       }
       if (target.turnId === null) {
         throw new Error('no_current_turn')
+      }
+      if (!conversation && isBuiltInConnectorSource(target.key.source) && localReplyAccount(target.key)) {
+        // Line notes need a pull request. The connector's own drainer posts the words, in order
+        // with the turn's final message.
+        if (review) {
+          throw localTextOnlyRefusal(target.key.source)
+        }
+        const journal = getStructuredAgentSessionHost()?.deps.store.connectorReplies()
+        if (files?.length) {
+          return sendLocalFiles({
+            runtime: context.runtime,
+            journal,
+            paneKey,
+            replyId,
+            target: { ...target, key: { ...target.key, source:target.key.source },turnId: target.turnId },
+            text,
+            files
+          })
+        }
+        await queueLocalReply(journal, {
+          paneKey,
+          replyId,
+          key: target.key,
+          text: text!,
+          turnId: target.turnId
+        })
+        wakeReplyDrainers(context.runtime)
+        return { status: 'queued' as const, place: target.place, local: true as const }
+      }
+      if (!text) {
+        throw new InvalidArgumentError('Missing text')
       }
       const turnFor =
         'sessionId' in params
@@ -146,7 +179,6 @@ export const CONNECTOR_METHODS = [
           place: target.place
         }
       }
-      const conversation = cloudConversation(target.key)
       if (!conversation) {
         throw new Error('not_a_cloud_conversation')
       }

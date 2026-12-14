@@ -85,6 +85,22 @@ export function currentChat(chats: ConversationChatHost | undefined): Conversati
   return chats?.current() ?? null
 }
 
+/** Live provider of a linked chat, falling back to the agent recorded on its link. */
+export function liveLinkAgent(
+  agentOf: ((sessionId: string) => string | undefined) | undefined,
+  link: Pick<ExternalConversationLink, 'sessionId' | 'agent'>
+): ExternalConversationLink['agent'] {
+  const live = agentOf?.(link.sessionId)
+  return live && isNativeChatAgent(live) ? live : link.agent
+}
+
+/** Live provider of a session on `chats`, or undefined when absent. */
+export function sessionProviderOf(
+  chats: ConversationChatHost | undefined,
+  sessionId: string
+): string | undefined {
+  return chats?.current()?.deps?.store?.getConversation(sessionId)?.provider
+}
 /** The journal wiring live turn progress reads only when a source asked for thinking. */
 export function chatProgressReads(chats: ConversationChatHost | undefined): {
   observeJournalPublications: (sessionId: string, observer: () => void) => () => void

@@ -79,10 +79,8 @@ export async function inspectToken(token: string, signal?: AbortSignal) {
     after = cursor
     page = rows(await get(`/users/@me/guilds?limit=200&after=${after}`))
   }
-  guilds.sort(
-    (a, b) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
-  )
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base' })
+  guilds.sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id))
 
   const flags = typeof app.flags === 'number' && Number.isFinite(app.flags) ? app.flags : 0
   return {

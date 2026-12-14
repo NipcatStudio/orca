@@ -1,6 +1,5 @@
 import { registerWatch } from './external-conversation-watch'
-import type { ConversationEvent } from './external-conversation-event-types'
-export type { ConversationEvent } from './external-conversation-event-types'
+import { ConversationTurnProgress } from './external-conversation-turn-progress'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
 import type { SlackMirrorTurn } from './slack-mirror'
 import { setPromptPublication } from './external-conversation-prompt-publication'
@@ -11,7 +10,6 @@ import type { AgentStatusIpcPayload } from '../../shared/agent-status/contracts/
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import type {
   ConnectorActsFor,
-  ConnectorPrompt,
   ConnectorTurnOrigin
 } from '../../shared/connectors/connector-cloud-contract'
 import type { ConnectorWorkLink } from '../../shared/connector-work-link-contract'
@@ -28,32 +26,19 @@ import { writeLinkFact } from './external-conversation-link-writes'
 import { AnsweredPrompts, type PendingPromptsRead } from './external-conversation-answered-prompts'
 import { ShownPrompts } from './external-conversation-snapshot-prompts'
 import type { StructuredAgentSessionPromptStanding } from '../native-chat/agent-session-wire/observations/structured-agent-session-prompt-standing'
-import type { ConversationWorkersDeps, WorkersSnapshot } from './external-conversation-workers'
+import type { ConversationWorkersDeps } from './external-conversation-workers'
 import { ConversationTurnActivity } from './external-conversation-turn-activity'
-import { ConversationTurnProgress } from './external-conversation-turn-progress'
-import {
-  conversationPane,
-  replyTargetOf,
-  type ConversationPane,
-  type ReplyTarget
-} from './external-conversation-types'
-
-export type ConversationSnapshot = {
-  kind: 'snapshot'
-  conversations: (ConversationPane & {
-    agent: ExternalConversationLink['agent']
-    working: boolean
-    prompt: ConnectorPrompt | null
-    /** The pane's latest turn, as its turn events name it; null before any. */
-    turnId: number | null
-    /** When the conversation last showed activity: its link, or its agent's latest status report. */
-    activeAt: number
-    /** Why the entry reads as it does, for the snapshot's trace only; never sent. */
-    trace?: SnapshotEntryTrace
-  } & WorkersSnapshot)[]
-}
-
-export type ConversationWatchListener = (event: ConversationSnapshot | ConversationEvent) => void
+import { conversationPane, replyTargetOf, type ReplyTarget } from './external-conversation-types'
+import type {
+  ConversationEvent,
+  ConversationSnapshot,
+  ConversationWatchListener
+} from './external-conversation-event-types'
+export type {
+  ConversationEvent,
+  ConversationSnapshot,
+  ConversationWatchListener
+} from './external-conversation-event-types'
 
 export type ConversationEventsDeps = {
   store: ExternalConversationLinkStore
@@ -183,8 +168,9 @@ export class ConversationEvents {
             this.answered.settle(change.paneKey)
           })
         )
-        cleanup.defer(this.deps.onChatNews((news) => this.chats.news(news)))
+        cleanup.defer(this.deps.onChatNews((news) => this.answered.tell(news)))
       })
+
     }
     return registerWatch((cleanup) => {
       this.listeners.add(listener)

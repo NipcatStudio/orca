@@ -86,6 +86,7 @@ describe('channel start overrides', () => {
       bots: { enabled: () => true, list: () => [bot] },
       ensureChat,
       ensureLaneChat,
+      launchOptions: () => ({}),
       startSession,
       botWork: { pullRequests: async () => [] }
     })
@@ -166,6 +167,7 @@ it('validates effort only after receipt replay and topic or lane reuse', async (
         bots: { enabled: () => true, list: () => [bot] },
         ensureChat: async () => 'chat',
         ensureLaneChat: async () => 'lane',
+        launchOptions: () => ({}),
         startSession: async () => 'topic',
         botWork: { pullRequests: async () => [] }
       })
