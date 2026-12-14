@@ -1,4 +1,20 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  applyJournalDomainQueueCommand,
+  type JournalDomainQueueOperation
+} from '../native-chat/agent-session-journal/journal-domain-queue-command'
+import {
+  readJournalDomainQueueList,
+  readJournalDomainQueuePauses
+} from '../native-chat/agent-session-journal/journal-domain-queue-reads'
+import { conversationReplyFill } from './external-conversation-reply-fill'
+import { replyHandoff } from './external-conversation-reply-handoff'
+import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import {
+  LINK,
+  openReportContinuationStore
+} from './external-conversation-report-continuation.test-fixture'
+import { resolveOriginTurnEnd } from './external-conversation-origin-turn-end'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
   AgentJournalMessageItem,
@@ -94,6 +110,225 @@ function asChat(chat: ReturnType<typeof start>['chat']): ConversationChat {
 }
 
 describe('superseded empty turn fallback', () => {
+  function setup() {
+    const p = start({ bot: true, aliases: { echo: agentJournalSubmissionKey('mail') } })
+    const links = [{ ...LINK, ...THREAD_A, sessionId: target.sessionId, createdAt: 1 }]
+    const handoff = replyHandoff(
+      () => p.chat,
+      () => links,
+      async () => ({
+        list: async () => readJournalDomainQueueList(p.db, target),
+        pauses: async () => readJournalDomainQueuePauses(p.db, target, null),
+        mailOwed: undefined
+      })
+    )
+    const journal = () => p.journal
+    const filled = () => {}
+    const fillTurn = conversationReplyFill(
+      journal,
+      filled,
+      undefined,
+      undefined,
+      undefined,
+      handoff
+    )
+    const recovery = new ConnectorReplyRecovery({
+      chat: () => p.chat,
+      journal,
+      fillTurn,
+      handoff,
+      filled,
+      hasSession: () => true,
+      isBot: () => true,
+      agentOf: () => ''
+    })
+    onTestFinished(() => recovery.dispose())
+    const queue = (op: JournalDomainQueueOperation) => {
+      p.db.exec('BEGIN IMMEDIATE')
+      applyJournalDomainQueueCommand(p.db, '.', target, op, NOW)
+      p.db.exec('COMMIT')
+    }
+    const ask = messageBody('first')
+    admit(p.db, 'm1', ask)
+    const first: AgentJournalRenderItem[] = [
+      p.message('m1'),
+      {
+        itemId: 'tool',
+        revision: 1,
+        sequence: 12,
+        observedAt: NOW,
+        body: { kind: 'tool-call', name: 'Write', input: {}, state: 'completed' },
+        turnScope: { kind: 'turn', turnItemId: 't1' }
+      },
+      turnItem('t1', 'm1', 13, 'completed')
+    ]
+    p.show(first)
+    const live = {
+      sessionId: target.sessionId,
+      turnItemId: 't1',
+      stamps: [ask.connectorDelivery!],
+      outcome: 'success' as const,
+      prose: '',
+      bot: true,
+      toolsRan: true,
+      live: true as const,
+      links: []
+    }
+    return { ...p, recovery, queue, links, first, fillTurn, live }
+  }
+
+  it.each(['answer', 'withdraw', 'failed', 'empty', 'quiet', 'paused'])(
+    'settles an attributed queued report once after %s',
+    async (end) => {
+      const p = setup()
+      const body: AgentJournalMessageItem = {
+        kind: 'message',
+        role: 'user',
+        blocks: [],
+        connectorClaim: {
+          cutKind: 'restart',
+          cutTurnId: 't1',
+          origin: [],
+          reportConversation: THREAD_A
+        }
+      }
+      p.queue({ kind: 'queue-insert', input: { messageId: 'card', body } })
+      await p.fillTurn(p.live)
+      await p.recovery.boot()
+      expect(p.outcomes().first.outcome).toBeNull()
+      if (end === 'withdraw') {
+        p.queue({ kind: 'queue-withdraw', messageIds: ['card'] })
+      } else if (end === 'paused') {
+        p.queue({ kind: 'queue-hold', messageIds: ['card'], reason: 'provider_switch' })
+      } else {
+        admit(p.db, 'mail', body, 'card')
+        const items = [...p.first, { ...p.message('mail'), sequence: 14 }]
+        p.show(items, [submissionOf('mail', { dispatchState: 'pending', queuedMessageId: 'card' })])
+        await p.publish()
+        expect(p.outcomes().first.outcome).toBeNull()
+        const next = (state: 'running' | 'failed' | 'completed', words?: string) =>
+          p.show([...items, ...p.turn('t2', 'mail', state, words, { userItemId: 'echo' })])
+        next('running')
+        await p.publish()
+        expect(p.outcomes().first.outcome).toBeNull()
+        next(
+          end === 'failed' ? 'failed' : 'completed',
+          end === 'empty' ? '' : end === 'quiet' ? 'NO_REPLY' : 'done'
+        )
+        if (end === 'answer') {
+          const turn = await endedTurn(asChat(p.chat), target.sessionId, 't2', {
+            epoch: target.epoch,
+            sequence: 99
+          })
+          const link = p.links[0]!
+          const route = resolveOriginTurnEnd({
+            turn,
+            linked: { link, workspace: { worktreeId: 'work', sshHostId: null } },
+            origin: 'local',
+            paneKey: link.paneKey,
+            ended: { turnId: NOW, at: NOW + 1 }
+          })
+          expect([route.reported, route.words('not-covered'), turn.stamps]).toEqual([
+            true,
+            'done',
+            []
+          ])
+        }
+      }
+      await p.publish()
+      await p.recovery.boot()
+      expect(p.outcomes()).toEqual({
+        first:
+          end === 'answer'
+            ? { outcome: 'unattributed', head: 'first' }
+            : { outcome: 'no_answer', toolsRan: true, head: 'first' }
+      })
+    }
+  )
+
+  it.each([
+    'related',
+    'no origin',
+    'other mail',
+    'home',
+    'relinked',
+    'ambiguous',
+    'other account',
+    'absorbed'
+  ])('requires the original delivery and report lineage for %s', async (mode) => {
+    const p = setup()
+    const backing = openReportContinuationStore()
+    onTestFinished(backing.close)
+    const mail = backing.buildRealWorkerDoneBody()
+    if (mode === 'other mail') {
+      mail.from = {
+        ...mail.from!,
+        senders: mail.from!.senders.map((sender) => ({ ...sender, toConversation: undefined }))
+      }
+    }
+    if (mode === 'home') {
+      p.links[0]!.bot = { kind: 'bot-chat', botId: 'b' }
+    }
+    if (mode === 'relinked') {
+      Object.assign(p.links[0]!, THREAD_B)
+    }
+    if (mode === 'ambiguous') {
+      p.links.push({ ...p.links[0]!, ...THREAD_B })
+    }
+    admit(p.db, 'mail', mail)
+    const second = p.turn('t2', 'mail', 'completed', 'done')
+    const body = second.at(-1)!.body
+    if (body.kind === 'turn' && mode !== 'no origin') {
+      body.originTurnItemId = 't1'
+    }
+    const other = messageBody('other', mode === 'other account' ? THREAD_A : THREAD_B)
+    other.connectorDelivery!.account = 'other'
+    admit(p.db, 'joined', other)
+    const absorbed = { answeredInTurn: { via: 'steer' as const, turnItemId: 't1' } }
+    p.show(
+      [...p.first, p.message('joined'), p.message('mail'), ...second],
+      [submissionOf('joined', absorbed), submissionOf('mail', mode === 'absorbed' ? absorbed : {})]
+    )
+    await p.fillTurn({ ...p.live, stamps: [...p.live.stamps, other.connectorDelivery!] })
+    expect(p.outcomes().first.outcome).toBe(mode === 'related' ? 'unattributed' : 'no_answer')
+    expect(p.outcomes().other.outcome).toBe('no_answer')
+  })
+
+  it('keeps the warning when the provider absorbed a steer after the first snapshot', async () => {
+    const p = setup()
+    const second = messageBody('second')
+    admit(p.db, 'm2', second)
+    const items = [...p.first, userItem('m2', 14, second, { kind: 'turn', turnItemId: 't1' })]
+    p.show(items, [submissionOf('m2')])
+    const initial = await endedTurn(asChat(p.chat), target.sessionId, 't1', {
+      epoch: target.epoch,
+      sequence: 13
+    })
+    expect(initial.supersededEmpty?.size).toBe(1)
+    p.show(items, [submissionOf('m2', { answeredInTurn: { via: 'steer', turnItemId: 't1' } })])
+    await p.fillTurn({ ...p.live, supersededEmpty: initial.supersededEmpty })
+    await p.recovery.boot()
+    expect(p.outcomes().first).toEqual({ head: 'first', outcome: 'no_answer', toolsRan: true })
+  })
+
+  it('rechecks a delivery admitted after the first snapshot before its opener exists', async () => {
+    const p = setup()
+    const initial = await endedTurn(asChat(p.chat), target.sessionId, 't1', {
+      epoch: target.epoch,
+      sequence: 13
+    })
+    admit(p.db, 'm2', messageBody('second'))
+    const items = [...p.first, userItem('m2', 14, messageBody('second'))]
+    p.show(items, [submissionOf('m2')])
+    await p.fillTurn({ ...p.live, supersededEmpty: initial.supersededEmpty })
+    p.show([...items, turnItem('t2', 'm2', 15, 'completed')])
+    await p.recovery.boot()
+    expect(p.outcomes()).toEqual({
+      first: { outcome: 'unattributed', head: 'first' },
+      second: { outcome: 'no_answer', head: 'second' }
+    })
+  })
+
   it('resolves Turn 1 to silent unattributed without triggering retry when a follow-up from the same conversation was handed into Turn 1', async () => {
     const retrySend = vi.fn(async () => 'accepted' as const)
     const p = start({ bot: true, retry: { send: retrySend } })
