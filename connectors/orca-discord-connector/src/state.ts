@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ref } from './config.ts'
+import { hash } from './media.ts'
 import { record } from './messages.ts'
 export type Topic = {
   uid: string
@@ -75,9 +76,15 @@ function readProgress(row: Record<string, unknown>): ProgressRow {
     at: integer(row.at)
   }
 }
+// Keep the original per-Bot directory so existing topics, cards and cursors survive upgrades.
+export function partitionKey(botId: string, guildId: string, forumId: string) {
+  return hash(JSON.stringify([botId, guildId, forumId]))
+}
 export class State {
   db: DatabaseSync
-  constructor(dir: string) {
+  readonly botId?: string
+  constructor(dir: string, botId?: string) {
+    this.botId = botId
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(join(dir, 'state.db'))
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
