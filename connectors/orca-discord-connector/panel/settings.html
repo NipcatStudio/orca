@@ -467,16 +467,109 @@
     <script>
       const el = (id) => document.getElementById(id)
       const SNOWFLAKE = /^\d{16,20}$/
+      const isZh =
+        (navigator.language || '').toLowerCase().startsWith('zh') ||
+        (document.documentElement.lang || '').toLowerCase().startsWith('zh')
+      const ZH = {
+        'Discord settings': 'Discord 设置',
+        '1. Orca Bot & Discord Token': '1. Orca Bot 与 Discord 令牌',
+        'Bot Token': 'Bot 令牌',
+        'Paste Discord Bot Token (or leave blank to use saved token)':
+          '粘贴 Discord Bot 令牌（留空则使用已保存令牌）',
+        'Verify & Load': '验证并加载',
+        'Stored in Orca’s encrypted secret store. Verified tokens are saved automatically.':
+          '令牌保存在 Orca 的加密密钥库中，验证通过后会自动保存。',
+        'Invite Bot to Server': '邀请机器人入服',
+        'Copy Invite URL': '复制邀请链接',
+        '2. Server & Private Forum Channel': '2. 服务器与工单论坛频道',
+        'Use a private forum. Open Items and their comments are visible to everyone with access to it. Only the owners below can send requests.':
+          '请使用私有论坛。未结单的 Item 及其评论对所有可访问该论坛的人可见；只有下方授权的主人才能发起请求。',
+        Server: '服务器',
+        Refresh: '刷新',
+        'Private Forum Channel': '工单论坛频道',
+        '3. Authorized Owners': '3. 授权主人与入站设置',
+        'Owners are detected from your Discord application or team. Only checked owners can trigger this Bot from Discord.':
+          '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
+        'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
+          '点击「验证并加载」自动获取主人，或在「高级设置」中手动填写用户 ID。',
+        '4. Watched Notification Channels (Optional)': '4. 监听通知频道',
+        'Listen to selected text or announcement channels without @mentioning the Bot (e.g. build, CI, or crash alerts). Unchecked channels still require an Owner @mention.':
+          '无需 @机器人 即可监听所选文字或公告频道（例如构建、CI 或崩溃告警）。未勾选的频道仍需主人 @机器人。',
+        'Select a server above to load text and announcement channels.':
+          '先在上方选择服务器以加载文字和公告频道。',
+        'Include bot & webhook notifications (excludes this Bot)':
+          '包含 Webhook / 机器人通知（不含本机器人）',
+        'Advanced (manual IDs & default Lane)': '高级设置（手动填写 ID）',
+        'Default inbound Lane': '默认入站专线',
+        'Default inbound Lane ID or slug': '默认入站专线 ID 或 slug',
+        'Use the Bot’s home chat': '使用机器人主聊天',
+        'Manual Server (Guild) ID': '手动填写服务器（Guild）ID',
+        '16–20 digit Discord Server ID': '16–20 位 Discord 服务器 ID',
+        'Manual Forum Channel ID': '手动填写论坛频道 ID',
+        '16–20 digit Forum Channel ID': '16–20 位论坛频道 ID',
+        'Additional Owner Discord User IDs (comma separated)': '额外主人 Discord 用户 ID（逗号分隔）',
+        'Optional extra 16–20 digit User IDs': '可选，额外 16–20 位用户 ID',
+        'Connect on this host': '在本机连接',
+        'Allow proactive writes to known conversations': '允许主动写入',
+        'Live progress in Discord': '流式进度展示',
+        'Status — live tool and step progress while a turn runs (recommended)':
+          '工具与步骤进度（推荐）',
+        'Thinking — thinking tail once Orca supports it (shows status meanwhile)':
+          '含思考尾文（需主机支持）',
+        'Off — never post a temporary progress message': '关闭',
+        'Save settings': '保存设置',
+        'Sync Items': '立即同步工单',
+        'Disconnect and forget token': '解绑',
+        'Loading Bots…': '正在加载机器人…'
+      }
+      const ERROR_ZH = {
+        'Invalid Bot Token. Check or reset it in Discord.':
+          'Bot 令牌无效，请在 Discord 中检查或重置。',
+        'Access denied. Check the bot’s server permissions.': '访问被拒绝，请检查机器人的服务器权限。',
+        'Server or bot not found. Refresh the server list.': '未找到服务器或机器人，请刷新服务器列表。',
+        'Discord rate limit reached. Wait before retrying.': '已达到 Discord 速率限制，请稍后重试。',
+        'Unexpected Discord response. Refresh and try again.': 'Discord 响应异常，请刷新后重试。',
+        'Enter a valid Bot Token.': '请输入有效的 Bot 令牌。',
+        'Discord request failed. Try again later.': 'Discord 请求失败，请稍后重试。',
+        'Discord request timed out or was canceled.': 'Discord 请求超时或已取消。',
+        'Cannot reach Discord. Check your connection and retry.':
+          '无法连接 Discord，请检查网络后重试。',
+        'Use a Discord bot account.': '请使用 Discord 机器人账号。',
+        'Select a Discord server first.': '请先选择 Discord 服务器。',
+        'Verify the Bot Token first.': '请先验证 Bot 令牌。',
+        'Check Guild, Forum, owner IDs, watched channels and Lane.':
+          '请检查服务器、论坛频道、主人 ID、监听频道和专线设置。',
+        'Enter a Bot Token first.': '请先输入 Bot 令牌。',
+        'Connect this Bot first.': '请先连接此机器人。',
+        'A Bot Token is required.': '需要填写 Bot 令牌。',
+        'Select an existing Bot.': '请选择已有的 Bot。',
+        'Check the connection and permissions.': '请检查连接和权限。',
+        'Check Bot Token.': '请检查 Bot 令牌。',
+        'Check ViewChannel and forum permissions.': '请检查查看频道和论坛权限。',
+        'Save a Bot Token in Discord settings.': '请在 Discord 设置中保存 Bot 令牌。',
+        'Use a unique Discord bot for each connection (maximum 16).':
+          '每个连接请使用独立的 Discord 机器人（最多 16 个）。',
+        'Create the six forum tags or allow ManageChannels and leave room for them.':
+          '请创建六个论坛标签，或授予管理频道权限并预留足够标签空位。',
+        'Check Guild, Forum ID and ViewChannel.': '请检查服务器、论坛频道 ID 和查看频道权限。',
+        'Channel outside the configured guild.': '频道不在已配置的服务器中。',
+        'Not a managed forum thread.': '不是受管理的论坛帖子。',
+        'Invalid emoji.': '表情符号无效。',
+        'Unknown settings action.': '未知的设置操作。',
+        'Unavailable channel.': '频道不可用。'
+      }
+      const T = (value) => (isZh ? (ZH[value] ?? value) : value)
+      const L = (en, zh) => (isZh ? zh : en)
       const PERM_LABELS = [
-        ['ViewChannel', 'View Channel'],
-        ['ReadMessageHistory', 'Read History'],
-        ['SendMessages', 'Send Messages'],
-        ['SendMessagesInThreads', 'Send in Threads'],
-        ['ManageThreads', 'Manage Threads'],
-        ['EmbedLinks', 'Embed Links'],
-        ['AttachFiles', 'Attach Files'],
-        ['AddReactions', 'Add Reactions'],
-        ['ManageChannels', 'Manage Channels']
+        ['ViewChannel', 'View Channel', '查看频道'],
+        ['ReadMessageHistory', 'Read History', '读取历史消息'],
+        ['SendMessages', 'Send Messages', '发送消息'],
+        ['SendMessagesInThreads', 'Send in Threads', '在子区发送消息'],
+        ['ManageThreads', 'Manage Threads', '管理子区'],
+        ['EmbedLinks', 'Embed Links', '嵌入链接'],
+        ['AttachFiles', 'Attach Files', '添加文件'],
+        ['AddReactions', 'Add Reactions', '添加反应'],
+        ['ManageChannels', 'Manage Channels', '管理频道']
       ]
       const REQUIRED_TAGS = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
 
@@ -490,6 +583,28 @@
       let draftTimer = null
       let restoring = false
       let dirty = false
+
+      function localizeStatic() {
+        if (!isZh) return
+        document.documentElement.lang = 'zh-CN'
+        document.title = T(document.title)
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (node.parentElement?.tagName === 'SCRIPT') continue
+          const key = (node.nodeValue || '').replace(/\s+/g, ' ').trim()
+          if (ZH[key]) {
+            node.nodeValue = ZH[key]
+          }
+        }
+        document.querySelectorAll('[placeholder]').forEach((node) => {
+          const key = node.getAttribute('placeholder')
+          if (key && ZH[key]) {
+            node.setAttribute('placeholder', ZH[key])
+          }
+        })
+      }
+      localizeStatic()
 
       const selectedBot = () => bots.find((b) => b.id === el('bot').value) || null
       const inlineToken = () => el('secret').value.trim()
@@ -519,7 +634,7 @@
         if (!cleaned || (typed && cleaned.includes(typed))) {
           return fallback
         }
-        return cleaned
+        return isZh ? (ERROR_ZH[cleaned] ?? cleaned) : cleaned
       }
 
       function setBusy(state) {
@@ -603,7 +718,14 @@
         if (lanes.length > 0) {
           el('laneSelectField').hidden = false
           el('laneManualField').hidden = true
-          const options = [new Option('Use the Bot’s home chat', '', false, saved === '')]
+          const options = [
+            new Option(
+              L('Use the Bot’s home chat', '使用机器人主聊天'),
+              '',
+              false,
+              saved === ''
+            )
+          ]
           let matched = saved === ''
           for (const lane of lanes) {
             const label =
@@ -613,7 +735,9 @@
             options.push(new Option(label, lane.id, false, isMatch))
           }
           if (saved && !matched) {
-            options.push(new Option(`Saved: ${saved}`, saved, false, true))
+            options.push(
+              new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true)
+            )
           }
           select.replaceChildren(...options)
           manual.value = ''
@@ -633,15 +757,28 @@
           options.push(
             new Option(
               selectedGuildId
-                ? `Saved Server (${selectedGuildId})`
-                : 'Verify token to load Discord servers…',
+                ? L(
+                    `Saved Server (${selectedGuildId})`,
+                    `已保存服务器（${selectedGuildId}）`
+                  )
+                : L(
+                    'Verify token to load Discord servers…',
+                    '验证令牌以加载 Discord 服务器…'
+                  ),
               selectedGuildId || '',
               false,
               true
             )
           )
         } else {
-          options.push(new Option('Select a Discord server…', '', false, !selectedGuildId))
+          options.push(
+            new Option(
+              L('Select a Discord server…', '选择 Discord 服务器…'),
+              '',
+              false,
+              !selectedGuildId
+            )
+          )
           let found = false
           for (const g of guilds) {
             const match = g.id === selectedGuildId
@@ -650,7 +787,15 @@
           }
           if (selectedGuildId && !found) {
             options.push(
-              new Option(`Saved Server (${selectedGuildId})`, selectedGuildId, false, true)
+              new Option(
+                L(
+                  `Saved Server (${selectedGuildId})`,
+                  `已保存服务器（${selectedGuildId}）`
+                ),
+                selectedGuildId,
+                false,
+                true
+              )
             )
           }
         }
@@ -665,8 +810,8 @@
           options.push(
             new Option(
               selectedForumId
-                ? `Saved Forum (${selectedForumId})`
-                : 'Select a server to load Forum channels…',
+                ? L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`)
+                : L('Select a server to load Forum channels…', '选择服务器以加载论坛频道…'),
               selectedForumId || '',
               false,
               true
@@ -674,25 +819,47 @@
           )
         } else if (!forums.length) {
           options.push(
-            new Option('No Forum channels found in this server', '', false, !selectedForumId)
+            new Option(
+              L('No Forum channels found in this server', '此服务器中未找到论坛频道'),
+              '',
+              false,
+              !selectedForumId
+            )
           )
           if (selectedForumId) {
             options.push(
-              new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true)
+              new Option(
+                L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`),
+                selectedForumId,
+                false,
+                true
+              )
             )
           }
         } else {
-          options.push(new Option('Select a private Forum channel…', '', false, !selectedForumId))
+          options.push(
+            new Option(
+              L('Select a private Forum channel…', '选择私有论坛频道…'),
+              '',
+              false,
+              !selectedForumId
+            )
+          )
           let found = false
           for (const f of forums) {
             const match = f.id === selectedForumId
             if (match) found = true
-            const privacyTag = f.isPrivateHint ? 'Private' : 'Public'
+            const privacyTag = f.isPrivateHint ? L('Private', '私有') : L('Public', '公开')
             options.push(new Option(`#${f.name} (${privacyTag})`, f.id, false, match))
           }
           if (selectedForumId && !found) {
             options.push(
-              new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true)
+              new Option(
+                L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`),
+                selectedForumId,
+                false,
+                true
+              )
             )
           }
         }
@@ -739,14 +906,21 @@
         for (const c of channels) {
           seen.add(c.id)
           const badges = []
-          if (c.type === 5) badges.push(['Announcement', ''])
-          if (c.isPrivateHint) badges.push(['Private', 'ok'])
-          if (!c.canView) badges.push(['No view access', 'bad'])
+          if (c.type === 5) badges.push([L('Announcement', '公告'), ''])
+          if (c.isPrivateHint) badges.push([L('Private', '私有'), 'ok'])
+          if (!c.canView) badges.push([L('No view access', '无查看权限'), 'bad'])
           rows.push(buildWatchedRow(c.id, `#${c.name}`, badges, selectedWatched.has(c.id)))
         }
         for (const savedId of selectedWatched) {
           if (!seen.has(savedId)) {
-            rows.push(buildWatchedRow(savedId, `Saved Channel (${savedId})`, [], true))
+            rows.push(
+              buildWatchedRow(
+                savedId,
+                L(`Saved Channel (${savedId})`, `已保存频道（${savedId}）`),
+                [],
+                true
+              )
+            )
           }
         }
 
@@ -754,8 +928,14 @@
         empty.hidden = rows.length > 0
         if (!rows.length) {
           empty.textContent = forumData
-            ? 'No text or announcement channels found in this server.'
-            : 'Select a server above to load text and announcement channels.'
+            ? L(
+                'No text or announcement channels found in this server.',
+                '此服务器中未找到文字或公告频道。'
+              )
+            : L(
+                'Select a server above to load text and announcement channels.',
+                '先在上方选择服务器以加载文字和公告频道。'
+              )
         }
       }
 
@@ -771,10 +951,16 @@
 
         const privacy = el('privacyBadge')
         if (forum.isPrivateHint) {
-          privacy.textContent = 'Private forum (@everyone cannot view)'
+          privacy.textContent = L(
+            'Private forum (@everyone cannot view)',
+            '私有论坛（@everyone 无法查看）'
+          )
           privacy.className = 'badge ok'
         } else {
-          privacy.textContent = 'Public warning: @everyone can view — make this forum private'
+          privacy.textContent = L(
+            'Public warning: @everyone can view — make this forum private',
+            '公开警告：@everyone 可查看，请将此论坛设为私有'
+          )
           privacy.className = 'badge warn'
         }
 
@@ -782,8 +968,14 @@
         const maxTags = forumData?.maxTags ?? 20
         const missing = Array.isArray(forum.missingTags) ? forum.missingTags : []
         tagCount.textContent = forum.isAdministrator
-          ? `Admin · ${forum.availableTagCount}/${maxTags} tags`
-          : `${forum.availableTagCount}/${maxTags} tags`
+          ? L(
+              `Admin · ${forum.availableTagCount}/${maxTags} tags`,
+              `管理员 · ${forum.availableTagCount}/${maxTags} 个标签`
+            )
+          : L(
+              `${forum.availableTagCount}/${maxTags} tags`,
+              `${forum.availableTagCount}/${maxTags} 个标签`
+            )
         tagCount.className =
           missing.length === 0 ? 'badge ok' : forum.tagRoomOk ? 'badge warn' : 'badge bad'
 
@@ -791,23 +983,36 @@
           const span = document.createElement('span')
           const has = !missing.includes(name)
           span.className = `badge ${has ? 'ok' : 'warn'}`
-          span.textContent = has ? `✓ ${name}` : `Missing: ${name}`
+          span.textContent = has ? `✓ ${name}` : L(`Missing: ${name}`, `缺少：${name}`)
           return span
         })
         el('tagChips').replaceChildren(...chips)
 
         const hint = el('tagHint')
         if (missing.length === 0) {
-          hint.textContent = 'All 6 Item status tags are ready on this forum.'
+          hint.textContent = L(
+            'All 6 Item status tags are ready on this forum.',
+            '此论坛的 6 个 Item 状态标签已全部就绪。'
+          )
         } else if (forum.permissions.ManageChannels && forum.tagRoomOk) {
-          hint.textContent = `${missing.length} missing tag(s) will be created automatically when the Bot connects.`
+          hint.textContent = L(
+            `${missing.length} missing tag(s) will be created automatically when the Bot connects.`,
+            `机器人连接时会自动创建缺少的 ${missing.length} 个状态标签。`
+          )
         } else if (!forum.tagRoomOk) {
-          hint.textContent = `Not enough room under Discord’s ${maxTags}-tag limit for ${missing.length} missing status tag(s). Remove unused tags first.`
+          hint.textContent = L(
+            `Not enough room under Discord’s ${maxTags}-tag limit for ${missing.length} missing status tag(s). Remove unused tags first.`,
+            `Discord 最多允许 ${maxTags} 个标签，剩余空间不足以添加 ${missing.length} 个缺少的状态标签，请先删除未使用的标签。`
+          )
         } else {
-          hint.textContent = `Missing ${missing.length} tag(s): create them manually in Discord or grant Manage Channels.`
+          hint.textContent = L(
+            `Missing ${missing.length} tag(s): create them manually in Discord or grant Manage Channels.`,
+            `缺少 ${missing.length} 个状态标签：请在 Discord 手动创建或授予「管理频道」权限。`
+          )
         }
 
-        const permNodes = PERM_LABELS.map(([key, label]) => {
+        const permNodes = PERM_LABELS.map(([key, en, zh]) => {
+          const label = L(en, zh)
           const ok = !!forum.permissions?.[key]
           const optionalManage = key === 'ManageChannels' && !ok && missing.length === 0
           const row = document.createElement('div')
@@ -815,7 +1020,9 @@
           const dot = document.createElement('span')
           dot.className = `dot ${ok ? 'ok' : optionalManage ? 'warn' : 'bad'}`
           const text = document.createElement('span')
-          text.textContent = optionalManage ? `${label} (optional)` : label
+          text.textContent = optionalManage
+            ? L(`${label} (optional)`, `${label}（可选）`)
+            : label
           row.append(dot, text)
           return row
         })
@@ -836,10 +1043,16 @@
 
         const badge = el('intentBadge')
         if (messageContentIntent) {
-          badge.textContent = 'Message Content Intent: Enabled'
+          badge.textContent = L(
+            'Message Content Intent: Enabled',
+            'Message Content Intent：已开启'
+          )
           badge.className = 'badge ok'
         } else {
-          badge.textContent = 'Message Content Intent: Missing'
+          badge.textContent = L(
+            'Message Content Intent: Missing',
+            'Message Content Intent：未开启'
+          )
           badge.className = 'badge bad'
         }
 
@@ -902,7 +1115,7 @@
           }
         } else if (savedSet.size > 0) {
           for (const id of savedSet) {
-            rows.push(buildOwnerRow(id, 'Saved Owner', true))
+            rows.push(buildOwnerRow(id, L('Saved Owner', '已保存主人'), true))
           }
           if (!preserveChecked) {
             el('extraOwners').value = explicitExtra ?? ''
@@ -946,10 +1159,16 @@
             : 'status'
 
         el('tokenState').textContent = !bot
-          ? 'Create an Orca Bot first.'
+          ? L('Create an Orca Bot first.', '请先创建 Orca Bot。')
           : bot.hasToken
-            ? 'Bot Token is saved in Orca’s encrypted store. Click Verify & Load to refresh, or paste a new token to replace it.'
-            : 'No Bot Token saved for this Bot yet. Paste a token above and click Verify & Load.'
+            ? L(
+                'Bot Token is saved in Orca’s encrypted store. Click Verify & Load to refresh, or paste a new token to replace it.',
+                'Bot 令牌已保存在 Orca 的加密密钥库中。点击「验证并加载」刷新，或粘贴新令牌替换。'
+              )
+            : L(
+                'No Bot Token saved for this Bot yet. Paste a token above and click Verify & Load.',
+                '此 Bot 尚未保存令牌。请在上方粘贴令牌并点击「验证并加载」。'
+              )
 
         renderBotSummary()
         renderGuildOptions(source?.guildId ?? '')
@@ -960,14 +1179,28 @@
         restoring = false
 
         if (!bot) {
-          setNotice('Create an Orca Bot first.')
+          setNotice(L('Create an Orca Bot first.', '请先创建 Orca Bot。'))
           return
         }
         if (draft) {
-          setNotice('Restored unsaved draft. Click Save settings when ready.')
-        } else {
           setNotice(
-            bot.status.lastError || `Status: ${bot.status.state}`,
+            L(
+              'Restored unsaved draft. Click Save settings when ready.',
+              '已恢复未保存的草稿，点击「保存设置」即可保存。'
+            )
+          )
+        } else {
+          const state = L(
+            bot.status.state,
+            {
+              connected: '已连接',
+              connecting: '连接中',
+              degraded: '降级',
+              disconnected: '未连接'
+            }[bot.status.state] || bot.status.state
+          )
+          setNotice(
+            bot.status.lastError || L(`Status: ${bot.status.state}`, `状态：${state}`),
             bot.status.lastError ? 'error' : ''
           )
         }
@@ -1010,11 +1243,17 @@
           renderForumOptions(matched)
           renderWatchedChannels()
           if (!silent) {
-            const countText = `${result.forums.length} Forum(s), ${(result.textChannels ?? []).length} text/announcement channel(s)`
+            const countText = L(
+              `${result.forums.length} Forum(s), ${(result.textChannels ?? []).length} text/announcement channel(s)`,
+              `${result.forums.length} 个论坛频道，${(result.textChannels ?? []).length} 个文字/公告频道`
+            )
             setNotice(
               result.forums.length
-                ? `Loaded ${countText}.`
-                : `No Forum channels found (${(result.textChannels ?? []).length} text channel(s)). Create a private Forum channel in Discord and click Refresh.`
+                ? L(`Loaded ${countText}.`, `已加载 ${countText}。`)
+                : L(
+                    `No Forum channels found (${(result.textChannels ?? []).length} text channel(s)). Create a private Forum channel in Discord and click Refresh.`,
+                    `未找到论坛频道（${(result.textChannels ?? []).length} 个文字频道）。请在 Discord 创建私有论坛频道后点击「刷新」。`
+                  )
             )
             scheduleDraftSave()
           }
@@ -1024,7 +1263,10 @@
           renderForumOptions(el('manualForumId').value.trim())
           renderWatchedChannels()
           if (!silent) {
-            setNotice(safeError(err, 'Unable to load channels for this server.'), 'error')
+            setNotice(
+              safeError(err, L('Unable to load channels for this server.', '无法加载此服务器的频道。')),
+              'error'
+            )
           }
         }
       }
@@ -1035,13 +1277,13 @@
         const token = inlineToken()
         if (!token && !bot.hasToken) {
           if (!silent) {
-            setNotice('Enter a Bot Token first.', 'error')
+            setNotice(L('Enter a Bot Token first.', '请先输入 Bot 令牌。'), 'error')
           }
           return
         }
         if (!silent) {
           setBusy(true)
-          setNotice('Verifying Bot Token with Discord…')
+          setNotice(L('Verifying Bot Token with Discord…', '正在向 Discord 验证 Bot 令牌…'))
         }
         try {
           const result = await window.orca.plugin.request('discord.inspectToken', {
@@ -1054,7 +1296,10 @@
           if (result.tokenSaved) {
             bot.hasToken = true
             el('secret').value = ''
-            el('tokenState').textContent = 'Bot Token verified and saved in Orca’s encrypted store.'
+            el('tokenState').textContent = L(
+              'Bot Token verified and saved in Orca’s encrypted store.',
+              'Bot 令牌已验证并保存到 Orca 的加密密钥库。'
+            )
           }
           renderBotSummary()
 
@@ -1082,18 +1327,25 @@
           if (!silent) {
             dirty = true
             flushDraftSave(true)
-            const parts = [`Verified @${result.bot.username}`]
-            if (result.tokenSaved) parts.push('token saved securely')
-            parts.push(`${result.guilds.length} server(s)`)
+            const parts = [
+              L(`Verified @${result.bot.username}`, `已验证 @${result.bot.username}`)
+            ]
+            if (result.tokenSaved) parts.push(L('token saved securely', '令牌已安全保存'))
+            parts.push(L(`${result.guilds.length} server(s)`, `${result.guilds.length} 个服务器`))
             if (!result.messageContentIntent) {
-              parts.push('enable Message Content Intent in Discord Developer Portal')
+              parts.push(
+                L(
+                  'enable Message Content Intent in Discord Developer Portal',
+                  '请在 Discord 开发者门户开启 Message Content Intent'
+                )
+              )
             }
             setNotice(parts.join(' · '), result.messageContentIntent ? 'ok' : 'error')
           }
         } catch (err) {
           if (expectedEpoch !== epoch) return
           if (!silent) {
-            setNotice(safeError(err, 'Unable to verify Bot Token.'), 'error')
+            setNotice(safeError(err, L('Unable to verify Bot Token.', '无法验证 Bot 令牌。')), 'error')
           }
         } finally {
           if (!silent) {
@@ -1118,7 +1370,10 @@
           setNotice(
             safeError(
               err,
-              'Unable to apply settings. Check IDs, permissions and encrypted secret storage.'
+              L(
+                'Unable to apply settings. Check IDs, permissions and encrypted secret storage.',
+                '无法应用设置，请检查 ID、权限和加密密钥库。'
+              )
             ),
             'error'
           )
@@ -1151,11 +1406,11 @@
         if (busy) return
         const guildId = el('guildSelect').value || el('manualGuildId').value.trim()
         if (!SNOWFLAKE.test(guildId)) {
-          setNotice('Select a Discord server first.', 'error')
+          setNotice(L('Select a Discord server first.', '请先选择 Discord 服务器。'), 'error')
           return
         }
         runAction(async () => {
-          setNotice('Refreshing server channels…')
+          setNotice(L('Refreshing server channels…', '正在刷新服务器频道…'))
           await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
         })
       }
@@ -1171,7 +1426,7 @@
         scheduleDraftSave()
         if (SNOWFLAKE.test(guildId)) {
           runAction(async () => {
-            setNotice('Loading server channels…')
+            setNotice(L('Loading server channels…', '正在加载服务器频道…'))
             await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
           })
         }
@@ -1224,9 +1479,15 @@
         if (!url.startsWith('https://discord.com/oauth2/authorize?')) return
         try {
           await navigator.clipboard.writeText(url)
-          setNotice('Invite URL copied to clipboard.', 'ok')
+          setNotice(L('Invite URL copied to clipboard.', '邀请链接已复制到剪贴板。'), 'ok')
         } catch {
-          setNotice('Unable to copy automatically. Use the Invite Bot to Server link.', 'error')
+          setNotice(
+            L(
+              'Unable to copy automatically. Use the Invite Bot to Server link.',
+              '无法自动复制，请使用「邀请机器人入服」链接。'
+            ),
+            'error'
+          )
         }
       }
 
@@ -1236,7 +1497,7 @@
         draftTimer = null
         runAction(async () => {
           const bot = selectedBot()
-          if (!bot) throw new Error('Create an Orca Bot first.')
+          if (!bot) throw new Error(L('Create an Orca Bot first.', '请先创建 Orca Bot。'))
           const guildId = (el('manualGuildId').value.trim() || el('guildSelect').value).trim()
           const forumId = (el('manualForumId').value.trim() || el('forumSelect').value).trim()
           const ownerIds = collectOwnerIds()
@@ -1245,12 +1506,18 @@
 
           if (!SNOWFLAKE.test(guildId)) {
             throw new Error(
-              'Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).'
+              L(
+                'Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).',
+                '请选择 Discord 服务器（或在高级设置中填写 16–20 位服务器 ID）。'
+              )
             )
           }
           if (!SNOWFLAKE.test(forumId)) {
             throw new Error(
-              'Select a private Forum channel (or enter a 16–20 digit Forum ID in Advanced).'
+              L(
+                'Select a private Forum channel (or enter a 16–20 digit Forum ID in Advanced).',
+                '请选择私有论坛频道（或在高级设置中填写 16–20 位论坛频道 ID）。'
+              )
             )
           }
           if (
@@ -1258,7 +1525,12 @@
             ownerIds.length > 20 ||
             !ownerIds.every((id) => SNOWFLAKE.test(id))
           ) {
-            throw new Error('Select at least one Owner (up to 20 valid Discord User IDs).')
+            throw new Error(
+              L(
+                'Select at least one Owner (up to 20 valid Discord User IDs).',
+                '请至少选择一位主人（最多 20 个有效的 Discord 用户 ID）。'
+              )
+            )
           }
 
           const token = inlineToken()
@@ -1279,7 +1551,7 @@
           }
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
           await loadBots(bot.id, true)
-          setNotice('Settings saved. ' + el('notice').textContent, 'ok')
+          setNotice(L('Settings saved. ', '设置已保存。') + el('notice').textContent, 'ok')
         })
       }
 
@@ -1301,7 +1573,7 @@
               .catch(() => {})
             await window.orca.secrets.delete(bot.key)
             await loadBots(bot.id, false)
-            setNotice('Disconnected and forgot Bot Token.')
+            setNotice(L('Disconnected and forgot Bot Token.', '已解绑并清除 Bot 令牌。'))
           },
           { clearSecret: true }
         )
@@ -1312,7 +1584,7 @@
           const bot = selectedBot()
           if (!bot) return
           await window.orca.plugin.request('discord.sync', { botId: bot.id })
-          setNotice('Sync requested.', 'ok')
+          setNotice(L('Sync requested.', '已请求同步。'), 'ok')
         })
 
       document.addEventListener('visibilitychange', () => {

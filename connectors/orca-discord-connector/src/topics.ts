@@ -6,7 +6,7 @@ import { outgoing, safeText, type FilePart } from './markdown.ts'
 import { record, text } from './messages.ts'
 import type { State, Topic } from './state.ts'
 
-type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit'>
+type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
@@ -42,6 +42,7 @@ export async function syncRoot(state: State, api: Forum, item: Item, account: st
     state.accept(thread, thread)
     state.bind({ channel: thread, external: `${account}:${thread}`, message: thread, thread: 1 })
   } else if (topic.digest !== digest) {
+    const reopened = topic.closed === 1 && !closed
     topic.root = await api.update(topic.thread, topic.root, root, status)
     state.bind({
       channel: topic.thread,
@@ -52,11 +53,26 @@ export async function syncRoot(state: State, api: Forum, item: Item, account: st
     topic.digest = digest
     topic.closed = 0
     state.save(topic)
+    if (reopened) {
+      try {
+        await api.react(topic.thread, topic.root, '✅', true)
+      } catch {
+        // Best effort: the reaction may already be gone or Add Reactions may be missing.
+      }
+    }
   }
   return topic
 }
 export async function finishTopic(state: State, api: Forum, item: Item, topic: Topic) {
-  if (overview(item).closed && !topic.closed) {
+  const { closed, status } = overview(item)
+  if (closed && !topic.closed) {
+    if (status === 'done') {
+      try {
+        await api.react(topic.thread, topic.root, '✅')
+      } catch {
+        // Missing Add Reactions must never block archiving or syncing.
+      }
+    }
     await api.archive(topic.thread)
     topic.closed = 1
     state.save(topic)
