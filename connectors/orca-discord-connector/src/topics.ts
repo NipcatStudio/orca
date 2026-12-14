@@ -21,7 +21,14 @@ export function echo(event: ItemEvent) {
     return null
   }
   const body = text(event.data.text)
-  return event.actor.kind === 'owner' ? `🧑 **主人在 Orca 回复**\n${body}` : body
+  if (event.actor.kind !== 'owner') {
+    return body
+  }
+  const quoted = body
+    .split('\n')
+    .map((line) => (line ? `> ${line}` : '>'))
+    .join('\n')
+  return `${quoted}\n-# 来自 Orca`
 }
 export function overview(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {
   const status = item.status === 'working' ? 'in_progress' : item.status

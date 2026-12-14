@@ -45,7 +45,7 @@ export function confirmedEdit(
   }
 }
 function orcaSummary(reply?: string) {
-  return reply ? `**主人在 Orca 回复**：${clipText(oneLine(reply), 500)}` : '已在 Orca 完成确认。'
+  return reply ? `**回复内容**：${clipText(oneLine(reply), 500)}` : '已在 Orca 完成确认。'
 }
 export function orcaConfirmedEdit(prompt: string, reply?: string, archiveId?: string) {
   return confirmedEdit(
@@ -65,7 +65,7 @@ export function orcaArchiveEdit(
     prompt: input.prompt,
     context: existing?.context ?? '',
     questions: existing?.questions ?? [],
-    answer: input.reply ? `主人在 Orca 回复：${input.reply}` : '已在 Orca 完成确认',
+    answer: input.reply ?? '已在 Orca 完成确认',
     summary: orcaSummary(input.reply),
     footer: '双向已同步 · 来自 Orca',
     selected: existing?.selected ?? [],
