@@ -57,6 +57,23 @@ describe('a restart cut, continued at launch', () => {
     })
   })
 
+  it('preserves an explicit reply route through a restart cut', async () => {
+    const p = start()
+    admit(p.db, 'm1', {
+      ...asked('d1'),
+      connectorDelivery: {
+        account: 'testchan:app',
+        conversation: { source: 'testchan', externalId: 'direct' },
+        deliveryId: 'd1',
+        localOutbox: true,
+        routeKind: 'explicit_target'
+      }
+    })
+    p.show([p.message('m1')], [submissionOf('m1', { dispatchState: 'unknown' })])
+    const claim = await p.recovery.claimFor('chat-1', { turnId: 'm1', kind: 'restart' })
+    expect(claim?.origin[0]?.routeKind).toBe('explicit_target')
+  })
+
   it('claims a request whose send was cut before its turn was seen (a send’s cut)', async () => {
     const launch = Promise.withResolvers<void>()
     const p = start({ continuationsSettled: launch.promise })

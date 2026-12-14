@@ -1,3 +1,4 @@
+import { JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS } from '../../agent-session/journal/journal-connector-reply'
 import { localChannelConfig as channelBotConfig } from '../../connectors/local-channel-config'
 import { z } from 'zod'
 import { ConnectorAsker } from '../../connector-asker-contract'
@@ -79,6 +80,7 @@ const channelSeamStartParams = lazyZodSchema(() =>
     /** Idempotency key for the delivery: a retried start never runs twice. */
     deliveryId: z.string().min(1).max(256),
     account: z.string().min(3).max(160).optional(),
+    routeKind: z.enum(JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS).optional(),
     botId: z.string().min(1).max(128),
     laneId: z.string().min(1).max(128).optional(),
     agent: z.string().min(1).max(64),
@@ -100,6 +102,7 @@ const channelSeamSendParams = lazyZodSchema(() =>
     ...conversationKey,
     deliveryId: z.string().min(1).max(256),
     account: z.string().min(3).max(160).optional(),
+    routeKind: z.enum(JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS).optional(),
     text: z.string().min(1).max(200_000),
     asker: ConnectorAsker.optional(),
     note: z.string().min(1).max(4000).optional()
