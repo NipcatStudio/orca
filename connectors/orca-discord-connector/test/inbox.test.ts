@@ -49,7 +49,8 @@ async function setup(t: TestContext) {
       allowWrites: false,
       enabled: true,
       watchedChannelIds: [],
-      watchedIncludeBots: true
+      watchedIncludeBots: true,
+      streamProgress: 'status'
     },
     dir,
     'test',
@@ -380,9 +381,7 @@ test('an unmentioned owner message continues in a subscribed thread', async (t) 
 })
 test('a subscribed thread message mentioning only someone else is ignored', async (t) => {
   const { a, message, deliveries, thread } = await subscribedThread(t)
-  await a.inbox.receive(
-    message({ ...thread, id: '202', content: '<@999999999999999999> hello' })
-  )
+  await a.inbox.receive(message({ ...thread, id: '202', content: '<@999999999999999999> hello' }))
   assert.equal(deliveries.length, 0)
 })
 test('a plain text channel still requires a mention even when a route exists', async (t) => {
