@@ -1,8 +1,12 @@
 // The model and options a bot's new conversation starts on.
 import { isBotAgent, type Bot } from '../../shared/bot-types'
 import { botOnSetup } from '../../shared/bots/bot-agent-setup'
-import { botLaunchSeedOptions } from '../../shared/bots/bot-launch'
-import type { BotSessionOverrides } from './bot-session-start'
+import {
+  botLaunchEffortSupported,
+  botLaunchOptionsForModel,
+  botLaunchSeedOptions
+} from '../../shared/bots/bot-launch'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 import {
   explicitStructuredLaunchSeedOptions,
   STRUCTURED_LAUNCH_SEED_OPTION_IDS
@@ -19,12 +23,23 @@ type LaunchSettings = Parameters<typeof explicitStructuredLaunchSeedOptions>[0]
  * explicit default for the agent (Settings > Agents), else the agent's own default. A launch that
  * sets only options keeps them over that default.
  */
+function botOwnStartOptions(
+  bot: Pick<Bot, 'agent' | 'launch'>
+): Record<string, string> | undefined {
+  const own = botLaunchSeedOptions(bot.launch)
+  if (!own?.effort || botLaunchEffortSupported(bot.agent, own.model, own.effort)) {
+    return own
+  }
+  const { effort: _invalid, ...rest } = own
+  return Object.keys(rest).length ? rest : undefined
+}
+
 export function botStartOptions(
   settings: () => LaunchSettings,
   bot: Pick<Bot, 'agent' | 'launch'>,
   background: boolean
 ): Record<string, string> {
-  const own = botLaunchSeedOptions(bot.launch)
+  const own = botOwnStartOptions(bot)
   if (!background || own?.model) {
     return own ?? {}
   }
@@ -38,6 +53,21 @@ export function botStartOptions(
  * A new-topic conversation on the session overrides: only non-empty fields win. An agent override
  * resets the launch (a launch belongs to its agent), then model/effort overrides apply on top.
  */
+export function botSessionOverridesRefusal(
+  bot: Pick<Bot, 'agent' | 'launch'>,
+  overrides: BotSessionOverrides | undefined
+): 'invalid_effort' | null {
+  const effort = overrides?.effort?.trim()
+  if (!effort) {
+    return null
+  }
+  const agent = overrides?.agent?.trim()
+  const effectiveAgent = agent && isBotAgent(agent) ? agent : bot.agent
+  const base = agent && isBotAgent(agent) && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
+  const model = overrides?.model?.trim() || base.launch?.model
+  return botLaunchEffortSupported(effectiveAgent, model, effort) ? null : 'invalid_effort'
+}
+
 export function botWithSessionOverrides(bot: Bot, overrides: BotSessionOverrides | undefined): Bot {
   const agent = overrides?.agent?.trim()
   const model = overrides?.model?.trim()
@@ -45,18 +75,30 @@ export function botWithSessionOverrides(bot: Bot, overrides: BotSessionOverrides
   if (!agent && !model && !effort) {
     return bot
   }
+  const effectiveAgent = agent && isBotAgent(agent) ? agent : bot.agent
   const base = agent && isBotAgent(agent) && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
   if (!model && !effort) {
     return base
   }
-  return {
-    ...base,
-    launch: {
-      ...base.launch,
-      ...(model ? { model } : {}),
-      ...(effort ? { options: { ...base.launch?.options, effort } } : {})
-    }
+  const effectiveModel = model || base.launch?.model
+  const changedModel = Boolean(effectiveModel && effectiveModel !== base.launch?.model)
+  const options =
+    changedModel && effectiveModel
+      ? botLaunchOptionsForModel(effectiveAgent, effectiveModel, { ...base.launch?.options })
+      : { ...base.launch?.options }
+  if (effort && botLaunchEffortSupported(effectiveAgent, effectiveModel, effort)) {
+    options.effort = effort
+  } else if (effort) {
+    delete options.effort
   }
+  if (!effectiveModel && !Object.keys(options).length) {
+    return base
+  }
+  const launch = {
+    ...(effectiveModel ? { model: effectiveModel } : {}),
+    ...(Object.keys(options).length ? { options } : {})
+  }
+  return { ...base, launch }
 }
 
 export function botEffectiveLaunchOptions(

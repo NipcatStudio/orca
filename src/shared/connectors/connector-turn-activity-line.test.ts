@@ -10,6 +10,17 @@ describe('connectorReasoningTail', () => {
   it('fails closed when the text looks like it holds a secret', () => {
     expect(connectorReasoningTail('calling with api_key = sk-abcdefgh12345678')).toBe('')
     expect(connectorReasoningTail('normal line\nAuthorization: Bearer abcdef123456')).toBe('')
+    const block = [
+      '-----BEGIN EXAMPLE KEY-----',
+      ...Array.from({ length: 60 }, (_, index) => `benign block line ${index} ${'x'.repeat(20)}`),
+      '-----END EXAMPLE KEY-----'
+    ].join('\n')
+    expect(connectorReasoningTail(block)).toBe('')
+  })
+
+  it('fails closed before folding input past the scan bound', () => {
+    const max = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars
+    expect(connectorReasoningTail('a'.repeat(max + 1))).toBe('')
   })
 
   it('keeps at most 200 code points from the tail without splitting surrogate pairs', () => {

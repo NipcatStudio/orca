@@ -4,6 +4,7 @@ import type { ExternalConversationLinkStore } from './external-conversation-link
 import { botChatFor, connectorSessionOverrides } from './external-conversation-bots'
 import type { ConversationBots } from './external-conversation-bots'
 import { botConversations } from '../bots/bot-conversations'
+import { chatLink } from './external-conversation-chat-delivery'
 import { makeTestBot } from '../bots/bot.test-fixture'
 
 const KEY = { source: 'testchan', externalId: 'thread-1' }
@@ -80,11 +81,17 @@ describe('channel start overrides', () => {
     await conversations.open(BOT_TARGET, { key: KEY })
     expect(startSession).toHaveBeenLastCalledWith(bot, [{ kind: 'unknown' }])
     expect(startSession.mock.calls.at(-1)).toHaveLength(2)
-    await conversations.open(BOT_TARGET, {
+    const opened = await conversations.open(BOT_TARGET, {
       key: KEY,
       overrides
     })
-    expect(startSession).toHaveBeenLastCalledWith(bot, [{ kind: 'unknown' }], overrides)
+    expect(startSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agent: 'claude' }),
+      [{ kind: 'unknown' }],
+      overrides
+    )
+    expect(opened.agent).toBe('claude')
+    expect(chatLink(KEY, opened).agent).toBe('claude')
     await conversations.open({ kind: 'bot-chat', botId: 'bot-1' }, { key: KEY, overrides })
     expect(ensureChat).toHaveBeenLastCalledWith('bot-1')
     await conversations.open(
@@ -96,5 +103,11 @@ describe('channel start overrides', () => {
     )
     expect(ensureLaneChat).toHaveBeenLastCalledWith(bot, 'lane-1')
     expect(startSession).toHaveBeenCalledTimes(2)
+    await expect(
+      conversations.open(BOT_TARGET, {
+        key: KEY,
+        overrides: { model: 'claude-opus-4-6', effort: 'bogus' }
+      })
+    ).rejects.toThrow('invalid_effort')
   })
 })

@@ -29,6 +29,10 @@ export class StructuredAgentSessionJournalObservers {
     }
   }
 
+  forget(sessionId: string): void {
+    this.bySession.delete(sessionId)
+  }
+
   clear(): void {
     this.bySession.clear()
   }
