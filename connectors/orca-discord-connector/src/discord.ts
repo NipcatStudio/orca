@@ -12,6 +12,7 @@ import {
   type ForumChannel
 } from 'discord.js'
 import { Problem, type Config } from './config.ts'
+import { isV2 } from './card-format.ts'
 import { quiet } from './markdown.ts'
 import { hash } from './media.ts'
 import type { Root } from './root.ts'
@@ -80,6 +81,7 @@ export class Discord {
   config: Config
   state: State
   progress?: Progress
+  onWarn?: (op: string, e: unknown) => void
   constructor(config: Config, state: State) {
     this.config = config
     this.state = state
@@ -198,12 +200,16 @@ export class Discord {
     }
   }
   async edit(channel: string, id: string, body: MessageEditOptions) {
+    await this.editCard(channel, id, () => body)
+  }
+  // Builds the edit from the stored message flags so V2 cards are never edited as classic.
+  async editCard(channel: string, id: string, build: (v2: boolean) => MessageEditOptions) {
     const c = await this.channel(channel)
     const m = await c.messages.fetch(id)
     if (m.author.id !== this.client.user?.id) {
       throw new Problem('Message is not owned by this bot.')
     }
-    await m.edit({ allowedMentions: quiet, ...body })
+    await m.edit({ allowedMentions: quiet, ...build(isV2(m.flags)) })
   }
   async delete(channel: string, id: string) {
     const c = await this.channel(channel)

@@ -13,10 +13,13 @@ import { archiveQuestion, cleanContext, defaultForm, saveCard } from './cards.ts
 import type { ArchiveQuestion, AskDetails, Decision, Option } from './cards.ts'
 import { buttonLabel, contextText, longContext } from './card-format.ts'
 import { askView, formRows } from './card-view.ts'
+import { askV2, rejectedV2 } from './card-v2.ts'
 import { groupFor, saveForm, writeArchive } from './cards.ts'
 export * from './cards.ts'
 export * from './card-orca.ts'
 export * from './card-view.ts'
+export * from './card-v2.ts'
+type Sender = Pick<Discord, 'send'> & Partial<Pick<Discord, 'config' | 'onWarn'>>
 export function buttons(group: string, choices: Option[]) {
   const entries = choices.map((choice, i) => ({
     id: `orca:${hash(JSON.stringify([group, i, choice])).slice(0, 40)}`,
@@ -35,7 +38,7 @@ export function buttons(group: string, choices: Option[]) {
 }
 export async function ask(
   state: State,
-  discord: Pick<Discord, 'send'>,
+  discord: Sender,
   owners: string[],
   r: Route,
   decision: Decision,
@@ -94,11 +97,35 @@ export async function ask(
     }
   }
   const components = form ? formRows(card, formState) : built.rows
-  const message = await discord.send(r.channel, `ask:${groupId}`, {
+  const classic = {
     ...view,
     components: components as never,
     allowedMentions: { ...quiet, users: owners }
-  })
+  }
+  const modern =
+    discord.config?.cardStyle === 'v2'
+      ? askV2({
+          mention,
+          prompt,
+          context,
+          card,
+          form: form ? formState : null,
+          choices: built.entries
+        })
+      : null
+  let message: string
+  try {
+    message = await discord.send(r.channel, `ask:${groupId}`, {
+      ...(modern ?? classic),
+      allowedMentions: classic.allowedMentions
+    } as never)
+  } catch (e) {
+    if (!modern || !rejectedV2(e)) {
+      throw e
+    }
+    discord.onWarn?.('card v2 fallback', e)
+    message = await discord.send(r.channel, `ask:${groupId}`, classic)
+  }
   state.set(`askPrompt:${groupId}`, prompt)
   saveCard(state, { ...card, message })
   saveForm(state, groupId, formState)

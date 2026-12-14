@@ -94,7 +94,11 @@ export function askView(input: AskInput) {
   return { content: `${clipText(body, 1900)}\n-# ${hint}`, embeds: [] }
 }
 
-export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormState) {
+export function formRows(
+  card: Pick<Card, 'groupId' | 'questions'>,
+  form: FormState,
+  numbered = true
+) {
   const id = cardId(card.groupId)
   const rows: (AR<SM> | AR<BB>)[] = []
   const entries = card.questions
@@ -116,7 +120,8 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
     }
     menu.addOptions(
       options.map((option, at) => {
-        const label = clipText(`${index + 1} · ${optionLabel(option, at)}`, 100)
+        const name = optionLabel(option, at)
+        const label = clipText(numbered ? `${index + 1} · ${name}` : name, 100)
         const item = new SO().setLabel(label).setValue(String(at))
         const detail = flat(option.detail ?? '')
         const description = option.recommended ? (detail ? `推荐 · ${detail}` : '推荐') : detail
