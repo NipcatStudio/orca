@@ -89,6 +89,13 @@ export async function sendReply(inbox: Inbox, p: Params) {
       ? (api.state.get(`reply:${target.message}`) ?? target.message)
       : undefined
   )
+  if (!p.proactive && target && target.external === external) {
+    try {
+      await inbox.api.react(route.channel, target.message, '✅')
+    } catch (e) {
+      inbox.warn('done reaction', e)
+    }
+  }
   return { ok: true, status: 'posted', messageId }
 }
 export function routeFor(inbox: Inbox, p: Params) {

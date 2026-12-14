@@ -8,6 +8,7 @@ import { State } from '../src/state.ts'
 import { admit, configOf, diagnostic, Limiter, routing, Serial, type Item } from '../src/config.ts'
 import { testHost } from './host.ts'
 import { canView, gateway } from '../src/discord.ts'
+import { reconnectNeeded } from '../src/main.ts'
 import { echo, finishTopic, syncRoot, syncTopic } from '../src/topics.ts'
 import { GatewayIntentBits, Partials } from 'discord.js'
 
@@ -285,4 +286,24 @@ test('adopted topic retains its bot-owned overview and settles a late question o
   await sync({ ...item, lastEventId: 5 })
   assert.deepEqual(roots, ['', 'overview'])
   assert.deepEqual(settled, ['question'])
+})
+
+test('same revision reconnects when previous account is degraded and not ready', () => {
+  type Previous = Parameters<typeof reconnectNeeded>[0]
+  const ready = {
+    revision: 'r',
+    stopped: false,
+    lastError: undefined as string | undefined,
+    api: { client: { isReady: () => true } }
+  }
+  const check = (previous: unknown) => reconnectNeeded(previous as Previous, 'r')
+  assert.equal(check(undefined), true)
+  assert.equal(check(ready), false)
+  assert.equal(check({ ...ready, revision: 'old' }), true)
+  assert.equal(check({ ...ready, stopped: true }), true)
+  assert.equal(check({ ...ready, api: { client: { isReady: () => false } } }), false)
+  assert.equal(
+    check({ ...ready, lastError: 'degraded', api: { client: { isReady: () => false } } }),
+    true
+  )
 })

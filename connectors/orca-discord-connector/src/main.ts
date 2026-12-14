@@ -14,6 +14,12 @@ import { record, text } from './messages.ts'
 import { handlers as buildHandlers, type Handler } from './handlers.ts'
 
 type Bot = HostResult<'channel.bots.list'>['bots'][number]
+type Previous = Pick<Account, 'revision' | 'stopped' | 'lastError' | 'api'>
+export const reconnectNeeded = (previous: Previous | undefined, revision: string) =>
+  !previous ||
+  previous.revision !== revision ||
+  previous.stopped ||
+  (!previous.api.client.isReady() && !!previous.lastError)
 export class Runtime {
   orca: OrcaWorkerApi
   accounts = new Map<string, Account>()
@@ -74,7 +80,7 @@ export class Runtime {
         tokens.add(token)
         const revision = hash(JSON.stringify([config, token]))
         const previous = this.accounts.get(bot.id)
-        if (previous?.revision !== revision) {
+        if (reconnectNeeded(previous, revision)) {
           let partition = await storage.get('profile')
           if (typeof partition !== 'string' || !/^[-a-f0-9]{36}$/.test(partition)) {
             partition = randomUUID()
@@ -90,7 +96,8 @@ export class Runtime {
             config,
             join(homedir(), '.orca', 'discord-bot', partition),
             revision,
-            () => this.notify()
+            () => this.notify(),
+            (line) => this.orca.log(line)
           )
           this.accounts.set(bot.id, account)
           start.push(() => account.login(token))
