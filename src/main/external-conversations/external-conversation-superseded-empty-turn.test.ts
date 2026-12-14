@@ -3,15 +3,13 @@ import {
   applyJournalDomainQueueCommand,
   type JournalDomainQueueOperation
 } from '../native-chat/agent-session-journal/journal-domain-queue-command'
-import {
-  readJournalDomainQueueList,
-  readJournalDomainQueuePauses
-} from '../native-chat/agent-session-journal/journal-domain-queue-reads'
+import { readJournalDomainQueuePauses } from '../native-chat/agent-session-journal/journal-domain-queue-reads'
 import { conversationReplyFill } from './external-conversation-reply-fill'
 import { replyHandoff } from './external-conversation-reply-handoff'
 import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
 import {
   LINK,
+  SESSION_ID,
   openReportContinuationStore
 } from './external-conversation-report-continuation.test-fixture'
 import { resolveOriginTurnEnd } from './external-conversation-origin-turn-end'
@@ -110,17 +108,23 @@ function asChat(chat: ReturnType<typeof start>['chat']): ConversationChat {
 }
 
 describe('superseded empty turn fallback', () => {
-  function setup() {
-    const p = start({ bot: true, aliases: { echo: agentJournalSubmissionKey('mail') } })
-    const links = [{ ...LINK, ...THREAD_A, sessionId: target.sessionId, createdAt: 1 }]
+  function setup(directed = false) {
+    const backing = openReportContinuationStore()
+    onTestFinished(backing.close)
+    const p = start({
+      sessionId: SESSION_ID,
+      bot: true,
+      aliases: { echo: agentJournalSubmissionKey('mail') }
+    })
+    const links = [{ ...LINK, ...THREAD_A, createdAt: 1 }]
     const handoff = replyHandoff(
       () => p.chat,
       () => links,
       async () => ({
-        list: async () => readJournalDomainQueueList(p.db, target),
-        pauses: async () => readJournalDomainQueuePauses(p.db, target, null),
+        pauses: async () => readJournalDomainQueuePauses(p.db, p.scope, null),
         mailOwed: undefined
-      })
+      }),
+      () => backing.orchDb
     )
     const journal = () => p.journal
     const filled = () => {}
@@ -145,11 +149,11 @@ describe('superseded empty turn fallback', () => {
     onTestFinished(() => recovery.dispose())
     const queue = (op: JournalDomainQueueOperation) => {
       p.db.exec('BEGIN IMMEDIATE')
-      applyJournalDomainQueueCommand(p.db, '.', target, op, NOW)
+      applyJournalDomainQueueCommand(p.db, '.', p.scope, op, NOW)
       p.db.exec('COMMIT')
     }
-    const ask = messageBody('first')
-    admit(p.db, 'm1', ask)
+    const ask = messageBody('first', THREAD_A, directed)
+    p.admit('m1', ask)
     const first: AgentJournalRenderItem[] = [
       p.message('m1'),
       {
@@ -164,7 +168,7 @@ describe('superseded empty turn fallback', () => {
     ]
     p.show(first)
     const live = {
-      sessionId: target.sessionId,
+      sessionId: SESSION_ID,
       turnItemId: 't1',
       stamps: [ask.connectorDelivery!],
       outcome: 'success' as const,
@@ -174,24 +178,14 @@ describe('superseded empty turn fallback', () => {
       live: true as const,
       links: []
     }
-    return { ...p, recovery, queue, links, first, fillTurn, live }
+    return { ...p, backing, recovery, queue, links, first, fillTurn, live }
   }
 
   it.each(['answer', 'withdraw', 'failed', 'empty', 'quiet', 'paused'])(
     'settles an attributed queued report once after %s',
     async (end) => {
       const p = setup()
-      const body: AgentJournalMessageItem = {
-        kind: 'message',
-        role: 'user',
-        blocks: [],
-        connectorClaim: {
-          cutKind: 'restart',
-          cutTurnId: 't1',
-          origin: [],
-          reportConversation: THREAD_A
-        }
-      }
+      const body = p.backing.buildRealWorkerDoneBody(NOW + 12)
       p.queue({ kind: 'queue-insert', input: { messageId: 'card', body } })
       await p.fillTurn(p.live)
       await p.recovery.boot()
@@ -201,13 +195,19 @@ describe('superseded empty turn fallback', () => {
       } else if (end === 'paused') {
         p.queue({ kind: 'queue-hold', messageIds: ['card'], reason: 'provider_switch' })
       } else {
-        admit(p.db, 'mail', body, 'card')
+        p.admit('mail', body, 'card')
         const items = [...p.first, { ...p.message('mail'), sequence: 14 }]
-        p.show(items, [submissionOf('mail', { dispatchState: 'pending', queuedMessageId: 'card' })])
-        await p.publish()
-        expect(p.outcomes().first.outcome).toBeNull()
+        const accepted = submissionOf('mail', { queuedMessageId: 'card' })
+        for (const dispatchState of ['pending', 'accepted'] as const) {
+          p.show(items, [{ ...accepted, dispatchState }])
+          await p.publish()
+          expect(p.outcomes().first.outcome).toBeNull()
+        }
         const next = (state: 'running' | 'failed' | 'completed', words?: string) =>
-          p.show([...items, ...p.turn('t2', 'mail', state, words, { userItemId: 'echo' })])
+          p.show(
+            [...items, ...p.turn('t2', 'mail', state, words, { userItemId: 'echo' })],
+            [accepted]
+          )
         next('running')
         await p.publish()
         expect(p.outcomes().first.outcome).toBeNull()
@@ -216,7 +216,7 @@ describe('superseded empty turn fallback', () => {
           end === 'empty' ? '' : end === 'quiet' ? 'NO_REPLY' : 'done'
         )
         if (end === 'answer') {
-          const turn = await endedTurn(asChat(p.chat), target.sessionId, 't2', {
+          const turn = await endedTurn(asChat(p.chat), SESSION_ID, 't2', {
             epoch: target.epoch,
             sequence: 99
           })
@@ -248,7 +248,9 @@ describe('superseded empty turn fallback', () => {
 
   it.each([
     'related',
-    'no origin',
+    'earlier dispatch',
+    'later dispatch',
+    'ambiguous second',
     'other mail',
     'home',
     'relinked',
@@ -257,9 +259,9 @@ describe('superseded empty turn fallback', () => {
     'absorbed'
   ])('requires the original delivery and report lineage for %s', async (mode) => {
     const p = setup()
-    const backing = openReportContinuationStore()
-    onTestFinished(backing.close)
-    const mail = backing.buildRealWorkerDoneBody()
+    const mail = p.backing.buildRealWorkerDoneBody(
+      mode === 'earlier dispatch' ? NOW - 2000 : mode === 'later dispatch' ? NOW + 2000 : NOW + 12
+    )
     if (mode === 'other mail') {
       mail.from = {
         ...mail.from!,
@@ -275,18 +277,21 @@ describe('superseded empty turn fallback', () => {
     if (mode === 'ambiguous') {
       p.links.push({ ...p.links[0]!, ...THREAD_B })
     }
-    admit(p.db, 'mail', mail)
+    p.admit('mail', mail)
     const second = p.turn('t2', 'mail', 'completed', 'done')
-    const body = second.at(-1)!.body
-    if (body.kind === 'turn' && mode !== 'no origin') {
-      body.originTurnItemId = 't1'
-    }
     const other = messageBody('other', mode === 'other account' ? THREAD_A : THREAD_B)
     other.connectorDelivery!.account = 'other'
-    admit(p.db, 'joined', other)
+    p.admit('joined', other)
     const absorbed = { answeredInTurn: { via: 'steer' as const, turnItemId: 't1' } }
+    const previous =
+      mode === 'ambiguous second'
+        ? [
+            userItem('old', 1, messageBody('old', THREAD_B)),
+            turnItem('old-turn', 'old', 2, 'completed')
+          ]
+        : []
     p.show(
-      [...p.first, p.message('joined'), p.message('mail'), ...second],
+      [...previous, ...p.first, p.message('joined'), p.message('mail'), ...second],
       [submissionOf('joined', absorbed), submissionOf('mail', mode === 'absorbed' ? absorbed : {})]
     )
     await p.fillTurn({ ...p.live, stamps: [...p.live.stamps, other.connectorDelivery!] })
@@ -297,10 +302,10 @@ describe('superseded empty turn fallback', () => {
   it('keeps the warning when the provider absorbed a steer after the first snapshot', async () => {
     const p = setup()
     const second = messageBody('second')
-    admit(p.db, 'm2', second)
+    p.admit('m2', second)
     const items = [...p.first, userItem('m2', 14, second, { kind: 'turn', turnItemId: 't1' })]
     p.show(items, [submissionOf('m2')])
-    const initial = await endedTurn(asChat(p.chat), target.sessionId, 't1', {
+    const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
       epoch: target.epoch,
       sequence: 13
     })
@@ -313,11 +318,11 @@ describe('superseded empty turn fallback', () => {
 
   it('rechecks a delivery admitted after the first snapshot before its opener exists', async () => {
     const p = setup()
-    const initial = await endedTurn(asChat(p.chat), target.sessionId, 't1', {
+    const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
       epoch: target.epoch,
       sequence: 13
     })
-    admit(p.db, 'm2', messageBody('second'))
+    p.admit('m2', messageBody('second'))
     const items = [...p.first, userItem('m2', 14, messageBody('second'))]
     p.show(items, [submissionOf('m2')])
     await p.fillTurn({ ...p.live, supersededEmpty: initial.supersededEmpty })
@@ -328,6 +333,78 @@ describe('superseded empty turn fallback', () => {
       second: { outcome: 'no_answer', head: 'second' }
     })
   })
+
+  it('keeps a directed quiet reminder when a previous queued card already ran', async () => {
+    const p = setup(true)
+    const prior = messageBody('prior')
+    recordJournalConnectorReplies(p.db, p.scope, 'prior-card', true, prior)
+    const items = [
+      userItem('old', 1, prior),
+      turnItem('previous', 'old', 2, 'completed'),
+      ...p.first.slice(0, -1),
+      ...p.turn('t1', 'm1', 'completed', 'NO_REPLY')
+    ]
+    p.show(items, [submissionOf('old', { queuedMessageId: 'prior-card' })])
+    const read = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+      epoch: target.epoch,
+      sequence: 99
+    })
+    await p.fillTurn({
+      ...p.live,
+      prose: read.turnBotProse!,
+      stamps: read.stamps!,
+      startedMessageIds: read.startedMessageIds,
+      nonLiveMessageIds: read.nonLiveMessageIds
+    })
+    expect(p.outcomes().first.outcome).toBe('no_answer')
+  })
+
+  it.each(['waiting', 'rejected', 'absorbed', 'newer refusal'])(
+    'checks the latest attempt of a late card (%s)',
+    async (mode) => {
+      const p = setup()
+      const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+        epoch: target.epoch,
+        sequence: 13
+      })
+      const body = messageBody('second')
+      p.queue({ kind: 'queue-insert', input: { messageId: 'card', body } })
+      if (mode !== 'waiting') {
+        p.admit('send', body, 'card')
+        const previous = mode === 'newer refusal'
+        const items = [
+          ...p.first,
+          ...(previous ? [userItem('old', 14, body)] : []),
+          userItem('send', 15, body)
+        ]
+        const sends = previous
+          ? [
+              submissionOf('old', {
+                queuedMessageId: 'card',
+                submittedSequence: 14,
+                dispatchState: 'pending'
+              })
+            ]
+          : []
+        p.show(items, [
+          ...sends,
+          submissionOf('send', {
+            queuedMessageId: 'card',
+            submittedSequence: 15,
+            ...(mode === 'absorbed'
+              ? { answeredInTurn: { via: 'steer', turnItemId: 't1' } }
+              : { dispatchState: 'rejected' })
+          })
+        ])
+      }
+      await p.fillTurn({
+        ...p.live,
+        startedMessageIds: initial.startedMessageIds,
+        nonLiveMessageIds: initial.nonLiveMessageIds
+      })
+      expect(p.outcomes().first.outcome).toBe(mode === 'waiting' ? 'unattributed' : 'no_answer')
+    }
+  )
 
   it('resolves Turn 1 to silent unattributed without triggering retry when a follow-up from the same conversation was handed into Turn 1', async () => {
     const retrySend = vi.fn(async () => 'accepted' as const)

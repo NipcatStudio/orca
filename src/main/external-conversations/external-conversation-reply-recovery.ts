@@ -14,7 +14,7 @@ import { readAgentSessionFailureFact } from '../../shared/agent-session/failures
 import type { ConnectorFailure } from '../../shared/connectors/connector-cloud-contract'
 import { connectorFailure } from './external-conversation-failure'
 import type { ConnectorReplyCutJournal } from '../connector-cloud/connector-reply-outbox'
-import type { ReplyHandoff } from './external-conversation-reply-handoff'
+import { handoffForPass, type ReplyHandoff } from './external-conversation-reply-handoff'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
 import { fillRecoveredTurn } from './external-conversation-reply-turn-fill'
 import { heldHeads } from './external-conversation-reply-empty-retry'
@@ -156,7 +156,8 @@ export class ConnectorReplyRecovery {
     if (!journal || !chat) {
       return
     }
-    const { handoff, retrySending, filled } = this.deps
+    const { retrySending, filled } = this.deps
+    const handoff = handoffForPass(this.deps.handoff)
     const available = (row: Unfilled) => !row.fill && !retrySending?.(row)
     const readOpen = async () =>
       (await journal.read(sessionId, { unfilledOnly: true })).filter(available)
@@ -194,7 +195,7 @@ export class ConnectorReplyRecovery {
     const fillTurn: ConversationReplyFill = (turn) => {
       // The second pass must leave any rows this turn deliberately deferred open.
       unresolved.push(...turn.stamps)
-      return this.deps.fillTurn(turn)
+      return this.deps.fillTurn(turn, handoff)
     }
     const deps = { ...this.deps, fillTurn }
     for (const turn of turns) {
@@ -227,7 +228,7 @@ export class ConnectorReplyRecovery {
       idle,
       lastEnded,
       startedAt: this.startedAt,
-      queuedConversations: queuedSupersededConversations(left, view),
+      queuedConversations: handoff ? undefined : queuedSupersededConversations(left, view),
       rejectionOf
     }
     const fills: { row: Unfilled; verdict: ReplyRecoveryVerdict }[] = []
@@ -237,7 +238,7 @@ export class ConnectorReplyRecovery {
         continue
       }
       if (verdict.outcome === 'no_answer' && row.cut) {
-        const state = await handoff?.(row.cut.turnId, row)
+        const state = (await handoff?.(row.cut.turnId, sessionId))?.(row)
         if (state === 'pending') {
           continue
         }

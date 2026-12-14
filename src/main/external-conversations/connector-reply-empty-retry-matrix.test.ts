@@ -1,7 +1,16 @@
 import { describe, expect, it, beforeEach, onTestFinished } from 'vitest'
 import { replyHandoff } from './external-conversation-reply-handoff'
 import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
-import { openReportContinuationStore } from './external-conversation-report-continuation.test-fixture'
+import { applyJournalDomainDispatch } from '../native-chat/agent-session-journal/journal-domain-dispatch'
+import { applyJournalDomainItem } from '../native-chat/agent-session-journal/journal-domain-item'
+import { applyJournalDomainQueueCommand } from '../native-chat/agent-session-journal/journal-domain-queue-command'
+import { readJournalSqlPoint } from '../native-chat/agent-session-journal/journal-sql-point-read'
+import { journalSqlReads } from '../native-chat/agent-session-journal/journal-sql-reads'
+import { conversationReplyFill } from './external-conversation-reply-fill'
+import {
+  openReportContinuationStore,
+  SESSION_ID
+} from './external-conversation-report-continuation.test-fixture'
 
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
@@ -72,22 +81,27 @@ describe('an empty turn is asked once more, from its live end only', () => {
   it.each(['answered', 'empty', 'claimed'])(
     'preserves ownership across retry refusal, restart and live fill (%s)',
     async (result) => {
-      const p = asking('accepted')
-      admit(p.db, 'm1', asked('d1'))
-      const first = [p.message('m1'), ...p.turn('t1', 'm1', 'completed')]
+      const p = start({ sessionId: SESSION_ID, bot: true, retry: { send: send('accepted') } })
+      p.admit('m1', asked('d1'))
+      const first = [
+        p.message('m1'),
+        ...p.turn('t1', 'm1', 'completed').map((item) => ({ ...item, observedAt: NOW + 1000 }))
+      ]
       p.show(first)
-      await liveEnd(p, 't1', 'm1', false)
-      admit(p.db, 'retry', asks[0]!)
+      const live = { ...solo, ...end('m1', 't1'), sessionId: SESSION_ID }
+      await p.fillTurn(live)
+      p.admit('retry', asks[0]!)
       const retry = p.message('retry')
       p.db.close()
-      const r = start({ bot: true })
+      const r = start({ sessionId: SESSION_ID, bot: true })
       const backing = openReportContinuationStore()
       onTestFinished(backing.close)
-      admit(r.db, 'mail', backing.buildRealWorkerDoneBody())
+      r.admit('mail', backing.buildRealWorkerDoneBody(NOW))
       const handoff = replyHandoff(
         () => r.chat,
         () => [{ ...stamps[0]!.conversation, createdAt: 1 }],
-        async () => undefined
+        async () => undefined,
+        () => backing.orchDb
       )
       const recovery = new ConnectorReplyRecovery({
         chat: () => r.chat,
@@ -109,27 +123,152 @@ describe('an empty turn is asked once more, from its live end only', () => {
           state,
           state === 'completed' && result !== 'empty' ? 'done' : ''
         )
-        const body = report.at(-1)!.body
-        if (body.kind === 'turn') {
-          body.originTurnItemId = 't1'
-        }
         r.show(
           [...items, ...report],
           [submissionOf('retry', { dispatchState: result === 'claimed' ? 'accepted' : 'rejected' })]
         )
       }
       show('running')
-      await Promise.all([liveEnd(r, 't1', 'm1', false), recovery.boot()])
+      await Promise.all([r.fillTurn(live), recovery.boot()])
       expect(r.outcomes().d1.outcome).toBeNull()
       show('completed')
       await r.publish()
       if (result === 'claimed') {
         expect(r.outcomes().d1.outcome).toBeNull()
-        await r.fillTurn({ ...solo, ...end('retry', 't3'), prose: 'mine' })
+        await r.fillTurn({ ...live, ...end('retry', 't3'), prose: 'mine' })
       }
       await recovery.boot()
       expect(r.outcomes().d1.outcome).toBe(
         result === 'answered' ? 'unattributed' : result === 'claimed' ? 'answered' : 'no_answer'
+      )
+    }
+  )
+
+  it.each(['', 'done'])(
+    'keeps a held cut open through queue consumption, acceptance and turn revisions (%s)',
+    async (text) => {
+      const p = start({ sessionId: SESSION_ID })
+      const backing = openReportContinuationStore()
+      onTestFinished(backing.close)
+      const mail = backing.buildRealWorkerDoneBody(NOW)
+      const reads = journalSqlReads(
+        { point: async (req) => readJournalSqlPoint(p.db, req) },
+        SESSION_ID
+      )
+      const chat = { ...p.chat, journalReads: async () => reads }
+      const handoff = replyHandoff(
+        () => chat,
+        () => [{ ...stamps[0]!.conversation, createdAt: 1 }],
+        async () => undefined,
+        () => backing.orchDb
+      )
+      const recovery = new ConnectorReplyRecovery({
+        chat: () => chat,
+        journal: () => p.journal,
+        filled: () => {},
+        isBot: () => true,
+        hasSession: () => true,
+        agentOf: () => '',
+        fillTurn: conversationReplyFill(
+          () => p.journal,
+          () => {}
+        ),
+        handoff
+      })
+      onTestFinished(() => recovery.dispose())
+      const write = (change: () => void) => {
+        p.db.exec('BEGIN IMMEDIATE')
+        change()
+        p.db.exec('COMMIT')
+      }
+      const accept = (clientMessageId: string) =>
+        write(() =>
+          applyJournalDomainDispatch(
+            p.db,
+            p.scope,
+            {
+              kind: 'dispatch',
+              input: { clientMessageId, state: 'accepted', fence: 1, providerIdentity: null }
+            },
+            NOW
+          )
+        )
+      const turn = (id: string, opener: string, done: boolean) =>
+        write(() =>
+          applyJournalDomainItem(
+            p.db,
+            p.scope,
+            {
+              kind: 'item',
+              identity: { provider: 'orca', clientMessageId: id },
+              body: {
+                kind: 'turn',
+                turnId: id,
+                userItemId: agentJournalSubmissionKey(opener),
+                startedAt: NOW,
+                ...(done
+                  ? { state: 'completed', outcome: 'success', completedAt: NOW + 100 }
+                  : { state: 'running' })
+              },
+              options: { turnScope: { kind: 'thread' }, fence: 1 }
+            },
+            NOW + 100
+          )
+        )
+      p.admit('ask', asked('d1'))
+      accept('ask')
+      turn('first', 'ask', true)
+      await p.journal.holdForRetry({
+        keys: stamps,
+        claims: [],
+        cut: { turnId: agentJournalSubmissionKey('first'), kind: 'restart' },
+        toolsRan: true
+      })
+      write(() =>
+        applyJournalDomainQueueCommand(
+          p.db,
+          '.',
+          p.scope,
+          { kind: 'queue-insert', input: { messageId: 'card', body: mail } },
+          NOW
+        )
+      )
+      const settle = async () => {
+        await recovery.boot()
+        return p.outcomes().d1.outcome
+      }
+      expect(await settle()).toBeNull()
+      p.admit('report', mail, 'card')
+      expect(await settle()).toBeNull()
+      accept('report')
+      expect(await settle()).toBeNull()
+      turn('second', 'report', false)
+      expect(await settle()).toBeNull()
+      if (text) {
+        write(() =>
+          applyJournalDomainItem(
+            p.db,
+            p.scope,
+            {
+              kind: 'item',
+              identity: { provider: 'orca', clientMessageId: 'reply' },
+              body: { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text }] },
+              options: {
+                turnScope: { kind: 'turn', turnItemId: agentJournalSubmissionKey('second') },
+                fence: 1
+              }
+            },
+            NOW + 100
+          )
+        )
+      }
+      turn('second', 'report', true)
+      await settle()
+      await settle()
+      expect(p.outcomes().d1).toEqual(
+        text
+          ? { outcome: 'unattributed', head: 'd1' }
+          : { outcome: 'no_answer', head: 'd1', toolsRan: true }
       )
     }
   )

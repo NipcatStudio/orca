@@ -92,7 +92,10 @@ export function journalAskedByOwner(
 }
 
 /** Fills an ended turn's outbox rows (design item 125 §3), the first fill winning. */
-export type ConversationReplyFill = (turn: EndedTurnReplies) => Promise<FilledTurn>
+export type ConversationReplyFill = (
+  turn: EndedTurnReplies,
+  pass?: ReplyHandoff
+) => Promise<FilledTurn>
 
 /** Cuts a usage-limit turn's own rows when its continue is pending; false fills them as failed. */
 export type UsageLimitPause = (
@@ -118,13 +121,13 @@ export function conversationReplyFill(
   pause?: UsageLimitPause,
   askedByOwner?: AskedByOwner,
   retry?: EmptyTurnRetry,
-  handoff?: ReplyHandoff,
+  liveHandoff?: ReplyHandoff,
   leftThread?: (
     conversation: JournalConnectorReplyRow['conversation'],
     turn: EndedTurnReplies
   ) => boolean
 ): ConversationReplyFill {
-  return async (turn) => {
+  return async (turn, handoff = liveHandoff) => {
     if (turn.stamps.length === 0) {
       if (
         turn.reportUsageLimit &&
@@ -208,7 +211,7 @@ export function conversationReplyFill(
     const pending = new Set<string>()
     const empty = !turn.prose.trim() || (owed && isQuietBotResult(turn.prose))
     if (turn.outcome === 'success' && own.length && empty) {
-      const open = await store.read(turn.sessionId, { unfilledOnly: true })
+      const open = handoff ? [] : await store.read(turn.sessionId, { unfilledOnly: true })
       for (const row of open) {
         if (
           !row.fill &&
@@ -223,11 +226,12 @@ export function conversationReplyFill(
           superseded.add(groupOf(row))
         }
       }
+      const check = await handoff?.(turn.turnItemId, turn.sessionId)
       for (const [group, row] of groups) {
         if (superseded.has(group) || directed.get(group) === true) {
           continue
         }
-        const state = await handoff?.(turn.turnItemId, row)
+        const state = check?.(row)
         if (state) {
           const target = state === 'taken' ? superseded : pending
           target.add(group)
