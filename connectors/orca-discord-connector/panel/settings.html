@@ -551,6 +551,13 @@
             <option value="off">Off — never post a temporary progress message</option>
           </select>
         </label>
+        <label class="field">
+          Decision card style
+          <select id="cardStyle">
+            <option value="classic">Classic — compact embed card (recommended)</option>
+            <option value="v2">Components V2 — modern native container (preview)</option>
+          </select>
+        </label>
         <div class="row">
           <button type="submit">Save settings</button>
           <button id="sync" type="button">Sync Items</button>
@@ -639,6 +646,9 @@
         'Thinking — thinking tail once Orca supports it (shows status meanwhile)':
           '含思考尾文（需主机支持）',
         'Off — never post a temporary progress message': '关闭',
+        'Decision card style': '决策卡片样式',
+        'Classic — compact embed card (recommended)': '经典卡片（推荐）',
+        'Components V2 — modern native container (preview)': 'Components V2（现代原生容器）',
         'Save settings': '保存设置',
         'Sync Items': '立即同步工单',
         'Disconnect and forget token': '解绑',
@@ -823,6 +833,7 @@
           enabled: el('enabled').checked,
           allowWrites: el('writes').checked,
           streamProgress: el('streamProgress').value,
+          cardStyle: el('cardStyle').value,
           defaultTopicAgent: el('defaultTopicAgent').value.trim(),
           defaultTopicModel: el('defaultTopicModel').value.trim(),
           defaultTopicEffort: el('defaultTopicEffort').value.trim().toLowerCase(),
@@ -1277,6 +1288,7 @@
           source?.streamProgress === 'off' || source?.streamProgress === 'thinking'
             ? source.streamProgress
             : 'status'
+        el('cardStyle').value = source?.cardStyle === 'v2' ? 'v2' : 'classic'
         el('defaultTopicAgent').value = source?.defaultTopicAgent ?? ''
         el('defaultTopicModel').value = source?.defaultTopicModel ?? ''
         el('defaultTopicEffort').value = source?.defaultTopicEffort ?? ''
@@ -1588,6 +1600,7 @@
       el('enabled').onchange = scheduleDraftSave
       el('writes').onchange = scheduleDraftSave
       el('streamProgress').onchange = scheduleDraftSave
+      el('cardStyle').onchange = scheduleDraftSave
       el('defaultTopicAgent').onchange = scheduleDraftSave
       el('defaultTopicModel').oninput = scheduleDraftSave
       el('defaultTopicEffort').oninput = scheduleDraftSave
@@ -1698,6 +1711,7 @@
             watchedChannelIds,
             watchedIncludeBots: el('watchedIncludeBots').checked,
             streamProgress: el('streamProgress').value,
+            cardStyle: el('cardStyle').value,
             defaultTopicAgent,
             defaultTopicModel,
             defaultTopicEffort

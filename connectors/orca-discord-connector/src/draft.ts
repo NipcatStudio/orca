@@ -1,8 +1,10 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  cardStyleOf,
   keyFor,
   snowflake,
   streamProgressOf,
+  type CardStyle,
   type StreamProgress,
   topicAgentOf,
   topicEffortOf,
@@ -34,6 +36,7 @@ export type Draft = {
   enabled: boolean
   allowWrites: boolean
   streamProgress: StreamProgress
+  cardStyle: CardStyle
   defaultTopicAgent: string
   defaultTopicModel: string
   defaultTopicEffort: string
@@ -138,6 +141,7 @@ export function sanitizeDraft(value: unknown): Draft | null {
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
     streamProgress: streamProgressOf(c.streamProgress),
+    cardStyle: cardStyleOf(c.cardStyle),
     defaultTopicAgent: topicAgentOf(c.defaultTopicAgent),
     defaultTopicModel: topicModelOf(c.defaultTopicModel),
     defaultTopicEffort: topicEffortOf(c.defaultTopicEffort),

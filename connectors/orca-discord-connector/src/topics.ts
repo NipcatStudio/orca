@@ -8,7 +8,11 @@ import { record, text } from './messages.ts'
 import { rootContent, type Root } from './root.ts'
 import type { State, Topic } from './state.ts'
 
-type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
+type Forum = Pick<
+  Discord,
+  'create' | 'update' | 'archive' | 'send' | 'edit' | 'editCard' | 'react'
+> &
+  Partial<Pick<Discord, 'config' | 'onWarn'>>
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
@@ -46,7 +50,7 @@ export function overview(item: Item, lane?: string | readonly Record<string, unk
 }
 export async function syncRoot(
   state: State,
-  api: Forum,
+  api: Pick<Forum, 'create' | 'update' | 'react'>,
   item: Item,
   account: string,
   lane?: string | readonly Record<string, unknown>[] | null
@@ -84,7 +88,12 @@ export async function syncRoot(
   }
   return topic
 }
-export async function finishTopic(state: State, api: Forum, item: Item, topic: Topic) {
+export async function finishTopic(
+  state: State,
+  api: Pick<Forum, 'react' | 'archive'>,
+  item: Item,
+  topic: Topic
+) {
   const { closed, status } = overview(item)
   if (closed && !topic.closed) {
     if (status === 'done') {
@@ -171,11 +180,8 @@ export async function syncTopic(
       return
     }
     const prompt = state.get(`askPrompt:${group}`) || item.title
-    await api.edit(
-      topic.thread,
-      message,
-      orcaArchiveEdit(state, group, { prompt, reply, channel: topic.thread, message })
-    )
+    const input = { prompt, reply, channel: topic.thread, message }
+    await api.editCard(topic.thread, message, (v2) => orcaArchiveEdit(state, group, input, v2))
     state.claim(group, 'orca')
   }
   const askItem = async (event: ItemEvent) => {

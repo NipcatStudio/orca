@@ -172,6 +172,9 @@ async function harness(
   account.api.edit = async (channel, message, body) => {
     edits.push({ channel, message, body: body as Record<string, unknown> })
   }
+  account.api.editCard = async (channel, message, build) => {
+    edits.push({ channel, message, body: build(false) as Record<string, unknown> })
+  }
   const sync = (row: Item) =>
     syncTopic(account.api.state, account.api as never, host, 'account', [OWNER], row)
   const group = groupFor(`account:${THREAD}`, { uid: 'u', question: '1' })

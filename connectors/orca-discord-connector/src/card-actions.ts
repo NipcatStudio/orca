@@ -16,7 +16,8 @@ import {
 } from './cards.ts'
 import type { ArchiveQuestion, Card } from './cards.ts'
 import { askView, collapsedEdit, confirmedEdit, expandedEdit, formRows } from './card-view.ts'
-import { META_DISCORD } from './card-format.ts'
+import { META_DISCORD, isV2 } from './card-format.ts'
+import { askV2, collapsedV2, doneV2, expandedV2 } from './card-v2.ts'
 import { decide } from './buttons.ts'
 type Interaction = ButtonInteraction | StringSelectMenuInteraction
 type Pick = { question: ArchiveQuestion; labels: string[]; index: number }
@@ -54,7 +55,13 @@ async function expand(account: Account, i: Interaction, id: string) {
     await reject(i, 'This decision is not available.')
     return
   }
-  const body = flag === '1' ? expandedEdit(archive) : collapsedEdit(archive)
+  const open = flag === '1'
+  if (isV2(i.message.flags)) {
+    const body = open ? expandedV2(archive) : collapsedV2(archive)
+    await i.update({ ...body, allowedMentions: quiet } as never)
+    return
+  }
+  const body = open ? expandedEdit(archive) : collapsedEdit(archive)
   await i.update({ ...body, components: body.components as never, allowedMentions: quiet })
 }
 async function select(account: Account, i: StringSelectMenuInteraction, id: string) {
@@ -78,6 +85,12 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
   )
   form.picked[String(index)] = question.multi ? values : values.slice(0, 1)
   saveForm(state, card.groupId, form)
+  if (isV2(i.message.flags)) {
+    const { mention, prompt, context } = card
+    const body = askV2({ mention, prompt, context, card, form, choices: [] }, true)
+    await i.update({ ...body, allowedMentions: quiet } as never)
+    return
+  }
   const view = askView({
     mention: card.mention,
     prompt: card.prompt,
@@ -175,8 +188,9 @@ async function confirm(
     channel: card.channel,
     message: card.message
   })
-  const edit = confirmedEdit({ prompt: card.prompt, answer, origin: 'discord', summary }, archiveId)
-  await i.editReply({ ...edit, components: edit.components as never, allowedMentions: quiet })
+  const done = { prompt: card.prompt, answer, origin: 'discord' as const, summary }
+  const edit = isV2(i.message.flags) ? doneV2(done, archiveId) : confirmedEdit(done, archiveId)
+  await i.editReply({ ...edit, allowedMentions: quiet } as never)
 }
 async function choose(account: Account, i: ButtonInteraction) {
   const { state, config } = account.api
@@ -221,11 +235,9 @@ async function choose(account: Account, i: ButtonInteraction) {
       channel: choice.channel,
       message: choice.message
     })
-    const edit = confirmedEdit(
-      { prompt, answer: choice.label, origin: 'discord', summary },
-      archiveId
-    )
-    await i.editReply({ ...edit, components: edit.components as never, allowedMentions: quiet })
+    const done = { prompt, answer: choice.label, origin: 'discord' as const, summary }
+    const edit = isV2(i.message.flags) ? doneV2(done, archiveId) : confirmedEdit(done, archiveId)
+    await i.editReply({ ...edit, allowedMentions: quiet } as never)
   } catch (e) {
     account.warn('decision', e)
     await i.followUp({ content: 'Check this decision in Orca.', flags: MessageFlags.Ephemeral })

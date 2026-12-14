@@ -43,6 +43,7 @@ export class Account {
     this.log = log
     this.api = new Discord(config, new State(dir))
     this.api.progress = new Progress(this.api, this.serial)
+    this.api.onWarn = (op, e) => this.log(`[discord-bot] ${diagnostic(op, e).error}`)
     this.inbox = new Inbox(
       this.api,
       host,
@@ -227,10 +228,9 @@ export class Account {
       const message = state.sent(`ask:${group}`)
       if (message && state.claim(group, 'orca')) {
         const title = state.get(`askPrompt:${group}`) || '决策'
-        await this.api.edit(
-          route.channel,
-          message,
-          orcaArchiveEdit(state, group, { prompt: title, channel: route.channel, message })
+        const input = { prompt: title, channel: route.channel, message }
+        await this.api.editCard(route.channel, message, (v2) =>
+          orcaArchiveEdit(state, group, input, v2)
         )
       }
       return

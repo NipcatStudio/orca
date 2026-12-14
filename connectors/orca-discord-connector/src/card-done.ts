@@ -41,7 +41,7 @@ export function confirmedEdit(archive: Done, archiveId?: string) {
 
 export const collapsedEdit = (archive: CardArchive) => confirmedEdit(archive, archive.id)
 
-function optionLines(options: Option[], selected: string[]) {
+export function optionLines(options: Option[], selected: string[]) {
   const picked = new Set(selected.map(flat))
   return options
     .map((option) => {

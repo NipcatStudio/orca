@@ -199,6 +199,9 @@ function cardApi(db: State, log: { sends: unknown[]; edits: unknown[] }) {
     },
     async edit(channel: string, message: string, body: unknown) {
       log.edits.push({ channel, message, body })
+    },
+    async editCard(channel: string, message: string, build: (v2: boolean) => unknown) {
+      log.edits.push({ channel, message, body: build(false) })
     }
   }
 }

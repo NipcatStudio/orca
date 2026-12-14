@@ -1,4 +1,9 @@
-import { ButtonBuilder as BB, ButtonStyle as BS, ActionRowBuilder as AR } from 'discord.js'
+import {
+  ButtonBuilder as BB,
+  ButtonStyle as BS,
+  ActionRowBuilder as AR,
+  MessageFlags
+} from 'discord.js'
 import { clipText, safeText } from './markdown.ts'
 import { tidyMarkdown } from './root.ts'
 import type { Option } from './cards.ts'
@@ -10,6 +15,16 @@ export const META_DISCORD = '在 Discord 选择 · 已同步回 Orca'
 export const META_ORCA = '在 Orca 确认'
 export const META_ORCA_ECHO = '在 Orca 确认 · 回复见上条'
 export type Field = { name: string; value: string; inline: boolean }
+export const V2 = MessageFlags.IsComponentsV2
+
+// Accepts a discord.js flags bitfield or raw API flags; a V2 card can never be edited as classic.
+export function isV2(flags: unknown) {
+  const bits = flags as { has?: (bit: number) => boolean } | number | null | undefined
+  if (typeof bits === 'number') {
+    return (bits & V2) !== 0
+  }
+  return typeof bits?.has === 'function' && bits.has(V2)
+}
 
 export const flat = (value: string) => safeText(value).replace(/\s+/g, ' ').trim()
 
