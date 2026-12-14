@@ -94,7 +94,7 @@ export function BotPluginChannelPanel({
   }
 
   return (
-    <div className="h-80 overflow-hidden rounded-md border border-border/60 bg-background">
+    <div className="flex h-[30rem] flex-col overflow-hidden rounded-md border border-border/60 bg-background">
       <PluginFrameView
         key={frameKey}
         frameRef={frameRef}

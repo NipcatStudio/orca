@@ -48,6 +48,13 @@ const seamAnswerPromptParams = lazyZodSchema(() =>
 )
 
 const seamSourceParams = lazyZodSchema(() => z.strictObject({ source: channelSource }))
+const seamWatchParams = lazyZodSchema(() =>
+  z.strictObject({
+    source: channelSource,
+    /** `status`: phase and tool summary; `thinking`: also a redacted reasoning tail. Absent is off. */
+    progress: z.enum(['status', 'thinking']).optional()
+  })
+)
 
 const seamLeaveLinesParams = lazyZodSchema(() =>
   z.strictObject({
@@ -81,13 +88,14 @@ export const PLUGIN_CHANNEL_BRIDGE_API = {
   }),
   'channel.seam.watch': spec({
     summary:
-      'Starts receiving this channel’s conversations as `channel.seamEvent` calls: prompts it may card, and turns that ended.',
+      'Starts receiving this channel’s conversations as `channel.seamEvent` calls: prompts it may card, turn progress when `progress` asks for it, and turns that ended. Ignore any event `kind` this plugin does not know.',
     since: PLUGIN_CHANNEL_BRIDGE_SINCE,
     scope: 'bot-channel',
     capability: 'bots:channel',
     mutation: false,
     surfaces: WORKER_ONLY,
-    params: seamSourceParams,
+    params: seamWatchParams,
+    paramsSince: { progress: 13 },
     result: channelOk
   }),
   'channel.seam.unwatch': spec({

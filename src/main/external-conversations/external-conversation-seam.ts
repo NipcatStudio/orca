@@ -6,7 +6,12 @@ import { slackChannelPlaceOf, type SlackPlace } from '../../shared/connectors/sl
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
-import * as chatHost from './external-conversation-chat'
+import {
+  type ConversationChatHost,
+  chatProgressReads,
+  chatTurnFacts,
+  watchChatNews
+} from './external-conversation-chat'
 import { answerConversation } from './external-conversation-answer'
 import { botChatFor } from './external-conversation-bots'
 import {
@@ -22,9 +27,11 @@ import type { ConversationEvents, ConversationWatchListener } from './external-c
 import { WatchAudiences } from './external-conversation-watch-audiences'
 import { conversationOwnsTurn } from './external-conversation-chat-turns'
 import type { DeliveryReceipts } from './external-conversation-delivery-receipts'
-import type {
-  ExternalConversationHost,
-  ExternalConversationSeamDeps
+import { setSourceProgressMode, sourceProgressFor } from './external-conversation-turn-progress'
+import {
+  HOST_CLOCK,
+  type ExternalConversationHost,
+  type ExternalConversationSeamDeps
 } from './external-conversation-host'
 import {
   findLink,
@@ -150,11 +157,8 @@ export class ExternalConversationSeam {
    *  turn the owner typed that the Slack mirror posted to the thread is the thread's ask as well. */
   conversationTurn(chats: chatHost.ConversationChatHost | undefined, sessionId: string): boolean {
     const linked = findLinkForSession(this.deps.store, sessionId)
-    return Boolean(
-      linked &&
-      (conversationOwnsTurn(linked.link, this.turnFacts(chats)) ||
-        this.deps.slackMirror?.()?.turnPosted(sessionId))
-    )
+    const owns = linked && conversationOwnsTurn(linked.link, this.turnFacts(chats))
+    return Boolean(owns || (linked && this.deps.slackMirror?.()?.turnPosted(sessionId)))
   }
 
   /** The single connector delivery the chat's running turn answers, if any. */
@@ -166,18 +170,40 @@ export class ExternalConversationSeam {
   replyTarget = (paneKey: string): ReturnType<ConversationEvents['replyTarget']> =>
     this.events?.replyTarget(paneKey) ?? null
 
+  /** A source's plugin watch asked for (or stopped) live turn progress. */
+  setSourceProgress(source: string, progress?: 'off' | 'status' | 'thinking'): void {
+    setSourceProgressMode(source, progress)
+    this.events?.forgetProgressSource(source)
+  }
+
   /** A snapshot of every linked conversation first, then its events; returns the release. */
   watch(host: ExternalConversationHost, listener: ConversationWatchListener): () => void {
     if (this.abort.signal.aborted) {
       throw new Error('connectors_disabled')
     }
-    const events = (this.events ??= createSeamEvents(
-      this.deps,
-      this.chatDeliveries,
-      this.abort.signal,
-      host,
-      this.audiences.any
-    ))
+    this.events ??= new ConversationEvents({
+      store: this.deps.store,
+      readHookRow: this.deps.readHookRow,
+      onAgentPaneChange: this.deps.onAgentPaneChange,
+      ...chatPromptReads(host.chat),
+      onChatNews: (listener) => (host.chat ? watchChatNews(host.chat, listener) : () => {}),
+      onWatchDisposed: () => this.chatDeliveries.followUnwatched(host.chat),
+      chatTurnOrigin: (sessionId, turnAt) => this.chatDeliveries.origin(sessionId, turnAt),
+      ...(this.deps.actsForOf ? { actsForOf: this.deps.actsForOf } : {}),
+      chatTurnDelivered: this.turnFacts(host.chat).delivered,
+      runningTurnReported: this.turnFacts(host.chat).reported,
+      chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
+      chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
+      workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
+      progressFor: sourceProgressFor,
+      ...chatProgressReads(host.chat),
+      workerActivities: (links, options) => conversationWorkerActivities(host, links, options),
+      promptsAudience: () => this.deps.promptsAudience?.() === true,
+      mirrorTurn: (sessionId) => this.deps.slackMirror?.()?.turnEnded(sessionId) ?? null,
+      replyFill: () => this.deps.replyFill?.() ?? null,
+      ...chatPromptFacts(host.chat),
+      ...HOST_CLOCK
+    })
     this.chatDeliveries.stopFollowing()
     return this.audiences.watch(host, listener, (heard) => events.watch(heard), this.deps.watched)
   }
