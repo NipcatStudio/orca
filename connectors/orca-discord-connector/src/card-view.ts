@@ -6,24 +6,33 @@ import {
   StringSelectMenuOptionBuilder as SO
 } from 'discord.js'
 import { clipText, normalizeEmbedText, safeText } from './markdown.ts'
-import {
-  arrayOf,
-  cardId,
-  oneLine,
-  readArchive,
-  writeArchive,
-  type ArchiveQuestion
-} from './cards.ts'
+import { arrayOf, cardId, oneLine, type ArchiveQuestion } from './cards.ts'
 import type { Card, CardArchive, FormState, Option } from './cards.ts'
-import type { State } from './state.ts'
+import {
+  FOOTER_BUTTON,
+  FOOTER_FORM,
+  FOOTER_REPLY,
+  GREEN,
+  ORANGE,
+  archiveOptionLines,
+  buttonTruncated,
+  compactLines,
+  type Field
+} from './card-format.ts'
+
 export function confirmedCard(title: string, description: string, footer: string) {
+  const head = oneLine(title)
+    .replace(/^✅[^·]*·\s*/, '')
+    .trim()
+  const body = [head ? `**${head}**` : '', safeText(description)].filter(Boolean).join('\n')
   return {
-    title: clipText(oneLine(title), 256),
-    color: 0x22c55e,
-    description: clipText(safeText(description), 4096),
+    author: { name: '✅ 已确认' },
+    color: GREEN,
+    description: clipText(body || '已确认。', 4096),
     footer: { text: footer }
   }
 }
+
 export function expandRow(archiveId: string, expanded: boolean) {
   const label = expanded ? '🔼 收起原问题' : '📄 展开原问题'
   const button = new BB()
@@ -32,6 +41,7 @@ export function expandRow(archiveId: string, expanded: boolean) {
     .setCustomId(`orca:exp:${archiveId}:${expanded ? 0 : 1}`)
   return new AR<BB>().addComponents(button)
 }
+
 export function confirmedEdit(
   title: string,
   description: string,
@@ -44,84 +54,7 @@ export function confirmedEdit(
     components: archiveId ? [expandRow(archiveId, false)] : []
   }
 }
-function orcaSummary(reply?: string) {
-  return reply ? `**回复内容**：${clipText(oneLine(reply), 500)}` : '已在 Orca 完成确认。'
-}
-export function orcaConfirmedEdit(prompt: string, reply?: string, archiveId?: string) {
-  return confirmedEdit(
-    `✅ 已在 Orca 确认 · ${prompt}`,
-    orcaSummary(reply),
-    '双向已同步 · 来自 Orca',
-    archiveId
-  )
-}
-export function orcaArchiveEdit(
-  state: State,
-  group: string,
-  input: { prompt: string; reply?: string; channel: string; message: string }
-) {
-  const existing = readArchive(state, cardId(group))
-  const id = writeArchive(state, group, {
-    prompt: input.prompt,
-    context: existing?.context ?? '',
-    questions: existing?.questions ?? [],
-    answer: input.reply ?? '已在 Orca 完成确认',
-    summary: orcaSummary(input.reply),
-    footer: '双向已同步 · 来自 Orca',
-    selected: existing?.selected ?? [],
-    origin: 'orca',
-    channel: input.channel,
-    message: input.message
-  })
-  return orcaConfirmedEdit(input.prompt, input.reply, id)
-}
-export function optionLines(options: Option[]) {
-  return options
-    .map((option, i) => {
-      const detail = option.detail ? ` — ${safeText(option.detail).trim()}` : ''
-      const star = option.recommended ? ' ⭐ 推荐' : ''
-      return `**${i + 1}.** ${safeText(option.label).trim()}${detail}${star}`
-    })
-    .join('\n')
-}
-function archiveOptionLines(options: Option[], selected: string[]) {
-  return options
-    .map((option, i) => {
-      const label = safeText(option.label).trim()
-      const detail = option.detail ? ` — ${safeText(option.detail).trim()}` : ''
-      const picked = selected.some((value) => safeText(value).trim() === label)
-      const star = option.recommended ? ' ⭐ 推荐' : ''
-      const mark = picked ? '✅' : '▫️'
-      return `${mark} **${i + 1}.** ${label}${detail}${star}${picked ? ' **（已选）**' : ''}`
-    })
-    .join('\n')
-}
-function splitLines(body: string, limit: number) {
-  const parts: string[] = []
-  let current = ''
-  for (const line of body.split('\n')) {
-    const next = current ? `${current}\n${line}` : line
-    if (current && Array.from(next).length > limit) {
-      parts.push(current)
-      current = clipText(line, limit)
-    } else {
-      current = clipText(next, limit)
-    }
-  }
-  if (current || !parts.length) {
-    parts.push(current)
-  }
-  return parts
-}
-function embedParts(title: string, body: string, footer: string, color: number) {
-  const clipped = clipText(title, 250)
-  return splitLines(body, 4000).map((description, index) => ({
-    title: index ? `${clipped}（续）` : clipText(title, 256),
-    color,
-    description,
-    footer: { text: footer }
-  }))
-}
+
 export function askEmbeds(input: {
   prompt: string
   context: string
@@ -131,43 +64,107 @@ export function askEmbeds(input: {
   hasButtons: boolean
 }) {
   const { prompt, context, questions, choices, form, hasButtons } = input
-  const footer = form
-    ? '使用下方下拉菜单选择后点击提交，或直接在本帖回复'
-    : hasButtons
-      ? '点击下方按钮直接确认，或直接在本帖回复自定义意见'
-      : '请在本帖回复你的决定，或到 Orca 确认'
-  if (questions.length <= 1) {
+  const ctx = context ? normalizeEmbedText(context, 1500) : ''
+  const footer = form ? FOOTER_FORM : hasButtons ? FOOTER_BUTTON : FOOTER_REPLY
+  if (!form && hasButtons) {
     const question = questions[0]
-    const parts = [
-      normalizeEmbedText(context, 2400),
-      question?.multi ? '（可多选）' : '',
-      optionLines(question?.options ?? choices)
-    ]
+    const options = question?.options.length ? question.options : choices
+    const text = clipText(oneLine(question?.prompt || prompt) || '需要你拍板', 256)
+    const optionBlock = buttonTruncated(options) ? compactLines(options, false) : ''
+    if (ctx) {
+      return [
+        {
+          author: { name: '🟠 待你决定' },
+          color: ORANGE,
+          description: ctx,
+          fields: [
+            {
+              name: text,
+              value: optionBlock ? clipText(optionBlock, 1024) : '直接点击下方按钮确认',
+              inline: false
+            }
+          ],
+          footer: { text: footer }
+        }
+      ]
+    }
     return [
       {
-        title: prompt,
-        color: 0xf97316,
-        description: clipText(parts.filter(Boolean).join('\n\n') || '请选择你的决定', 4096),
+        author: { name: '🟠 待你决定' },
+        color: ORANGE,
+        description: clipText(
+          [`**${text}**`, optionBlock].filter(Boolean).join('\n\n') || '请选择你的决定',
+          4096
+        ),
         footer: { text: footer }
       }
     ]
   }
-  const overflow = questions.length > 4 && form
-  return questions.slice(0, 10).flatMap((question, index) => {
-    const parts = [
-      index === 0 ? normalizeEmbedText(context, 2400) : '',
-      question.multi ? '（可多选）' : '',
-      optionLines(question.options)
+  if (form || questions.length > 1) {
+    const fields: Field[] = questions.slice(0, 24).map((question, index) => {
+      const lines = [question.multi ? '（可多选）' : '', compactLines(question.options, true)]
+        .filter(Boolean)
+        .join('\n')
+      return {
+        name: clipText(`${index + 1}. ${oneLine(question.prompt || prompt) || '请选择'}`, 256),
+        value: clipText(lines || '请选择你的决定', 1024),
+        inline: false
+      }
+    })
+    if (questions.length > 4 && form && fields.length < 25) {
+      fields.push({
+        name: '提示',
+        value: '前 4 题可用下方下拉菜单提交；其余问题请直接在本帖回复',
+        inline: false
+      })
+    }
+    if (!fields.length) {
+      return [
+        {
+          author: { name: '🟠 待你决定' },
+          color: ORANGE,
+          description: clipText(
+            ctx || `**${clipText(oneLine(prompt) || '需要你拍板', 256)}**`,
+            4096
+          ),
+          footer: { text: footer }
+        }
+      ]
+    }
+    return [
+      {
+        author: { name: '🟠 待你决定' },
+        color: ORANGE,
+        ...(ctx ? { description: ctx } : {}),
+        fields,
+        footer: { text: footer }
+      }
     ]
-    const title = clipText(
-      oneLine(`问题 ${index + 1}/${questions.length}：${question.prompt || prompt}`),
-      250
-    )
-    const note =
-      index === 0 && overflow ? '前 4 题可用下方下拉菜单提交；其余问题请直接在本帖回复' : footer
-    return embedParts(title, parts.filter(Boolean).join('\n\n') || '请选择你的决定', note, 0xf97316)
-  })
+  }
+  const question = questions[0]
+  const options = question?.options.length ? question.options : choices
+  const head = [
+    ctx,
+    question ? `**${clipText(oneLine(question.prompt || prompt) || '需要你拍板', 256)}**` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const body = [
+    head || `**${clipText(oneLine(prompt) || '需要你拍板', 256)}**`,
+    options.length ? compactLines(options, false) : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  return [
+    {
+      author: { name: '🟠 待你决定' },
+      color: ORANGE,
+      description: clipText(body, 4096),
+      footer: { text: footer }
+    }
+  ]
 }
+
 export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormState) {
   const id = cardId(card.groupId)
   const rows: (AR<SM> | AR<BB>)[] = []
@@ -175,9 +172,12 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
     .map((question, index) => ({ question, index }))
     .filter((entry) => entry.question.options.length > 0)
     .slice(0, 4)
-  for (const { question, index } of entries) {
+  const chosenFor = (question: ArchiveQuestion, index: number) => {
     const picked = form.picked[String(index)] ?? []
-    const chosen = picked.length ? picked : (form.defaults[String(index)] ?? [])
+    return picked.length ? picked : (form.defaults[String(index)] ?? [])
+  }
+  for (const { question, index } of entries) {
+    const chosen = chosenFor(question, index)
     const options = question.options.slice(0, 25)
     const placeholder =
       clipText(oneLine(question.prompt || `问题 ${index + 1}`), 150) || `问题 ${index + 1}`
@@ -207,25 +207,33 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
   if (!rows.length) {
     return rows
   }
-  const actions = new AR<BB>()
-  const every = entries.every(({ question }) =>
-    question.options.some((option) => option.recommended)
-  )
-  if (every) {
-    const rec = new BB()
-      .setStyle(BS.Primary)
-      .setLabel('⭐ 一键按推荐确认')
-      .setCustomId(`orca:rec:${id}`)
-    actions.addComponents(rec)
+  const states = entries.map(({ question, index }) => {
+    const chosen = chosenFor(question, index)
+      .map(Number)
+      .filter((at) => Number.isInteger(at) && at >= 0 && at < question.options.length)
+      .sort((a, b) => a - b)
+    const recommended = question.options
+      .map((option, at) => (option.recommended ? at : -1))
+      .filter((at) => at >= 0)
+    const expected = question.multi ? recommended : recommended.slice(0, 1)
+    const same =
+      expected.length > 0 &&
+      chosen.length === expected.length &&
+      chosen.every((at, i) => at === expected[i])
+    return { chosen, same }
+  })
+  const allRecommended = states.every((state) => state.same)
+  const empty = states.some((state) => state.chosen.length === 0)
+  const action = allRecommended
+    ? new BB().setStyle(BS.Primary).setLabel('⭐ 确认推荐方案').setCustomId(`orca:rec:${id}`)
+    : new BB().setStyle(BS.Success).setLabel('✅ 确认选择').setCustomId(`orca:sub:${id}`)
+  if (empty) {
+    action.setDisabled(true)
   }
-  const sub = new BB()
-    .setStyle(BS.Success)
-    .setLabel('✅ 提交当前选择')
-    .setCustomId(`orca:sub:${id}`)
-  actions.addComponents(sub)
-  rows.push(actions)
+  rows.push(new AR<BB>().addComponents(action))
   return rows
 }
+
 export function collapsedEdit(archive: CardArchive) {
   const orca = archive.origin === 'orca'
   const title = orca ? `✅ 已在 Orca 确认 · ${archive.prompt}` : `✅ 已确认 · ${archive.prompt}`
@@ -235,10 +243,11 @@ export function collapsedEdit(archive: CardArchive) {
     archive.footer || (orca ? '双向已同步 · 来自 Orca' : '已同步回 Orca · 来自 Discord')
   return confirmedEdit(title, description, footer, archive.id)
 }
+
 export function expandedEdit(archive: CardArchive) {
   const intro = [
-    archive.context ? normalizeEmbedText(archive.context, 2400) : '',
-    archive.answer ? `**最终答案**：${clipText(oneLine(archive.answer), 1500)}` : ''
+    archive.context ? normalizeEmbedText(archive.context, 1500) : '',
+    archive.answer ? `**最终答案**：${clipText(oneLine(archive.answer), 1024)}` : ''
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -246,22 +255,31 @@ export function expandedEdit(archive: CardArchive) {
     archive.origin === 'orca'
       ? '已确认 · 来自 Orca · 点击下方按钮收起'
       : '已确认 · 来自 Discord · 点击下方按钮收起'
-  const head = embedParts(
-    oneLine(`📄 原问题 · ${archive.prompt}`),
-    intro || '原问题详情',
-    footer,
-    0x22c55e
-  )
-  const questions = archive.questions.slice(0, 9).flatMap((question, index) => {
-    const lines = archiveOptionLines(question.options, arrayOf(archive.selected[index]).map(String))
-    const body = [question.multi ? '（可多选）' : '', lines].filter(Boolean).join('\n')
-    const title = clipText(
-      oneLine(
-        `问题 ${index + 1}/${archive.questions.length}：${question.prompt || archive.prompt}`
-      ),
-      250
-    )
-    return embedParts(title, body || '（无选项）', footer, 0x22c55e)
+  const fields: Field[] = archive.questions.slice(0, 10).map((question, index) => {
+    const lines = [
+      question.multi ? '（可多选）' : '',
+      archiveOptionLines(question.options, arrayOf(archive.selected[index]).map(String))
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const head = oneLine(question.prompt || archive.prompt) || archive.prompt
+    return {
+      name: clipText(`${index + 1}. ${head}`, 256),
+      value: clipText(lines || '（无选项）', 1024),
+      inline: false
+    }
   })
-  return { content: '', embeds: [...head, ...questions], components: [expandRow(archive.id, true)] }
+  return {
+    content: '',
+    embeds: [
+      {
+        author: { name: '✅ 已确认' },
+        color: GREEN,
+        description: clipText(intro || '原问题详情', 4096),
+        ...(fields.length ? { fields } : {}),
+        footer: { text: footer }
+      }
+    ],
+    components: [expandRow(archive.id, true)]
+  }
 }
