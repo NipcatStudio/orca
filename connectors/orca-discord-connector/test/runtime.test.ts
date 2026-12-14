@@ -196,7 +196,11 @@ test('echo marker suppresses inbound comments, not an Orca owner reply', () => {
     data: { text: 'hello' },
     at: 1
   }
-  assert.equal(echo(event), 'Owner · Orca: hello')
+  assert.equal(echo(event), '🧑 **主人在 Orca 回复**\nhello')
+  assert.equal(
+    echo({ ...event, actor: { kind: 'bot' }, data: { text: '### 标题\n- 列表' } }),
+    '### 标题\n- 列表'
+  )
   assert.equal(echo({ ...event, data: { text: 'hello', requestId: 'discord:msg:123' } }), null)
 })
 test('Gateway has all intents plus DM partials and rejects bots, webhooks and non-owners', async () => {

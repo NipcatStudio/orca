@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { Events, MessageFlags, type ButtonInteraction } from 'discord.js'
-import { ask, decide, groupFor, optionsOf } from './buttons.ts'
+import { ask, confirmedEdit, decide, groupFor, optionsOf, orcaConfirmedEdit } from './buttons.ts'
 import { Discord } from './discord.ts'
 import { diagnostic, source, Serial, Problem, type Config, type Host, type Item } from './config.ts'
 import { Downloads, hash } from './media.ts'
@@ -147,8 +147,11 @@ export class Account {
         return
       }
       await i.editReply({
-        content: `Answered · ${safeText(choice.label).slice(0, 1800)}`,
-        components: [],
+        ...confirmedEdit(
+          `✅ 已确认 · ${choice.prompt || choice.label}`,
+          `**你的选择**：${safeText(choice.label)}`,
+          '已同步回 Orca · 来自 Discord'
+        ),
         allowedMentions: quiet
       })
     } catch (e) {
@@ -263,10 +266,8 @@ export class Account {
     if (p.answered) {
       const message = state.sent(`ask:${group}`)
       if (message && state.claim(group, 'orca')) {
-        await this.api.edit(route.channel, message, {
-          content: 'Answered in Orca.',
-          components: []
-        })
+        const title = state.get(`askPrompt:${group}`) || '决策'
+        await this.api.edit(route.channel, message, orcaConfirmedEdit(title))
       }
       return
     }
