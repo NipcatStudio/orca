@@ -324,7 +324,7 @@ export class ConnectorTurnEvents {
       this.restart([built.snapshot], this.carried)
       return
     }
-    const wire = toConnectorEvent(event, this.cloudFeatures)
+    const wire = event.kind === 'turn-progress' ? null : toConnectorEvent(event, this.cloudFeatures)
     if (event.kind === 'turn-ended' && event.turnId === null) {
       // Its start predates the watch, so the cloud can't place it and nothing posts.
       console.info('[connector] turn end without its start left out', {
