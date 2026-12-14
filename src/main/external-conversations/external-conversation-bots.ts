@@ -10,7 +10,8 @@ import type {
 } from '../../shared/connectors/external-conversation-link'
 import { linkedChat, type LinkableChat } from './external-conversation-chat-delivery'
 import { findLink, type ExternalConversationLinkStore } from './external-conversation-links'
-import type { Bot } from '../../shared/bot-types'
+import { isBotAgent, type Bot } from '../../shared/bot-types'
+import type { BotSessionOverrides } from '../bots/bot-session-start'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { parseBotItemAskChoice } from '../bots/bot-item-question-origin-card'
 import {
@@ -21,6 +22,33 @@ import {
   type Delivery,
   type ReplyTarget
 } from './external-conversation-types'
+
+export type ConnectorSessionOverrides =
+  | { ok: true; overrides: BotSessionOverrides | undefined }
+  | { ok: false; refusal: 'unsupported_agent'; overrides: undefined }
+
+/** New-topic launch overrides: blank fields inherit; an unknown agent refuses the start. */
+export function connectorSessionOverrides(
+  overrides: BotSessionOverrides | undefined
+): ConnectorSessionOverrides {
+  const agent = overrides?.agent?.trim()
+  const model = overrides?.model?.trim()
+  const effort = overrides?.effort?.trim()
+  if (!agent && !model && !effort) {
+    return { ok: true, overrides: undefined }
+  }
+  if (agent && !isBotAgent(agent)) {
+    return { ok: false, refusal: 'unsupported_agent', overrides: undefined }
+  }
+  return {
+    ok: true,
+    overrides: {
+      ...(agent ? { agent } : {}),
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {})
+    }
+  }
+}
 
 export type ConversationBots = {
   /** Why the bot takes no conversation now; null when it does. */
@@ -49,7 +77,7 @@ export async function botChatFor(
   bots: ConversationBots | undefined,
   key: ConversationKey,
   bot: ExternalConversationBot,
-  message: Pick<ConversationOpener, 'asker' | 'memorySource'> &
+  message: Pick<ConversationOpener, 'asker' | 'memorySource' | 'overrides'> &
     Pick<ConnectorMessage, 'choice'> & { deliveryId?: string },
   signal?: AbortSignal
 ): Promise<LinkableChat | Delivery> {
@@ -59,6 +87,10 @@ export async function botChatFor(
   const refusal = bots.refusal(bot.botId)
   if (refusal) {
     return refused(refusal)
+  }
+  const launch = connectorSessionOverrides(message.overrides)
+  if (!launch.ok) {
+    return refused(launch.refusal)
   }
   // A DM that ran in the bot's Chat, then given its own chat, opens one rather than keep the Chat.
   const linked = findLink(store, key)
@@ -84,7 +116,15 @@ export async function botChatFor(
   if (bot.kind === 'bot' && linked && linked.link.bot?.kind !== 'bot-chat') {
     return linkedChat(linked.workspace.worktreeId, linked.link)
   }
-  return { ...(await bots.open(bot, { key, ...message })), bot }
+  const { overrides: _rawOverrides, ...opener } = message
+  return {
+    ...(await bots.open(bot, {
+      key,
+      ...opener,
+      ...(launch.overrides ? { overrides: launch.overrides } : {})
+    })),
+    bot
+  }
 }
 
 /**
