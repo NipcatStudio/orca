@@ -80,6 +80,8 @@ export type JournalOperationWindowAnchors = {
 
 export type JournalOperationWindow = {
   snapshot: AgentJournalSnapshot
+  /** Queue reads on a live handle carry its recovery boundary, null if the prior writer may still run. */
+  recoveredThrough?: AgentJournalSnapshot['cursor'] | null
   waitingCards?: ReturnType<typeof readJournalDomainLiveQueueRows>
   /** The window starts at the conversation's first row, so it holds everything. */
   complete: boolean
