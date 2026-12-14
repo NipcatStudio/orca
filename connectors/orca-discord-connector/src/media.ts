@@ -9,8 +9,13 @@ const mime: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.jfif': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.avif': 'image/avif',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
   '.pdf': 'application/pdf',
   '.txt': 'text/plain',
   '.md': 'text/markdown',
@@ -45,14 +50,26 @@ export function filename(raw: string) {
     .slice(-150)
   return name || 'attachment'
 }
+const normalize = (type: string | null | undefined) => {
+  const value = type?.split(';')[0].trim().toLowerCase() || ''
+  return value === 'image/jpg' ? 'image/jpeg' : value
+}
 export function describe(file: Attachment, messageId: string, parentId: string): Media {
   const name = filename(file.name ?? '')
   const inferred = mime[extname(name).toLowerCase()]
-  const mimeType = file.contentType?.split(';')[0].trim().toLowerCase() || inferred || binary
+  const declared = normalize(file.contentType)
+  const inferredImage = !!inferred?.startsWith('image/')
+  const mimeType =
+    inferredImage && (!declared || declared === binary) ? inferred! : declared || inferred || binary
   let reason: string | undefined
   if (!trustedLink(file.url, true)) {
     reason = 'untrusted URL'
-  } else if (!accepted.has(mimeType) || (inferred?.startsWith('image/') && mimeType !== inferred)) {
+  } else if (
+    !accepted.has(mimeType) ||
+    (inferredImage &&
+      mimeType !== inferred &&
+      !(mimeType.startsWith('image/') && accepted.has(mimeType)))
+  ) {
     reason = 'unsupported type'
   } else if (file.size > MAX_BYTES) {
     reason = 'over 8 MiB'
@@ -77,19 +94,36 @@ export async function containedFile(root: string, name: string) {
   return path
 }
 
-function checkImage(type: string, b: Buffer) {
-  switch (type) {
-    case 'image/png':
-      return b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-    case 'image/jpeg':
-      return b[0] === 255 && b[1] === 216 && b[2] === 255
-    case 'image/webp':
-      return b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP'
-    case 'image/gif':
-      return /^GIF8[79]a/.test(b.toString('ascii', 0, 6))
-    default:
-      return true
+const brands: Record<string, string> = {
+  avif: 'image/avif',
+  avis: 'image/avif',
+  heic: 'image/heic',
+  heix: 'image/heic',
+  hevc: 'image/heic',
+  hevx: 'image/heic',
+  mif1: 'image/heif',
+  msf1: 'image/heif'
+}
+export function detectImage(b: Buffer) {
+  if (b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
+    return 'image/png'
   }
+  if (b[0] === 255 && b[1] === 216 && b[2] === 255) {
+    return 'image/jpeg'
+  }
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+    return 'image/webp'
+  }
+  if (/^GIF8[79]a/.test(b.toString('ascii', 0, 6))) {
+    return 'image/gif'
+  }
+  if (b[0] === 0x42 && b[1] === 0x4d) {
+    return 'image/bmp'
+  }
+  if (b.length >= 12 && b.toString('ascii', 4, 8) === 'ftyp') {
+    return brands[b.toString('ascii', 8, 12)] ?? null
+  }
+  return null
 }
 export class Downloads {
   root: string
@@ -126,12 +160,17 @@ export class Downloads {
       redirect: 'error',
       signal: AbortSignal.timeout(this.timeout)
     })
-    const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    const type = normalize(res.headers.get('content-type'))
+    const sameImage =
+      !!type &&
+      type.startsWith('image/') &&
+      media.mimeType.startsWith('image/') &&
+      accepted.has(type)
     if (
       !res.ok ||
       !res.body ||
       Number(res.headers.get('content-length')) > MAX_BYTES ||
-      (type && type !== binary && type !== media.mimeType)
+      (type && type !== binary && type !== media.mimeType && !sameImage)
     ) {
       await res.body?.cancel()
       return null
@@ -146,7 +185,7 @@ export class Downloads {
       pieces.push(piece)
     }
     const data = Buffer.concat(pieces)
-    if (!size || !checkImage(media.mimeType, data)) {
+    if (!size || (media.mimeType.startsWith('image/') && !detectImage(data))) {
       return null
     }
     await mkdir(this.root, { recursive: true, mode: 0o700 })

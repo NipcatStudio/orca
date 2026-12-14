@@ -99,3 +99,78 @@ test('embed quote is flattened once; malformed fields are skipped and order is p
     fields.map((f) => f.name)
   )
 })
+test('reply to an image message quotes its image and marks the quote line', async () => {
+  const m = await parseMessage(
+    { id: 'a', content: '<@bot> what is this?', reference: { messageId: 'b' } },
+    async () => ({
+      id: 'b',
+      author: { displayName: 'B' },
+      content: 'look at this',
+      attachments: [
+        {
+          id: 'q1',
+          name: 'shot.jpg',
+          contentType: 'image/png',
+          size: 20,
+          url: 'https://cdn.discordapp.com/attachments/1/2/shot.jpg'
+        }
+      ]
+    })
+  )
+  assert.deepEqual(
+    m.media.map((x) => [x.id, x.messageId, x.mimeType]),
+    [['q1', 'b', 'image/png']]
+  )
+  assert.match(m.text, /^> B: look at this… \[image\]\n<@bot> what is this\?$/)
+  assert.equal(m.replyTo, 'b')
+})
+test('current attachments win over quoted ones and the quote adds at most four', async () => {
+  const attachment = (id: string) => ({
+    id,
+    name: `${id}.png`,
+    contentType: 'image/png',
+    size: 9,
+    url: `https://cdn.discordapp.com/attachments/1/2/${id}.png`
+  })
+  const quoted = Array.from({ length: 6 }, (_, i) => attachment(`q${i}`))
+  const own = Array.from({ length: 8 }, (_, i) => attachment(`o${i}`))
+  const reply = async () => ({ id: 'b', content: 'old', attachments: quoted })
+  const full = await parseMessage(
+    { id: 'a', content: 'mine', attachments: own, reference: { messageId: 'b' } },
+    reply
+  )
+  assert.deepEqual(
+    full.media.map((x) => x.id),
+    [...own.map((x) => x.id), 'q0', 'q1']
+  )
+  const few = await parseMessage(
+    { id: 'a', content: 'mine', attachments: own.slice(0, 2), reference: { messageId: 'b' } },
+    reply
+  )
+  assert.deepEqual(
+    few.media.map((x) => x.id),
+    ['o0', 'o1', 'q0', 'q1', 'q2', 'q3']
+  )
+})
+test('a deeper reference chain never pulls its images into the reply', async () => {
+  const deep = await parseMessage(
+    { id: 'a', content: 'hi', reference: { messageId: 'b' } },
+    async (id) =>
+      id === 'b'
+        ? { id: 'b', content: 'mid', reference: { messageId: 'c' } }
+        : {
+            id: 'c',
+            content: 'deep',
+            attachments: [
+              {
+                id: 'd0',
+                name: 'deep.png',
+                contentType: 'image/png',
+                size: 9,
+                url: 'https://cdn.discordapp.com/attachments/1/2/deep.png'
+              }
+            ]
+          }
+  )
+  assert.equal(deep.media.length, 0)
+})

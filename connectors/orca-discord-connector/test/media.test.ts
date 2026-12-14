@@ -126,3 +126,85 @@ test('snapshot media retains child id and root context; stickers do not download
   )
   assert.match(m.text, /\[sticker: hello\]/)
 })
+test('mismatched image extension and contentType both pass and download re-encoded bytes', async (t) => {
+  const png = Buffer.from('89504e470d0a1a0a00', 'hex')
+  const webp = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.alloc(4),
+    Buffer.from('WEBP'),
+    Buffer.from([0])
+  ])
+  const asJpg = file({
+    name: 'a.jpg',
+    contentType: 'image/png',
+    url: 'https://cdn.discordapp.com/attachments/1/2/a.jpg'
+  })
+  const asPng = file({
+    name: 'b.png',
+    contentType: 'image/webp',
+    url: 'https://cdn.discordapp.com/attachments/1/2/b.png'
+  })
+  assert.equal(asJpg.reason, undefined)
+  assert.equal(asPng.reason, undefined)
+  const root = await dir(t)
+  const cache = new Downloads(root, async (url) =>
+    !!url && String(url).endsWith('a.jpg')
+      ? new Response(png, { headers: { 'content-type': 'image/jpeg' } })
+      : new Response(webp, { headers: { 'content-type': 'image/png' } })
+  )
+  const p = await cache.load(asJpg)
+  assert.ok(p)
+  assert.deepEqual(await readFile(p), png)
+  const w = await cache.load(asPng)
+  assert.ok(w)
+  assert.deepEqual(await readFile(w), webp)
+})
+test('avif, bmp, heic and image/jpg aliases pass the whitelist and their magic bytes', async (t) => {
+  const root = await dir(t)
+  const cases: [string, string, string | null, Buffer][] = [
+    [
+      'a.avif',
+      'image/avif',
+      'image/avif',
+      Buffer.from('0000001866747970617669660000000061766966', 'hex')
+    ],
+    ['a.bmp', 'image/bmp', null, Buffer.from('424d00000000', 'hex')],
+    [
+      'a.heic',
+      'image/heic',
+      'application/octet-stream',
+      Buffer.from('0000001866747970686569630000000068656963', 'hex')
+    ],
+    ['a.jpg', 'image/jpeg', 'image/jpg', Buffer.from('ffd8ffe000104a464946', 'hex')]
+  ]
+  for (const [name, expected, contentType, bytes] of cases) {
+    const m = file({
+      name,
+      contentType,
+      url: `https://cdn.discordapp.com/attachments/1/2/${name}`
+    })
+    assert.equal(m.reason, undefined, name)
+    assert.equal(m.mimeType, expected, name)
+    assert.ok(
+      await new Downloads(root, async () => new Response(new Uint8Array(bytes))).load(m),
+      name
+    )
+  }
+})
+test('html masquerading as an image and image/svg+xml stay refused', async (t) => {
+  const root = await dir(t)
+  assert.equal(file({ contentType: 'text/html' }).reason, 'unsupported type')
+  assert.equal(
+    file({
+      name: 'a.svg',
+      contentType: 'image/svg+xml',
+      url: 'https://cdn.discordapp.com/attachments/1/2/a.svg'
+    }).reason,
+    'unsupported type'
+  )
+  const svg = file({ name: 'b.svg', contentType: 'image/svg+xml' })
+  assert.equal(
+    await new Downloads(root, async () => new Response(Buffer.from('<svg/>'))).load(svg),
+    null
+  )
+})
