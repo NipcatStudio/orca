@@ -185,6 +185,16 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
   const channels = [
     { id: '888888888888888880', type: ChannelType.GuildText, name: 'general', position: 0 },
     {
+      id: '888888888888888889',
+      type: ChannelType.GuildAnnouncement,
+      name: 'release-alerts',
+      position: 5,
+      permission_overwrites: [
+        { id: GUILD_ID, type: 0, allow: '0', deny: Perm.ViewChannel.toString() },
+        { id: ROLE_BOT, type: 0, allow: Perm.ViewChannel.toString(), deny: '0' }
+      ]
+    },
+    {
       id: FORUM_PRIVATE,
       type: ChannelType.GuildForum,
       name: 'orca-items',
@@ -264,6 +274,22 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
     res.forums.map((f) => f.id),
     [FORUM_PUBLIC, FORUM_PRIVATE, FORUM_HIDDEN, FORUM_FULL_TAGS]
   )
+  assert.deepEqual(res.textChannels, [
+    {
+      id: '888888888888888880',
+      name: 'general',
+      type: ChannelType.GuildText,
+      isPrivateHint: false,
+      canView: true
+    },
+    {
+      id: '888888888888888889',
+      name: 'release-alerts',
+      type: ChannelType.GuildAnnouncement,
+      isPrivateHint: true,
+      canView: true
+    }
+  ])
 
   const pub = res.forums[0]
   assert.equal(pub.isPrivateHint, false)
@@ -302,7 +328,7 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
 
   // Administrator grants every required permission regardless of channel denies
   mockDiscordFetch(t, {
-    [`/guilds/${GUILD_ID}/channels`]: () => jsonResponse([channels[3]]),
+    [`/guilds/${GUILD_ID}/channels`]: () => jsonResponse([channels[4]]),
     [`/guilds/${GUILD_ID}/roles`]: () =>
       jsonResponse([
         { id: GUILD_ID, permissions: '0' },
@@ -319,7 +345,8 @@ test('listForums filters GuildForum, computes overwrites, private hints, Adminis
 })
 
 test('Runtime settings RPCs use saved encrypted token or inline token, expose active lanes, and never leak token', async (t) => {
-  const secretsMap = new Map<string, string>([[keyFor('bot-1'), TOKEN]])
+  const secretsMap = new Map<string, string>()
+  const storageMap = new Map<string, unknown>()
   const logs: string[] = []
   const host = testHost(t, {
     async call(method) {
@@ -356,9 +383,20 @@ test('Runtime settings RPCs use saved encrypted token or inline token, expose ac
 
   const orca = {
     host,
+    storage: {
+      async get(key: string) {
+        return storageMap.get(key) ?? null
+      },
+      async set(key: string, val: unknown) {
+        storageMap.set(key, val)
+      },
+      async delete(key: string) {
+        storageMap.delete(key)
+      }
+    },
     secrets: {
       async get(key: string) {
-        return secretsMap.get(key)
+        return secretsMap.get(key) ?? null
       },
       async set(key: string, val: string) {
         secretsMap.set(key, val)
@@ -374,24 +412,58 @@ test('Runtime settings RPCs use saved encrypted token or inline token, expose ac
 
   const runtime = new Runtime(orca)
 
-  const listed = (await runtime.settings('list', {})) as Record<string, unknown>[]
-  assert.equal(listed.length, 1)
-  assert.equal(listed[0].hasToken, true)
-  assert.deepEqual(listed[0].lanes, [{ id: 'lane-active', slug: 'ops', name: 'Operations' }])
-  assert.ok(!JSON.stringify(listed).includes(TOKEN))
+  const initialList = (await runtime.settings('list', {})) as Record<string, unknown>[]
+  assert.equal(initialList.length, 1)
+  assert.equal(initialList[0].hasToken, false)
+  assert.equal(initialList[0].draft, null)
+  assert.deepEqual(initialList[0].lanes, [{ id: 'lane-active', slug: 'ops', name: 'Operations' }])
 
+  // Verify & Load with inline token persists encrypted secret immediately without leaking token
   mockDiscordFetch(t, {
     '/users/@me': () => jsonResponse({ id: BOT_ID, username: 'saved_bot', bot: true }),
     '/oauth2/applications/@me': () =>
       jsonResponse({ id: APP_ID, flags: 1 << 18, owner: { id: OWNER_1, username: 'alice' } }),
     '/users/@me/guilds': () => jsonResponse([{ id: GUILD_ID, name: 'Studio' }])
   })
-
-  const inspected = await runtime.settings('inspectToken', { botId: 'bot-1' })
+  const inspected = (await runtime.settings('inspectToken', {
+    botId: 'bot-1',
+    token: TOKEN
+  })) as Record<string, unknown>
+  assert.equal(inspected.tokenSaved, true)
+  assert.equal(secretsMap.get(keyFor('bot-1')), TOKEN)
   assert.ok(!JSON.stringify(inspected).includes(TOKEN))
-  assert.equal((inspected as { bot: { username: string } }).bot.username, 'saved_bot')
+  assert.equal((inspected.bot as { username: string }).username, 'saved_bot')
 
-  // listForums without explicit botUserId falls back to /users/@me using saved token
+  // Save draft strips any secret fields and restores cleanly on reopen
+  await runtime.settings('saveDraft', {
+    botId: 'bot-1',
+    draft: {
+      token: TOKEN,
+      secret: TOKEN,
+      guildId: GUILD_ID,
+      forumId: FORUM_PRIVATE,
+      watchedChannelIds: ['888888888888888880'],
+      watchedIncludeBots: true,
+      ownerIds: [OWNER_1],
+      extraOwners: `${OWNER_2}, ${TOKEN}`,
+      defaultInboundLaneId: 'lane-active',
+      enabled: true,
+      allowWrites: false,
+      inspection: inspected
+    }
+  })
+  assert.ok(!JSON.stringify([...storageMap.values()]).includes(TOKEN))
+
+  const reopened = (await runtime.settings('list', {})) as Record<string, unknown>[]
+  assert.equal(reopened[0].hasToken, true)
+  const draft = reopened[0].draft as Record<string, unknown>
+  assert.equal(draft.guildId, GUILD_ID)
+  assert.equal(draft.forumId, FORUM_PRIVATE)
+  assert.deepEqual(draft.watchedChannelIds, ['888888888888888880'])
+  assert.equal(draft.extraOwners, OWNER_2)
+  assert.ok(!JSON.stringify(reopened).includes(TOKEN))
+
+  // listForums without explicit botUserId falls back to /users/@me using saved encrypted token
   mockDiscordFetch(t, {
     '/users/@me': () => jsonResponse({ id: BOT_ID, username: 'saved_bot', bot: true }),
     [`/guilds/${GUILD_ID}/channels`]: () => jsonResponse([]),
@@ -401,5 +473,10 @@ test('Runtime settings RPCs use saved encrypted token or inline token, expose ac
   const forums = await runtime.settings('listForums', { botId: 'bot-1', guildId: GUILD_ID })
   assert.ok(!JSON.stringify(forums).includes(TOKEN))
   assert.equal((forums as { botUserId: string }).botUserId, BOT_ID)
+
+  // clearDraft removes draft cleanly
+  await runtime.settings('clearDraft', { botId: 'bot-1' })
+  const afterClear = (await runtime.settings('list', {})) as Record<string, unknown>[]
+  assert.equal(afterClear[0].draft, null)
   assert.ok(!logs.join('\n').includes(TOKEN))
 })
