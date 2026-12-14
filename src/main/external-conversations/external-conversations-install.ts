@@ -33,6 +33,7 @@ import { conversationReplyFill, journalAskedByOwner } from './external-conversat
 import { usageLimitReplyPause } from './external-conversation-reply-pause'
 import { liveEmptyTurnRetry } from './external-conversation-reply-empty-retry'
 import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import { replyHandoff } from './external-conversation-reply-handoff'
 import { endRestartCutTurns, heldTurnEnds } from './external-conversation-restart-cuts'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { canonicalOrcaSessionId } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
@@ -247,6 +248,11 @@ function connectorReplyOutbox(
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)
+  const handoff = replyHandoff(
+    getStructuredAgentSessionHost,
+    (id) => findLinksForSession(store, id).map(({ link }) => link),
+    async (id) => (await getStructuredAgentSessionHost()?.conversation(id))?.journal.queuedMessages
+  )
   const fill = conversationReplyFill(
     journal,
     filled,
@@ -256,6 +262,7 @@ function connectorReplyOutbox(
     }),
     journalAskedByOwner(async (id) => getStructuredAgentSessionHost()?.journalReads(id)),
     retry,
+    handoff,
     ({ externalId }, turn) => savedSlackLeave(store, externalId, turn)
   )
   const recovery = new ConnectorReplyRecovery({
@@ -268,6 +275,7 @@ function connectorReplyOutbox(
       findLinkForSession(store, sessionId)?.link.agent ??
       '',
     fillTurn: fill,
+    handoff,
     filled,
     usageLimitDisposition,
     retrySending: retry.sending,

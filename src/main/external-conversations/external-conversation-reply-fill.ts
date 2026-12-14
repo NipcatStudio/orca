@@ -3,7 +3,7 @@ import {
   JOURNAL_CONNECTOR_REPLY_PROSE_BYTES,
   type JournalConnectorReplyFill,
   type JournalConnectorReplyKey,
-  type JournalConnectorReplyReadOptions,
+  type JournalConnectorReplyReader,
   type JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
 import {
@@ -18,6 +18,7 @@ import { capAnswer } from '../connector-cloud/connector-snapshot'
 import type { AgentSessionJournalReads } from '../native-chat/agent-session-journal/journal-reads'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
 import { isSlackDirectMessage } from '../../shared/connectors/slack-direct-message'
+import type { ReplyHandoff } from './external-conversation-reply-handoff'
 import type { EmptyTurnRetry } from './external-conversation-reply-empty-retry'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
@@ -101,7 +102,7 @@ export type UsageLimitPause = (
 
 const keyOf = (account: string, deliveryId: string): string => `${account}\0${deliveryId}`
 const groupOf = (row: Pick<JournalConnectorReplyRow, 'account' | 'conversation'>) =>
-  JSON.stringify([row.account, row.conversation])
+  connectorReplyConversationKey(row.account, row.conversation)
 const LEGACY_QUIET_ENDING = /(?:^|\s)[`*_]*NO_REPLY[`*_.!]*\s*$/
 
 /**
@@ -109,12 +110,7 @@ const LEGACY_QUIET_ENDING = /(?:^|\s)[`*_]*NO_REPLY[`*_.!]*\s*$/
  * conversations (external ids) those rows cover: their answer goes through the outbox, never the
  * legacy turn end.
  */
-type ReplyFillJournal = Omit<ConnectorReplyJournal, 'read'> & {
-  read(
-    sessionId?: string,
-    options?: JournalConnectorReplyReadOptions
-  ): Promise<JournalConnectorReplyRow[]>
-}
+type ReplyFillJournal = Omit<ConnectorReplyJournal, 'read'> & JournalConnectorReplyReader
 
 export function conversationReplyFill(
   journal: () => ReplyFillJournal | null,
@@ -122,6 +118,7 @@ export function conversationReplyFill(
   pause?: UsageLimitPause,
   askedByOwner?: AskedByOwner,
   retry?: EmptyTurnRetry,
+  handoff?: ReplyHandoff,
   leftThread?: (
     conversation: JournalConnectorReplyRow['conversation'],
     turn: EndedTurnReplies
@@ -148,7 +145,13 @@ export function conversationReplyFill(
     const order = new Map<string, number>()
     const keys: JournalConnectorReplyKey[] = []
     const ownerAsked = new Set<string>()
+    // A partial fill or a deleted row never moves the group's earliest answer key.
+    const answers = new Map<string, string>()
     for (const stamp of turn.stamps) {
+      const group = groupOf(stamp)
+      if (!answers.has(group)) {
+        answers.set(group, stamp.deliveryId)
+      }
       for (const deliveryId of [stamp.deliveryId, ...(stamp.carried ?? [])]) {
         const key = keyOf(stamp.account, deliveryId)
         if (!order.has(key)) {
@@ -167,15 +170,6 @@ export function conversationReplyFill(
           (order.get(keyOf(a.account, a.deliveryId)) ?? 0) -
           (order.get(keyOf(b.account, b.deliveryId)) ?? 0)
       )
-    // The group's head keys its answer: its earliest stamp per conversation, filled or sent or not,
-    // so a partial fill or a deleted row never moves the key.
-    const answers = new Map<string, string>()
-    for (const stamp of turn.stamps) {
-      const conversation = groupOf(stamp)
-      if (!answers.has(conversation)) {
-        answers.set(conversation, stamp.deliveryId)
-      }
-    }
     const covered = new Set(rows.map((row) => row.conversation.externalId))
     // A row a continuation claimed is that continuation's turn's to fill; one a cut still owes is
     // its continuation's or its close's.
@@ -208,19 +202,17 @@ export function conversationReplyFill(
         }
       }
     }
-    const superseded = new Set(turn.supersededEmpty)
-    if (
-      turn.outcome === 'success' &&
-      own.length > 0 &&
-      !turn.prose.trim() &&
-      own.some(
-        (row) => !superseded.has(connectorReplyConversationKey(row.account, row.conversation))
-      )
-    ) {
+    const groups = new Map(own.map((row) => [groupOf(row), row]))
+    const owed = own.some((row) => directed.get(groupOf(row)) === false)
+    const superseded = new Set(handoff ? undefined : turn.supersededEmpty)
+    const pending = new Set<string>()
+    const empty = !turn.prose.trim() || (owed && isQuietBotResult(turn.prose))
+    if (turn.outcome === 'success' && own.length && empty) {
       const open = await store.read(turn.sessionId, { unfilledOnly: true })
       for (const row of open) {
         if (
           !row.fill &&
+          row.epoch === own[0]?.epoch &&
           !row.cut &&
           row.claimMessageId === undefined &&
           row.queued &&
@@ -228,24 +220,28 @@ export function conversationReplyFill(
           !turn.nonLiveMessageIds?.has(row.messageId) &&
           !turn.startedMessageIds?.has(row.messageId)
         ) {
-          superseded.add(connectorReplyConversationKey(row.account, row.conversation))
+          superseded.add(groupOf(row))
+        }
+      }
+      for (const [group, row] of groups) {
+        if (superseded.has(group) || directed.get(group) === true) {
+          continue
+        }
+        const state = await handoff?.(turn.turnItemId, row)
+        if (state) {
+          const target = state === 'taken' ? superseded : pending
+          target.add(group)
         }
       }
     }
-    const owed = own.some((row) => directed.get(groupOf(row)) === false)
     const noAnswer =
       isQuietBotResult(turn.prose) ||
       (!turn.prose.trim() && (!turn.earlierProse?.trim() || isQuietBotResult(turn.earlierProse)))
     const acknowledgement = noAnswer && owed
     const alreadyAcknowledged = own.some((row) => directed.get(groupOf(row)) === true)
-    const retryable = own.every(
-      (row) => !superseded.has(connectorReplyConversationKey(row.account, row.conversation))
-    )
-    if (
-      !alreadyAcknowledged &&
-      retryable &&
-      (await retry?.hold(turn, own, acknowledgement, owed))
-    ) {
+    const retryable =
+      !alreadyAcknowledged && !pending.size && own.every((row) => !superseded.has(groupOf(row)))
+    if (retryable && (await retry?.hold(turn, own, acknowledgement, owed))) {
       return { covered, paused: false }
     }
     // No retry asks again: words before the last tool answer, except where the chat posted its own,
@@ -262,11 +258,10 @@ export function conversationReplyFill(
     // still kept, filled or not). A row an older build admitted read the bot's last message alone
     // (its newest prose, once it answered): a marker ending it silences the whole reply, though the
     // answer leaves out a message of only the marker, except to its owner in their own DM.
-    const filling = new Set(own.map(groupOf))
     const silencedWhole = new Map<string, boolean>()
     for (const row of rows) {
       const conversation = groupOf(row)
-      if (!filling.has(conversation) || silencedWhole.has(conversation)) {
+      if (!groups.has(conversation) || silencedWhole.has(conversation)) {
         continue
       }
       const answered = answeredIn(row).prose
@@ -305,12 +300,11 @@ export function conversationReplyFill(
           : handled === false && answer.outcome === 'quiet'
             ? 'no_answer'
             : answer.outcome
+      if (baseOutcome === 'no_answer' && pending.has(conversation)) {
+        continue
+      }
       const outcome =
-        answer.outcome === 'no_answer' &&
-        baseOutcome === 'no_answer' &&
-        superseded.has(connectorReplyConversationKey(row.account, row.conversation))
-          ? 'unattributed'
-          : baseOutcome
+        baseOutcome === 'no_answer' && superseded.has(conversation) ? 'unattributed' : baseOutcome
       const { prose } = answer
       const answerDeliveryId = answers.get(conversation) ?? row.deliveryId
       // A leave stands on its own; an acknowledgement refused before this write does not.
@@ -339,7 +333,7 @@ export function conversationReplyFill(
         ...(acknowledged ? { acknowledged: true as const } : {})
       })
     }
-    if (await store.fillOutcomes(fills)) {
+    if (fills.length && (await store.fillOutcomes(fills))) {
       filled()
     }
     return { covered, paused: false }
