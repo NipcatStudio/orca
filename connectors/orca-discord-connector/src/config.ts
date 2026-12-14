@@ -1,3 +1,10 @@
+import {
+  type TopicAgent,
+  type TopicEffort,
+  topicAgentOf,
+  topicEffortOf,
+  topicModelOf
+} from './topic-defaults.ts'
 import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
@@ -6,43 +13,152 @@ export type Host = OrcaWorkerApi['host']
 export type Item = HostResult<'channel.botItems.list'>['items'][number]
 export type ItemEvent = HostResult<'channel.botItems.events'>['events'][number]
 export const source = 'discord-bot'
+export function laneNameOf(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {
+  if (typeof lane === 'string' && lane.trim()) {
+    return lane.trim()
+  }
+  const id = text(record(item).laneId)
+  if (id && Array.isArray(lane)) {
+    const found = lane
+      .map(record)
+      .find((entry) => [entry.id, entry.slug, entry.name].some((name) => text(name) === id))
+    if (found) {
+      return text(found.name) || text(found.slug) || text(found.id)
+    }
+  }
+  return text(record(item).laneName)
+}
 export const ref = (id: string) => `discord:msg:${id}`
 export const snowflake = (id: string) => /^\d{16,20}$/.test(id)
 export const keyFor = (bot: string) => `bot.${hash(bot).slice(0, 32)}`
+export type StreamProgress = 'off' | 'status' | 'thinking'
+export const streamProgressOf = (value: unknown): StreamProgress =>
+  value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
+export type CardStyle = 'classic' | 'v2'
+export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
+export * from './topic-defaults.ts'
+export type PreviousAccount = {
+  revision: string
+  stopped: boolean
+  lastError: string | undefined
+  api: { client: { isReady(): boolean } }
+}
+export const reconnectNeeded = (previous: PreviousAccount | undefined, revision: string) =>
+  !previous ||
+  previous.revision !== revision ||
+  previous.stopped ||
+  (!previous.api.client.isReady() && !!previous.lastError)
+export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>[]) => {
+  const live = configs.some((c) => c.streamProgress !== 'off')
+  if (minor < 13 || !live) {
+    return { source }
+  }
+  return {
+    source,
+    progress: configs.some((c) => c.streamProgress === 'thinking')
+      ? ('thinking' as const)
+      : ('status' as const)
+  }
+}
+export type ForumBinding = { botId: string; forumChannelId: string }
 export type Config = {
+  forumBindings?: ForumBinding[]
   guildId: string
   forumId: string
   ownerIds: string[]
   defaultInboundLaneId: string
   enabled: boolean
   allowWrites: boolean
+  watchedChannelIds: string[]
+  watchedIncludeBots: boolean
+  streamProgress: StreamProgress
+  cardStyle?: CardStyle
+  defaultTopicAgent: string
+  defaultTopicModel: string
+  defaultTopicEffort: string
 }
 export class Problem extends Error {}
-export function configOf(value: unknown): Config {
+export function configOf(value: unknown, primaryId = ''): Config {
   const c = record(value)
   const guildId = text(c.guildId).trim(),
     forumId = text(c.forumId).trim()
   const ownerIds = Array.isArray(c.ownerIds)
     ? [...new Set(c.ownerIds.map((x) => text(x).trim()))]
     : []
+  const watchedChannelIds = Array.isArray(c.watchedChannelIds)
+    ? [...new Set(c.watchedChannelIds.map((x) => text(x).trim()).filter(Boolean))]
+    : []
   const lane = text(c.defaultInboundLaneId).trim()
+  const defaultTopicAgent = text(c.defaultTopicAgent).trim()
+  const defaultTopicModel = text(c.defaultTopicModel).trim()
+  const defaultTopicEffort = text(c.defaultTopicEffort).trim().toLowerCase()
   if (
     !snowflake(guildId) ||
     !snowflake(forumId) ||
     !ownerIds.length ||
     ownerIds.length > 20 ||
     !ownerIds.every(snowflake) ||
+    watchedChannelIds.length > 50 ||
+    !watchedChannelIds.every(snowflake) ||
     !/^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
   ) {
-    throw new Problem('Check Guild, Forum, owner IDs and Lane.')
+    throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
+  if (
+    (defaultTopicAgent && !topicAgentOf(defaultTopicAgent)) ||
+    (defaultTopicModel && !topicModelOf(defaultTopicModel)) ||
+    (defaultTopicEffort && !topicEffortOf(defaultTopicEffort))
+  ) {
+    throw new Problem('Check the default topic agent, model and effort.')
+  }
+  const bots = new Set([primaryId])
+  const forums = new Set([forumId])
+  if (c.forumBindings !== undefined && !Array.isArray(c.forumBindings)) {
+    throw new Problem('Invalid forum bindings.')
+  }
+  const forumBindings = c.forumBindings?.map((entry: unknown) => {
+    const botId = text(record(entry).botId).trim(),
+      forumChannelId = text(record(entry).forumChannelId).trim()
+    if (!botId || botId.length > 128 || !snowflake(forumChannelId)) {
+      throw new Problem('Invalid forum bindings.')
+    }
+    if (bots.has(botId) || forums.has(forumChannelId)) {
+      throw new Problem('Each Bot and forum can only be linked once.')
+    }
+    bots.add(botId)
+    forums.add(forumChannelId)
+    return { botId, forumChannelId }
+  })
   return {
+    ...(forumBindings?.length ? { forumBindings } : {}),
     guildId,
     forumId,
     ownerIds,
     defaultInboundLaneId: lane,
     enabled: c.enabled !== false,
-    allowWrites: c.allowWrites === true
+    allowWrites: c.allowWrites === true,
+    watchedChannelIds,
+    watchedIncludeBots: c.watchedIncludeBots !== false,
+    streamProgress: streamProgressOf(c.streamProgress),
+    // Classic stays implicit so existing configs keep their revision and do not reconnect.
+    ...(cardStyleOf(c.cardStyle) === 'v2' ? { cardStyle: 'v2' as const } : {}),
+    defaultTopicAgent,
+    defaultTopicModel,
+    defaultTopicEffort
+  }
+}
+export function topicOverrides(config: Config): {
+  agentOverride?: TopicAgent
+  model?: string
+  effort?: TopicEffort
+} {
+  const agent = topicAgentOf(config.defaultTopicAgent)
+  const model = topicModelOf(config.defaultTopicModel)
+  const effort = topicEffortOf(config.defaultTopicEffort)
+  return {
+    ...(agent ? { agentOverride: agent } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {})
   }
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
@@ -71,6 +187,24 @@ export function admit(
   owners: string[]
 ) {
   return !author.bot && !webhook && author.id !== self && owners.includes(author.id)
+}
+export function admitWatched(
+  author: { id: string; bot: boolean },
+  webhook: unknown,
+  self: string,
+  owners: string[],
+  includeBots: boolean
+): 'owner' | 'external' | null {
+  if (author.id === self) {
+    return null
+  }
+  if (!author.bot && !webhook && owners.includes(author.id)) {
+    return 'owner'
+  }
+  if ((author.bot || !!webhook) && includeBots) {
+    return 'external'
+  }
+  return null
 }
 export class Limiter {
   events: number[] = []

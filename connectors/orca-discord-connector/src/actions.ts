@@ -1,3 +1,4 @@
+import { formatLinks } from './format-links.ts'
 import { randomUUID } from 'node:crypto'
 import { source, Problem, ref } from './config.ts'
 import { locate, parseMessage, record, text } from './messages.ts'
@@ -48,7 +49,7 @@ async function post(
   reply?: string
 ) {
   const { api } = inbox
-  const parts = outgoing(body, files)
+  const parts = outgoing(body, files, api.channelsFor(route.channel))
   const embeds = embed(card)
   let message = ''
   for (const [i, part] of parts.entries()) {
@@ -72,6 +73,9 @@ export async function sendReply(inbox: Inbox, p: Params) {
     throw new Problem('Proactive writes are off.')
   }
   if (await inbox.muted(external)) {
+    if (!p.proactive) {
+      await inbox.clear(external)
+    }
     return { ok: true, status: 'gone' }
   }
   const files = Array.isArray(p.files) ? p.files.map(upload) : []
@@ -89,6 +93,14 @@ export async function sendReply(inbox: Inbox, p: Params) {
       ? (api.state.get(`reply:${target.message}`) ?? target.message)
       : undefined
   )
+  if (!p.proactive) {
+    await inbox.clear(external)
+  }
+  try {
+    await api.progress?.clear(external)
+  } catch {
+    // The reply is already posted; a stale progress placeholder never fails it.
+  }
   return { ok: true, status: 'posted', messageId }
 }
 export function routeFor(inbox: Inbox, p: Params) {
@@ -189,10 +201,11 @@ export async function act(inbox: Inbox, p: Params, status: unknown) {
   }
   const body = text(args.text)
   if (op === 'topic-update' || op === 'edit') {
-    if (!body || body.length > 2000) {
+    const content = formatLinks(safeText(body), api.channelsFor(r.channel))
+    if (!content || content.length > 2000) {
       throw new Problem('Expected a message of at most 2000 characters.')
     }
-    await api.edit(r.channel, r.message, { content: safeText(body) })
+    await api.edit(r.channel, r.message, { content })
     return { updated: true }
   }
   if (!['post', 'reply', 'send', 'attach'].includes(op)) {

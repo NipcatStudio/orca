@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ButtonStyle, ComponentType as CT } from 'discord.js'
+import { budget } from '../src/buttons.ts'
+import {
+  OWNER,
+  DONE,
+  type Payload,
+  item,
+  threeQuestions,
+  assertV2,
+  click,
+  harness
+} from './cards-v2-fixture.ts'
+
+test('a V2 form puts each question directly above its own select, inside one orange container', async (t) => {
+  const { sent, ask } = await harness(t, { context: '设计背景', questions: threeQuestions })
+  const { id } = await ask()
+  const body = sent[0]
+  assertV2(body)
+  assert.deepEqual(body.components[0], { type: CT.TextDisplay, content: `<@${OWNER}> 需要你拍板` })
+  const box = body.components[1]!
+  assert.equal(box.type, CT.Container)
+  assert.equal(box.accent_color, 0xf97316)
+  const inner = box.components!
+  assert.deepEqual(
+    inner.map((node) => node.type),
+    [10, 14, 10, 1, 10, 1, 10, 1, 14, 1]
+  )
+  assert.equal(inner[0]!.content, '### 请帮我拍板\n设计背景\n-# 也可以直接回复本帖')
+  assert.equal(inner[2]!.content, '**用哪个方案？**')
+  const menu = inner[3]!.components![0]!
+  assert.equal(menu.custom_id, `orca:sel:${id}:0`)
+  assert.deepEqual(
+    menu.options!.map((o) => [o.label, o.description, o.default === true]),
+    [
+      ['方案 A', '推荐 · 快速上线', true],
+      ['方案 B', '更稳妥', false]
+    ]
+  )
+  assert.equal(inner[4]!.content, '**什么时候发布？**')
+  const submit = inner[9]!.components![0]!
+  assert.deepEqual(
+    [submit.label, submit.style, submit.custom_id],
+    ['按推荐提交', ButtonStyle.Primary, `orca:rec:${id}`]
+  )
+  assert.ok(budget(body.components).count <= 40)
+})
+
+test('V2 select, submit, expand and collapse each stay V2 with a single round trip', async (t) => {
+  const { account, ask, comments } = await harness(t, {
+    context: '设计背景',
+    questions: threeQuestions
+  })
+  const { message, id } = await ask()
+  const select = click(`orca:sel:${id}:1`, message, true, ['0'])
+  await account.click(select.body as never)
+  assert.equal(select.deferred(), 0)
+  const refreshed = select.updates[0]
+  assertV2(refreshed)
+  const inner = refreshed.components[1]!.components!
+  assert.equal(inner[5]!.components![0]!.options![0]!.default, true)
+  assert.equal(inner[9]!.components![0]!.label, '提交选择')
+  assert.equal(inner[9]!.components![0]!.style, ButtonStyle.Primary)
+
+  const submit = click(`orca:sub:${id}`, message, true)
+  await account.click(submit.body as never)
+  assert.equal(
+    comments[0]!.text,
+    '用哪个方案？ → 方案 A\n什么时候发布？ → 今天\n要不要通知用户？ → 通知'
+  )
+  const done = submit.edits[0]
+  assertV2(done)
+  const summary = `✅ **已确认**：请帮我拍板\n> 用哪个方案？ → 方案 A\n> 什么时候发布？ → 今天\n> 要不要通知用户？ → 通知${DONE}`
+  const collapsed = [
+    {
+      type: CT.Container,
+      components: [
+        {
+          type: CT.Section,
+          components: [{ type: CT.TextDisplay, content: summary }],
+          accessory: {
+            type: CT.Button,
+            style: ButtonStyle.Secondary,
+            label: '原问题',
+            custom_id: `orca:exp:${id}:1`
+          }
+        }
+      ]
+    }
+  ]
+  assert.deepEqual(done.components, collapsed)
+
+  const open = click(`orca:exp:${id}:1`, message, true)
+  await account.click(open.body as never)
+  assert.equal(open.deferred(), 0)
+  const opened = open.updates[0]
+  assertV2(opened)
+  const box = opened.components[0]!
+  assert.equal(box.accent_color, 0x4e5058)
+  assert.deepEqual(
+    box.components!.map((node) => node.type),
+    [10, 14, 10, 10, 10, 10, 1]
+  )
+  assert.equal(box.components![0]!.content, summary)
+  assert.equal(box.components![2]!.content, '设计背景')
+  assert.equal(
+    box.components![3]!.content,
+    '**1 · 用哪个方案？**\n**✓ 方案 A**（推荐） — 快速上线\n方案 B — 更稳妥'
+  )
+  assert.deepEqual(
+    [box.components![6]!.components![0]!.label, box.components![6]!.components![0]!.custom_id],
+    ['收起', `orca:exp:${id}:0`]
+  )
+
+  const close = click(`orca:exp:${id}:0`, message, true)
+  await account.click(close.body as never)
+  assert.equal(close.deferred(), 0)
+  assertV2(close.updates[0])
+  assert.deepEqual(close.updates[0].components, collapsed)
+})
+
+test('a V2 single question lists options as sections with a select button and confirms in place', async (t) => {
+  const { account, sent, ask, comments } = await harness(t, {
+    questions: [
+      {
+        prompt: '用哪个方案？',
+        options: [
+          { label: '方案 A', detail: '快速上线', recommended: true },
+          { label: '方案 B', detail: '更稳妥' }
+        ]
+      }
+    ]
+  })
+  const { message } = await ask()
+  const body = sent[0]
+  assertV2(body)
+  const inner = body.components[1]!.components!
+  assert.equal(inner[0]!.content, '### 用哪个方案？\n-# 也可以直接回复本帖')
+  assert.deepEqual(
+    inner
+      .slice(2)
+      .map((node) => [
+        node.type,
+        node.components![0]!.content,
+        node.accessory!.label,
+        node.accessory!.style
+      ]),
+    [
+      [CT.Section, '**方案 A**\n-# 快速上线', '选择', ButtonStyle.Primary],
+      [CT.Section, '**方案 B**\n-# 更稳妥', '选择', ButtonStyle.Secondary]
+    ]
+  )
+  const choose = click(inner[2]!.accessory!.custom_id!, message, true)
+  await account.click(choose.body as never)
+  assert.equal(comments[0]!.text, '方案 A')
+  const done = choose.edits[0]
+  assertV2(done)
+  assert.equal(
+    done.components[0]!.components![0]!.components![0]!.content,
+    `✅ **已确认**：用哪个方案？\n> 方案 A${DONE}`
+  )
+})
+
+test('an Orca-side answer settles V2 cards as V2 and classic cards as classic', async (t) => {
+  const { settled, sync } = await harness(t, {
+    questions: threeQuestions,
+    reply: '按方案 A 执行'
+  })
+  await sync(item)
+  await sync({ ...item, lastEventId: 2, status: 'working', questionEvent: null })
+  const { v2, classic } = settled[0]!
+  assertV2(v2)
+  const section = v2.components[0]!.components![0]!
+  assert.equal(
+    section.components![0]!.content,
+    '✅ **已确认**：请帮我拍板\n-# 在 Orca 确认 · 回复见上条'
+  )
+  assert.equal(section.accessory!.label, '原问题')
+  const legacy = classic as { content: string; embeds: unknown[]; flags?: number }
+  assert.equal(legacy.content, section.components![0]!.content)
+  assert.deepEqual(legacy.embeds, [])
+  assert.equal(legacy.flags, undefined)
+})
+
+test('cards over 40 components or 4000 characters fall back to classic before sending', async (t) => {
+  const many = Array.from({ length: 20 }, (_, i) => ({ label: `选项 ${i + 1}` }))
+  const wide = Array.from({ length: 10 }, (_, i) => ({
+    label: `${i}${'长'.repeat(199)}`,
+    detail: '说'.repeat(200)
+  }))
+  for (const options of [many, wide]) {
+    const { sent, ask } = await harness(t, { questions: [{ prompt: '选哪个？', options }] })
+    await ask()
+    const body = sent[0] as Payload
+    assert.equal(body.flags, undefined)
+    assert.equal(typeof body.content, 'string')
+  }
+  const sections = Array.from({ length: 13 }, () => ({
+    type: CT.Section,
+    components: [{ type: CT.TextDisplay, content: 'x' }],
+    accessory: { type: CT.Button }
+  }))
+  assert.deepEqual(budget(sections), { count: 39, chars: 13 })
+})
+
+test('Discord 50035 on a V2 card resends the classic card under the same key and logs a redacted note', async (t) => {
+  const reject = Object.assign(new Error('Invalid Form Body secret-token'), {
+    code: 50035,
+    status: 400
+  })
+  const { sent, logs, ask } = await harness(t, { questions: threeQuestions, reject })
+  await ask()
+  assert.equal(sent.length, 1)
+  const body = sent[0] as Payload
+  assert.equal(body.flags, undefined)
+  assert.equal(body.content, `<@${OWNER}> 需要你拍板：请帮我拍板`)
+  assert.ok(logs.some((line) => line.includes('card v2 fallback') && line.includes('50035')))
+  assert.ok(logs.every((line) => !line.includes('secret-token')))
+
+  const denied = await harness(t, {
+    questions: threeQuestions,
+    reject: { status: 403, code: 50013 }
+  })
+  await assert.rejects(denied.ask())
+  assert.equal(denied.sent.length, 0)
+})
+
+test('legacy classic cards keep classic edits under the V2 setting, and V2 cards stay V2 under classic', async (t) => {
+  const modern = await harness(t, { context: '设计背景', questions: threeQuestions })
+  const { message, id } = await modern.ask()
+  const legacy = click(`orca:sel:${id}:0`, message, false, ['1'])
+  await modern.account.click(legacy.body as never)
+  const update = legacy.updates[0] as Payload
+  assert.equal(update.flags, undefined)
+  assert.equal(update.content, `<@${OWNER}> 需要你拍板：请帮我拍板`)
+  assert.equal((update.embeds as unknown[]).length, 1)
+
+  const classic = await harness(t, { style: 'classic', questions: threeQuestions })
+  const card = await classic.ask()
+  assert.equal(typeof (classic.sent[0] as Payload).content, 'string')
+  const v2 = click(`orca:sel:${card.id}:0`, card.message, true, ['1'])
+  await classic.account.click(v2.body as never)
+  assertV2(v2.updates[0])
+})
+
+test('a complete single question keeps its archive but omits the toggle after separate background', async (t) => {
+  const { settled, sync, sent } = await harness(t, {
+    context: '第一段\n\n第二段',
+    questions: [{ prompt: '可以发布吗？', options: [{ label: '可以' }, { label: '不可以' }] }],
+    reply: '可以'
+  })
+  await sync(item)
+  assert.equal(sent.length, 2)
+  await sync({ ...item, lastEventId: 2, status: 'working', questionEvent: null })
+  const { v2, classic } = settled[0]!
+  assertV2(v2)
+  const content = '✅ **已确认**：可以发布吗？\n-# 在 Orca 确认 · 回复见上条'
+  assert.deepEqual(v2.components, [
+    { type: CT.Container, components: [{ type: CT.TextDisplay, content }] }
+  ])
+  assert.deepEqual(classic, { content, embeds: [], components: [] })
+})

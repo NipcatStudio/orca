@@ -1,17 +1,21 @@
 import { join } from 'node:path'
-import { Events, MessageFlags, type ButtonInteraction } from 'discord.js'
-import { ask, decide, groupFor, optionsOf } from './buttons.ts'
+import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js'
+import { ask, groupFor, optionsOf, orcaArchiveEdit } from './buttons.ts'
+import { handleClick } from './card-actions.ts'
 import { Discord } from './discord.ts'
 import { diagnostic, source, Serial, Problem, type Config, type Host, type Item } from './config.ts'
-import { Downloads, hash } from './media.ts'
+import { Downloads } from './media.ts'
 import { record, text } from './messages.ts'
-import { quiet, safeText } from './markdown.ts'
 import { Inbox } from './inbox.ts'
+import { Progress } from './progress.ts'
 import { syncTopic } from './topics.ts'
-import { State } from './state.ts'
 import { externalOf, type Params } from './actions.ts'
+import { connect } from './gateway.ts'
+import { State, partitionKey } from './state.ts'
 
 export class Account {
+  primary: Account
+  forums = new Map<string, Account>()
   api: Discord
   inbox: Inbox
   key: string
@@ -22,29 +26,49 @@ export class Account {
   stopped = false
   interval?: NodeJS.Timeout
   notify: () => void
+  log: (line: string) => void
   constructor(
     host: Host,
     bot: string,
     config: Config,
     base: string,
     revision: string,
-    notify: () => void
+    notify: () => void,
+    log: (line: string) => void,
+    apiMinor = 0,
+    primary?: Account
   ) {
-    const key = hash(JSON.stringify([bot, config.guildId, config.forumId]))
+    this.primary = primary ?? this
+    const key = partitionKey(bot, config.guildId, config.forumId)
     const dir = join(base, key)
     this.key = `${source}:${key}`
     this.host = host
     this.revision = revision
     this.notify = notify
-    this.api = new Discord(config, new State(dir))
+    this.log = log
+    this.api = new Discord(config, new State(dir, bot), primary?.api.client)
+    this.api.progress = new Progress(this.api, this.serial)
+    this.api.onWarn = (op, e) => this.log(`[discord-bot] ${diagnostic(op, e).error}`)
     this.inbox = new Inbox(
       this.api,
       host,
       bot,
       this.key,
       new Downloads(join(dir, 'media')),
-      (op, e) => this.warn(op, e)
+      (op, e) => this.warn(op, e),
+      apiMinor
     )
+    this.primary.forums.set(config.forumId, this)
+    this.inbox.forumOnly = !!primary
+    this.inbox.accepts = (m) => {
+      const parent = m.channel.isThread() ? m.channel.parentId : null
+      if (parent && this.primary.forums.has(parent)) {
+        return this.primary.forums.get(parent) === this
+      }
+      return (
+        this === this.primary && !config.forumBindings?.some((b) => b.forumChannelId === parent)
+      )
+    }
   }
   summary() {
     const connected = this.api.client.isReady()
@@ -60,6 +84,7 @@ export class Account {
     const result = diagnostic(op, e)
     if (this.lastError !== result.error) {
       this.lastError = result.error
+      this.log(`[discord-bot] ${result.error}`)
       this.notify()
     }
     return result
@@ -77,82 +102,22 @@ export class Account {
       .catch((e) => this.warn(name, e))
   }
   login(token: string) {
-    const { client } = this.api
-    client.on(Events.Error, (e) => this.warn('gateway', e))
-    client.on(Events.ShardError, (e) => this.warn('gateway', e))
-    client.on(Events.ShardDisconnect, () => this.notify())
-    client.on(Events.ShardResume, () => this.run('resume', () => this.catchUp()))
-    client.on(Events.ClientReady, () => {
-      this.notify()
-      this.run('startup', async () => {
-        await this.catchUp(true)
-      })
-      if (!this.interval) {
-        this.interval = setInterval(
-          () =>
-            this.run('reconcile', async () => {
-              await this.inbox.clear(undefined, Date.now() - 600000)
-              await this.sync()
-            }),
-          300000
-        )
-      }
-    })
-    client.on(Events.MessageCreate, (m) => this.run('receive', () => this.inbox.receive(m)))
-    client.on(Events.InteractionCreate, (i) => {
-      if (i.isButton() && i.customId.startsWith('orca:')) {
-        void this.click(i).catch((e) => this.warn('decision', e))
-      }
-    })
-    void client
-      .login(token)
-      .catch(() => this.warn('login', new Problem('Check Bot Token and Message Content Intent.')))
+    connect(this, token)
   }
-  async click(i: ButtonInteraction) {
-    const { state, config } = this.api
-    const choice = state.choice(i.customId)
-    if (
-      !choice ||
-      !config.ownerIds.includes(i.user.id) ||
-      i.channelId !== choice.channel ||
-      choice.message !== i.message.id ||
-      i.message.author.id !== this.api.client.user?.id
-    ) {
-      await i.reply({ content: 'This decision is not available.', flags: MessageFlags.Ephemeral })
-      return
-    }
-    await i.deferUpdate()
-    try {
-      if (await this.inbox.muted(choice.external)) {
-        throw new Problem('Thread muted.')
-      }
-      const accepted = await decide(
-        state,
-        this.host,
-        this.inbox.botId,
-        i.customId,
-        choice,
-        i.message.id
-      )
-      if (!accepted) {
-        await i.followUp({ content: 'Already handled.', flags: MessageFlags.Ephemeral })
-        return
-      }
-      await i.editReply({
-        content: `Answered · ${safeText(choice.label).slice(0, 1800)}`,
-        components: [],
-        allowedMentions: quiet
-      })
-    } catch (e) {
-      this.warn('decision', e)
-      await i.followUp({ content: 'Check this decision in Orca.', flags: MessageFlags.Ephemeral })
-    }
+  async click(i: ButtonInteraction | StringSelectMenuInteraction) {
+    const parent = i.channel?.isThread() ? i.channel.parentId : null
+    const forums = this.primary.forums
+    const target = parent
+      ? forums.get(parent)
+      : [...forums.values()].find((a) => a.api.state.bound(i.channelId))
+    await handleClick(target ?? this.primary, i)
   }
   async catchUp(startup = false) {
     this.lastError = undefined
     if (startup) {
       await this.inbox.clear()
     }
+    await this.api.progress?.sweep()
     this.notify()
     await this.inbox.backfill()
     await this.sync()
@@ -166,11 +131,15 @@ export class Account {
       if (item.ownerBotId !== botId || this.stopped) {
         return
       }
-      await syncTopic(this.api.state, this.api, this.host, this.key, this.api.config.ownerIds, item)
-      const topic = this.api.state.topic(item.uid)
-      if (topic && item.status !== 'working') {
-        await this.inbox.clear(`${this.key}:${topic.thread}`)
-      }
+      await syncTopic(
+        this.api.state,
+        this.api,
+        this.host,
+        this.key,
+        this.api.config.ownerIds,
+        item,
+        (external) => this.inbox.clear(external)
+      )
     }
     const pending = new Set(
       uids ??
@@ -180,7 +149,7 @@ export class Account {
           .map((t) => t.uid)
     )
     if (!uids) {
-      await this.api.forum()
+      await this.api.tags(await this.api.forum())
       let cursor: { at: number; number: number } | undefined
       while (!this.stopped) {
         const result = await this.host.call('channel.botItems.list', {
@@ -224,6 +193,9 @@ export class Account {
   async event(p: Params) {
     const external = externalOf(p)
     const { state } = this.api
+    await (p.kind === 'turn-progress'
+      ? this.api.progress?.onProgress(p)
+      : this.api.progress?.event(p))
     const route = state.route(external)
     if (!route) {
       return
@@ -251,10 +223,11 @@ export class Account {
     if (p.answered) {
       const message = state.sent(`ask:${group}`)
       if (message && state.claim(group, 'orca')) {
-        await this.api.edit(route.channel, message, {
-          content: 'Answered in Orca.',
-          components: []
-        })
+        const title = state.get(`askPrompt:${group}`) || '决策'
+        const input = { prompt: title, channel: route.channel, message }
+        await this.api.editCard(route.channel, message, (v2) =>
+          orcaArchiveEdit(state, group, input, v2)
+        )
       }
       return
     }
@@ -277,8 +250,13 @@ export class Account {
   async close() {
     this.stopped = true
     clearInterval(this.interval)
-    await this.api.client.destroy()
+    this.api.progress?.dispose()
+    if (this === this.primary) {
+      await Promise.all([...this.forums.values()].filter((a) => a !== this).map((a) => a.close()))
+      await this.api.client.destroy()
+    }
     await this.serial.tail
     this.api.state.close()
   }
 }
+export { reconnectNeeded } from './config.ts'

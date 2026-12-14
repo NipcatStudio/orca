@@ -4,55 +4,206 @@
     <meta charset="utf-8" />
     <title>Discord settings</title>
     <style>
+      :root {
+        --ok: #16a34a;
+        --warn: #d97706;
+        --bad: #dc2626;
+        color-scheme: dark;
+      }
+      html.light {
+        color-scheme: light;
+      }
+      html.dark {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         padding: 1rem;
-        background: var(--orca-background);
-        color: var(--orca-foreground);
-        font-family: var(--orca-font-sans, system-ui);
-        font-size: var(--orca-font-size, small);
-        line-height: 1.5;
-      }
-      form,
-      label {
-        display: grid;
-        gap: 0.35rem;
+        background: var(--orca-background, #0f1115);
+        color: var(--orca-foreground, #e5e7eb);
+        font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
       }
       form {
-        max-width: 36rem;
-        gap: 0.85rem;
+        display: grid;
+        gap: 0.9rem;
+        max-width: 42rem;
+      }
+      .card {
+        display: grid;
+        gap: 0.65rem;
+        padding: 0.85rem 0.95rem;
+        background: var(--orca-card, var(--orca-background));
+        color: var(--orca-card-foreground, inherit);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 8px);
+      }
+      .card-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--orca-muted-foreground, #9ca3af);
+        margin: 0;
+      }
+      label.field {
+        display: grid;
+        gap: 0.3rem;
+        font-weight: 500;
+      }
+      .binding-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
+        gap: 0.45rem;
+        align-items: center;
+      }
+      .bindings {
+        display: grid;
+        gap: 0.55rem;
+      }
+      .bindings:empty {
+        display: none;
+      }
+      form,
+      .card,
+      .field,
+      .inline-control,
+      .bindings,
+      .binding-row {
+        min-width: 0;
+      }
+      @media (max-width: 420px) {
+        .binding-row {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .binding-row span {
+          display: none;
+        }
+        .binding-row select:first-child {
+          grid-column: 1 / -1;
+        }
+      }
+      .inline-control {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.45rem;
+        align-items: center;
       }
       input,
       select,
       button {
         color: inherit;
         font: inherit;
-        border: 1px solid var(--orca-border);
-        border-radius: var(--orca-radius);
-        background: var(--orca-input);
-        padding: 0.4rem 0.6rem;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-input, var(--orca-background));
+        padding: 0.42rem 0.6rem;
         min-width: 0;
       }
-      button {
+      select {
+        color-scheme: inherit;
+        background-color: var(--orca-input, var(--orca-background, #18181b));
+        color: var(--orca-foreground, #f4f4f5);
+      }
+      select option,
+      select optgroup {
+        background-color: var(--orca-popover, var(--orca-background, #18181b));
+        color: var(--orca-popover-foreground, var(--orca-foreground, #f4f4f5));
+      }
+      input[type='checkbox'] {
+        padding: 0;
+        width: 15px;
+        height: 15px;
+        accent-color: var(--orca-primary, #3b82f6);
+      }
+      button,
+      .btn-link {
         cursor: pointer;
-        background: var(--orca-secondary);
-        color: var(--orca-secondary-foreground);
+        background: var(--orca-secondary, #1f2430);
+        color: var(--orca-secondary-foreground, inherit);
+        white-space: nowrap;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 6px);
+        padding: 0.42rem 0.7rem;
+        font: inherit;
+        font-weight: 500;
       }
-      button[type='submit'] {
-        background: var(--orca-primary);
-        color: var(--orca-primary-foreground);
+      button:hover:not(:disabled),
+      .btn-link:hover {
+        background: var(--orca-accent, #262c3a);
+        color: var(--orca-accent-foreground, inherit);
       }
-      :focus-visible {
-        outline: 2px solid var(--orca-ring);
-        outline-offset: 2px;
+      button[type='submit'],
+      button.primary {
+        background: var(--orca-primary, #3b82f6);
+        color: var(--orca-primary-foreground, #ffffff);
+        border-color: transparent;
       }
-      button:disabled {
-        opacity: 0.6;
+      button[type='submit']:hover:not(:disabled),
+      button.primary:hover:not(:disabled) {
+        opacity: 0.92;
+      }
+      button.danger {
+        color: var(--orca-destructive, var(--bad));
+      }
+      button:disabled,
+      select:disabled,
+      input:disabled {
+        opacity: 0.58;
         cursor: default;
       }
-      p {
-        color: var(--orca-muted-foreground);
+      :focus-visible {
+        outline: 2px solid var(--orca-ring, #3b82f6);
+        outline-offset: 2px;
+      }
+      .muted {
+        color: var(--orca-muted-foreground, #9ca3af);
+        font-size: 12px;
         margin: 0;
+      }
+      .muted,
+      .badge,
+      .card-title,
+      .perm-item {
+        font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+      }
+      .muted.warn {
+        color: var(--warn);
+      }
+      .bad-text {
+        color: var(--bad);
+      }
+      .badge.missing {
+        opacity: 0.55;
+        border-style: dashed;
+      }
+      details.compact {
+        border: 0;
+        padding: 0;
+        background: none;
+      }
+      details.compact summary {
+        font-size: 12px;
+        font-weight: 400;
+      }
+      details.compact[open] summary {
+        margin-bottom: 0.45rem;
+      }
+      .compact-body {
+        display: grid;
+        gap: 0.5rem;
+      }
+      .mono {
+        font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, monospace);
       }
       .row {
         display: flex;
@@ -60,133 +211,1773 @@
         align-items: center;
         flex-wrap: wrap;
       }
+      .between {
+        justify-content: space-between;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.16rem 0.5rem;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.12));
+        color: var(--orca-foreground, inherit);
+      }
+      .badge.ok {
+        border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+        background: color-mix(in srgb, var(--ok) 14%, transparent);
+        color: var(--ok);
+      }
+      .badge.warn {
+        border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+        background: color-mix(in srgb, var(--warn) 14%, transparent);
+        color: var(--warn);
+      }
+      .badge.bad {
+        border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+        background: color-mix(in srgb, var(--bad) 14%, transparent);
+        color: var(--bad);
+      }
+      .bot-summary {
+        display: grid;
+        gap: 0.55rem;
+        padding: 0.65rem 0.75rem;
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        border: 1px solid var(--orca-border, #2a2f3a);
+      }
+      .bot-name {
+        font-weight: 600;
+      }
+      .checklist {
+        display: grid;
+        gap: 0.55rem;
+        padding: 0.7rem 0.8rem;
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        border: 1px solid var(--orca-border, #2a2f3a);
+      }
+      .perm-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+        gap: 0.32rem 0.6rem;
+      }
+      .perm-item {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 12px;
+      }
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .owner-list,
+      .channel-list {
+        display: grid;
+        gap: 0.35rem;
+      }
+      .channel-list {
+        max-height: 11.5rem;
+        overflow-y: auto;
+        padding-right: 0.15rem;
+      }
+      .owner-row,
+      .channel-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.5rem;
+        border-radius: var(--orca-radius, 6px);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-input, transparent);
+      }
+      .owner-id,
+      .channel-meta {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 11.5px;
+        color: var(--orca-muted-foreground, #9ca3af);
+      }
+      details {
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 8px);
+        background: var(--orca-card, var(--orca-background));
+        padding: 0.65rem 0.9rem;
+      }
+      details summary {
+        cursor: pointer;
+        font-weight: 500;
+        color: var(--orca-muted-foreground, #9ca3af);
+        user-select: none;
+      }
+      details[open] summary {
+        margin-bottom: 0.7rem;
+        color: var(--orca-foreground, inherit);
+      }
+      .advanced-body {
+        display: grid;
+        gap: 0.65rem;
+      }
+      output {
+        display: block;
+        padding: 0.5rem 0.7rem;
+        border-radius: var(--orca-radius, 6px);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        color: var(--orca-muted-foreground, #9ca3af);
+        font-size: 12px;
+        min-height: 2rem;
+      }
+      output.error {
+        color: var(--bad);
+        border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+        background: color-mix(in srgb, var(--bad) 10%, transparent);
+      }
+      output.ok {
+        color: var(--ok);
+        border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+        background: color-mix(in srgb, var(--ok) 10%, transparent);
+      }
+      [hidden] {
+        display: none !important;
+      }
     </style>
   </head>
   <body>
-    <form id="settings" autocomplete="off">
-      <label>Orca Bot<select id="bot" required></select></label>
-      <p>
-        Use a private forum. Open Items and their comments will be visible to everyone with access
-        to it. Only the owners below can send requests.
-      </p>
-      <label
-        >Guild ID<input id="guildId" inputmode="numeric" required pattern="[0-9]{16,20}"
-      /></label>
-      <label
-        >Forum Channel ID<input id="forumId" inputmode="numeric" required pattern="[0-9]{16,20}"
-      /></label>
-      <label>Owner Discord User IDs (comma separated)<input id="owners" required /></label>
-      <label
-        >Default inbound Lane ID or slug<input
-          id="lane"
-          placeholder="Use the Bot’s home chat"
-          maxlength="128"
-      /></label>
-      <label
-        >Bot Token<input
-          id="secret"
-          type="password"
-          autocomplete="new-password"
-          placeholder="Leave blank to keep the saved token"
-      /></label>
-      <p>
-        Enable Message Content Intent in Discord. This host stores the token in Orca’s encrypted
-        secret store.
-      </p>
-      <label class="row"><input id="enabled" type="checkbox" checked />Connect on this host</label>
-      <label class="row"
-        ><input id="writes" type="checkbox" />Allow proactive writes to known conversations</label
-      >
-      <div class="row">
-        <button type="submit">Save settings</button
-        ><button id="sync" type="button">Sync Items</button
-        ><button id="forget" type="button">Disconnect and forget token</button>
-      </div>
+    <form id="settings" autocomplete="off" novalidate>
+      <section class="card">
+        <h2 class="card-title">1. Orca Bot &amp; Discord Token</h2>
+        <label class="field">
+          Primary Orca Bot
+          <select id="bot" required></select>
+        </label>
+        <label class="field">
+          Bot Token
+          <div class="inline-control">
+            <input
+              id="secret"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Paste Discord Bot Token (or leave blank to use saved token)"
+            />
+            <button id="verify" type="button" class="primary">Verify &amp; Load</button>
+          </div>
+        </label>
+        <p id="tokenState" class="muted">
+          Stored in Orca’s encrypted secret store. Verified tokens are saved automatically.
+        </p>
+        <div id="botSummary" class="bot-summary" hidden>
+          <div class="row between">
+            <span id="botIdentity" class="bot-name"></span>
+            <span id="intentBadge" class="badge"></span>
+          </div>
+          <div class="row">
+            <a id="inviteLink" class="btn-link" target="_blank" rel="noopener noreferrer">
+              Invite Bot to Server
+            </a>
+            <button id="copyInvite" type="button">Copy Invite URL</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">2. Server &amp; Private Forum Channel</h2>
+        <p class="muted">
+          Use a private forum. Open Items and their comments are visible to everyone with access to
+          it. Only the owners below can send requests.
+        </p>
+        <label class="field">
+          Server
+          <div class="inline-control">
+            <select id="guildSelect"></select>
+            <button id="refreshGuilds" type="button">Refresh</button>
+          </div>
+        </label>
+        <label class="field">
+          Private Forum Channel
+          <div class="inline-control">
+            <select id="forumSelect"></select>
+            <button id="refreshForums" type="button">Refresh</button>
+          </div>
+        </label>
+        <div id="forumChecklist" class="checklist" hidden>
+          <p id="privacyNote" class="muted"></p>
+          <p id="tagSummary" class="muted"></p>
+          <p id="permSummary" class="muted"></p>
+          <details id="forumDetails" class="compact">
+            <summary>Show details</summary>
+            <div class="compact-body">
+              <div id="tagChips" class="row"></div>
+              <div id="permGrid" class="perm-grid"></div>
+            </div>
+          </details>
+        </div>
+        <div class="row between">
+          <span>Additional Bot forums (optional)</span>
+          <button type="button" id="addBinding">Add mapping</button>
+        </div>
+        <p class="muted">
+          Each Bot uses its own private forum on this server. Mentions and DMs go to the primary
+          Bot.
+        </p>
+        <div class="bindings" id="bindings"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">3. Authorized Owners</h2>
+        <p class="muted">
+          Owners are detected from your Discord application or team. Only checked owners can trigger
+          this Bot from Discord.
+        </p>
+        <div id="ownerList" class="owner-list"></div>
+        <p id="ownerEmpty" class="muted">
+          Click Verify &amp; Load to load owners automatically, or enter IDs under Advanced.
+        </p>
+        <div class="topic-defaults">
+          <label class="field">
+            New topic chat agent (optional)
+            <select id="defaultTopicAgent">
+              <option value="">Inherit Bot / Lane default</option>
+              <option value="claude">claude</option>
+              <option value="codex">codex</option>
+              <option value="antigravity">antigravity</option>
+              <option value="grok">grok</option>
+              <option value="opencode">opencode</option>
+              <option value="omp">omp</option>
+              <option value="pi">pi</option>
+              <option value="cursor">cursor</option>
+              <option value="hermes">hermes</option>
+              <option value="copilot">copilot</option>
+              <option value="opencode2">opencode2</option>
+              <option value="kimi">kimi</option>
+              <option value="kiro">kiro</option>
+              <option value="aug">aug</option>
+              <option value="goose">goose</option>
+              <option value="kilo">kilo</option>
+              <option value="mimo-code">mimo-code</option>
+              <option value="gemini">gemini</option>
+              <option value="droid">droid</option>
+              <option value="qwen-code">qwen-code</option>
+              <option value="cline">cline</option>
+              <option value="devin">devin</option>
+              <option value="codebuddy">codebuddy</option>
+              <option value="dsh">dsh</option>
+              <option value="qoder-cn">qoder-cn</option>
+            </select>
+          </label>
+          <label class="field">
+            New topic chat model (optional)
+            <input
+              id="defaultTopicModel"
+              class="mono"
+              maxlength="128"
+              placeholder="Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)"
+            />
+          </label>
+          <label class="field">
+            New topic chat effort (optional)
+            <input
+              id="defaultTopicEffort"
+              class="mono"
+              list="topicEffortOptions"
+              maxlength="32"
+              placeholder="Inherit Bot / Lane default (e.g. low / medium / high / max)"
+            />
+            <datalist id="topicEffortOptions">
+              <option value="low"></option>
+              <option value="medium"></option>
+              <option value="high"></option>
+              <option value="max"></option>
+            </datalist>
+          </label>
+        </div>
+        <p class="muted" id="topicDefaultsHint">
+          Leave blank to inherit the Bot / Lane default model. When set, these override the agent,
+          model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).
+        </p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">4. Watched Notification Channels (Optional)</h2>
+        <p class="muted">
+          Listen to selected text or announcement channels without @mentioning the Bot (e.g. build,
+          CI, or crash alerts). Unchecked channels still require an Owner @mention.
+        </p>
+        <div id="watchedList" class="channel-list"></div>
+        <p id="watchedEmpty" class="muted">
+          Select a server above to load text and announcement channels.
+        </p>
+        <label class="row">
+          <input id="watchedIncludeBots" type="checkbox" checked />
+          Include bot &amp; webhook notifications (excludes this Bot)
+        </label>
+      </section>
+
+      <details id="advanced">
+        <summary>Advanced (manual IDs &amp; default Lane)</summary>
+        <div class="advanced-body">
+          <label class="field" id="laneSelectField" hidden>
+            Default inbound Lane
+            <select id="laneSelect"></select>
+          </label>
+          <label class="field" id="laneManualField">
+            Default inbound Lane ID or slug
+            <input id="laneManual" placeholder="Use the Bot’s home chat" maxlength="128" />
+          </label>
+          <label class="field">
+            Manual Server (Guild) ID
+            <input
+              id="manualGuildId"
+              class="mono"
+              inputmode="numeric"
+              placeholder="16–20 digit Discord Server ID"
+            />
+          </label>
+          <label class="field">
+            Manual Forum Channel ID
+            <input
+              id="manualForumId"
+              class="mono"
+              inputmode="numeric"
+              placeholder="16–20 digit Forum Channel ID"
+            />
+          </label>
+          <label class="field">
+            Additional Owner Discord User IDs (comma separated)
+            <input
+              id="extraOwners"
+              class="mono"
+              placeholder="Optional extra 16–20 digit User IDs"
+            />
+          </label>
+        </div>
+      </details>
+
+      <section class="card">
+        <label class="row">
+          <input id="enabled" type="checkbox" checked />
+          Connect on this host
+        </label>
+        <label class="row">
+          <input id="writes" type="checkbox" />
+          Allow proactive writes to known conversations
+        </label>
+        <label class="field">
+          Live progress in Discord
+          <select id="streamProgress">
+            <option value="status">
+              Status — live tool and step progress while a turn runs (recommended)
+            </option>
+            <option value="thinking">
+              Thinking — thinking tail once Orca supports it (shows status meanwhile)
+            </option>
+            <option value="off">Off — never post a temporary progress message</option>
+          </select>
+        </label>
+        <label class="field">
+          Decision card style
+          <select id="cardStyle">
+            <option value="classic">Classic — compact embed card (recommended)</option>
+            <option value="v2">Components V2 — modern native container (preview)</option>
+          </select>
+        </label>
+        <div class="row">
+          <button type="submit">Save settings</button>
+          <button id="sync" type="button">Sync Items</button>
+          <button id="forget" type="button" class="danger">Disconnect and forget token</button>
+        </div>
+      </section>
+
       <output id="notice" aria-live="polite">Loading Bots…</output>
     </form>
+
     <script>
       const el = (id) => document.getElementById(id)
+      const SNOWFLAKE = /^\d{16,20}$/
+      const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
+      const TOPIC_EFFORTS = [
+        'none',
+        'off',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+        'ultra',
+        'persistent'
+      ]
+      const isZh =
+        (navigator.language || '').toLowerCase().startsWith('zh') ||
+        (document.documentElement.lang || '').toLowerCase().startsWith('zh')
+      const ZH = {
+        'Primary Orca Bot': '主 Orca Bot',
+        'Additional Bot forums (optional)': '附加 Bot 工单论坛映射（可选）',
+        'Add mapping': '添加映射',
+        'Each Bot uses its own private forum on this server. Mentions and DMs go to the primary Bot.':
+          '每个 Bot 使用本服独立的私有论坛。文字频道 @ 和私信仍由主 Bot 接收。',
+        'Discord settings': 'Discord 设置',
+        '1. Orca Bot & Discord Token': '1. Orca Bot 与 Discord 令牌',
+        'Bot Token': 'Bot 令牌',
+        'Paste Discord Bot Token (or leave blank to use saved token)':
+          '粘贴 Discord Bot 令牌（留空则使用已保存令牌）',
+        'Verify & Load': '验证并加载',
+        'Stored in Orca’s encrypted secret store. Verified tokens are saved automatically.':
+          '令牌保存在 Orca 的加密密钥库中，验证通过后会自动保存。',
+        'Invite Bot to Server': '邀请机器人入服',
+        'Copy Invite URL': '复制邀请链接',
+        '2. Server & Private Forum Channel': '2. 服务器与工单论坛频道',
+        'Use a private forum. Open Items and their comments are visible to everyone with access to it. Only the owners below can send requests.':
+          '请使用私有论坛。未结单的 Item 及其评论对所有可访问该论坛的人可见；只有下方授权的主人才能发起请求。',
+        Server: '服务器',
+        Refresh: '刷新',
+        'Private Forum Channel': '工单论坛频道',
+        'Show details': '查看明细',
+        '3. Authorized Owners': '3. 授权主人与入站设置',
+        'Owners are detected from your Discord application or team. Only checked owners can trigger this Bot from Discord.':
+          '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
+        'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
+          '点击「验证并加载」自动获取主人，或在「高级设置」中手动填写用户 ID。',
+        'New topic chat agent (optional)': '新话题默认 Agent（可选）',
+        'New topic chat model (optional)': '新话题默认模型（可选）',
+        'New topic chat effort (optional)': '新话题默认推理强度（可选）',
+        'Inherit Bot / Lane default': '继承 Bot / 专线默认',
+        'Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)':
+          '继承 Bot / 专线默认（例如 deepseek/deepseek-flash）',
+        'Inherit Bot / Lane default (e.g. low / medium / high / max)':
+          '继承 Bot / 专线默认（例如 low / medium / high / max）',
+        'Leave blank to inherit the Bot / Lane default model. When set, these override the agent, model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).':
+          '留空则继承 Bot / 专线默认模型；非空时优先按此配置启动新的 Discord 话题主对话（需 Orca v1.4.309-nipcat.6+）',
+        '4. Watched Notification Channels (Optional)': '4. 监听通知频道',
+        'Listen to selected text or announcement channels without @mentioning the Bot (e.g. build, CI, or crash alerts). Unchecked channels still require an Owner @mention.':
+          '无需 @机器人 即可监听所选文字或公告频道（例如构建、CI 或崩溃告警）。未勾选的频道仍需主人 @机器人。',
+        'Select a server above to load text and announcement channels.':
+          '先在上方选择服务器以加载文字和公告频道。',
+        'Include bot & webhook notifications (excludes this Bot)':
+          '包含 Webhook / 机器人通知（不含本机器人）',
+        'Advanced (manual IDs & default Lane)': '高级设置（手动填写 ID）',
+        'Default inbound Lane': '默认入站专线',
+        'Default inbound Lane ID or slug': '默认入站专线 ID 或 slug',
+        'Use the Bot’s home chat': '使用机器人主聊天',
+        'Manual Server (Guild) ID': '手动填写服务器（Guild）ID',
+        '16–20 digit Discord Server ID': '16–20 位 Discord 服务器 ID',
+        'Manual Forum Channel ID': '手动填写论坛频道 ID',
+        '16–20 digit Forum Channel ID': '16–20 位论坛频道 ID',
+        'Additional Owner Discord User IDs (comma separated)':
+          '额外主人 Discord 用户 ID（逗号分隔）',
+        'Optional extra 16–20 digit User IDs': '可选，额外 16–20 位用户 ID',
+        'Connect on this host': '在本机连接',
+        'Allow proactive writes to known conversations': '允许主动写入',
+        'Live progress in Discord': '流式进度展示',
+        'Status — live tool and step progress while a turn runs (recommended)':
+          '工具与步骤进度（推荐）',
+        'Thinking — thinking tail once Orca supports it (shows status meanwhile)':
+          '含思考尾文（需主机支持）',
+        'Off — never post a temporary progress message': '关闭',
+        'Decision card style': '决策卡片样式',
+        'Classic — compact embed card (recommended)': '经典卡片（推荐）',
+        'Components V2 — modern native container (preview)': 'Components V2（现代原生容器）',
+        'Save settings': '保存设置',
+        'Sync Items': '立即同步工单',
+        'Disconnect and forget token': '解绑',
+        'Loading Bots…': '正在加载机器人…'
+      }
+      const ERROR_ZH = {
+        'Invalid forum bindings.': '为每行选择 Bot 和论坛，或删除空行。',
+        'Each Bot and forum can only be linked once.': '每个 Bot 和论坛只能绑定一次。',
+        'Invalid Bot Token. Check or reset it in Discord.':
+          'Bot 令牌无效，请在 Discord 中检查或重置。',
+        'Access denied. Check the bot’s server permissions.':
+          '访问被拒绝，请检查机器人的服务器权限。',
+        'Server or bot not found. Refresh the server list.':
+          '未找到服务器或机器人，请刷新服务器列表。',
+        'Discord rate limit reached. Wait before retrying.':
+          '已达到 Discord 速率限制，请稍后重试。',
+        'Unexpected Discord response. Refresh and try again.': 'Discord 响应异常，请刷新后重试。',
+        'Enter a valid Bot Token.': '请输入有效的 Bot 令牌。',
+        'Discord request failed. Try again later.': 'Discord 请求失败，请稍后重试。',
+        'Discord request timed out or was canceled.': 'Discord 请求超时或已取消。',
+        'Cannot reach Discord. Check your connection and retry.':
+          '无法连接 Discord，请检查网络后重试。',
+        'Use a Discord bot account.': '请使用 Discord 机器人账号。',
+        'Select a Discord server first.': '请先选择 Discord 服务器。',
+        'Verify the Bot Token first.': '请先验证 Bot 令牌。',
+        'Check Guild, Forum, owner IDs, watched channels and Lane.':
+          '请检查服务器、论坛频道、主人 ID、监听频道和专线设置。',
+        'Check the default topic agent, model and effort.':
+          '请检查新话题默认 Agent、模型与推理强度。',
+        'Check the default model name (max 128 characters, no spaces).':
+          '请检查默认模型名称（最多 128 个字符，不能含空格）。',
+        'Check the default effort (choose from the suggested levels).':
+          '请检查默认推理强度（请从建议选项中选择）。',
+        'Enter a Bot Token first.': '请先输入 Bot 令牌。',
+        'Connect this Bot first.': '请先连接此机器人。',
+        'A Bot Token is required.': '需要填写 Bot 令牌。',
+        'Select an existing Bot.': '请选择已有的 Bot。',
+        'Check the connection and permissions.': '请检查连接和权限。',
+        'Check Bot Token.': '请检查 Bot 令牌。',
+        'Check ViewChannel and forum permissions.': '请检查查看频道和论坛权限。',
+        'Save a Bot Token in Discord settings.': '请在 Discord 设置中保存 Bot 令牌。',
+        'Use a unique Discord bot for each connection (maximum 16).':
+          '每个连接请使用独立的 Discord 机器人（最多 16 个）。',
+        'Create the six forum tags or allow ManageChannels and leave room for them.':
+          '请创建六个论坛标签，或授予管理频道权限并预留足够标签空位。',
+        'Check Guild, Forum ID and ViewChannel.': '请检查服务器、论坛频道 ID 和查看频道权限。',
+        'Channel outside the configured guild.': '频道不在已配置的服务器中。',
+        'Not a managed forum thread.': '不是受管理的论坛帖子。',
+        'Invalid emoji.': '表情符号无效。',
+        'Unknown settings action.': '未知的设置操作。',
+        'Unavailable channel.': '频道不可用。'
+      }
+      const T = (value) => (isZh ? (ZH[value] ?? value) : value)
+      const L = (en, zh) => (isZh ? zh : en)
+      const PERM_LABELS = [
+        ['ViewChannel', 'View Channel', '查看频道'],
+        ['ReadMessageHistory', 'Read History', '读取历史消息'],
+        ['SendMessages', 'Send Messages', '发送消息'],
+        ['SendMessagesInThreads', 'Send in Threads', '在子区发送消息'],
+        ['ManageThreads', 'Manage Threads', '管理子区'],
+        ['EmbedLinks', 'Embed Links', '嵌入链接'],
+        ['AttachFiles', 'Attach Files', '添加文件'],
+        ['AddReactions', 'Add Reactions', '添加反应'],
+        ['ManageChannels', 'Manage Channels', '管理频道']
+      ]
+      const REQUIRED_TAGS = [
+        { key: 'planned', name: '计划中', emoji: '⚪' },
+        { key: 'in_progress', name: '进行中', emoji: '🟡' },
+        { key: 'needs_you', name: '待你决定', emoji: '🟠' },
+        { key: 'waiting', name: '等待中', emoji: '⏳' },
+        { key: 'done', name: '已完成', emoji: '✅' },
+        { key: 'canceled', name: '已取消', emoji: '🚫' }
+      ]
+
       let bots = []
-      const selected = () => bots.find((b) => b.id === el('bot').value)
-      function show() {
-        const bot = selected(),
-          config = bot?.config
-        el('secret').value = ''
-        el('guildId').value = config?.guildId ?? ''
-        el('forumId').value = config?.forumId ?? ''
-        el('owners').value = config?.ownerIds.join(', ') ?? ''
-        el('lane').value = config?.defaultInboundLaneId ?? ''
-        el('enabled').checked = config?.enabled !== false
-        el('writes').checked = !!config?.allowWrites
-        el('notice').textContent = bot
-          ? bot.status.lastError || bot.status.state
-          : 'Create an Orca Bot first.'
+      let activeBotId = null
+      let inspection = null
+      let forumData = null
+      let bindings = []
+      let selectedWatched = new Set()
+      let epoch = 0
+      let busy = false
+      let draftTimer = null
+      let restoring = false
+      let dirty = false
+
+      function localizeStatic() {
+        if (!isZh) return
+        document.documentElement.lang = 'zh-CN'
+        document.title = T(document.title)
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (node.parentElement?.tagName === 'SCRIPT') continue
+          const key = (node.nodeValue || '').replace(/\s+/g, ' ').trim()
+          if (ZH[key]) {
+            node.nodeValue = ZH[key]
+          }
+        }
+        document.querySelectorAll('[placeholder]').forEach((node) => {
+          const key = node.getAttribute('placeholder')
+          if (key && ZH[key]) {
+            node.setAttribute('placeholder', ZH[key])
+          }
+        })
       }
-      async function load(id) {
-        bots = await window.orca.plugin.request('discord.list')
-        el('bot').replaceChildren(
-          ...bots.map((bot) => new Option(bot.name, bot.id, false, bot.id === id))
+      localizeStatic()
+
+      const selectedBot = () => bots.find((b) => b.id === el('bot').value) || null
+      const inlineToken = () => el('secret').value.trim()
+
+      function syncColorScheme(scheme) {
+        const mode =
+          scheme === 'light' || scheme === 'dark'
+            ? scheme
+            : document.documentElement.classList.contains('light')
+              ? 'light'
+              : 'dark'
+        document.documentElement.style.colorScheme = mode
+      }
+
+      function setNotice(message, tone = '') {
+        const node = el('notice')
+        node.textContent = message
+        node.className = tone
+      }
+
+      function safeError(err, fallback) {
+        const raw = typeof err?.message === 'string' ? err.message : ''
+        const cleaned = raw
+          .replace(/^settings:\s*(?:permanent|retryable)\s*(?:\d+\s*){0,2}/i, '')
+          .trim()
+        const typed = inlineToken()
+        if (!cleaned || (typed && cleaned.includes(typed))) {
+          return fallback
+        }
+        return isZh ? (ERROR_ZH[cleaned] ?? cleaned) : cleaned
+      }
+
+      function setBusy(state) {
+        busy = state
+        document.querySelectorAll('button, select').forEach((node) => {
+          node.disabled = state
+        })
+      }
+
+      function parseIds(value) {
+        return [
+          ...new Set(
+            value
+              .trim()
+              .split(/[\s,]+/)
+              .filter(Boolean)
+          )
+        ]
+      }
+
+      function currentLaneValue() {
+        return !el('laneSelectField').hidden
+          ? el('laneSelect').value.trim()
+          : el('laneManual').value.trim()
+      }
+
+      function collectOwnerIds() {
+        const checked = [...el('ownerList').querySelectorAll('input[type="checkbox"]:checked')].map(
+          (n) => n.value
         )
-        show()
+        const extra = parseIds(el('extraOwners').value)
+        return [...new Set([...checked, ...extra])]
       }
-      async function run(fn) {
-        const controls = document.querySelectorAll('button,select')
-        controls.forEach((b) => (b.disabled = true))
-        try {
-          await fn()
-        } catch {
-          el('notice').textContent =
-            'Unable to apply settings. Check IDs, permissions and encrypted secret storage.'
-        } finally {
-          controls.forEach((b) => (b.disabled = false))
-          el('secret').value = ''
+
+      function collectWatchedIds() {
+        return [...selectedWatched].filter((id) => SNOWFLAKE.test(id))
+      }
+
+      function buildDraftPayload() {
+        return {
+          guildId: (el('manualGuildId').value.trim() || el('guildSelect').value).trim(),
+          forumId: (el('manualForumId').value.trim() || el('forumSelect').value).trim(),
+          forumBindings: bindings.map((row) => ({ ...row })),
+          watchedChannelIds: collectWatchedIds(),
+          watchedIncludeBots: el('watchedIncludeBots').checked,
+          ownerIds: collectOwnerIds(),
+          extraOwners: el('extraOwners').value.trim(),
+          defaultInboundLaneId: currentLaneValue(),
+          enabled: el('enabled').checked,
+          allowWrites: el('writes').checked,
+          streamProgress: el('streamProgress').value,
+          cardStyle: el('cardStyle').value,
+          defaultTopicAgent: el('defaultTopicAgent').value.trim(),
+          defaultTopicModel: el('defaultTopicModel').value.trim(),
+          defaultTopicEffort: el('defaultTopicEffort').value.trim().toLowerCase(),
+          inspection: inspection || null
         }
       }
-      el('bot').onchange = show
-      el('settings').onsubmit = (e) => {
-        e.preventDefault()
-        run(async () => {
-          const bot = selected(),
-            ownerIds = el('owners')
-              .value.trim()
-              .split(/[\s,]+/)
-          if (!ownerIds.every((id) => /^\d{16,20}$/.test(id)) || ownerIds.length > 20) throw Error()
-          const config = {
-            guildId: el('guildId').value,
-            forumId: el('forumId').value,
-            ownerIds,
-            defaultInboundLaneId: el('lane').value.trim(),
-            enabled: el('enabled').checked,
-            allowWrites: el('writes').checked
+
+      function flushDraftSave(force = false) {
+        if (restoring || !window.orca?.plugin || (!dirty && !force)) return
+        clearTimeout(draftTimer)
+        draftTimer = null
+        const targetId = activeBotId || el('bot').value
+        const bot = bots.find((b) => b.id === targetId)
+        if (!bot) return
+        const draft = buildDraftPayload()
+        bot.draft = draft
+        void window.orca.plugin
+          .request('discord.saveDraft', { botId: bot.id, draft })
+          .catch(() => {})
+      }
+
+      function scheduleDraftSave() {
+        if (restoring) return
+        dirty = true
+        clearTimeout(draftTimer)
+        draftTimer = setTimeout(() => flushDraftSave(false), 250)
+      }
+
+      function renderLanes(bot, savedLane) {
+        const lanes = Array.isArray(bot?.lanes) ? bot.lanes : []
+        const saved = savedLane ?? ''
+        const select = el('laneSelect')
+        const manual = el('laneManual')
+        if (lanes.length > 0) {
+          el('laneSelectField').hidden = false
+          el('laneManualField').hidden = true
+          const options = [
+            new Option(L('Use the Bot’s home chat', '使用机器人主聊天'), '', false, saved === '')
+          ]
+          let matched = saved === ''
+          for (const lane of lanes) {
+            const label =
+              lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+            const isMatch = saved === lane.id || (lane.slug && saved === lane.slug)
+            if (isMatch) matched = true
+            options.push(new Option(label, lane.id, false, isMatch))
           }
-          if (el('secret').value.trim())
-            await window.orca.secrets.set(bot.key, el('secret').value.trim())
-          await window.orca.plugin.request('discord.save', { botId: bot.id, config })
-          await load(bot.id)
-          el('notice').textContent = 'Settings saved. ' + el('notice').textContent
+          if (saved && !matched) {
+            options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
+          }
+          select.replaceChildren(...options)
+          manual.value = ''
+        } else {
+          el('laneSelectField').hidden = true
+          el('laneManualField').hidden = false
+          select.replaceChildren()
+          manual.value = saved
+        }
+      }
+
+      function renderGuildOptions(selectedGuildId) {
+        const select = el('guildSelect')
+        const guilds = inspection?.guilds ?? []
+        const options = []
+        if (!guilds.length) {
+          options.push(
+            new Option(
+              selectedGuildId
+                ? L(`Saved Server (${selectedGuildId})`, `已保存服务器（${selectedGuildId}）`)
+                : L('Verify token to load Discord servers…', '验证令牌以加载 Discord 服务器…'),
+              selectedGuildId || '',
+              false,
+              true
+            )
+          )
+        } else {
+          options.push(
+            new Option(
+              L('Select a Discord server…', '选择 Discord 服务器…'),
+              '',
+              false,
+              !selectedGuildId
+            )
+          )
+          let found = false
+          for (const g of guilds) {
+            const match = g.id === selectedGuildId
+            if (match) found = true
+            options.push(new Option(g.name, g.id, false, match))
+          }
+          if (selectedGuildId && !found) {
+            options.push(
+              new Option(
+                L(`Saved Server (${selectedGuildId})`, `已保存服务器（${selectedGuildId}）`),
+                selectedGuildId,
+                false,
+                true
+              )
+            )
+          }
+        }
+        select.replaceChildren(...options)
+      }
+
+      function renderForumOptions(selectedForumId) {
+        const select = el('forumSelect')
+        const forums = forumData?.forums ?? []
+        const options = []
+        if (!forumData) {
+          options.push(
+            new Option(
+              selectedForumId
+                ? L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`)
+                : L('Select a server to load Forum channels…', '选择服务器以加载论坛频道…'),
+              selectedForumId || '',
+              false,
+              true
+            )
+          )
+        } else if (!forums.length) {
+          options.push(
+            new Option(
+              L('No Forum channels found in this server', '此服务器中未找到论坛频道'),
+              '',
+              false,
+              !selectedForumId
+            )
+          )
+          if (selectedForumId) {
+            options.push(
+              new Option(
+                L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`),
+                selectedForumId,
+                false,
+                true
+              )
+            )
+          }
+        } else {
+          options.push(
+            new Option(
+              L('Select a private Forum channel…', '选择私有论坛频道…'),
+              '',
+              false,
+              !selectedForumId
+            )
+          )
+          let found = false
+          for (const f of forums) {
+            const match = f.id === selectedForumId
+            if (match) found = true
+            const privacyTag = f.isPrivateHint ? L('Private', '私有') : L('Public', '公开')
+            options.push(new Option(`#${f.name} (${privacyTag})`, f.id, false, match))
+          }
+          if (selectedForumId && !found) {
+            options.push(
+              new Option(
+                L(`Saved Forum (${selectedForumId})`, `已保存论坛（${selectedForumId}）`),
+                selectedForumId,
+                false,
+                true
+              )
+            )
+          }
+        }
+        select.replaceChildren(...options)
+        renderForumChecklist()
+      }
+
+      function buildWatchedRow(channelId, nameText, badges, checked) {
+        const row = document.createElement('label')
+        row.className = 'channel-row'
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.value = channelId
+        input.checked = checked
+        input.onchange = () => {
+          if (input.checked) {
+            selectedWatched.add(channelId)
+          } else {
+            selectedWatched.delete(channelId)
+          }
+          scheduleDraftSave()
+        }
+        const name = document.createElement('span')
+        name.textContent = nameText
+        const meta = document.createElement('span')
+        meta.className = 'channel-meta'
+        for (const [label, tone] of badges) {
+          const b = document.createElement('span')
+          b.className = `badge ${tone}`
+          b.textContent = label
+          meta.append(b)
+        }
+        row.append(input, name, meta)
+        return row
+      }
+
+      function renderWatchedChannels() {
+        const list = el('watchedList')
+        const empty = el('watchedEmpty')
+        const channels = forumData?.textChannels ?? []
+        const seen = new Set()
+        const rows = []
+
+        for (const c of channels) {
+          seen.add(c.id)
+          const badges = []
+          if (c.type === 5) badges.push([L('Announcement', '公告'), ''])
+          if (c.isPrivateHint) badges.push([L('Private', '私有'), 'ok'])
+          if (!c.canView) badges.push([L('No view access', '无查看权限'), 'bad'])
+          rows.push(buildWatchedRow(c.id, `#${c.name}`, badges, selectedWatched.has(c.id)))
+        }
+        for (const savedId of selectedWatched) {
+          if (!seen.has(savedId)) {
+            rows.push(
+              buildWatchedRow(
+                savedId,
+                L(`Saved Channel (${savedId})`, `已保存频道（${savedId}）`),
+                [],
+                true
+              )
+            )
+          }
+        }
+
+        list.replaceChildren(...rows)
+        empty.hidden = rows.length > 0
+        if (!rows.length) {
+          empty.textContent = forumData
+            ? L(
+                'No text or announcement channels found in this server.',
+                '此服务器中未找到文字或公告频道。'
+              )
+            : L(
+                'Select a server above to load text and announcement channels.',
+                '先在上方选择服务器以加载文字和公告频道。'
+              )
+        }
+      }
+
+      function claimsForum(bot) {
+        return bot?.config && bot.config.enabled !== false
+      }
+
+      function linkedBy(id) {
+        return bots.find(
+          (b) => claimsForum(b) && b.config.forumBindings?.some((row) => row.botId === id)
+        )
+      }
+
+      function bindingSummary(forum, id) {
+        if (!id) return ''
+        if (!forum) return L('Refresh to check forum access.', '刷新频道以检查论坛权限。')
+        const missing = forum.missingTags.length
+        const needs = PERM_LABELS.filter(
+          ([key]) => !forum.permissions[key] && (key !== 'ManageChannels' || missing)
+        ).map(([, en, zh]) => L(en, zh))
+        const tags = L(`Tags ${6 - missing}/6`, `状态标签 ${6 - missing}/6`)
+        const info = [
+          forum.isPrivateHint ? '' : L('Visible to @everyone', '@everyone 可见'),
+          needs.length
+            ? L('Missing ', '缺少权限 ') + needs.join(L(', ', '、'))
+            : L('Permissions OK', '权限齐全'),
+          tags,
+          !forum.tagRoomOk
+            ? L('No tag space', '标签空位不足')
+            : missing && forum.permissions.ManageChannels
+              ? L('Created on connection', '连接时自动补齐')
+              : ''
+        ]
+        return info.filter(Boolean).join(' · ')
+      }
+
+      function renderBindings() {
+        const box = el('bindings')
+        box.replaceChildren()
+        const forums = forumData?.forums ?? []
+        const currentForum = el('manualForumId').value.trim() || el('forumSelect').value
+        const otherForums = new Set(
+          bots
+            .filter((b) => b.id !== activeBotId && claimsForum(b))
+            .flatMap((b) => [
+              b.config.forumId,
+              ...(b.config.forumBindings ?? []).map((row) => row.forumChannelId)
+            ])
+        )
+        function select(label, options, selected, taken, change) {
+          const node = document.createElement('select')
+          node.setAttribute('aria-label', label)
+          node.add(new Option(label, ''))
+          if (selected && !options.some((o) => o.id === selected))
+            options.push({ id: selected, name: selected })
+          for (const { id, name } of options) {
+            const option = new Option(name, id, false, id === selected)
+            option.disabled = taken(id)
+            node.add(option)
+          }
+          node.disabled = busy
+          node.onchange = () => {
+            change(node.value)
+            renderBindings()
+            scheduleDraftSave()
+          }
+          return node
+        }
+        for (const binding of bindings) {
+          const row = document.createElement('div')
+          row.className = 'binding-row'
+          const bot = select(
+            L('Select Bot', '选择 Bot'),
+            bots.map((b) => ({ id: b.id, name: b.name })),
+            binding.botId,
+            (id) =>
+              id === activeBotId ||
+              claimsForum(bots.find((b) => b.id === id)) ||
+              !!(linkedBy(id) && linkedBy(id).id !== activeBotId) ||
+              bindings.some((b) => b !== binding && b.botId === id),
+            (id) => (binding.botId = id)
+          )
+          const arrow = document.createElement('span')
+          arrow.className = 'muted'
+          arrow.textContent = '→'
+          const forum = select(
+            L('Select forum', '选择论坛'),
+            forums.map((f) => ({ id: f.id, name: '#' + f.name })),
+            binding.forumChannelId,
+            (id) =>
+              id === currentForum ||
+              otherForums.has(id) ||
+              bindings.some((b) => b !== binding && b.forumChannelId === id),
+            (id) => (binding.forumChannelId = id)
+          )
+          const remove = document.createElement('button')
+          remove.type = 'button'
+          remove.textContent = L('Remove', '删除')
+          remove.disabled = busy
+          remove.onclick = () => {
+            bindings = bindings.filter((b) => b !== binding)
+            renderBindings()
+            scheduleDraftSave()
+          }
+          row.append(bot, arrow, forum, remove)
+          box.append(row)
+          const f = forums.find((f) => f.id === binding.forumChannelId)
+          const conflict = [bot, forum].some((node) => node.selectedOptions[0]?.disabled)
+          const note = document.createElement('p')
+          const target = bots.find((b) => b.id === binding.botId)
+          const problem = conflict
+            ? L('Already linked', '绑定重复')
+            : binding.botId && !target
+              ? L('Bot unavailable', 'Bot 不可用')
+              : target?.paused
+                ? L('Bot paused', 'Bot 已暂停')
+                : (target?.status?.lastError ?? '')
+          note.textContent = [problem, bindingSummary(f, binding.forumChannelId)]
+            .filter(Boolean)
+            .join(' · ')
+          note.className =
+            problem || !f?.isPrivateHint || !f.tagRoomOk || !f.permissions.ViewChannel
+              ? 'muted warn'
+              : 'muted'
+          if (note.textContent) box.append(note)
+        }
+      }
+      el('addBinding').onclick = () => {
+        bindings.push({ botId: '', forumChannelId: '' })
+        renderBindings()
+        scheduleDraftSave()
+      }
+
+      function renderForumChecklist() {
+        renderBindings()
+        const box = el('forumChecklist')
+        const forumId = el('forumSelect').value || el('manualForumId').value.trim()
+        const forum = forumData?.forums?.find((f) => f.id === forumId)
+        if (!forum) {
+          box.hidden = true
+          return
+        }
+        box.hidden = false
+
+        const privacy = el('privacyNote')
+        privacy.textContent = forum.isPrivateHint
+          ? L('Private forum · @everyone cannot view', '私有论坛 · @everyone 无法查看')
+          : L(
+              '⚠ @everyone can view this forum — make it private',
+              '⚠ 该论坛对 @everyone 可见，建议设为私有'
+            )
+        privacy.className = forum.isPrivateHint ? 'muted' : 'muted warn'
+
+        const maxTags = forumData?.maxTags ?? 20
+        const missing = Array.isArray(forum.missingTags) ? forum.missingTags : []
+        const required = (forumData?.requiredTags ?? REQUIRED_TAGS).map((tag) =>
+          typeof tag === 'string'
+            ? REQUIRED_TAGS.find((t) => t.key === tag) || { key: tag, name: tag, emoji: '' }
+            : tag
+        )
+        const ready = required.length - missing.length
+        const canCreate = forum.permissions.ManageChannels && forum.tagRoomOk
+        const tagState =
+          missing.length === 0
+            ? L('ready', '已就绪')
+            : canCreate
+              ? L('created automatically when the Bot connects', '机器人连接时自动创建')
+              : !forum.tagRoomOk
+                ? L(
+                    `no room under the ${maxTags}-tag limit (${forum.availableTagCount}/${maxTags} used)`,
+                    `标签空位不足（已用 ${forum.availableTagCount}/${maxTags}）`
+                  )
+                : L('needs Manage Channels', '需要「管理频道」权限')
+        const tagSummary = el('tagSummary')
+        tagSummary.textContent = L(
+          `Status tags ${ready}/${required.length} · ${tagState}`,
+          `状态标签 ${ready}/${required.length} · ${tagState}`
+        )
+        tagSummary.className = missing.length && !canCreate ? 'muted warn' : 'muted'
+
+        const chips = required.map((tag) => {
+          const span = document.createElement('span')
+          span.className = missing.includes(tag.key) ? 'badge missing' : 'badge'
+          span.textContent = `${tag.emoji} ${tag.name}`.trim()
+          return span
+        })
+        el('tagChips').replaceChildren(...chips)
+
+        const perms = PERM_LABELS.map(([key, en, zh]) => {
+          const ok = !!forum.permissions?.[key]
+          const optional = key === 'ManageChannels' && !ok && missing.length === 0
+          return { label: L(en, zh), ok, optional }
+        })
+        const lacking = perms.filter((p) => !p.ok && !p.optional).map((p) => p.label)
+        const optionalOff = perms.filter((p) => p.optional).map((p) => p.label)
+        const permSummary = el('permSummary')
+        permSummary.replaceChildren(
+          L(
+            `Permissions ${perms.filter((p) => p.ok).length}/${perms.length} ready`,
+            `权限 ${perms.filter((p) => p.ok).length}/${perms.length} 就绪`
+          )
+        )
+        if (lacking.length) {
+          const bad = document.createElement('span')
+          bad.className = 'bad-text'
+          bad.textContent = lacking.join(L(', ', '、'))
+          permSummary.append(L(' · Missing: ', ' · 缺少：'), bad)
+        }
+        if (optionalOff.length) {
+          permSummary.append(L(` · ${optionalOff[0]} (optional)`, ` · ${optionalOff[0]}（可选）`))
+        }
+
+        const permNodes = perms.map(({ label, ok, optional }) => {
+          const row = document.createElement('div')
+          row.className = 'perm-item'
+          const dot = document.createElement('span')
+          dot.className = `dot ${ok ? 'ok' : optional ? 'warn' : 'bad'}`
+          const text = document.createElement('span')
+          text.textContent = optional ? L(`${label} (optional)`, `${label}（可选）`) : label
+          row.append(dot, text)
+          return row
+        })
+        el('permGrid').replaceChildren(...permNodes)
+      }
+
+      function renderBotSummary() {
+        const box = el('botSummary')
+        if (!inspection) {
+          box.hidden = true
+          return
+        }
+        box.hidden = false
+        const { bot, messageContentIntent, inviteUrl } = inspection
+        el('botIdentity').textContent = bot.globalName
+          ? `${bot.globalName} (@${bot.username})`
+          : `@${bot.username}`
+
+        const badge = el('intentBadge')
+        if (messageContentIntent) {
+          badge.textContent = L('Message Content Intent: Enabled', 'Message Content Intent：已开启')
+          badge.className = 'badge ok'
+        } else {
+          badge.textContent = L('Message Content Intent: Missing', 'Message Content Intent：未开启')
+          badge.className = 'badge bad'
+        }
+
+        const link = el('inviteLink')
+        const safeUrl =
+          typeof inviteUrl === 'string' &&
+          inviteUrl.startsWith('https://discord.com/oauth2/authorize?')
+            ? inviteUrl
+            : ''
+        link.dataset.url = safeUrl
+        link.href = safeUrl || '#'
+        link.hidden = !safeUrl
+        el('copyInvite').hidden = !safeUrl
+      }
+
+      function buildOwnerRow(userId, labelText, checked) {
+        const row = document.createElement('label')
+        row.className = 'owner-row'
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.value = userId
+        input.checked = checked
+        input.onchange = scheduleDraftSave
+        const name = document.createElement('span')
+        name.textContent = labelText
+        const idTag = document.createElement('span')
+        idTag.className = 'owner-id mono'
+        idTag.textContent = userId
+        row.append(input, name, idTag)
+        return row
+      }
+
+      function renderOwners(savedOwnerIds, preserveChecked, explicitExtra) {
+        const list = el('ownerList')
+        const empty = el('ownerEmpty')
+        const discovered = inspection?.owners ?? []
+        const previouslyChecked = preserveChecked
+          ? new Set(
+              [...list.querySelectorAll('input[type="checkbox"]:checked')].map((n) => n.value)
+            )
+          : null
+
+        const savedSet = new Set(savedOwnerIds ?? [])
+        const discoveredIds = new Set(discovered.map((o) => o.id))
+
+        const rows = []
+        if (discovered.length > 0) {
+          for (const owner of discovered) {
+            const shouldCheck = previouslyChecked
+              ? previouslyChecked.has(owner.id)
+              : savedSet.size > 0
+                ? savedSet.has(owner.id)
+                : true
+            rows.push(buildOwnerRow(owner.id, owner.label, shouldCheck))
+          }
+          const extras = [...savedSet].filter((id) => !discoveredIds.has(id))
+          if (!preserveChecked) {
+            el('extraOwners').value =
+              explicitExtra !== undefined ? explicitExtra : extras.join(', ')
+          }
+        } else if (savedSet.size > 0) {
+          for (const id of savedSet) {
+            rows.push(buildOwnerRow(id, L('Saved Owner', '已保存主人'), true))
+          }
+          if (!preserveChecked) {
+            el('extraOwners').value = explicitExtra ?? ''
+          }
+        } else if (!preserveChecked) {
+          el('extraOwners').value = explicitExtra ?? ''
+        }
+
+        list.replaceChildren(...rows)
+        empty.hidden = rows.length > 0
+      }
+
+      function showBot(autoInspect = true) {
+        restoring = true
+        dirty = false
+        clearTimeout(draftTimer)
+        draftTimer = null
+        epoch++
+        const currentEpoch = epoch
+        const bot = selectedBot()
+        activeBotId = bot?.id ?? null
+        const draft = bot?.draft ?? null
+        const source = draft ?? bot?.config ?? null
+
+        bindings = (source?.forumBindings ?? bot?.config?.forumBindings ?? []).map((row) => ({
+          ...row
+        }))
+        inspection = draft?.inspection ?? null
+        forumData = null
+        selectedWatched = new Set(
+          Array.isArray(source?.watchedChannelIds)
+            ? source.watchedChannelIds.filter((id) => SNOWFLAKE.test(id))
+            : []
+        )
+        el('secret').value = ''
+        el('manualGuildId').value = source?.guildId ?? ''
+        el('manualForumId').value = source?.forumId ?? ''
+        el('watchedIncludeBots').checked = source?.watchedIncludeBots !== false
+        el('enabled').checked = source?.enabled !== false
+        el('writes').checked = !!source?.allowWrites
+        el('streamProgress').value =
+          source?.streamProgress === 'off' || source?.streamProgress === 'thinking'
+            ? source.streamProgress
+            : 'status'
+        el('cardStyle').value = source?.cardStyle === 'v2' ? 'v2' : 'classic'
+        el('defaultTopicAgent').value = source?.defaultTopicAgent ?? ''
+        el('defaultTopicModel').value = source?.defaultTopicModel ?? ''
+        el('defaultTopicEffort').value = source?.defaultTopicEffort ?? ''
+
+        el('tokenState').textContent = !bot
+          ? L('Create an Orca Bot first.', '请先创建 Orca Bot。')
+          : bot.hasToken
+            ? L(
+                'Bot Token is saved in Orca’s encrypted store. Click Verify & Load to refresh, or paste a new token to replace it.',
+                'Bot 令牌已保存在 Orca 的加密密钥库中。点击「验证并加载」刷新，或粘贴新令牌替换。'
+              )
+            : L(
+                'No Bot Token saved for this Bot yet. Paste a token above and click Verify & Load.',
+                '此 Bot 尚未保存令牌。请在上方粘贴令牌并点击「验证并加载」。'
+              )
+
+        renderBotSummary()
+        renderGuildOptions(source?.guildId ?? '')
+        renderForumOptions(source?.forumId ?? '')
+        renderWatchedChannels()
+        renderOwners(source?.ownerIds ?? [], false, draft ? draft.extraOwners : undefined)
+        renderLanes(bot, source?.defaultInboundLaneId ?? '')
+        restoring = false
+
+        if (!bot) {
+          setNotice(L('Create an Orca Bot first.', '请先创建 Orca Bot。'))
+          return
+        }
+        if (draft) {
+          setNotice(
+            L(
+              'Restored unsaved draft. Click Save settings when ready.',
+              '已恢复未保存的草稿，点击「保存设置」即可保存。'
+            )
+          )
+        } else {
+          const state = L(
+            bot.status.state,
+            {
+              connected: '已连接',
+              connecting: '连接中',
+              degraded: '降级',
+              disconnected: '未连接'
+            }[bot.status.state] || bot.status.state
+          )
+          setNotice(
+            bot.status.lastError || L(`Status: ${bot.status.state}`, `状态：${state}`),
+            bot.status.lastError ? 'error' : ''
+          )
+        }
+
+        if (autoInspect && bot.hasToken) {
+          void inspectAndLoad({ silent: true, expectedEpoch: currentEpoch })
+        }
+      }
+
+      async function loadForumsForGuild(guildId, { silent = false, expectedEpoch = epoch } = {}) {
+        const bot = selectedBot()
+        if (!bot || !SNOWFLAKE.test(guildId)) {
+          forumData = null
+          renderForumOptions(el('manualForumId').value.trim())
+          renderWatchedChannels()
+          return
+        }
+        const token = inlineToken()
+        if (!token && !bot.hasToken) {
+          return
+        }
+        try {
+          const result = await window.orca.plugin.request('discord.listForums', {
+            botId: bot.id,
+            ...(token ? { token } : {}),
+            guildId,
+            ...(inspection?.bot?.id ? { botUserId: inspection.bot.id } : {})
+          })
+          if (expectedEpoch !== epoch) return
+          forumData = result
+          const desiredForum = el('manualForumId').value.trim() || el('forumSelect').value
+          const matched = desiredForum
+            ? desiredForum
+            : result.forums.length === 1
+              ? result.forums[0].id
+              : desiredForum
+          if (matched && SNOWFLAKE.test(matched)) {
+            el('manualForumId').value = matched
+          }
+          renderForumOptions(matched)
+          renderWatchedChannels()
+          if (!silent) {
+            const countText = L(
+              `${result.forums.length} Forum(s), ${(result.textChannels ?? []).length} text/announcement channel(s)`,
+              `${result.forums.length} 个论坛频道，${(result.textChannels ?? []).length} 个文字/公告频道`
+            )
+            setNotice(
+              result.forums.length
+                ? L(`Loaded ${countText}.`, `已加载 ${countText}。`)
+                : L(
+                    `No Forum channels found (${(result.textChannels ?? []).length} text channel(s)). Create a private Forum channel in Discord and click Refresh.`,
+                    `未找到论坛频道（${(result.textChannels ?? []).length} 个文字频道）。请在 Discord 创建私有论坛频道后点击「刷新」。`
+                  )
+            )
+            scheduleDraftSave()
+          }
+        } catch (err) {
+          if (expectedEpoch !== epoch) return
+          forumData = null
+          renderForumOptions(el('manualForumId').value.trim())
+          renderWatchedChannels()
+          if (!silent) {
+            setNotice(
+              safeError(
+                err,
+                L('Unable to load channels for this server.', '无法加载此服务器的频道。')
+              ),
+              'error'
+            )
+          }
+        }
+      }
+
+      async function inspectAndLoad({ silent = false, expectedEpoch = epoch } = {}) {
+        const bot = selectedBot()
+        if (!bot) return
+        const token = inlineToken()
+        if (!token && !bot.hasToken) {
+          if (!silent) {
+            setNotice(L('Enter a Bot Token first.', '请先输入 Bot 令牌。'), 'error')
+          }
+          return
+        }
+        if (!silent) {
+          setBusy(true)
+          setNotice(L('Verifying Bot Token with Discord…', '正在向 Discord 验证 Bot 令牌…'))
+        }
+        try {
+          const result = await window.orca.plugin.request('discord.inspectToken', {
+            botId: bot.id,
+            ...(token ? { token } : {})
+          })
+          if (expectedEpoch !== epoch) return
+          const hadInspection = !!inspection
+          inspection = result
+          if (result.tokenSaved) {
+            bot.hasToken = true
+            el('secret').value = ''
+            el('tokenState').textContent = L(
+              'Bot Token verified and saved in Orca’s encrypted store.',
+              'Bot 令牌已验证并保存到 Orca 的加密密钥库。'
+            )
+          }
+          renderBotSummary()
+
+          const desiredGuild = el('manualGuildId').value.trim() || el('guildSelect').value
+          const nextGuild = result.guilds.some((g) => g.id === desiredGuild)
+            ? desiredGuild
+            : !desiredGuild && result.guilds.length === 1
+              ? result.guilds[0].id
+              : desiredGuild
+          if (nextGuild && SNOWFLAKE.test(nextGuild)) {
+            el('manualGuildId').value = nextGuild
+          }
+          renderGuildOptions(nextGuild)
+          const baseline = bot.draft ?? bot.config
+          renderOwners(baseline?.ownerIds ?? [], hadInspection)
+
+          if (nextGuild && SNOWFLAKE.test(nextGuild)) {
+            await loadForumsForGuild(nextGuild, { silent: true, expectedEpoch })
+          } else {
+            forumData = null
+            renderForumOptions(el('manualForumId').value.trim())
+            renderWatchedChannels()
+          }
+
+          if (!silent) {
+            dirty = true
+            flushDraftSave(true)
+            const parts = [L(`Verified @${result.bot.username}`, `已验证 @${result.bot.username}`)]
+            if (result.tokenSaved) parts.push(L('token saved securely', '令牌已安全保存'))
+            parts.push(L(`${result.guilds.length} server(s)`, `${result.guilds.length} 个服务器`))
+            if (!result.messageContentIntent) {
+              parts.push(
+                L(
+                  'enable Message Content Intent in Discord Developer Portal',
+                  '请在 Discord 开发者门户开启 Message Content Intent'
+                )
+              )
+            }
+            setNotice(parts.join(' · '), result.messageContentIntent ? 'ok' : 'error')
+          }
+        } catch (err) {
+          if (expectedEpoch !== epoch) return
+          if (!silent) {
+            setNotice(
+              safeError(err, L('Unable to verify Bot Token.', '无法验证 Bot 令牌。')),
+              'error'
+            )
+          }
+        } finally {
+          if (!silent) {
+            setBusy(false)
+          }
+        }
+      }
+
+      async function loadBots(preferredId, autoInspect = true) {
+        bots = await window.orca.plugin.request('discord.list')
+        el('bot').replaceChildren(
+          ...bots
+            .filter((bot) => !linkedBy(bot.id))
+            .map(
+              (bot) =>
+                new Option(
+                  bot.name,
+                  bot.id,
+                  false,
+                  bot.id === (linkedBy(preferredId)?.id ?? preferredId)
+                )
+            )
+        )
+        showBot(autoInspect)
+      }
+
+      async function runAction(fn, { clearSecret = false } = {}) {
+        setBusy(true)
+        try {
+          await fn()
+        } catch (err) {
+          setNotice(
+            safeError(
+              err,
+              L(
+                'Unable to apply settings. Check IDs, permissions and encrypted secret storage.',
+                '无法应用设置，请检查 ID、权限和加密密钥库。'
+              )
+            ),
+            'error'
+          )
+        } finally {
+          if (clearSecret) {
+            el('secret').value = ''
+          }
+          setBusy(false)
+        }
+      }
+
+      el('bot').onchange = () => {
+        flushDraftSave(false)
+        showBot(true)
+      }
+
+      el('verify').onclick = () => {
+        if (!busy) {
+          void inspectAndLoad({ silent: false, expectedEpoch: epoch })
+        }
+      }
+
+      el('refreshGuilds').onclick = () => {
+        if (!busy) {
+          void inspectAndLoad({ silent: false, expectedEpoch: epoch })
+        }
+      }
+
+      el('refreshForums').onclick = () => {
+        if (busy) return
+        const guildId = el('guildSelect').value || el('manualGuildId').value.trim()
+        if (!SNOWFLAKE.test(guildId)) {
+          setNotice(L('Select a Discord server first.', '请先选择 Discord 服务器。'), 'error')
+          return
+        }
+        runAction(async () => {
+          setNotice(L('Refreshing server channels…', '正在刷新服务器频道…'))
+          await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
         })
       }
-      el('forget').onclick = () =>
-        run(async () => {
-          const bot = selected()
-          if (bot.config)
-            await window.orca.plugin.request('discord.save', {
-              botId: bot.id,
-              config: { ...bot.config, enabled: false }
-            })
-          await window.orca.secrets.delete(bot.key)
-          await load(bot.id)
+
+      el('guildSelect').onchange = () => {
+        const guildId = el('guildSelect').value
+        el('manualGuildId').value = guildId
+        el('manualForumId').value = ''
+        selectedWatched = new Set()
+        bindings = bindings.map((row) => ({ ...row, forumChannelId: '' }))
+        forumData = null
+        renderForumOptions('')
+        renderWatchedChannels()
+        scheduleDraftSave()
+        if (SNOWFLAKE.test(guildId)) {
+          runAction(async () => {
+            setNotice(L('Loading server channels…', '正在加载服务器频道…'))
+            await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
+          })
+        }
+      }
+
+      el('forumSelect').onchange = () => {
+        el('manualForumId').value = el('forumSelect').value
+        renderForumChecklist()
+        scheduleDraftSave()
+      }
+
+      el('manualGuildId').oninput = () => {
+        const val = el('manualGuildId').value.trim()
+        if (SNOWFLAKE.test(val)) {
+          renderGuildOptions(val)
+        }
+        scheduleDraftSave()
+      }
+
+      el('manualForumId').oninput = () => {
+        const val = el('manualForumId').value.trim()
+        if (SNOWFLAKE.test(val)) {
+          renderForumOptions(val)
+        }
+        scheduleDraftSave()
+      }
+
+      el('extraOwners').oninput = scheduleDraftSave
+      el('laneSelect').onchange = scheduleDraftSave
+      el('laneManual').oninput = scheduleDraftSave
+      el('watchedIncludeBots').onchange = scheduleDraftSave
+      el('enabled').onchange = scheduleDraftSave
+      el('writes').onchange = scheduleDraftSave
+      el('streamProgress').onchange = scheduleDraftSave
+      el('cardStyle').onchange = scheduleDraftSave
+      el('defaultTopicAgent').onchange = scheduleDraftSave
+      el('defaultTopicModel').oninput = scheduleDraftSave
+      el('defaultTopicEffort').oninput = scheduleDraftSave
+
+      el('inviteLink').onclick = (e) => {
+        const url = el('inviteLink').dataset.url || ''
+        if (!url.startsWith('https://discord.com/oauth2/authorize?')) {
+          e.preventDefault()
+          return
+        }
+        if (window.orca?.shell?.openExternal) {
+          e.preventDefault()
+          void window.orca.shell.openExternal(url)
+        }
+      }
+
+      el('copyInvite').onclick = async () => {
+        const url = el('inviteLink').dataset.url || ''
+        if (!url.startsWith('https://discord.com/oauth2/authorize?')) return
+        try {
+          await navigator.clipboard.writeText(url)
+          setNotice(L('Invite URL copied to clipboard.', '邀请链接已复制到剪贴板。'), 'ok')
+        } catch {
+          setNotice(
+            L(
+              'Unable to copy automatically. Use the Invite Bot to Server link.',
+              '无法自动复制，请使用「邀请机器人入服」链接。'
+            ),
+            'error'
+          )
+        }
+      }
+
+      el('settings').onsubmit = (e) => {
+        e.preventDefault()
+        clearTimeout(draftTimer)
+        draftTimer = null
+        runAction(async () => {
+          const bot = selectedBot()
+          if (!bot) throw new Error(L('Create an Orca Bot first.', '请先创建 Orca Bot。'))
+          const guildId = (el('manualGuildId').value.trim() || el('guildSelect').value).trim()
+          const forumId = (el('manualForumId').value.trim() || el('forumSelect').value).trim()
+          const ownerIds = collectOwnerIds()
+          const watchedChannelIds = collectWatchedIds()
+          const lane = currentLaneValue()
+          const defaultTopicAgent = el('defaultTopicAgent').value.trim()
+          const defaultTopicModel = el('defaultTopicModel').value.trim()
+          const defaultTopicEffort = el('defaultTopicEffort').value.trim().toLowerCase()
+
+          if (!SNOWFLAKE.test(guildId)) {
+            throw new Error(
+              L(
+                'Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).',
+                '请选择 Discord 服务器（或在高级设置中填写 16–20 位服务器 ID）。'
+              )
+            )
+          }
+          if (!SNOWFLAKE.test(forumId)) {
+            throw new Error(
+              L(
+                'Select a private Forum channel (or enter a 16–20 digit Forum ID in Advanced).',
+                '请选择私有论坛频道（或在高级设置中填写 16–20 位论坛频道 ID）。'
+              )
+            )
+          }
+          if (
+            !ownerIds.length ||
+            ownerIds.length > 20 ||
+            !ownerIds.every((id) => SNOWFLAKE.test(id))
+          ) {
+            throw new Error(
+              L(
+                'Select at least one Owner (up to 20 valid Discord User IDs).',
+                '请至少选择一位主人（最多 20 个有效的 Discord 用户 ID）。'
+              )
+            )
+          }
+
+          if (defaultTopicModel && !MODEL_PATTERN.test(defaultTopicModel)) {
+            throw new Error(
+              L(
+                'Check the default model name (max 128 characters, no spaces).',
+                '请检查默认模型名称（最多 128 个字符，不能含空格）。'
+              )
+            )
+          }
+          if (defaultTopicEffort && !TOPIC_EFFORTS.includes(defaultTopicEffort)) {
+            throw new Error(
+              L(
+                'Check the default effort (choose from the suggested levels).',
+                '请检查默认推理强度（请从建议选项中选择）。'
+              )
+            )
+          }
+
+          const ids = new Set([bot.id])
+          const forumIds = new Set([forumId])
+          for (const row of bindings) {
+            if (!bots.some((b) => b.id === row.botId) || !SNOWFLAKE.test(row.forumChannelId))
+              throw new Error(T('Invalid forum bindings.'))
+            if (ids.has(row.botId) || forumIds.has(row.forumChannelId))
+              throw new Error('Each Bot and forum can only be linked once.')
+            ids.add(row.botId)
+            forumIds.add(row.forumChannelId)
+          }
+          const token = inlineToken()
+          if (token) {
+            await window.orca.secrets.set(bot.key, token)
+            el('secret').value = ''
+          }
+          const config = {
+            guildId,
+            forumId,
+            forumBindings: bindings,
+            ownerIds,
+            defaultInboundLaneId: lane,
+            enabled: el('enabled').checked,
+            allowWrites: el('writes').checked,
+            watchedChannelIds,
+            watchedIncludeBots: el('watchedIncludeBots').checked,
+            streamProgress: el('streamProgress').value,
+            cardStyle: el('cardStyle').value,
+            defaultTopicAgent,
+            defaultTopicModel,
+            defaultTopicEffort
+          }
+          await window.orca.plugin.request('discord.save', { botId: bot.id, config })
+          await loadBots(bot.id, true)
+          setNotice(L('Settings saved. ', '设置已保存。') + el('notice').textContent, 'ok')
         })
+      }
+
+      el('forget').onclick = () => {
+        clearTimeout(draftTimer)
+        draftTimer = null
+        runAction(
+          async () => {
+            const bot = selectedBot()
+            if (!bot) return
+            if (bot.config) {
+              await window.orca.plugin.request('discord.save', {
+                botId: bot.id,
+                config: { ...bot.config, enabled: false }
+              })
+            }
+            await window.orca.plugin
+              .request('discord.clearDraft', { botId: bot.id })
+              .catch(() => {})
+            await window.orca.secrets.delete(bot.key)
+            await loadBots(bot.id, false)
+            setNotice(L('Disconnected and forgot Bot Token.', '已解绑并清除 Bot 令牌。'))
+          },
+          { clearSecret: true }
+        )
+      }
+
       el('sync').onclick = () =>
-        run(async () => {
-          await window.orca.plugin.request('discord.sync', { botId: selected().id })
-          el('notice').textContent = 'Sync requested.'
+        runAction(async () => {
+          const bot = selectedBot()
+          if (!bot) return
+          await window.orca.plugin.request('discord.sync', { botId: bot.id })
+          setNotice(
+            L('Sync requested for all linked forums.', '已请求同步该连接下的所有论坛。'),
+            'ok'
+          )
         })
-      run(async () => {
-        for (let i = 0; i < 100 && !window.orca?.plugin; i++)
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          flushDraftSave(false)
+        }
+      })
+      window.addEventListener('pagehide', () => flushDraftSave(false))
+
+      runAction(async () => {
+        for (let i = 0; i < 100 && !window.orca?.plugin; i++) {
           await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        syncColorScheme()
+        window.orca?.on?.('theme', (theme) => syncColorScheme(theme?.colorScheme))
         const parts = window.name.split(':')
-        await load(parts[parts.indexOf('discord-settings') + 1])
+        await loadBots(parts[parts.indexOf('discord-settings') + 1], true)
       })
     </script>
   </body>

@@ -1,46 +1,14 @@
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { buttons, decide } from '../src/buttons.ts'
 import { State } from '../src/state.ts'
 import { admit, configOf, diagnostic, Limiter, routing, Serial, type Item } from '../src/config.ts'
 import { testHost } from './host.ts'
 import { canView, gateway } from '../src/discord.ts'
-import { echo, finishTopic, syncRoot, syncTopic } from '../src/topics.ts'
+import { echo, finishTopic, syncRoot } from '../src/topics.ts'
 import { GatewayIntentBits, Partials } from 'discord.js'
+import { item, store } from './runtime-fixture.ts'
 
-const item: Item = {
-  uid: 'u',
-  ownerBotId: 'b',
-  number: 1,
-  chatId: 'c',
-  status: 'working',
-  title: 'Example',
-  description: null,
-  source: { kind: 'chat', title: null },
-  doneMeans: null,
-  questionEvent: null,
-  waitEvent: null,
-  snoozedUntil: null,
-  lastEventId: 0,
-  lastActivityAt: 1,
-  createdAt: 1,
-  updatedAt: 1,
-  closedAt: null
-}
-async function store(t: TestContext) {
-  const dir = await mkdtemp(join(tmpdir(), 'topics-'))
-  const db = new State(dir)
-  t.after(async () => {
-    if (db.db.isOpen) {
-      db.close()
-    }
-    await rm(dir, { recursive: true, force: true })
-  })
-  return { db, dir }
-}
 test('one item, one stable root across concurrent refresh, content edits, close and reopen', async (t) => {
   const { db } = await store(t)
   const changes: string[] = []
@@ -56,6 +24,7 @@ test('one item, one stable root across concurrent refresh, content edits, close 
     async archive(thread: string) {
       changes.push(`archive ${thread}`)
     },
+    async react() {},
     async edit() {},
     async send() {
       throw new Error('Unavailable')
@@ -191,7 +160,11 @@ test('echo marker suppresses inbound comments, not an Orca owner reply', () => {
     data: { text: 'hello' },
     at: 1
   }
-  assert.equal(echo(event), 'Owner · Orca: hello')
+  assert.equal(echo(event), '> hello\n-# 来自 Orca')
+  assert.equal(
+    echo({ ...event, actor: { kind: 'bot' }, data: { text: '### 标题\n- 列表' } }),
+    '### 标题\n- 列表'
+  )
   assert.equal(echo({ ...event, data: { text: 'hello', requestId: 'discord:msg:123' } }), null)
 })
 test('Gateway has all intents plus DM partials and rejects bots, webhooks and non-owners', async () => {
@@ -232,57 +205,4 @@ test('public configuration omits credentials; diagnostics redact transport error
   assert.equal(diagnostic('send', { status: 429 }).permanent, false)
   assert.equal(diagnostic('send', { status: 403 }).permanent, true)
   assert.throws(() => canView(false), /ViewChannel/)
-})
-test('adopted topic retains its bot-owned overview and settles a late question once', async (t) => {
-  const { db } = await store(t)
-  db.save({ uid: 'u', thread: 'thread', root: '', digest: '', cursor: 5, closed: 0 })
-  const roots: string[] = []
-  const settled: string[] = []
-  const api = {
-    async create(): Promise<string> {
-      throw new Error('duplicate topic')
-    },
-    async update(_thread: string, root: string) {
-      roots.push(root)
-      return 'overview'
-    },
-    async send(channel: string, key: string) {
-      db.remember(key, 'question', channel)
-      return 'question'
-    },
-    async edit(_channel: string, message: string) {
-      settled.push(message)
-    },
-    async archive() {}
-  }
-  const host = testHost(t, {
-    async call(name: string) {
-      if (name === 'channel.seam.readMute') {
-        return { muted: false }
-      }
-      return {
-        events: [
-          {
-            id: 5,
-            kind: 'commented',
-            actor: { kind: 'bot' },
-            data: {
-              text: 'Proceed?',
-              ask: { questions: [{ options: [{ label: 'Yes' }, { label: 'No' }] }] }
-            }
-          }
-        ]
-      }
-    }
-  })
-  const sync = (value: Item) => syncTopic(db, api, host, 'a', ['owner'], value)
-  const waiting = { ...item, lastEventId: 5, status: 'needs_you' as const, questionEvent: 5 }
-  await sync(waiting)
-  await sync(waiting)
-  assert.equal(db.topic('u')?.root, 'overview')
-  assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM buttons').get()?.n, 2)
-  await sync({ ...item, lastEventId: 5 })
-  await sync({ ...item, lastEventId: 5 })
-  assert.deepEqual(roots, ['', 'overview'])
-  assert.deepEqual(settled, ['question'])
 })

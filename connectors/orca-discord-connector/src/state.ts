@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ref } from './config.ts'
+import { hash } from './media.ts'
 import { record } from './messages.ts'
 export type Topic = {
   uid: string
@@ -12,6 +13,14 @@ export type Topic = {
   closed: number
 }
 export type Route = { channel: string; external: string; thread: number; message: string }
+export type ProgressRow = {
+  external: string
+  turn: number
+  channel: string
+  message: string
+  at: number
+}
+export type Archive = Record<string, unknown> & { id: string; groupId: string }
 export type Choice = {
   channel: string
   external: string
@@ -22,6 +31,7 @@ export type Choice = {
   label: string
   groupId: string
   message: string
+  prompt?: string
 }
 function field(value: unknown) {
   if (typeof value !== 'string') {
@@ -51,9 +61,30 @@ function readMessage(row: Record<string, unknown>) {
 function readRoute(row: Record<string, unknown>): Route {
   return { ...readMessage(row), external: field(row.external), thread: integer(row.thread) }
 }
+function readArchive(row: Record<string, unknown>): Archive {
+  const raw = row.payload
+  if (typeof raw !== 'string') {
+    throw new Error('Invalid stored text')
+  }
+  return { ...record(JSON.parse(raw)), id: field(row.id), groupId: field(row.group_id) }
+}
+function readProgress(row: Record<string, unknown>): ProgressRow {
+  return {
+    ...readMessage(row),
+    external: field(row.external),
+    turn: integer(row.turn),
+    at: integer(row.at)
+  }
+}
+// Keep the original per-Bot directory so existing topics, cards and cursors survive upgrades.
+export function partitionKey(botId: string, guildId: string, forumId: string) {
+  return hash(JSON.stringify([botId, guildId, forumId]))
+}
 export class State {
   db: DatabaseSync
-  constructor(dir: string) {
+  readonly botId?: string
+  constructor(dir: string, botId?: string) {
+    this.botId = botId
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(join(dir, 'state.db'))
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
@@ -66,7 +97,10 @@ export class State {
  CREATE TABLE IF NOT EXISTS routes(message TEXT PRIMARY KEY,channel TEXT,external TEXT,thread INTEGER);
  CREATE INDEX IF NOT EXISTS by_external ON routes(external);
  CREATE TABLE IF NOT EXISTS buttons(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
- CREATE TABLE IF NOT EXISTS decisions(group_id TEXT PRIMARY KEY,choice TEXT,at INTEGER);`)
+ CREATE TABLE IF NOT EXISTS decisions(group_id TEXT PRIMARY KEY,choice TEXT,at INTEGER);
+ CREATE TABLE IF NOT EXISTS progress(external TEXT PRIMARY KEY,turn INTEGER,channel TEXT,message TEXT,at INTEGER);
+ CREATE TABLE IF NOT EXISTS card_archives(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
+ CREATE INDEX IF NOT EXISTS by_archive_group ON card_archives(group_id);`)
     const cutoff = Date.now() - 30 * 86400000
     this.db.prepare('DELETE FROM delivery_receipts WHERE at<?').run(cutoff)
   }
@@ -109,6 +143,12 @@ export class State {
       .get(external)
     return row && readRoute(row)
   }
+  threadRoute(channel: string) {
+    const row = this.db
+      .prepare('SELECT * FROM routes WHERE channel=? AND thread=1 ORDER BY rowid DESC LIMIT 1')
+      .get(channel)
+    return row && readRoute(row)
+  }
   lookup(value: string) {
     if (!value.startsWith('discord:msg:')) {
       return undefined
@@ -133,6 +173,11 @@ export class State {
   }
   cursors() {
     return this.db.prepare('SELECT * FROM backfill_cursors').all().map(readMessage)
+  }
+  dropCursor(channel: string, message: string) {
+    this.db
+      .prepare('DELETE FROM backfill_cursors WHERE channel=? AND message=?')
+      .run(channel, message)
   }
   sent(id: string) {
     const value = this.db.prepare('SELECT message FROM sent_messages WHERE id=?').get(id)?.message
@@ -176,8 +221,24 @@ export class State {
       ...(typeof row.uid === 'string'
         ? { uid: row.uid, question: field(row.question) }
         : { promptId: field(row.promptId) }),
-      ...(typeof row.optionId === 'string' ? { optionId: row.optionId } : {})
+      ...(typeof row.optionId === 'string' ? { optionId: row.optionId } : {}),
+      ...(typeof row.prompt === 'string' ? { prompt: row.prompt } : {})
     } satisfies Choice
+  }
+  saveArchive(id: string, groupId: string, payload: Record<string, unknown>) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO card_archives VALUES(?,?,?)')
+      .run(id, groupId, JSON.stringify(payload))
+  }
+  getArchive(id: string) {
+    const row = this.db.prepare('SELECT * FROM card_archives WHERE id=?').get(id)
+    return row ? readArchive(row) : null
+  }
+  getArchiveByGroup(groupId: string) {
+    const row = this.db
+      .prepare('SELECT * FROM card_archives WHERE group_id=? ORDER BY rowid DESC LIMIT 1')
+      .get(groupId)
+    return row ? readArchive(row) : null
   }
   decided(groupId: string) {
     return !!this.db.prepare('SELECT 1 FROM decisions WHERE group_id=?').get(groupId)
@@ -190,5 +251,20 @@ export class State {
   }
   release(groupId: string) {
     this.db.prepare('DELETE FROM decisions WHERE group_id=?').run(groupId)
+  }
+  getProgress(external: string) {
+    const row = this.db.prepare('SELECT * FROM progress WHERE external=?').get(external)
+    return row && readProgress(row)
+  }
+  setProgress(row: ProgressRow) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO progress VALUES(?,?,?,?,?)')
+      .run(row.external, row.turn, row.channel, row.message, row.at)
+  }
+  deleteProgress(external: string) {
+    this.db.prepare('DELETE FROM progress WHERE external=?').run(external)
+  }
+  listProgress() {
+    return this.db.prepare('SELECT * FROM progress').all().map(readProgress)
   }
 }

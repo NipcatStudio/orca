@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { outgoing, safeText, trustedLink, chunks } from '../src/markdown.ts'
+import { outgoing, normalizeEmbedText, safeText, trustedLink, chunks } from '../src/markdown.ts'
 import { parseMessage } from '../src/messages.ts'
 test('code, escaped punctuation and spoiler survive, forged delimiters do not', () => {
   const input = '```md\n**bold** [x](y) # - @here\n```\n`a*b*c` \\* \\_ ||spoiler||'
@@ -26,6 +26,17 @@ test('everyone, here, role, user and timestamp syntax cannot trigger a ping', ()
     m.content,
     '@\u200beveryone @\u200bhere <\u200b@&123> <\u200b@123> <\u200bt:1700000000:R>'
   )
+})
+test('safeText strips C0 controls except newline and tab', () => {
+  assert.equal(safeText('a\u0007b\u000bc\u007fd\u0000e'), 'abcde')
+  assert.equal(safeText('line1\nline2\tend'), 'line1\nline2\tend')
+})
+test('normalizeEmbedText softens headings, collapses blank lines and clips by code point', () => {
+  assert.equal(normalizeEmbedText('# 标题\n\n\n## 小节\n正文', 100), '**标题**\n\n**小节**\n正文')
+  assert.equal(normalizeEmbedText('```\n# code\n```', 100), '```\n# code\n```')
+  const clipped = normalizeEmbedText('😺'.repeat(20), 10)
+  assert.equal(Array.from(clipped).length, 10)
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(clipped))
 })
 test('long fenced lines reopen the language and preserve surrogate pairs', () => {
   const input = '😺'.repeat(2500)

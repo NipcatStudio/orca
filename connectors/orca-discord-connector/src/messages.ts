@@ -11,6 +11,7 @@ export type Entry = {
   attachments?: List<Attachment>
   stickers?: List<{ name: string }>
   embeds?: readonly unknown[]
+  components?: readonly unknown[]
   messageSnapshots?: List<Entry> | null
   reference?: { messageId?: string | null; type?: number } | null
 }
@@ -41,6 +42,23 @@ export function embedText(raw: unknown, content = '') {
     .join('\n')
     .slice(0, 12000)
 }
+const TEXT_DISPLAY = 10
+// V2 cards carry no content or embeds; their text lives in nested TextDisplay components.
+export function componentsText(raw: unknown, depth = 0): string[] {
+  if (!Array.isArray(raw) || depth > 4) {
+    return []
+  }
+  return raw.slice(0, 40).flatMap((item) => {
+    const node = (item ?? {}) as { type?: unknown; content?: unknown; components?: unknown }
+    const own = node.type === TEXT_DISPLAY && text(node.content) ? [text(node.content)] : []
+    const accessory = (item as { accessory?: unknown } | null)?.accessory
+    return [
+      ...own,
+      ...componentsText(node.components, depth + 1),
+      ...componentsText(accessory ? [accessory] : [], depth + 1)
+    ]
+  })
+}
 function body(msg: Entry, parent: string, media: Media[], budget: number) {
   const parts = [msg.content ?? '']
   for (const embed of msg.embeds?.slice(0, 10) ?? []) {
@@ -48,6 +66,10 @@ function body(msg: Entry, parent: string, media: Media[], budget: number) {
     if (summary && !parts[0].includes(summary)) {
       parts.push(summary)
     }
+  }
+  const cards = componentsText(msg.components).join('\n').slice(0, 12000)
+  if (cards) {
+    parts.push(cards)
   }
   for (const a of msg.attachments?.values() ?? []) {
     if (a.type === 'sticker') {
@@ -159,6 +181,7 @@ export async function parseMessage(
   content = msg.content
 ) {
   const media: Media[] = []
+  const quoteMedia: Media[] = []
   const parts: string[] = []
   let row = msg
   const seen = new Set([row.id])
@@ -179,10 +202,16 @@ export async function parseMessage(
         throw new Error('Unavailable')
       }
       row = await fetchReference(id)
+      const direct = replyTo === undefined
       replyTo ??= id
-      const quote = body(row, row.id ?? id, [], 0)
+      const quote = body(row, row.id ?? id, direct ? quoteMedia : [], direct ? 4 : 0)
       const first = quote.split('\n')[0].slice(0, 500)
-      parts.push(safeText(`> ${label(row)}: ${first}${first.length < quote.length ? '…' : ''}`))
+      const quotedImage = direct && quote.includes('[image]') && !first.includes('[image]')
+      parts.push(
+        safeText(
+          `> ${label(row)}: ${first}${first.length < quote.length ? '…' : ''}${quotedImage ? ' [image]' : ''}`
+        )
+      )
     } catch {
       parts.push('> 引用消息不可用')
       break
@@ -194,12 +223,14 @@ export async function parseMessage(
       content,
       attachments: msg.attachments,
       embeds: msg.embeds,
+      components: msg.components,
       stickers: msg.stickers
     },
     msg.id ?? 'snapshot',
     media,
     10
   )
+  media.push(...quoteMedia.slice(0, Math.max(0, 10 - media.length)))
   const hasForward = msg.reference?.type === 1 || msg.messageSnapshots?.values().next().value
   if (!hasForward || own !== '[empty message]') {
     parts.push(safeText(own))
