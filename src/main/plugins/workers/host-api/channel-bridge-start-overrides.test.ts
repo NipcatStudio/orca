@@ -30,7 +30,21 @@ it('gates topic launch overrides to host API 1.13 and validates them strictly', 
   expect(spec.paramsSince).toEqual({ agentOverride: 13, model: 13, effort: 13 })
   expect(PLUGIN_HOST_API_MINOR).toBe(13)
   expect(spec.params.safeParse(BASE).success).toBe(true)
-  expect(spec.params.parse(BASE)).not.toHaveProperty('agentOverride')
+  expect(spec.params.parse(BASE).agentOverride).toBeUndefined()
+  for (const blank of ['', '   ']) {
+    const parsed = spec.params.safeParse({
+      ...BASE,
+      agentOverride: blank,
+      model: blank,
+      effort: blank
+    })
+    expect(parsed.success).toBe(true)
+    if (parsed.success) {
+      expect(parsed.data.agentOverride).toBeUndefined()
+      expect(parsed.data.model).toBeUndefined()
+      expect(parsed.data.effort).toBeUndefined()
+    }
+  }
   expect(
     spec.params.parse({
       ...BASE,
@@ -43,6 +57,7 @@ it('gates topic launch overrides to host API 1.13 and validates them strictly', 
   expect(spec.params.safeParse({ ...BASE, model: 'bad model' }).success).toBe(false)
   expect(spec.params.safeParse({ ...BASE, model: 'm'.repeat(129) }).success).toBe(false)
   expect(spec.params.safeParse({ ...BASE, effort: 'HIGH' }).success).toBe(false)
+  expect(spec.params.safeParse({ ...BASE, effort: 'bogus' }).success).toBe(false)
   expect(spec.params.safeParse({ ...BASE, effort: 'e'.repeat(33) }).success).toBe(false)
 
   const start = vi.fn(async () => ({ outcome: 'started' as const }))

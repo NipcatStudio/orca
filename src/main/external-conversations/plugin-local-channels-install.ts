@@ -11,6 +11,7 @@ import type {
   PluginChannelHostServices
 } from '../plugins/workers/host-api/plugin-host-channel-method-bindings'
 import type { Bot } from '../../shared/bot-types'
+import { botSessionOverridesRefusal } from '../bots/bot-start-options'
 import type { PluginWorkerHandle } from '../plugins/workers/parent-process/plugin-host-process-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -78,11 +79,7 @@ export function installPluginLocalChannels(
     getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
   const calls = pluginChannelWorkerCalls(service)
   const store = () => runtime.requireStore()
-  const bots = () => {
-    const loaded = store()
-    const read = loaded?.getBots?.bind(loaded)
-    return read ? read() : []
-  }
+  const bots = () => store()?.getBots?.() ?? []
   const channelsOf = (pluginKey: string): InstalledChannel[] =>
     [...installed.values()].filter((entry) => entry.pluginKey === pluginKey)
   const runsChannel = (bot: Bot, source: string): boolean =>
@@ -247,6 +244,10 @@ export function installPluginLocalChannels(
         ...(input.agentOverride ? { agent: input.agentOverride } : {}),
         ...(input.model ? { model: input.model } : {}),
         ...(input.effort ? { effort: input.effort } : {})
+      }
+      const refusal = botSessionOverridesRefusal(bot, overrides)
+      if (refusal) {
+        return { outcome: 'refused', reason: refusal }
       }
       const started = await seam.start(runtimeConversationHost(runtime), key, input.deliveryId, {
         agent: input.agent,

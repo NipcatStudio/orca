@@ -18,7 +18,7 @@ import type {
 } from './journal-lifecycle-reads'
 import { readJournalStoredItem } from './journal-stored-output-rows'
 import { hasJournalTextTailTable } from './journal-text-tail'
-import { sliceTailAtCodeUnitLimit } from '../../../shared/text/surrogate-safe-text-slice'
+import { CONNECTOR_TURN_PROGRESS_LIMITS } from '../../../shared/connectors/connector-turn-progress-contract'
 
 export type JournalSqlLifecycleRead =
   | { kind: 'latest-prompt' }
@@ -34,47 +34,58 @@ export type JournalSqlLifecycleReadResult =
   | { kind: 'outgrown-child'; child: JournalOutgrownChild }
   | { kind: 'execution-output-matches'; matchedIndices: readonly number[] }
 
-const RUNNING_TEXT_MAX_CHARS = 4096
+export const MAX_REASONING_SCAN_CHARS = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars
 
-/** Only the newest running message's tail, joins its streamed tail only until it fills `maxChars`. */
+/** The newest running message's full text only when its SQL length fits maxChars; else fail-closed. */
 function latestRunningMessageText(
   db: Database.Database,
   prefix: readonly [string, string],
   operation: Extract<JournalSqlLifecycleRead, { kind: 'latest-running-message-text' }>
 ): string {
-  const maxChars = Math.min(RUNNING_TEXT_MAX_CHARS, Math.max(0, Math.floor(operation.maxChars)))
+  const maxChars = Math.min(MAX_REASONING_SCAN_CHARS, Math.max(0, Math.floor(operation.maxChars)))
   if (maxChars === 0) {
     return ''
   }
-  const row = db
-    .prepare(`SELECT item_id,json_extract(payload_json,'$.revision') AS revision,
-      json_extract(payload_json,'$.body.blocks[0].text') AS text
+  const hasTail = hasJournalTextTailTable(db)
+  const tailChars = hasTail
+    ? `(SELECT COALESCE(SUM(length(tail.text)),0) FROM journal_text_tail tail
+        WHERE tail.session_id=journal_items.session_id AND tail.epoch=journal_items.epoch
+          AND tail.item_id=journal_items.item_id
+          AND tail.seq > COALESCE(json_extract(journal_items.payload_json,'$.revision'),0))`
+    : '0'
+  const meta = db
+    .prepare(`SELECT item_id,
+      json_extract(payload_json,'$.revision') AS revision,
+      length(json_extract(payload_json,'$.body.blocks[0].text')) AS folded_chars,
+      ${tailChars} AS tail_chars
       FROM journal_items INDEXED BY journal_items_unsettled
       WHERE session_id=? AND epoch=? AND hidden=0
         AND (lifecycle_state IN ('running','pending') OR live_work=1)
         AND lifecycle_state='running' AND kind='message' AND message_role=?
       ORDER BY ordinal DESC LIMIT 1`)
     .get(...prefix, operation.role)
-  if (!row) {
+  if (!meta) {
     return ''
   }
-  let tail = typeof row.text === 'string' ? row.text : ''
-  if (hasJournalTextTailTable(db)) {
-    const revision = Number(row.revision ?? 0)
-    let appended = ''
+  const totalChars = Number(meta.folded_chars ?? 0) + Number(meta.tail_chars ?? 0)
+  if (!Number.isFinite(totalChars) || totalChars > maxChars) {
+    return ''
+  }
+  const itemId = String(meta.item_id)
+  const revision = Number(meta.revision ?? 0)
+  const stored = db
+    .prepare(`SELECT json_extract(payload_json,'$.body.blocks[0].text') AS text
+      FROM journal_items WHERE session_id=? AND epoch=? AND item_id=?`)
+    .get(...prefix, itemId)
+  let text = typeof stored?.text === 'string' ? stored.text : ''
+  if (hasTail) {
     const parts = db
       .prepare(`SELECT text FROM journal_text_tail
-        WHERE session_id=? AND epoch=? AND item_id=? AND seq>? ORDER BY seq DESC`)
-      .iterate(...prefix, String(row.item_id), revision)
-    for (const part of parts) {
-      appended = String(part.text) + appended
-      if (appended.length >= maxChars) {
-        break
-      }
-    }
-    tail = appended.length >= maxChars ? appended : tail + appended
+        WHERE session_id=? AND epoch=? AND item_id=? AND seq>? ORDER BY seq`)
+      .all(...prefix, itemId, revision)
+    text += parts.map((part) => String(part.text)).join('')
   }
-  return sliceTailAtCodeUnitLimit(tail, maxChars)
+  return text.length <= maxChars && text.length <= MAX_REASONING_SCAN_CHARS ? text : ''
 }
 
 /** Runs synchronously in the caller's existing reader snapshot. */

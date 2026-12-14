@@ -16,24 +16,6 @@ import type { ConversationPane } from './external-conversation-types'
 
 export type TurnProgressEvent = ConversationPane & ConnectorTurnProgress
 
-const sourceProgress = new Map<string, Exclude<ConnectorTurnProgressMode, 'off'>>()
-
-export function setSourceProgressMode(source: string, progress?: ConnectorTurnProgressMode): void {
-  if (progress && progress !== 'off') {
-    sourceProgress.set(source, progress)
-  } else {
-    sourceProgress.delete(source)
-  }
-}
-
-export function sourceProgressFor(source: string): ConnectorTurnProgressMode {
-  return sourceProgress.get(source) ?? 'off'
-}
-
-export function clearSourceProgressModes(): void {
-  sourceProgress.clear()
-}
-
 type ProgressRow = Pick<AgentStatusIpcPayload, 'state' | 'mainAgent' | 'toolName' | 'toolInput'>
 type ProgressLink = {
   link: Pick<ExternalConversationLink, 'source' | 'externalId' | 'paneKey' | 'sessionId'>
@@ -58,6 +40,8 @@ export type TurnProgressDeps = {
 type ProgressState = TurnPlanState & {
   turnId: number
   source: string
+  externalId: string
+  sessionId: string
   mode: Exclude<ConnectorTurnProgressMode, 'off'>
   said: string
   at: number
@@ -96,7 +80,11 @@ export class ConversationTurnProgress {
     let state = this.states.get(paneKey)
     if (
       state &&
-      (state.turnId !== turnId || state.source !== linked.link.source || state.mode !== mode)
+      (state.turnId !== turnId ||
+        state.source !== linked.link.source ||
+        state.externalId !== linked.link.externalId ||
+        state.sessionId !== linked.link.sessionId ||
+        state.mode !== mode)
     ) {
       this.forget(paneKey)
       state = undefined
@@ -104,6 +92,8 @@ export class ConversationTurnProgress {
     state ??= {
       turnId,
       source: linked.link.source,
+      externalId: linked.link.externalId,
+      sessionId: linked.link.sessionId,
       mode,
       said: '',
       at: -1,
@@ -122,7 +112,7 @@ export class ConversationTurnProgress {
       turnId,
       row,
       state,
-      current: () => this.states.get(paneKey) === state && this.deps.toldTurn(paneKey) === turnId,
+      current: () => this.live(paneKey, state, turnId),
       changed: () => this.observe(paneKey)
     })
     const summary = connectorTurnActivityLine(row.toolName, row.toolInput)
@@ -186,11 +176,8 @@ export class ConversationTurnProgress {
     summary: string | undefined,
     toolName: string | undefined
   ): Promise<void> {
-    const maxRaw = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningTailChars * 5
-    const current = (): boolean =>
-      this.states.get(paneKey) === state &&
-      state.readSeq === seq &&
-      this.deps.toldTurn(paneKey) === turnId
+    const maxRaw = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars
+    const current = (): boolean => state.readSeq === seq && this.live(paneKey, state, turnId)
     const read = async (role: 'reasoning' | 'assistant'): Promise<string> => {
       try {
         return (
@@ -226,6 +213,19 @@ export class ConversationTurnProgress {
     } finally {
       state.reading = false
     }
+  }
+
+  /** The state still belongs to the pane's live link, turn and requested progress mode. */
+  private live(paneKey: string, state: ProgressState, turnId: number): boolean {
+    const linked = this.deps.linkedFor(paneKey)
+    return (
+      this.states.get(paneKey) === state &&
+      this.deps.toldTurn(paneKey) === turnId &&
+      linked?.link.source === state.source &&
+      linked.link.externalId === state.externalId &&
+      linked.link.sessionId === state.sessionId &&
+      (this.deps.progressFor?.(state.source) ?? 'off') === state.mode
+    )
   }
 
   private emit(

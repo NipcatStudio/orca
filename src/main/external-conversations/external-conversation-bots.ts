@@ -13,7 +13,7 @@ import type { StructuredAgentSessionTargetSelection } from '../../shared/agent-s
 import { linkedChat, type LinkableChat } from './external-conversation-chat-delivery'
 import { findLink, type ExternalConversationLinkStore } from './external-conversation-links'
 import { isBotAgent, type Bot } from '../../shared/bot-types'
-import type { BotSessionOverrides } from '../bots/bot-session-start'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { isBotItemAskChoicePostId } from '../bots/bot-item-question-origin-card'
 import {
