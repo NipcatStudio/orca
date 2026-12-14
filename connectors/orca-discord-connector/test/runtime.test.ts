@@ -196,7 +196,7 @@ test('echo marker suppresses inbound comments, not an Orca owner reply', () => {
     data: { text: 'hello' },
     at: 1
   }
-  assert.equal(echo(event), '🧑 **主人在 Orca 回复**\nhello')
+  assert.equal(echo(event), '> hello\n-# 来自 Orca')
   assert.equal(
     echo({ ...event, actor: { kind: 'bot' }, data: { text: '### 标题\n- 列表' } }),
     '### 标题\n- 列表'
