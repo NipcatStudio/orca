@@ -12,6 +12,13 @@ export type Topic = {
   closed: number
 }
 export type Route = { channel: string; external: string; thread: number; message: string }
+export type ProgressRow = {
+  external: string
+  turn: number
+  channel: string
+  message: string
+  at: number
+}
 export type Choice = {
   channel: string
   external: string
@@ -51,6 +58,14 @@ function readMessage(row: Record<string, unknown>) {
 function readRoute(row: Record<string, unknown>): Route {
   return { ...readMessage(row), external: field(row.external), thread: integer(row.thread) }
 }
+function readProgress(row: Record<string, unknown>): ProgressRow {
+  return {
+    ...readMessage(row),
+    external: field(row.external),
+    turn: integer(row.turn),
+    at: integer(row.at)
+  }
+}
 export class State {
   db: DatabaseSync
   constructor(dir: string) {
@@ -66,7 +81,8 @@ export class State {
  CREATE TABLE IF NOT EXISTS routes(message TEXT PRIMARY KEY,channel TEXT,external TEXT,thread INTEGER);
  CREATE INDEX IF NOT EXISTS by_external ON routes(external);
  CREATE TABLE IF NOT EXISTS buttons(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
- CREATE TABLE IF NOT EXISTS decisions(group_id TEXT PRIMARY KEY,choice TEXT,at INTEGER);`)
+ CREATE TABLE IF NOT EXISTS decisions(group_id TEXT PRIMARY KEY,choice TEXT,at INTEGER);
+ CREATE TABLE IF NOT EXISTS progress(external TEXT PRIMARY KEY,turn INTEGER,channel TEXT,message TEXT,at INTEGER);`)
     const cutoff = Date.now() - 30 * 86400000
     this.db.prepare('DELETE FROM delivery_receipts WHERE at<?').run(cutoff)
   }
@@ -196,5 +212,20 @@ export class State {
   }
   release(groupId: string) {
     this.db.prepare('DELETE FROM decisions WHERE group_id=?').run(groupId)
+  }
+  getProgress(external: string) {
+    const row = this.db.prepare('SELECT * FROM progress WHERE external=?').get(external)
+    return row && readProgress(row)
+  }
+  setProgress(row: ProgressRow) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO progress VALUES(?,?,?,?,?)')
+      .run(row.external, row.turn, row.channel, row.message, row.at)
+  }
+  deleteProgress(external: string) {
+    this.db.prepare('DELETE FROM progress WHERE external=?').run(external)
+  }
+  listProgress() {
+    return this.db.prepare('SELECT * FROM progress').all().map(readProgress)
   }
 }

@@ -442,6 +442,18 @@
           <input id="writes" type="checkbox" />
           Allow proactive writes to known conversations
         </label>
+        <label class="field">
+          Live progress in Discord
+          <select id="streamProgress">
+            <option value="status">
+              Status — live tool and step progress while a turn runs (recommended)
+            </option>
+            <option value="thinking">
+              Thinking — thinking tail once Orca supports it (shows status meanwhile)
+            </option>
+            <option value="off">Off — never post a temporary progress message</option>
+          </select>
+        </label>
         <div class="row">
           <button type="submit">Save settings</button>
           <button id="sync" type="button">Sync Items</button>
@@ -518,7 +530,14 @@
       }
 
       function parseIds(value) {
-        return [...new Set(value.trim().split(/[\s,]+/).filter(Boolean))]
+        return [
+          ...new Set(
+            value
+              .trim()
+              .split(/[\s,]+/)
+              .filter(Boolean)
+          )
+        ]
       }
 
       function currentLaneValue() {
@@ -550,6 +569,7 @@
           defaultInboundLaneId: currentLaneValue(),
           enabled: el('enabled').checked,
           allowWrites: el('writes').checked,
+          streamProgress: el('streamProgress').value,
           inspection: inspection || null
         }
       }
@@ -563,7 +583,9 @@
         if (!bot) return
         const draft = buildDraftPayload()
         bot.draft = draft
-        void window.orca.plugin.request('discord.saveDraft', { botId: bot.id, draft }).catch(() => {})
+        void window.orca.plugin
+          .request('discord.saveDraft', { botId: bot.id, draft })
+          .catch(() => {})
       }
 
       function scheduleDraftSave() {
@@ -655,7 +677,9 @@
             new Option('No Forum channels found in this server', '', false, !selectedForumId)
           )
           if (selectedForumId) {
-            options.push(new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true))
+            options.push(
+              new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true)
+            )
           }
         } else {
           options.push(new Option('Select a private Forum channel…', '', false, !selectedForumId))
@@ -667,7 +691,9 @@
             options.push(new Option(`#${f.name} (${privacyTag})`, f.id, false, match))
           }
           if (selectedForumId && !found) {
-            options.push(new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true))
+            options.push(
+              new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true)
+            )
           }
         }
         select.replaceChildren(...options)
@@ -914,6 +940,10 @@
         el('watchedIncludeBots').checked = source?.watchedIncludeBots !== false
         el('enabled').checked = source?.enabled !== false
         el('writes').checked = !!source?.allowWrites
+        el('streamProgress').value =
+          source?.streamProgress === 'off' || source?.streamProgress === 'thinking'
+            ? source.streamProgress
+            : 'status'
 
         el('tokenState').textContent = !bot
           ? 'Create an Orca Bot first.'
@@ -1024,8 +1054,7 @@
           if (result.tokenSaved) {
             bot.hasToken = true
             el('secret').value = ''
-            el('tokenState').textContent =
-              'Bot Token verified and saved in Orca’s encrypted store.'
+            el('tokenState').textContent = 'Bot Token verified and saved in Orca’s encrypted store.'
           }
           renderBotSummary()
 
@@ -1176,6 +1205,7 @@
       el('watchedIncludeBots').onchange = scheduleDraftSave
       el('enabled').onchange = scheduleDraftSave
       el('writes').onchange = scheduleDraftSave
+      el('streamProgress').onchange = scheduleDraftSave
 
       el('inviteLink').onclick = (e) => {
         const url = el('inviteLink').dataset.url || ''
@@ -1244,7 +1274,8 @@
             enabled: el('enabled').checked,
             allowWrites: el('writes').checked,
             watchedChannelIds,
-            watchedIncludeBots: el('watchedIncludeBots').checked
+            watchedIncludeBots: el('watchedIncludeBots').checked,
+            streamProgress: el('streamProgress').value
           }
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
           await loadBots(bot.id, true)
@@ -1265,7 +1296,9 @@
                 config: { ...bot.config, enabled: false }
               })
             }
-            await window.orca.plugin.request('discord.clearDraft', { botId: bot.id }).catch(() => {})
+            await window.orca.plugin
+              .request('discord.clearDraft', { botId: bot.id })
+              .catch(() => {})
             await window.orca.secrets.delete(bot.key)
             await loadBots(bot.id, false)
             setNotice('Disconnected and forgot Bot Token.')

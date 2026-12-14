@@ -173,6 +173,7 @@ export class Inbox {
       : rawBody
     const requestId = ref(m.id)
     state.bind(route)
+    state.set(`extnotice:${external}`, externalNotice ? '1' : '0')
     if (!externalNotice) {
       state.watch(route)
       try {
