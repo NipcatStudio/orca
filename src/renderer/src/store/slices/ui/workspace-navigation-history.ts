@@ -11,6 +11,7 @@ import {
 import {
   activateBotItemHistoryEntry,
   botItemHistoryEntryKey,
+  isBotItemHistoryEntryLive,
   type WorktreeNavHistoryBotItemEntry
 } from './workspace-navigation-bot-item'
 import {
@@ -33,12 +34,6 @@ const MAX_HISTORY = 50
 
 // Why: entries may be page sentinels, not just worktree IDs; names keep the "worktree" prefix for call-site stability.
 export type WorktreeNavHistorySimpleViewEntry = 'tasks' | 'automations' | 'artifacts' | 'skills'
-const SIMPLE_VIEW_ENTRIES: readonly WorktreeNavHistorySimpleViewEntry[] = [
-  'tasks',
-  'automations',
-  'artifacts',
-  'skills'
-]
 /** One Automations sub-page, so titlebar Back steps through them like any other page. */
 export type WorktreeNavHistoryAutomationsPageEntry = {
   kind: 'automations-page'
@@ -85,10 +80,7 @@ export function setWorktreeNavViewActivator(fn: ViewActivateFn | null): void {
 function isSimpleViewEntry(
   entry: WorktreeNavHistoryEntry
 ): entry is WorktreeNavHistorySimpleViewEntry {
-  return (
-    typeof entry === 'string' &&
-    SIMPLE_VIEW_ENTRIES.includes(entry as WorktreeNavHistorySimpleViewEntry)
-  )
+  return entry === 'tasks' || entry === 'automations' || entry === 'artifacts' || entry === 'skills'
 }
 
 // Why: view entries count as live unconditionally — findWorktreeById can't resolve page sentinels.
@@ -119,6 +111,9 @@ function getHistoryEntryKey(entry: WorktreeNavHistoryEntry): string {
 type WorkspaceCatalog = Pick<AppState, 'folderWorkspaces' | 'worktreesByRepo'>
 
 export function isLiveEntry(entry: WorktreeNavHistoryEntry, state: WorkspaceCatalog): boolean {
+  if (typeof entry === 'object' && entry.kind === 'bot-item') {
+    return isBotItemHistoryEntryLive(entry, state)
+  }
   if (isViewEntry(entry)) {
     return true
   }
@@ -274,16 +269,16 @@ function navigateToIndex(
 
   // Why: capture-and-restore (not force false) so re-entrant navigation doesn't clobber the flag.
   const prevNavigating = get().isNavigatingHistory
-  set({ isNavigatingHistory: true } as Partial<AppState>)
+  set({ isNavigatingHistory: true })
   try {
     if (typeof targetEntry === 'object' && targetEntry.kind === 'bot-item') {
-      if (!activateBotItemHistoryEntry(targetEntry)) {
+      if (!activateBotItemHistoryEntry(targetEntry, { historyIndex: targetIndex })) {
         console.warn(
-          `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot item activator not registered`
+          `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot item entry could not be opened`
         )
         return
       }
-      set({ worktreeNavHistoryIndex: targetIndex } as Partial<AppState>)
+      set({ worktreeNavHistoryIndex: targetIndex })
     } else if (typeof targetEntry === 'object' && targetEntry.kind === 'bot-lane') {
       if (!activateBotLaneHistoryEntry(targetEntry)) {
         console.warn(
@@ -291,7 +286,7 @@ function navigateToIndex(
         )
         return
       }
-      set({ worktreeNavHistoryIndex: targetIndex } as Partial<AppState>)
+      set({ worktreeNavHistoryIndex: targetIndex })
     } else if (isViewEntry(targetEntry)) {
       if (!viewActivator) {
         // Why: warn (not a silent no-op) so a page-entry chord isn't a broken-looking no-op.
@@ -302,7 +297,7 @@ function navigateToIndex(
       }
       // Why: use setActiveView (not open*Page) so replay doesn't mutate previousViewBefore* or fire page-open side effects.
       viewActivator(targetEntry)
-      set({ worktreeNavHistoryIndex: targetIndex } as Partial<AppState>)
+      set({ worktreeNavHistoryIndex: targetIndex })
     } else {
       if (!activator) {
         // Why: warn (not a silent no-op) so a missing activator is diagnosable.
@@ -314,10 +309,10 @@ function navigateToIndex(
       // Why: `false` is the activator's only failure signal — advance the index only on success.
       const result = activator(targetEntry)
       if (result !== false) {
-        set({ worktreeNavHistoryIndex: targetIndex } as Partial<AppState>)
+        set({ worktreeNavHistoryIndex: targetIndex })
       }
     }
   } finally {
-    set({ isNavigatingHistory: prevNavigating } as Partial<AppState>)
+    set({ isNavigatingHistory: prevNavigating })
   }
 }

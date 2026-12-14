@@ -274,7 +274,7 @@ export function BotItemBody({
           },
     [deleted, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
   )
-  useScrollToInitialBotItemQuestion(
+  const stickyHeaderRef = useScrollToInitialBotItemQuestion(
     scrollRef,
     item.waitingAsk ?? item.question?.eventId,
     view,
@@ -330,7 +330,7 @@ export function BotItemBody({
                           onStatus={(to) => notes.move([item], to)}
                           snoozing={snoozing}
                         />
-                        <BotItemStickyHeader item={item} />
+                        <BotItemStickyHeader item={item} headerRef={stickyHeaderRef} />
                         <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                           {item.description ? (
                             <BotItemClampedText
