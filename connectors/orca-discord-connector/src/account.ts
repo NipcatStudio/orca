@@ -7,6 +7,7 @@ import { Downloads, hash } from './media.ts'
 import { record, text } from './messages.ts'
 import { quiet, safeText } from './markdown.ts'
 import { Inbox } from './inbox.ts'
+import { Progress } from './progress.ts'
 import { syncTopic } from './topics.ts'
 import { State } from './state.ts'
 import { externalOf, type Params } from './actions.ts'
@@ -40,6 +41,7 @@ export class Account {
     this.notify = notify
     this.log = log
     this.api = new Discord(config, new State(dir))
+    this.api.progress = new Progress(this.api, this.serial)
     this.inbox = new Inbox(
       this.api,
       host,
@@ -157,6 +159,7 @@ export class Account {
     if (startup) {
       await this.inbox.clear()
     }
+    await this.api.progress?.sweep()
     this.notify()
     await this.inbox.backfill()
     await this.sync()
@@ -228,6 +231,7 @@ export class Account {
   async event(p: Params) {
     const external = externalOf(p)
     const { state } = this.api
+    await this.api.progress?.event(p)
     const route = state.route(external)
     if (!route) {
       return
@@ -281,6 +285,7 @@ export class Account {
   async close() {
     this.stopped = true
     clearInterval(this.interval)
+    this.api.progress?.dispose()
     await this.api.client.destroy()
     await this.serial.tail
     this.api.state.close()

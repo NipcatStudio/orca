@@ -88,6 +88,7 @@ export function handlers(runtime: Runtime) {
       const a = byExternal(external)
       a?.run('outbox', async () => {
         await a.inbox.clear(external)
+        await a.api.progress?.clear(external)
         await runtime.orca.host.call('channel.seam.leaveLines', {
           source,
           externalId: external,
