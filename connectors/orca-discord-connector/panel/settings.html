@@ -4,55 +4,125 @@
     <meta charset="utf-8" />
     <title>Discord settings</title>
     <style>
+      :root {
+        --ok: #16a34a;
+        --warn: #d97706;
+        --bad: #dc2626;
+      }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         padding: 1rem;
-        background: var(--orca-background);
-        color: var(--orca-foreground);
-        font-family: var(--orca-font-sans, system-ui);
-        font-size: var(--orca-font-size, small);
-        line-height: 1.5;
-      }
-      form,
-      label {
-        display: grid;
-        gap: 0.35rem;
+        background: var(--orca-background, #0f1115);
+        color: var(--orca-foreground, #e5e7eb);
+        font-family: var(--orca-font-sans, system-ui, -apple-system, sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
       }
       form {
-        max-width: 36rem;
-        gap: 0.85rem;
+        display: grid;
+        gap: 0.9rem;
+        max-width: 42rem;
+      }
+      .card {
+        display: grid;
+        gap: 0.65rem;
+        padding: 0.85rem 0.95rem;
+        background: var(--orca-card, var(--orca-background));
+        color: var(--orca-card-foreground, inherit);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 8px);
+      }
+      .card-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--orca-muted-foreground, #9ca3af);
+        margin: 0;
+      }
+      label.field {
+        display: grid;
+        gap: 0.3rem;
+        font-weight: 500;
+      }
+      .inline-control {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.45rem;
+        align-items: center;
       }
       input,
       select,
       button {
         color: inherit;
         font: inherit;
-        border: 1px solid var(--orca-border);
-        border-radius: var(--orca-radius);
-        background: var(--orca-input);
-        padding: 0.4rem 0.6rem;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-input, var(--orca-background));
+        padding: 0.42rem 0.6rem;
         min-width: 0;
       }
-      button {
+      input[type='checkbox'] {
+        padding: 0;
+        width: 15px;
+        height: 15px;
+        accent-color: var(--orca-primary, #3b82f6);
+      }
+      button,
+      .btn-link {
         cursor: pointer;
-        background: var(--orca-secondary);
-        color: var(--orca-secondary-foreground);
+        background: var(--orca-secondary, #1f2430);
+        color: var(--orca-secondary-foreground, inherit);
+        white-space: nowrap;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 6px);
+        padding: 0.42rem 0.7rem;
+        font: inherit;
+        font-weight: 500;
       }
-      button[type='submit'] {
-        background: var(--orca-primary);
-        color: var(--orca-primary-foreground);
+      button:hover:not(:disabled),
+      .btn-link:hover {
+        background: var(--orca-accent, #262c3a);
+        color: var(--orca-accent-foreground, inherit);
       }
-      :focus-visible {
-        outline: 2px solid var(--orca-ring);
-        outline-offset: 2px;
+      button[type='submit'],
+      button.primary {
+        background: var(--orca-primary, #3b82f6);
+        color: var(--orca-primary-foreground, #ffffff);
+        border-color: transparent;
       }
-      button:disabled {
-        opacity: 0.6;
+      button[type='submit']:hover:not(:disabled),
+      button.primary:hover:not(:disabled) {
+        opacity: 0.92;
+      }
+      button.danger {
+        color: var(--orca-destructive, var(--bad));
+      }
+      button:disabled,
+      select:disabled,
+      input:disabled {
+        opacity: 0.58;
         cursor: default;
       }
-      p {
-        color: var(--orca-muted-foreground);
+      :focus-visible {
+        outline: 2px solid var(--orca-ring, #3b82f6);
+        outline-offset: 2px;
+      }
+      .muted {
+        color: var(--orca-muted-foreground, #9ca3af);
+        font-size: 12px;
         margin: 0;
+      }
+      .mono {
+        font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, monospace);
       }
       .row {
         display: flex;
@@ -60,133 +130,927 @@
         align-items: center;
         flex-wrap: wrap;
       }
+      .between {
+        justify-content: space-between;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.16rem 0.5rem;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.12));
+        color: var(--orca-foreground, inherit);
+      }
+      .badge.ok {
+        border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+        background: color-mix(in srgb, var(--ok) 14%, transparent);
+        color: var(--ok);
+      }
+      .badge.warn {
+        border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+        background: color-mix(in srgb, var(--warn) 14%, transparent);
+        color: var(--warn);
+      }
+      .badge.bad {
+        border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+        background: color-mix(in srgb, var(--bad) 14%, transparent);
+        color: var(--bad);
+      }
+      .bot-summary {
+        display: grid;
+        gap: 0.55rem;
+        padding: 0.65rem 0.75rem;
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        border: 1px solid var(--orca-border, #2a2f3a);
+      }
+      .bot-name {
+        font-weight: 600;
+      }
+      .checklist {
+        display: grid;
+        gap: 0.55rem;
+        padding: 0.7rem 0.8rem;
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        border: 1px solid var(--orca-border, #2a2f3a);
+      }
+      .perm-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+        gap: 0.32rem 0.6rem;
+      }
+      .perm-item {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 12px;
+      }
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .owner-list {
+        display: grid;
+        gap: 0.35rem;
+      }
+      .owner-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.5rem;
+        border-radius: var(--orca-radius, 6px);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-input, transparent);
+      }
+      .owner-id {
+        margin-left: auto;
+        font-size: 11.5px;
+        color: var(--orca-muted-foreground, #9ca3af);
+      }
+      details {
+        border: 1px solid var(--orca-border, #2a2f3a);
+        border-radius: var(--orca-radius, 8px);
+        background: var(--orca-card, var(--orca-background));
+        padding: 0.65rem 0.9rem;
+      }
+      details summary {
+        cursor: pointer;
+        font-weight: 500;
+        color: var(--orca-muted-foreground, #9ca3af);
+        user-select: none;
+      }
+      details[open] summary {
+        margin-bottom: 0.7rem;
+        color: var(--orca-foreground, inherit);
+      }
+      .advanced-body {
+        display: grid;
+        gap: 0.65rem;
+      }
+      output {
+        display: block;
+        padding: 0.5rem 0.7rem;
+        border-radius: var(--orca-radius, 6px);
+        border: 1px solid var(--orca-border, #2a2f3a);
+        background: var(--orca-muted, rgba(148, 163, 184, 0.08));
+        color: var(--orca-muted-foreground, #9ca3af);
+        font-size: 12px;
+        min-height: 2rem;
+      }
+      output.error {
+        color: var(--bad);
+        border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+        background: color-mix(in srgb, var(--bad) 10%, transparent);
+      }
+      output.ok {
+        color: var(--ok);
+        border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+        background: color-mix(in srgb, var(--ok) 10%, transparent);
+      }
+      [hidden] {
+        display: none !important;
+      }
     </style>
   </head>
   <body>
-    <form id="settings" autocomplete="off">
-      <label>Orca Bot<select id="bot" required></select></label>
-      <p>
-        Use a private forum. Open Items and their comments will be visible to everyone with access
-        to it. Only the owners below can send requests.
-      </p>
-      <label
-        >Guild ID<input id="guildId" inputmode="numeric" required pattern="[0-9]{16,20}"
-      /></label>
-      <label
-        >Forum Channel ID<input id="forumId" inputmode="numeric" required pattern="[0-9]{16,20}"
-      /></label>
-      <label>Owner Discord User IDs (comma separated)<input id="owners" required /></label>
-      <label
-        >Default inbound Lane ID or slug<input
-          id="lane"
-          placeholder="Use the Bot’s home chat"
-          maxlength="128"
-      /></label>
-      <label
-        >Bot Token<input
-          id="secret"
-          type="password"
-          autocomplete="new-password"
-          placeholder="Leave blank to keep the saved token"
-      /></label>
-      <p>
-        Enable Message Content Intent in Discord. This host stores the token in Orca’s encrypted
-        secret store.
-      </p>
-      <label class="row"><input id="enabled" type="checkbox" checked />Connect on this host</label>
-      <label class="row"
-        ><input id="writes" type="checkbox" />Allow proactive writes to known conversations</label
-      >
-      <div class="row">
-        <button type="submit">Save settings</button
-        ><button id="sync" type="button">Sync Items</button
-        ><button id="forget" type="button">Disconnect and forget token</button>
-      </div>
+    <form id="settings" autocomplete="off" novalidate>
+      <section class="card">
+        <h2 class="card-title">1. Orca Bot &amp; Discord Token</h2>
+        <label class="field">
+          Orca Bot
+          <select id="bot" required></select>
+        </label>
+        <label class="field">
+          Bot Token
+          <div class="inline-control">
+            <input
+              id="secret"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Paste Discord Bot Token (or leave blank to use saved token)"
+            />
+            <button id="verify" type="button" class="primary">Verify &amp; Load</button>
+          </div>
+        </label>
+        <p id="tokenState" class="muted">
+          Stored in Orca’s encrypted secret store. Never shown again after saving.
+        </p>
+        <div id="botSummary" class="bot-summary" hidden>
+          <div class="row between">
+            <span id="botIdentity" class="bot-name"></span>
+            <span id="intentBadge" class="badge"></span>
+          </div>
+          <div class="row">
+            <a id="inviteLink" class="btn-link" target="_blank" rel="noopener noreferrer">
+              Invite Bot to Server
+            </a>
+            <button id="copyInvite" type="button">Copy Invite URL</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">2. Server &amp; Private Forum Channel</h2>
+        <p class="muted">
+          Use a private forum. Open Items and their comments are visible to everyone with access to
+          it. Only the owners below can send requests.
+        </p>
+        <label class="field">
+          Server
+          <div class="inline-control">
+            <select id="guildSelect"></select>
+            <button id="refreshGuilds" type="button">Refresh</button>
+          </div>
+        </label>
+        <label class="field">
+          Private Forum Channel
+          <div class="inline-control">
+            <select id="forumSelect"></select>
+            <button id="refreshForums" type="button">Refresh</button>
+          </div>
+        </label>
+        <div id="forumChecklist" class="checklist" hidden>
+          <div class="row between">
+            <span id="privacyBadge" class="badge"></span>
+            <span id="tagCountBadge" class="badge"></span>
+          </div>
+          <div id="tagChips" class="row"></div>
+          <p id="tagHint" class="muted"></p>
+          <div id="permGrid" class="perm-grid"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">3. Authorized Owners</h2>
+        <p class="muted">
+          Owners are detected from your Discord application or team. Only checked owners can trigger
+          this Bot from Discord.
+        </p>
+        <div id="ownerList" class="owner-list"></div>
+        <p id="ownerEmpty" class="muted">
+          Click Verify &amp; Load to load owners automatically, or enter IDs under Advanced.
+        </p>
+      </section>
+
+      <details id="advanced">
+        <summary>Advanced (manual IDs &amp; default Lane)</summary>
+        <div class="advanced-body">
+          <label class="field" id="laneSelectField" hidden>
+            Default inbound Lane
+            <select id="laneSelect"></select>
+          </label>
+          <label class="field" id="laneManualField">
+            Default inbound Lane ID or slug
+            <input id="laneManual" placeholder="Use the Bot’s home chat" maxlength="128" />
+          </label>
+          <label class="field">
+            Manual Server (Guild) ID
+            <input
+              id="manualGuildId"
+              class="mono"
+              inputmode="numeric"
+              placeholder="16–20 digit Discord Server ID"
+            />
+          </label>
+          <label class="field">
+            Manual Forum Channel ID
+            <input
+              id="manualForumId"
+              class="mono"
+              inputmode="numeric"
+              placeholder="16–20 digit Forum Channel ID"
+            />
+          </label>
+          <label class="field">
+            Additional Owner Discord User IDs (comma separated)
+            <input
+              id="extraOwners"
+              class="mono"
+              placeholder="Optional extra 16–20 digit User IDs"
+            />
+          </label>
+        </div>
+      </details>
+
+      <section class="card">
+        <label class="row">
+          <input id="enabled" type="checkbox" checked />
+          Connect on this host
+        </label>
+        <label class="row">
+          <input id="writes" type="checkbox" />
+          Allow proactive writes to known conversations
+        </label>
+        <div class="row">
+          <button type="submit">Save settings</button>
+          <button id="sync" type="button">Sync Items</button>
+          <button id="forget" type="button" class="danger">Disconnect and forget token</button>
+        </div>
+      </section>
+
       <output id="notice" aria-live="polite">Loading Bots…</output>
     </form>
+
     <script>
       const el = (id) => document.getElementById(id)
+      const SNOWFLAKE = /^\d{16,20}$/
+      const PERM_LABELS = [
+        ['ViewChannel', 'View Channel'],
+        ['ReadMessageHistory', 'Read History'],
+        ['SendMessages', 'Send Messages'],
+        ['SendMessagesInThreads', 'Send in Threads'],
+        ['ManageThreads', 'Manage Threads'],
+        ['EmbedLinks', 'Embed Links'],
+        ['AttachFiles', 'Attach Files'],
+        ['AddReactions', 'Add Reactions'],
+        ['ManageChannels', 'Manage Channels']
+      ]
+      const REQUIRED_TAGS = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
+
       let bots = []
-      const selected = () => bots.find((b) => b.id === el('bot').value)
-      function show() {
-        const bot = selected(),
-          config = bot?.config
-        el('secret').value = ''
-        el('guildId').value = config?.guildId ?? ''
-        el('forumId').value = config?.forumId ?? ''
-        el('owners').value = config?.ownerIds.join(', ') ?? ''
-        el('lane').value = config?.defaultInboundLaneId ?? ''
-        el('enabled').checked = config?.enabled !== false
-        el('writes').checked = !!config?.allowWrites
-        el('notice').textContent = bot
-          ? bot.status.lastError || bot.status.state
-          : 'Create an Orca Bot first.'
+      let inspection = null
+      let forumData = null
+      let epoch = 0
+      let busy = false
+
+      const selectedBot = () => bots.find((b) => b.id === el('bot').value) || null
+      const inlineToken = () => el('secret').value.trim()
+
+      function setNotice(message, tone = '') {
+        const node = el('notice')
+        node.textContent = message
+        node.className = tone
       }
-      async function load(id) {
-        bots = await window.orca.plugin.request('discord.list')
-        el('bot').replaceChildren(
-          ...bots.map((bot) => new Option(bot.name, bot.id, false, bot.id === id))
-        )
-        show()
+
+      function safeError(err, fallback) {
+        const raw = typeof err?.message === 'string' ? err.message : ''
+        const cleaned = raw
+          .replace(/^settings:\s*(?:permanent|retryable)\s*(?:\d+\s*){0,2}/i, '')
+          .trim()
+        const typed = inlineToken()
+        if (!cleaned || (typed && cleaned.includes(typed))) {
+          return fallback
+        }
+        return cleaned
       }
-      async function run(fn) {
-        const controls = document.querySelectorAll('button,select')
-        controls.forEach((b) => (b.disabled = true))
-        try {
-          await fn()
-        } catch {
-          el('notice').textContent =
-            'Unable to apply settings. Check IDs, permissions and encrypted secret storage.'
-        } finally {
-          controls.forEach((b) => (b.disabled = false))
-          el('secret').value = ''
+
+      function setBusy(state) {
+        busy = state
+        document.querySelectorAll('button, select').forEach((node) => {
+          node.disabled = state
+        })
+      }
+
+      function parseIds(value) {
+        return [...new Set(value.trim().split(/[\s,]+/).filter(Boolean))]
+      }
+
+      function renderLanes(bot) {
+        const lanes = Array.isArray(bot?.lanes) ? bot.lanes : []
+        const saved = bot?.config?.defaultInboundLaneId ?? ''
+        const select = el('laneSelect')
+        const manual = el('laneManual')
+        if (lanes.length > 0) {
+          el('laneSelectField').hidden = false
+          el('laneManualField').hidden = true
+          const options = [new Option('Use the Bot’s home chat', '', false, saved === '')]
+          let matched = saved === ''
+          for (const lane of lanes) {
+            const label = lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+            const isMatch = saved === lane.id || (lane.slug && saved === lane.slug)
+            if (isMatch) matched = true
+            options.push(new Option(label, lane.id, false, isMatch))
+          }
+          if (saved && !matched) {
+            options.push(new Option(`Saved: ${saved}`, saved, false, true))
+          }
+          select.replaceChildren(...options)
+          manual.value = ''
+        } else {
+          el('laneSelectField').hidden = true
+          el('laneManualField').hidden = false
+          select.replaceChildren()
+          manual.value = saved
         }
       }
-      el('bot').onchange = show
+
+      function renderGuildOptions(selectedGuildId) {
+        const select = el('guildSelect')
+        const guilds = inspection?.guilds ?? []
+        const options = []
+        if (!guilds.length) {
+          options.push(
+            new Option(
+              selectedGuildId
+                ? `Saved Server (${selectedGuildId})`
+                : 'Verify token to load Discord servers…',
+              selectedGuildId || '',
+              false,
+              true
+            )
+          )
+        } else {
+          options.push(new Option('Select a Discord server…', '', false, !selectedGuildId))
+          let found = false
+          for (const g of guilds) {
+            const match = g.id === selectedGuildId
+            if (match) found = true
+            options.push(new Option(g.name, g.id, false, match))
+          }
+          if (selectedGuildId && !found) {
+            options.push(new Option(`Saved Server (${selectedGuildId})`, selectedGuildId, false, true))
+          }
+        }
+        select.replaceChildren(...options)
+      }
+
+      function renderForumOptions(selectedForumId) {
+        const select = el('forumSelect')
+        const forums = forumData?.forums ?? []
+        const options = []
+        if (!forumData) {
+          options.push(
+            new Option(
+              selectedForumId
+                ? `Saved Forum (${selectedForumId})`
+                : 'Select a server to load Forum channels…',
+              selectedForumId || '',
+              false,
+              true
+            )
+          )
+        } else if (!forums.length) {
+          options.push(new Option('No Forum channels found in this server', '', false, !selectedForumId))
+          if (selectedForumId) {
+            options.push(new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true))
+          }
+        } else {
+          options.push(new Option('Select a private Forum channel…', '', false, !selectedForumId))
+          let found = false
+          for (const f of forums) {
+            const match = f.id === selectedForumId
+            if (match) found = true
+            const privacyTag = f.isPrivateHint ? 'Private' : 'Public'
+            options.push(new Option(`#${f.name} (${privacyTag})`, f.id, false, match))
+          }
+          if (selectedForumId && !found) {
+            options.push(new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true))
+          }
+        }
+        select.replaceChildren(...options)
+        renderForumChecklist()
+      }
+
+      function renderForumChecklist() {
+        const box = el('forumChecklist')
+        const forumId = el('forumSelect').value || el('manualForumId').value.trim()
+        const forum = forumData?.forums?.find((f) => f.id === forumId)
+        if (!forum) {
+          box.hidden = true
+          return
+        }
+        box.hidden = false
+
+        const privacy = el('privacyBadge')
+        if (forum.isPrivateHint) {
+          privacy.textContent = 'Private forum (@everyone cannot view)'
+          privacy.className = 'badge ok'
+        } else {
+          privacy.textContent = 'Public warning: @everyone can view — make this forum private'
+          privacy.className = 'badge warn'
+        }
+
+        const tagCount = el('tagCountBadge')
+        const maxTags = forumData?.maxTags ?? 20
+        const missing = Array.isArray(forum.missingTags) ? forum.missingTags : []
+        tagCount.textContent = forum.isAdministrator
+          ? `Admin · ${forum.availableTagCount}/${maxTags} tags`
+          : `${forum.availableTagCount}/${maxTags} tags`
+        tagCount.className = missing.length === 0 ? 'badge ok' : forum.tagRoomOk ? 'badge warn' : 'badge bad'
+
+        const chips = (forumData?.requiredTags ?? REQUIRED_TAGS).map((name) => {
+          const span = document.createElement('span')
+          const has = !missing.includes(name)
+          span.className = `badge ${has ? 'ok' : 'warn'}`
+          span.textContent = has ? `✓ ${name}` : `Missing: ${name}`
+          return span
+        })
+        el('tagChips').replaceChildren(...chips)
+
+        const hint = el('tagHint')
+        if (missing.length === 0) {
+          hint.textContent = 'All 6 Item status tags are ready on this forum.'
+        } else if (forum.permissions.ManageChannels && forum.tagRoomOk) {
+          hint.textContent = `${missing.length} missing tag(s) will be created automatically when the Bot connects.`
+        } else if (!forum.tagRoomOk) {
+          hint.textContent = `Not enough room under Discord’s ${maxTags}-tag limit for ${missing.length} missing status tag(s). Remove unused tags first.`
+        } else {
+          hint.textContent = `Missing ${missing.length} tag(s): create them manually in Discord or grant Manage Channels.`
+        }
+
+        const permNodes = PERM_LABELS.map(([key, label]) => {
+          const ok = !!forum.permissions?.[key]
+          const optionalManage = key === 'ManageChannels' && !ok && missing.length === 0
+          const row = document.createElement('div')
+          row.className = 'perm-item'
+          const dot = document.createElement('span')
+          dot.className = `dot ${ok ? 'ok' : optionalManage ? 'warn' : 'bad'}`
+          const text = document.createElement('span')
+          text.textContent = optionalManage ? `${label} (optional)` : label
+          row.append(dot, text)
+          return row
+        })
+        el('permGrid').replaceChildren(...permNodes)
+      }
+
+      function renderBotSummary() {
+        const box = el('botSummary')
+        if (!inspection) {
+          box.hidden = true
+          return
+        }
+        box.hidden = false
+        const { bot, messageContentIntent, inviteUrl } = inspection
+        el('botIdentity').textContent = bot.globalName
+          ? `${bot.globalName} (@${bot.username})`
+          : `@${bot.username}`
+
+        const badge = el('intentBadge')
+        if (messageContentIntent) {
+          badge.textContent = 'Message Content Intent: Enabled'
+          badge.className = 'badge ok'
+        } else {
+          badge.textContent = 'Message Content Intent: Missing'
+          badge.className = 'badge bad'
+        }
+
+        const link = el('inviteLink')
+        const safeUrl =
+          typeof inviteUrl === 'string' &&
+          inviteUrl.startsWith('https://discord.com/oauth2/authorize?')
+            ? inviteUrl
+            : ''
+        link.dataset.url = safeUrl
+        link.href = safeUrl || '#'
+        link.hidden = !safeUrl
+        el('copyInvite').hidden = !safeUrl
+      }
+
+      function renderOwners(savedOwnerIds, preserveChecked) {
+        const list = el('ownerList')
+        const empty = el('ownerEmpty')
+        const discovered = inspection?.owners ?? []
+        const previouslyChecked = preserveChecked
+          ? new Set(
+              [...list.querySelectorAll('input[type="checkbox"]:checked')].map((n) => n.value)
+            )
+          : null
+
+        const savedSet = new Set(savedOwnerIds ?? [])
+        const discoveredIds = new Set(discovered.map((o) => o.id))
+
+        const rows = []
+        if (discovered.length > 0) {
+          for (const owner of discovered) {
+            const shouldCheck = previouslyChecked
+              ? previouslyChecked.has(owner.id)
+              : savedSet.size > 0
+                ? savedSet.has(owner.id)
+                : true
+            rows.push(buildOwnerRow(owner.id, owner.label, shouldCheck))
+          }
+          const extras = [...savedSet].filter((id) => !discoveredIds.has(id))
+          if (!preserveChecked) {
+            el('extraOwners').value = extras.join(', ')
+          }
+        } else if (savedSet.size > 0) {
+          for (const id of savedSet) {
+            rows.push(buildOwnerRow(id, `Saved Owner`, true))
+          }
+          if (!preserveChecked) {
+            el('extraOwners').value = ''
+          }
+        } else if (!preserveChecked) {
+          el('extraOwners').value = ''
+        }
+
+        list.replaceChildren(...rows)
+        empty.hidden = rows.length > 0
+      }
+
+      function buildOwnerRow(userId, labelText, checked) {
+        const row = document.createElement('label')
+        row.className = 'owner-row'
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.value = userId
+        input.checked = checked
+        const name = document.createElement('span')
+        name.textContent = labelText
+        const idTag = document.createElement('span')
+        idTag.className = 'owner-id mono'
+        idTag.textContent = userId
+        row.append(input, name, idTag)
+        return row
+      }
+
+      function collectOwnerIds() {
+        const checked = [...el('ownerList').querySelectorAll('input[type="checkbox"]:checked')].map(
+          (n) => n.value
+        )
+        const extra = parseIds(el('extraOwners').value)
+        return [...new Set([...checked, ...extra])]
+      }
+
+      function showBot(autoInspect = true) {
+        epoch++
+        const currentEpoch = epoch
+        const bot = selectedBot()
+        const config = bot?.config ?? null
+        inspection = null
+        forumData = null
+        el('secret').value = ''
+        el('manualGuildId').value = config?.guildId ?? ''
+        el('manualForumId').value = config?.forumId ?? ''
+        el('enabled').checked = config?.enabled !== false
+        el('writes').checked = !!config?.allowWrites
+
+        el('tokenState').textContent = !bot
+          ? 'Create an Orca Bot first.'
+          : bot.hasToken
+            ? 'A Bot Token is saved in Orca’s encrypted store. Click Verify & Load to inspect servers and forums, or paste a new token to replace it.'
+            : 'No Bot Token saved for this Bot yet. Paste a token above and click Verify & Load.'
+
+        renderBotSummary()
+        renderGuildOptions(config?.guildId ?? '')
+        renderForumOptions(config?.forumId ?? '')
+        renderOwners(config?.ownerIds ?? [], false)
+        renderLanes(bot)
+
+        if (!bot) {
+          setNotice('Create an Orca Bot first.')
+          return
+        }
+        setNotice(bot.status.lastError || `Status: ${bot.status.state}`, bot.status.lastError ? 'error' : '')
+
+        if (autoInspect && bot.hasToken) {
+          void inspectAndLoad({ silent: true, expectedEpoch: currentEpoch })
+        }
+      }
+
+      async function loadForumsForGuild(guildId, { silent = false, expectedEpoch = epoch } = {}) {
+        const bot = selectedBot()
+        if (!bot || !SNOWFLAKE.test(guildId)) {
+          forumData = null
+          renderForumOptions(el('manualForumId').value.trim())
+          return
+        }
+        const token = inlineToken()
+        if (!token && !bot.hasToken) {
+          return
+        }
+        try {
+          const result = await window.orca.plugin.request('discord.listForums', {
+            botId: bot.id,
+            ...(token ? { token } : {}),
+            guildId,
+            ...(inspection?.bot?.id ? { botUserId: inspection.bot.id } : {})
+          })
+          if (expectedEpoch !== epoch) return
+          forumData = result
+          const desiredForum = el('manualForumId').value.trim() || el('forumSelect').value
+          const matched = result.forums.some((f) => f.id === desiredForum)
+            ? desiredForum
+            : result.forums.length === 1
+              ? result.forums[0].id
+              : desiredForum
+          if (matched && SNOWFLAKE.test(matched)) {
+            el('manualForumId').value = matched
+          }
+          renderForumOptions(matched)
+          if (!silent) {
+            setNotice(
+              result.forums.length
+                ? `Loaded ${result.forums.length} Forum channel(s).`
+                : 'No Forum channels found in this server. Create a private Forum channel in Discord and click Refresh.'
+            )
+          }
+        } catch (err) {
+          if (expectedEpoch !== epoch) return
+          forumData = null
+          renderForumOptions(el('manualForumId').value.trim())
+          if (!silent) {
+            setNotice(safeError(err, 'Unable to load Forum channels for this server.'), 'error')
+          }
+        }
+      }
+
+      async function inspectAndLoad({ silent = false, expectedEpoch = epoch } = {}) {
+        const bot = selectedBot()
+        if (!bot) return
+        const token = inlineToken()
+        if (!token && !bot.hasToken) {
+          if (!silent) {
+            setNotice('Enter a Bot Token first.', 'error')
+          }
+          return
+        }
+        if (!silent) {
+          setBusy(true)
+          setNotice('Verifying Bot Token with Discord…')
+        }
+        try {
+          const result = await window.orca.plugin.request('discord.inspectToken', {
+            botId: bot.id,
+            ...(token ? { token } : {})
+          })
+          if (expectedEpoch !== epoch) return
+          const hadInspection = !!inspection
+          inspection = result
+          renderBotSummary()
+
+          const desiredGuild = el('manualGuildId').value.trim() || el('guildSelect').value
+          const nextGuild = result.guilds.some((g) => g.id === desiredGuild)
+            ? desiredGuild
+            : !desiredGuild && result.guilds.length === 1
+              ? result.guilds[0].id
+              : desiredGuild
+          if (nextGuild && SNOWFLAKE.test(nextGuild)) {
+            el('manualGuildId').value = nextGuild
+          }
+          renderGuildOptions(nextGuild)
+          renderOwners(bot.config?.ownerIds ?? [], hadInspection)
+
+          if (nextGuild && SNOWFLAKE.test(nextGuild)) {
+            await loadForumsForGuild(nextGuild, { silent: true, expectedEpoch })
+          } else {
+            forumData = null
+            renderForumOptions(el('manualForumId').value.trim())
+          }
+
+          if (!silent) {
+            const parts = [`Verified @${result.bot.username}`]
+            parts.push(`${result.guilds.length} server(s)`)
+            if (!result.messageContentIntent) {
+              parts.push('enable Message Content Intent in Discord Developer Portal')
+            }
+            setNotice(parts.join(' · '), result.messageContentIntent ? 'ok' : 'error')
+          }
+        } catch (err) {
+          if (expectedEpoch !== epoch) return
+          if (!silent) {
+            setNotice(safeError(err, 'Unable to verify Bot Token.'), 'error')
+          }
+        } finally {
+          if (!silent) {
+            setBusy(false)
+          }
+        }
+      }
+
+      async function loadBots(preferredId, autoInspect = true) {
+        bots = await window.orca.plugin.request('discord.list')
+        el('bot').replaceChildren(
+          ...bots.map((bot) => new Option(bot.name, bot.id, false, bot.id === preferredId))
+        )
+        showBot(autoInspect)
+      }
+
+      async function runAction(fn, { clearSecret = false } = {}) {
+        setBusy(true)
+        try {
+          await fn()
+        } catch (err) {
+          setNotice(
+            safeError(
+              err,
+              'Unable to apply settings. Check IDs, permissions and encrypted secret storage.'
+            ),
+            'error'
+          )
+        } finally {
+          if (clearSecret) {
+            el('secret').value = ''
+          }
+          setBusy(false)
+        }
+      }
+
+      el('bot').onchange = () => showBot(true)
+
+      el('verify').onclick = () => {
+        if (!busy) {
+          void inspectAndLoad({ silent: false, expectedEpoch: epoch })
+        }
+      }
+
+      el('refreshGuilds').onclick = () => {
+        if (!busy) {
+          void inspectAndLoad({ silent: false, expectedEpoch: epoch })
+        }
+      }
+
+      el('refreshForums').onclick = () => {
+        if (busy) return
+        const guildId = el('guildSelect').value || el('manualGuildId').value.trim()
+        if (!SNOWFLAKE.test(guildId)) {
+          setNotice('Select a Discord server first.', 'error')
+          return
+        }
+        runAction(async () => {
+          setNotice('Refreshing Forum channels…')
+          await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
+        })
+      }
+
+      el('guildSelect').onchange = () => {
+        const guildId = el('guildSelect').value
+        el('manualGuildId').value = guildId
+        el('manualForumId').value = ''
+        forumData = null
+        renderForumOptions('')
+        if (SNOWFLAKE.test(guildId)) {
+          runAction(async () => {
+            setNotice('Loading Forum channels…')
+            await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
+          })
+        }
+      }
+
+      el('forumSelect').onchange = () => {
+        el('manualForumId').value = el('forumSelect').value
+        renderForumChecklist()
+      }
+
+      el('manualGuildId').oninput = () => {
+        const val = el('manualGuildId').value.trim()
+        if (SNOWFLAKE.test(val)) {
+          renderGuildOptions(val)
+        }
+      }
+
+      el('manualForumId').oninput = () => {
+        const val = el('manualForumId').value.trim()
+        if (SNOWFLAKE.test(val)) {
+          renderForumOptions(val)
+        }
+      }
+
+      el('inviteLink').onclick = (e) => {
+        const url = el('inviteLink').dataset.url || ''
+        if (!url.startsWith('https://discord.com/oauth2/authorize?')) {
+          e.preventDefault()
+          return
+        }
+        if (window.orca?.shell?.openExternal) {
+          e.preventDefault()
+          void window.orca.shell.openExternal(url)
+        }
+      }
+
+      el('copyInvite').onclick = async () => {
+        const url = el('inviteLink').dataset.url || ''
+        if (!url.startsWith('https://discord.com/oauth2/authorize?')) return
+        try {
+          await navigator.clipboard.writeText(url)
+          setNotice('Invite URL copied to clipboard.', 'ok')
+        } catch {
+          setNotice('Unable to copy automatically. Use the Invite Bot to Server link.', 'error')
+        }
+      }
+
       el('settings').onsubmit = (e) => {
         e.preventDefault()
-        run(async () => {
-          const bot = selected(),
-            ownerIds = el('owners')
-              .value.trim()
-              .split(/[\s,]+/)
-          if (!ownerIds.every((id) => /^\d{16,20}$/.test(id)) || ownerIds.length > 20) throw Error()
+        runAction(async () => {
+          const bot = selectedBot()
+          if (!bot) throw new Error('Create an Orca Bot first.')
+          const guildId = (el('manualGuildId').value.trim() || el('guildSelect').value).trim()
+          const forumId = (el('manualForumId').value.trim() || el('forumSelect').value).trim()
+          const ownerIds = collectOwnerIds()
+          const lane = !el('laneSelectField').hidden
+            ? el('laneSelect').value.trim()
+            : el('laneManual').value.trim()
+
+          if (!SNOWFLAKE.test(guildId)) {
+            throw new Error('Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).')
+          }
+          if (!SNOWFLAKE.test(forumId)) {
+            throw new Error(
+              'Select a private Forum channel (or enter a 16–20 digit Forum ID in Advanced).'
+            )
+          }
+          if (!ownerIds.length || ownerIds.length > 20 || !ownerIds.every((id) => SNOWFLAKE.test(id))) {
+            throw new Error('Select at least one Owner (up to 20 valid Discord User IDs).')
+          }
+
+          const token = inlineToken()
+          if (token) {
+            await window.orca.secrets.set(bot.key, token)
+            el('secret').value = ''
+          }
           const config = {
-            guildId: el('guildId').value,
-            forumId: el('forumId').value,
+            guildId,
+            forumId,
             ownerIds,
-            defaultInboundLaneId: el('lane').value.trim(),
+            defaultInboundLaneId: lane,
             enabled: el('enabled').checked,
             allowWrites: el('writes').checked
           }
-          if (el('secret').value.trim())
-            await window.orca.secrets.set(bot.key, el('secret').value.trim())
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
-          await load(bot.id)
-          el('notice').textContent = 'Settings saved. ' + el('notice').textContent
+          await loadBots(bot.id, true)
+          setNotice('Settings saved. ' + el('notice').textContent, 'ok')
         })
       }
+
       el('forget').onclick = () =>
-        run(async () => {
-          const bot = selected()
-          if (bot.config)
-            await window.orca.plugin.request('discord.save', {
-              botId: bot.id,
-              config: { ...bot.config, enabled: false }
-            })
-          await window.orca.secrets.delete(bot.key)
-          await load(bot.id)
-        })
+        runAction(
+          async () => {
+            const bot = selectedBot()
+            if (!bot) return
+            if (bot.config) {
+              await window.orca.plugin.request('discord.save', {
+                botId: bot.id,
+                config: { ...bot.config, enabled: false }
+              })
+            }
+            await window.orca.secrets.delete(bot.key)
+            await loadBots(bot.id, false)
+            setNotice('Disconnected and forgot Bot Token.')
+          },
+          { clearSecret: true }
+        )
+
       el('sync').onclick = () =>
-        run(async () => {
-          await window.orca.plugin.request('discord.sync', { botId: selected().id })
-          el('notice').textContent = 'Sync requested.'
+        runAction(async () => {
+          const bot = selectedBot()
+          if (!bot) return
+          await window.orca.plugin.request('discord.sync', { botId: bot.id })
+          setNotice('Sync requested.', 'ok')
         })
-      run(async () => {
-        for (let i = 0; i < 100 && !window.orca?.plugin; i++)
+
+      runAction(async () => {
+        for (let i = 0; i < 100 && !window.orca?.plugin; i++) {
           await new Promise((resolve) => setTimeout(resolve, 50))
+        }
         const parts = window.name.split(':')
-        await load(parts[parts.indexOf('discord-settings') + 1])
+        await loadBots(parts[parts.indexOf('discord-settings') + 1], true)
       })
     </script>
   </body>

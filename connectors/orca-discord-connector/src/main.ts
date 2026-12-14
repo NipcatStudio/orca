@@ -6,6 +6,7 @@ import type { Disposable, HostResult } from 'orca/host'
 import { Account } from './account.ts'
 import type { Params } from './actions.ts'
 import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
+import { inspectToken, listForums } from './discovery.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
 
@@ -130,21 +131,83 @@ export class Runtime {
         })
     }, delay)
   }
-  async settings(action: string, p: Params) {
+  async ensureBot(id: string) {
+    if (!id) {
+      throw new Problem('Select an existing Bot.')
+    }
+    if (!this.bots.some((b) => b.id === id)) {
+      this.bots = (await this.orca.host.call('channel.bots.list', { source })).bots
+      if (!this.bots.some((b) => b.id === id)) {
+        throw new Problem('Select an existing Bot.')
+      }
+    }
+  }
+  async resolveToken(p: Params) {
+    const inline = text(p.token).trim()
+    if (inline) {
+      return inline
+    }
+    const id = text(p.botId)
+    await this.ensureBot(id)
+    const saved = (await this.orca.secrets.get(keyFor(id)))?.trim()
+    if (!saved) {
+      throw new Problem('Enter a Bot Token first.')
+    }
+    return saved
+  }
+  async settings(action: string, p: Params, signal?: AbortSignal) {
     const id = text(p.botId)
     if (action === 'list') {
       const { bots } = await this.orca.host.call('channel.bots.list', { source })
-      return bots.map((b) => ({
-        id: b.id,
-        name: b.name,
-        key: keyFor(b.id),
-        config: b.config ? configOf(b.config) : null,
-        status: this.status(b.id)
-      }))
+      this.bots = bots
+      return Promise.all(
+        bots.map(async (b) => {
+          let hasToken = false
+          try {
+            hasToken = !!(await this.orca.secrets.get(keyFor(b.id)))?.trim()
+          } catch {
+            hasToken = false
+          }
+          let lanes: { id: string; slug: string; name: string }[] = []
+          try {
+            const res = await this.orca.host.call('channel.botItems.lanes', { botId: b.id })
+            if (Array.isArray(res?.lanes)) {
+              lanes = res.lanes
+                .map(record)
+                .filter((l) => l.state === 'active' && text(l.id))
+                .map((l) => ({
+                  id: text(l.id),
+                  slug: text(l.slug),
+                  name: text(l.name) || text(l.slug) || text(l.id)
+                }))
+            }
+          } catch {
+            lanes = []
+          }
+          return {
+            id: b.id,
+            name: b.name,
+            key: keyFor(b.id),
+            hasToken,
+            lanes,
+            config: b.config ? configOf(b.config) : null,
+            status: this.status(b.id)
+          }
+        })
+      )
     }
-    if (!this.bots.some((b) => b.id === id)) {
-      throw new Problem('Select an existing Bot.')
+    if (action === 'inspectToken') {
+      return inspectToken(await this.resolveToken(p), signal)
     }
+    if (action === 'listForums') {
+      return listForums(
+        await this.resolveToken(p),
+        text(p.guildId).trim(),
+        text(p.botUserId).trim() || undefined,
+        signal
+      )
+    }
+    await this.ensureBot(id)
     if (action === 'sync') {
       const account = this.accounts.get(id)
       if (!account) {
@@ -181,11 +244,11 @@ export class Runtime {
         })
       )
     }
-    for (const name of ['list', 'save', 'sync']) {
+    for (const name of ['list', 'save', 'sync', 'inspectToken', 'listForums']) {
       this.subscriptions.push(
-        this.orca.panels.handle(`discord.${name}`, async (raw) => {
+        this.orca.panels.handle(`discord.${name}`, async (raw, ctx) => {
           try {
-            return await this.settings(name, record(raw))
+            return await this.settings(name, record(raw), ctx?.signal)
           } catch (e) {
             throw new Error(diagnostic('settings', e).error)
           }
