@@ -4,10 +4,12 @@ import type {
   ConnectorTurnOrigin
 } from '../../shared/connectors/connector-cloud-contract'
 import type { NativeChatAgent } from '../../shared/agent-launch/permissions/agent-chat-permission-support'
+import type { StructuredAgentSessionTargetSelection } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import {
   isAvailableChannelSource,
   type ExternalConversationBot,
-  type ExternalConversationLink
+  type ExternalConversationLink,
+  type SlackPlace
 } from '../../shared/connectors/external-conversation-link'
 import {
   isValidSlackPlace,
@@ -35,6 +37,8 @@ export type LinkableChat = {
   sessionId: string
   agent: NativeChatAgent
   bot?: ExternalConversationBot
+  botSwitch?: BotThreadSwitch
+  slackPlace?: SlackPlace
   localDm?: ExternalConversationLink['localDm']
 }
 

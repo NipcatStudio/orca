@@ -58,6 +58,7 @@ function deps(
     readHookRow: () => row(),
     onAgentPaneChange: () => () => {},
     pendingPrompt: () => null,
+    pendingPrompts: () => [],
     promptStanding: () => 'unknown',
     onChatNews: () => () => {},
     chatTurnOrigin: () => 'delivery',

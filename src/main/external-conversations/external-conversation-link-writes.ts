@@ -193,16 +193,16 @@ export function writeChatLink(
   text?: string
 ): LinkedConversation | null {
   const { worktreeId, sessionId } = chat
-  const existing = findLink(store, key)
+  const found = findLink(store, key)
   if (
-    existing?.link.sessionId === sessionId &&
-    existing.workspace.worktreeId === worktreeId &&
-    existing.workspace.sshHostId === null &&
+    found?.link.sessionId === sessionId &&
+    found.workspace.worktreeId === worktreeId &&
+    found.workspace.sshHostId === null &&
     (!chat.localDm ||
-      (existing.link.localDm &&
-        (!chat.localDm.ownerId || chat.localDm.ownerId === existing.link.localDm.ownerId) &&
-        (!chat.localDm.ownerName || chat.localDm.ownerName === existing.link.localDm.ownerName) &&
-        (!chat.localDm.placeId || chat.localDm.placeId === existing.link.localDm.placeId)))
+      (found.link.localDm &&
+        (!chat.localDm.ownerId || chat.localDm.ownerId === found.link.localDm.ownerId) &&
+        (!chat.localDm.ownerName || chat.localDm.ownerName === found.link.localDm.ownerName) &&
+        (!chat.localDm.placeId || chat.localDm.placeId === found.link.localDm.placeId)))
   ) {
     return null
   }
@@ -220,6 +220,10 @@ export function writeChatLink(
     (link) => link.sessionId === sessionId && link.paneKey === base.paneKey
   )?.adoptedTurn
   const kept = existing?.link
+  const slackPlace =
+    key.source === 'slack' && parseSlackPlace(key.externalId) === null
+      ? (kept?.slackPlace ?? base.slackPlace ?? found?.link.slackPlace)
+      : undefined
   const localDm = chat.localDm
     ? {
         placeId: chat.localDm.placeId ?? kept?.localDm?.placeId,
@@ -233,6 +237,7 @@ export function writeChatLink(
     : kept?.localDm
   const link: ExternalConversationLink = {
     ...base,
+    ...(slackPlace ? { slackPlace } : kept?.slackPlaceChecked ? { slackPlaceChecked: true } : {}),
     ...(localDm ? { localDm } : {}),
     // A rebind changes the recipient, never custody of the running turn's private opener.
     ...(adoptedTurn ? { adoptedTurn } : {}),

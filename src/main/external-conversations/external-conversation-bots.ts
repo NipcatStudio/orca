@@ -12,6 +12,7 @@ import { isNativeChatAgent } from '../../shared/agent-launch/permissions/agent-c
 import type { StructuredAgentSessionTargetSelection } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { linkedChat, type LinkableChat } from './external-conversation-chat-delivery'
 import { findLink, type ExternalConversationLinkStore } from './external-conversation-links'
+import { writeLinkFact } from './external-conversation-link-writes'
 import { isBotAgent, type Bot } from '../../shared/bot-types'
 import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
