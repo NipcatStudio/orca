@@ -1,26 +1,61 @@
-import { source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
-import { ask, optionsOf, groupFor } from './buttons.ts'
-import type { Discord } from './discord.ts'
+import { MessageFlags } from 'discord.js'
+import { laneNameOf, source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
+import { ask, optionsOf, groupFor, orcaConfirmedEdit, type AskQuestion } from './buttons.ts'
+import type { Discord, Root } from './discord.ts'
 import { filename, hash } from './media.ts'
-import { outgoing, safeText, type FilePart } from './markdown.ts'
+import { clipText, normalizeEmbedText, outgoing, safeText, type FilePart } from './markdown.ts'
 import { record, text } from './messages.ts'
 import type { State, Topic } from './state.ts'
 
 type Forum = Pick<Discord, 'create' | 'update' | 'archive' | 'send' | 'edit' | 'react'>
+const STATUS_CARD: Record<string, { label: string; color: number }> = {
+  planned: { label: '🟣 已规划', color: 0x6366f1 },
+  in_progress: { label: '🔵 进行中', color: 0x3b82f6 },
+  needs_you: { label: '🟠 待你拍板', color: 0xf59e0b },
+  waiting: { label: '🟡 等待中', color: 0xeab308 },
+  done: { label: '✅ 已完成', color: 0x22c55e },
+  canceled: { label: '⚪ 已取消', color: 0x64748b }
+}
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
   }
-  return `${event.actor.kind === 'owner' ? 'Owner · Orca' : 'Bot'}: ${text(event.data.text)}`
+  const body = text(event.data.text)
+  return event.actor.kind === 'owner' ? `🧑 **主人在 Orca 回复**\n${body}` : body
 }
-export function overview(item: Item) {
+export function overview(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {
   const status = item.status === 'working' ? 'in_progress' : item.status
-  const root = {
-    title: safeText(`#${item.number} ${item.title}`).slice(0, 256),
-    description: safeText(
-      [item.description, item.doneMeans].filter(Boolean).join('\n') || status
-    ).slice(0, 4000),
-    footer: { text: status }
+  const card = STATUS_CARD[status] ?? { label: status, color: 0x64748b }
+  const laneName = laneNameOf(item, lane)
+  const title = `#${item.number} ${item.title}`
+  const fields: { name: string; value: string; inline?: boolean }[] = [
+    { name: '状态', value: card.label, inline: true }
+  ]
+  if (laneName) {
+    fields.push({ name: '所属专线', value: clipText(safeText(laneName), 1024), inline: true })
+  }
+  const waitReason = text(record(item).waitReason).trim()
+  if (status === 'waiting' && waitReason) {
+    fields.push({
+      name: '当前等待',
+      value: clipText(safeText(waitReason), 1024),
+      inline: false
+    })
+  }
+  if (item.doneMeans) {
+    fields.push({
+      name: '验收标准',
+      value: normalizeEmbedText(item.doneMeans, 1024),
+      inline: false
+    })
+  }
+  const root: Root = {
+    title: clipText(safeText(title), 256),
+    description: normalizeEmbedText(item.description || '暂无详细说明', 2400),
+    color: card.color,
+    fields,
+    footer: { text: `Orca Item #${item.number} · ${card.label}` },
+    ...(laneName ? { name: clipText(safeText(`[${laneName}] ${title}`), 100) } : {})
   }
   return {
     root,
@@ -29,8 +64,14 @@ export function overview(item: Item) {
     closed: Number(status === 'done' || status === 'canceled')
   }
 }
-export async function syncRoot(state: State, api: Forum, item: Item, account: string) {
-  const { root, status, digest, closed } = overview(item)
+export async function syncRoot(
+  state: State,
+  api: Forum,
+  item: Item,
+  account: string,
+  lane?: string | readonly Record<string, unknown>[] | null
+) {
+  const { root, status, digest, closed } = overview(item, lane)
   let topic = state.topic(item.uid)
   if (!topic) {
     if (closed) {
@@ -96,6 +137,22 @@ async function eventFiles(host: Host, event: ItemEvent) {
   }
   return files
 }
+async function laneNameFor(host: Host, item: Item) {
+  const direct = text(record(item).laneName)
+  if (direct) {
+    return direct
+  }
+  const laneId = text(record(item).laneId)
+  if (!laneId) {
+    return ''
+  }
+  try {
+    const result = await host.call('channel.botItems.lanes', { botId: item.ownerBotId })
+    return laneNameOf(item, Array.isArray(result.lanes) ? result.lanes : [])
+  } catch {
+    return ''
+  }
+}
 export async function syncTopic(
   state: State,
   api: Forum,
@@ -117,7 +174,8 @@ export async function syncTopic(
   ) {
     return
   }
-  const topic = await syncRoot(state, api, item, account)
+  const laneName = await laneNameFor(host, item)
+  const topic = await syncRoot(state, api, item, account, laneName)
   if (!topic) {
     return
   }
@@ -126,27 +184,49 @@ export async function syncTopic(
   const question = item.status === 'needs_you' ? item.questionEvent : null
   const key = `question:${item.uid}`
   const previous = state.get(key)
-  if (previous && previous !== String(question)) {
-    const group = groupFor(external, { uid: item.uid, question: previous })
+  const settleAsk = async (questionId: string, reply?: string) => {
+    const group = groupFor(external, { uid: item.uid, question: questionId })
     const message = state.sent(`ask:${group}`)
-    if (message && !state.decided(group)) {
-      await api.edit(topic.thread, message, { content: 'Answered in Orca.', components: [] })
-      state.claim(group, 'orca')
+    if (!message || state.decided(group)) {
+      return
     }
-    state.set(key, '')
+    const prompt = state.get(`askPrompt:${group}`) || item.title
+    await api.edit(topic.thread, message, orcaConfirmedEdit(prompt, reply))
+    state.claim(group, 'orca')
   }
   const askItem = async (event: ItemEvent) => {
-    const questions = record(event.data.ask).questions
-    const decision = Array.isArray(questions) && questions.length === 1 ? record(questions[0]) : {}
-    const options = decision.multi ? [] : optionsOf(decision.options)
+    const askData = record(event.data.ask)
+    const questions: AskQuestion[] = Array.isArray(askData.questions)
+      ? askData.questions.map((raw) => {
+          const question = record(raw)
+          const recommended = typeof question.recommended === 'number' ? question.recommended : -1
+          return {
+            prompt: text(question.prompt),
+            multi: question.multi === true,
+            options: optionsOf(question.options).map((option, index) => ({
+              ...option,
+              recommended: option.recommended === true || recommended === index
+            }))
+          }
+        })
+      : []
+    const fallback = text(event.data.text) || item.title
+    const single = questions.length === 1 ? questions[0] : undefined
+    const options = single?.options ?? []
+    const prompt = single?.prompt || fallback
     await ask(
       state,
       api,
       owners,
       route,
       { uid: item.uid, question: String(event.id) },
-      text(event.data.text) || item.title,
-      options
+      fallback,
+      single?.multi ? [] : options,
+      {
+        prompt,
+        context: text(askData.context) || (questions.length ? '' : fallback),
+        ...(questions.length ? { questions } : {})
+      }
     )
     state.set(key, String(event.id))
   }
@@ -161,6 +241,7 @@ export async function syncTopic(
       await askItem(events[0])
     }
   }
+  let ownerReply = ''
   while (topic.cursor < item.lastEventId) {
     const { events } = await host.call('channel.botItems.events', {
       itemUid: item.uid,
@@ -180,16 +261,32 @@ export async function syncTopic(
       } else if (body) {
         const messages = outgoing(body, await eventFiles(host, event))
         for (const [index, part] of messages.entries()) {
-          const message = await api.send(
-            topic.thread,
-            `event:${item.uid}:${event.id}:${index}`,
-            part
-          )
+          const message = await api.send(topic.thread, `event:${item.uid}:${event.id}:${index}`, {
+            ...part,
+            flags: MessageFlags.SuppressEmbeds
+          })
           state.bind({ ...route, message })
+        }
+        if (
+          event.kind === 'commented' &&
+          event.actor.kind === 'owner' &&
+          !text(event.data.requestId).startsWith('discord:msg:')
+        ) {
+          ownerReply = text(event.data.text)
+          const candidate = previous || (question ? String(question) : '')
+          if (candidate) {
+            await settleAsk(candidate, ownerReply)
+          }
         }
       }
       topic.cursor = event.id
       state.save(topic)
+    }
+  }
+  if (previous && previous !== String(question)) {
+    await settleAsk(previous, ownerReply)
+    if (state.get(key) === previous) {
+      state.set(key, '')
     }
   }
   await finishTopic(state, api, item, topic)

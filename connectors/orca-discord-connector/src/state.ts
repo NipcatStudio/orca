@@ -29,6 +29,7 @@ export type Choice = {
   label: string
   groupId: string
   message: string
+  prompt?: string
 }
 function field(value: unknown) {
   if (typeof value !== 'string') {
@@ -198,7 +199,8 @@ export class State {
       ...(typeof row.uid === 'string'
         ? { uid: row.uid, question: field(row.question) }
         : { promptId: field(row.promptId) }),
-      ...(typeof row.optionId === 'string' ? { optionId: row.optionId } : {})
+      ...(typeof row.optionId === 'string' ? { optionId: row.optionId } : {}),
+      ...(typeof row.prompt === 'string' ? { prompt: row.prompt } : {})
     } satisfies Choice
   }
   decided(groupId: string) {

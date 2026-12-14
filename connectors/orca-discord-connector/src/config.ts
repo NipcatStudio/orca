@@ -6,6 +6,21 @@ export type Host = OrcaWorkerApi['host']
 export type Item = HostResult<'channel.botItems.list'>['items'][number]
 export type ItemEvent = HostResult<'channel.botItems.events'>['events'][number]
 export const source = 'discord-bot'
+export function laneNameOf(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {
+  if (typeof lane === 'string' && lane.trim()) {
+    return lane.trim()
+  }
+  const id = text(record(item).laneId)
+  if (id && Array.isArray(lane)) {
+    const found = lane
+      .map(record)
+      .find((entry) => [entry.id, entry.slug, entry.name].some((name) => text(name) === id))
+    if (found) {
+      return text(found.name) || text(found.slug) || text(found.id)
+    }
+  }
+  return text(record(item).laneName)
+}
 export const ref = (id: string) => `discord:msg:${id}`
 export const snowflake = (id: string) => /^\d{16,20}$/.test(id)
 export const keyFor = (bot: string) => `bot.${hash(bot).slice(0, 32)}`

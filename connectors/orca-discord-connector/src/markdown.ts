@@ -18,21 +18,60 @@ export function trustedLink(value: string, cdnOnly = false) {
   }
 }
 
+export function clipText(value: string, maxChars: number) {
+  if (maxChars <= 0) {
+    return ''
+  }
+  const chars = Array.from(value)
+  return chars.length <= maxChars
+    ? value
+    : maxChars === 1
+      ? '…'
+      : `${chars.slice(0, maxChars - 1).join('')}…`
+}
+
 // Leave code and Markdown links intact; only Discord-generated mention syntax needs neutralizing.
 export function safeText(value: string) {
-  return value
-    .replaceAll('\x00', '')
-    .replaceAll('\x01', '')
-    .replaceAll('\x02', '')
-    .replace(
-      /```[\s\S]*?(?:```|$)|``[^\n]*?``|`[^`\n]*`|@(everyone|here)\b|<(?=@[!&]?\d+>|t:\d+(?::[A-Za-z])?>)/gi,
-      (part) => {
-        if (part.startsWith('`')) {
-          return part
+  return (
+    value
+      // oxlint-disable-next-line eslint/no-control-regex
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+      .replace(
+        /```[\s\S]*?(?:```|$)|``[^\n]*?``|`[^`\n]*`|@(everyone|here)\b|<(?=@[!&]?\d+>|t:\d+(?::[A-Za-z])?>)/gi,
+        (part) => {
+          if (part.startsWith('`')) {
+            return part
+          }
+          return part === '<' ? '<\u200b' : `@\u200b${part.slice(1)}`
         }
-        return part === '<' ? '<\u200b' : `@\u200b${part.slice(1)}`
-      }
-    )
+      )
+  )
+}
+
+export function normalizeEmbedText(raw: string, maxChars: number) {
+  const lines = safeText(raw ?? '').split('\n')
+  const out: string[] = []
+  let fenced = false
+  for (const line of lines) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      fenced = !fenced
+      out.push(line)
+      continue
+    }
+    const heading = fenced ? null : /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    if (heading) {
+      out.push(`**${heading[1]!.trim()}**`)
+      continue
+    }
+    out.push(line)
+  }
+  return clipText(
+    out
+      .join('\n')
+      .replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, '\n\n')
+      .trim(),
+    maxChars
+  )
 }
 
 export function chunks(body: string) {
