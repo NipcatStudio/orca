@@ -27,11 +27,9 @@ import type { ConversationEvents, ConversationWatchListener } from './external-c
 import { WatchAudiences } from './external-conversation-watch-audiences'
 import { conversationOwnsTurn } from './external-conversation-chat-turns'
 import type { DeliveryReceipts } from './external-conversation-delivery-receipts'
-import { setSourceProgressMode, sourceProgressFor } from './external-conversation-turn-progress'
-import {
-  HOST_CLOCK,
-  type ExternalConversationHost,
-  type ExternalConversationSeamDeps
+import type {
+  ExternalConversationHost,
+  ExternalConversationSeamDeps
 } from './external-conversation-host'
 import {
   findLink,
@@ -70,6 +68,7 @@ export class ExternalConversationSeam {
     this.chain.after(conversationId(key), work)
   private readonly linked = new Map<string, { key: ConversationKey; worktreeId: string }>()
   private readonly chatDeliveries = new ChatDeliveries((...link) => this.linkChat(...link))
+  private readonly sourceProgress = new Map<string, 'status' | 'thinking'>()
   /** Built by the first watcher, so an unwatched seam subscribes to nothing. */
   private events: ConversationEvents | null = null
   private readonly audiences = new WatchAudiences(() => this.deps.promptsAudience?.() === true)
@@ -116,7 +115,8 @@ export class ExternalConversationSeam {
 
   /** Signed out or switched account: drop what the last account's cloud was shown; keep working. */
   resetAccount(): void {
-    this.audiences.reset(this.events)
+    this.sourceProgress.clear()
+    this.events?.reset()
     this.chatDeliveries.clear()
   }
 
@@ -162,14 +162,21 @@ export class ExternalConversationSeam {
   turnAnswerDeliveryId = (chats: chatHost.ConversationChatHost | undefined, sessionId: string) =>
     chatHost.runningTurnAnswerDeliveryId(chats, sessionId, this.linkForSession(sessionId))
   linkForSession = (sessionId: string) => findLinkForSession(this.deps.store, sessionId)?.link
-  private turnFacts = (chats: chatHost.ConversationChatHost | undefined) =>
-    chatHost.chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
+
+  private turnFacts = (chats: ConversationChatHost | undefined) =>
+    chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
+
+  /** Null unless a watch runs (replies need the connector) and the chat is linked. */
   replyTarget = (paneKey: string): ReturnType<ConversationEvents['replyTarget']> =>
     this.events?.replyTarget(paneKey) ?? null
 
   /** A source's plugin watch asked for (or stopped) live turn progress. */
   setSourceProgress(source: string, progress?: 'off' | 'status' | 'thinking'): void {
-    setSourceProgressMode(source, progress)
+    if (progress && progress !== 'off') {
+      this.sourceProgress.set(source, progress)
+    } else {
+      this.sourceProgress.delete(source)
+    }
     this.events?.forgetProgressSource(source)
   }
 
@@ -192,7 +199,7 @@ export class ExternalConversationSeam {
       chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
       chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
       workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
-      progressFor: sourceProgressFor,
+      progressFor: (source) => this.sourceProgress.get(source) ?? 'off',
       ...chatProgressReads(host.chat),
       workerActivities: (links, options) => conversationWorkerActivities(host, links, options),
       promptsAudience: () => this.deps.promptsAudience?.() === true,

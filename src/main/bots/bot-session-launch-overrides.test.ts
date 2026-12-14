@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { BOT_AGENTS } from '../../shared/bots/bot-agents'
 import { makeTestBot } from '../../shared/bots/bot.test-fixture'
 import {
   createRestTestRig,
@@ -11,7 +12,11 @@ import {
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { startBotSession } from './bot-chat-session'
-import { botWithSessionOverrides } from './bot-start-options'
+import {
+  botEffectiveLaunchOptions,
+  botSessionOverridesRefusal,
+  botWithSessionOverrides
+} from './bot-start-options'
 
 let rig: RestTestRig | undefined
 
@@ -70,6 +75,38 @@ it('inherits the Bot defaults when every launch override is blank', () => {
   expect(
     botWithSessionOverrides(bot, { agent: 'codex', model: 'gpt-5.5', effort: 'high' }).launch
   ).toEqual({ model: 'gpt-5.5', options: { effort: 'high' } })
+})
+
+it('refuses bogus effort and filters inherited options the new model cannot run', () => {
+  for (const agent of BOT_AGENTS) {
+    const bot = makeTestBot({ agent })
+    expect(botSessionOverridesRefusal(bot, { model: 'custom/model-x', effort: 'bogus' })).toBe(
+      'invalid_effort'
+    )
+    const effective = botWithSessionOverrides(bot, { model: 'custom/model-x', effort: 'bogus' })
+    expect(effective.launch?.options?.effort).toBeUndefined()
+    expect(
+      botEffectiveLaunchOptions({ nativeChatSessionOptions: {}, agentLaunchChoices: {} }, effective)
+        .effort
+    ).toBeUndefined()
+  }
+  const claude = makeTestBot({ agent: 'claude' })
+  expect(botSessionOverridesRefusal(claude, { model: 'claude-opus-4-6', effort: 'bogus' })).toBe(
+    'invalid_effort'
+  )
+  expect(
+    botSessionOverridesRefusal(claude, { model: 'claude-opus-4-6', effort: 'high' })
+  ).toBeNull()
+  expect(
+    botWithSessionOverrides(claude, { model: 'claude-opus-4-6', effort: 'high' }).launch
+  ).toEqual({ model: 'claude-opus-4-6', options: { effort: 'high' } })
+  const codex = makeTestBot({
+    agent: 'codex',
+    launch: { model: 'gpt-5.6-sol', options: { effort: 'ultra' } }
+  })
+  expect(botWithSessionOverrides(codex, { model: 'gpt-5.5' }).launch).toEqual({
+    model: 'gpt-5.5'
+  })
 })
 
 it('passes agent, model and effort overrides into the new topic session launch', async () => {

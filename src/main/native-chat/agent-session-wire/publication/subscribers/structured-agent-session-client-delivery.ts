@@ -282,6 +282,7 @@ export class StructuredAgentSessionClientDelivery {
     this.statusFeed[options.listed ? 'revokeLive' : 'close'](sessionId)
     // Reopen rebaselines instead of reannouncing the prior turn.
     this.turnCompletionFeed.forget(sessionId)
+    this.journalObservers.forget(sessionId)
     // Readers outlive the conversation: re-derive what they may open now, before the journal
     // closes or anything awaits.
     this.onChildWorkChanged(sessionId)
