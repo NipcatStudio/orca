@@ -133,11 +133,14 @@ export class Inbox {
     const externalNotice = kind === 'external'
     const item = forum ? state.bound(m.channelId) : undefined
     const starter = forum && m.id === m.channelId
-    if (!dm && !watched && !item && !starter && !m.mentions.users.has(self)) {
+    const incoming = m.content.replace(new RegExp(`^\\s*<@!?${self}>\\s*`), '')
+    const subscribed = thread && !item && !starter ? state.threadRoute(m.channelId) : undefined
+    const mentionsOtherOnly = !m.mentions.users.has(self) && /<@!?\d+>/.test(m.content)
+    const followThread = !!subscribed && !mentionsOtherOnly
+    if (!dm && !watched && !item && !starter && !followThread && !m.mentions.users.has(self)) {
       return
     }
     this.rate.take()
-    const incoming = m.content.replace(new RegExp(`^\\s*<@!?${self}>\\s*`), '')
     const lane = item
       ? null
       : routing(
@@ -146,7 +149,11 @@ export class Inbox {
           config.defaultInboundLaneId
         )
     const channel = m.channelId
-    const external = `${this.account}:${channel}${!item && !starter && lane?.laneId ? `:${lane.laneId}` : ''}`
+    const reuseExternal =
+      followThread && !/^\s*(?:\[([^\]\n]+)\]|#([^\s#]+))(?=\s|$)/.test(incoming)
+    const external = reuseExternal
+      ? subscribed!.external
+      : `${this.account}:${channel}${!item && !starter && lane?.laneId ? `:${lane.laneId}` : ''}`
     const route: Route = { channel, external, thread: Number(thread), message: m.id }
     if (state.get(`mute:${channel}`) === '1' || (await this.muted(external))) {
       return
