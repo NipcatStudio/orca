@@ -77,6 +77,10 @@ export function useBotItemWalk(list: BotItemWalkList, botKey: string): BotItemWa
 
   const open = (uid: string): void => {
     if (current?.uid === uid && !current.gone) {
+      // Same item: keep its walk and restored state, but cancel an in-flight page read or stale failure.
+      if (pending || failed !== null) {
+        settle(current)
+      }
       return
     }
     settle({ uid, walk: botItemWalkOf(list.groups, list.closedTotal, uid), gone: false })

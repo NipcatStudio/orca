@@ -40,6 +40,25 @@ export function useBotItemWebLinkSource(hostId: ExecutionHostId) {
   return useCallback((state: AppState) => resolveBotItemWebLinkSource(state, hostId), [hostId])
 }
 
+export type BotItemWebLinkTarget = { worktreeId: string; sourceTabId?: string }
+
+/** Where an item's page pill opens from: the same-host active terminal workspace, else the bot's own
+ *  folder workspace when its host matches; null when neither workspace can be attributed safely. */
+export function resolveBotItemWebLinkTarget(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string }
+): BotItemWebLinkTarget | null {
+  const active = resolveBotItemWebLinkSource(state, bot.hostId)
+  if (active) {
+    return active
+  }
+  const folderWorkspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
+  if (getKnownExecutionHostIdForWorktree(state, folderWorkspaceId) !== bot.hostId) {
+    return null
+  }
+  return { worktreeId: folderWorkspaceId }
+}
+
 /** The item view has no tab of its own, so opens place beside the focused tab of the workspace
  *  they land in: the group room's home in its panel, else the bot's. */
 export function useBotItemViewFileContext(bot: Bot) {
