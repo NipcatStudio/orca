@@ -113,12 +113,15 @@ function tailCodePoints(text: string, limit: number): string {
  * with a leading ellipsis when cut.
  */
 export function connectorReasoningTail(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim()
-  if (!line) {
+  if (text.length > CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars) {
     return ''
   }
-  const { text: shown, leftOut } = redactBotText(line)
+  const { text: redacted, leftOut } = redactBotText(text)
   if (leftOut > 0) {
+    return ''
+  }
+  const shown = redacted.replace(/\s+/g, ' ').trim()
+  if (!shown) {
     return ''
   }
   const max = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningTailChars

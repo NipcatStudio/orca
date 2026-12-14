@@ -1,3 +1,5 @@
+import type { ConversationEvent } from './external-conversation-event-types'
+export type { ConversationEvent } from './external-conversation-event-types'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
 import type { SlackMirrorTurn } from './slack-mirror'
 import { setPromptPublication } from './external-conversation-prompt-publication'
@@ -5,13 +7,10 @@ import type { AgentJournalCursor } from '../../shared/agent-session/journal/agen
 import type { AgentPaneChange } from '../agent-hooks/observations/agent-transition-detector'
 import type { PendingPrompt } from '../../shared/agent-status/contracts/agent-pending-prompt'
 import type { AgentStatusIpcPayload } from '../../shared/agent-status/contracts/agent-status-ipc-payload'
-import type { AgentTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import type {
   ConnectorActsFor,
-  ConnectorFailure,
   ConnectorPrompt,
-  ConnectorTurnFor,
   ConnectorTurnOrigin
 } from '../../shared/connectors/connector-cloud-contract'
 import type { ConnectorWorkLink } from '../../shared/connector-work-link-contract'
@@ -29,68 +28,14 @@ import { AnsweredPrompts } from './external-conversation-answered-prompts'
 import { ShownPrompts, type SnapshotEntryTrace } from './external-conversation-snapshot-prompts'
 import type { StructuredAgentSessionPromptStanding } from '../native-chat/agent-session-wire/observations/structured-agent-session-prompt-standing'
 import type { ConversationWorkersDeps, WorkersSnapshot } from './external-conversation-workers'
-import { ConversationTurnActivity, type ActivityEvent } from './external-conversation-turn-activity'
-import {
-  clearSourceProgressModes,
-  ConversationTurnProgress,
-  type TurnProgressEvent
-} from './external-conversation-turn-progress'
+import { ConversationTurnActivity } from './external-conversation-turn-activity'
+import { ConversationTurnProgress } from './external-conversation-turn-progress'
 import {
   conversationPane,
   replyTargetOf,
   type ConversationPane,
   type ReplyTarget
 } from './external-conversation-types'
-
-export type ConversationEvent =
-  // actsFor: whom the linked chat acts for, once Orca recorded it.
-  | (ConversationPane & {
-      kind: 'linked'
-      agent: ExternalConversationLink['agent']
-      actsFor?: ConnectorActsFor
-    })
-  // The linked chat was deleted, so its thread is free.
-  | (ConversationPane & { kind: 'unlinked' })
-  // answered: the agent worked past this prompt, so someone answered it in Orca.
-  | (ConversationPane & {
-      kind: 'prompt'
-      prompt: ConnectorPrompt
-      answered?: true
-      answeredWith?: string
-    })
-  // deliveryId: the delivery the turn answers, when exactly one started it.
-  | (ConversationPane & { kind: 'turn-started'; at: number; deliveryId?: string })
-  | (ConversationPane & {
-      kind: 'turn-ended'
-      /** The ended turn's turn-started `at`; null when its start predates this watch. The cloud ends
-       *  its open turn when that is no newer, so a restart's end can name this start as a fence. */
-      turnId: number | null
-      /** Host verdict; null means none was recorded. */
-      stopReason: AgentTurnOutcome | null
-      lastAssistantMessage?: string
-      at: number
-      /** Whether a connector delivery or someone in Orca asked for the turn. */
-      origin?: ConnectorTurnOrigin
-      /** Why a failed turn failed. */
-      failure?: ConnectorFailure
-      /** Pull requests the conversation's bot work opened. */
-      links?: ConnectorWorkLink[]
-      /** An Orca-typed turn whose owner's words posted to the Slack thread: its reply posts too. */
-      mirror?: true
-      /** Whom a turn no delivery started acts for, so its final post counts as them on Slack. */
-      turnFor?: ConnectorTurnFor
-      /** The thread's turn state only: its answer goes through the reply outbox. */
-      stateOnly?: true
-      /** Paused at a usage limit with a known reset: an automatic continue picks it up then. */
-      resumes?: true
-    })
-  // Whether orchestration workers or Claude background tasks the chat started still run, told on each change.
-  | (ConversationPane &
-      NonNullable<WorkersSnapshot['workers']> & { kind: 'workers'; running: boolean })
-  // What a heard turn is doing now (the tool it is inside), a few seconds apart at most.
-  | ActivityEvent
-  // Live turn progress for a channel that asked for it: phase, redacted summary and optional tail.
-  | TurnProgressEvent
 
 export type ConversationSnapshot = {
   kind: 'snapshot'
@@ -233,13 +178,25 @@ export class ConversationEvents {
       }
     }
     this.listeners.add(listener)
-    // Subscribe before reading the snapshot to avoid losing intervening changes.
-    const snapshot = this.snapshot()
-    // Chats closed or unlinked while nothing watched leave no turn dates behind.
-    this.chats.dates.retain(new Set(snapshot.conversations.map(({ paneKey }) => paneKey)))
-    this.answered.saw(snapshot)
-    listener(snapshot)
-    this.chats.workers.watched(snapshot.conversations)
+    try {
+      // Subscribe before reading the snapshot to avoid losing intervening changes.
+      const snapshot = this.snapshot()
+      // Chats closed or unlinked while nothing watched leave no turn dates behind.
+      this.chats.dates.retain(new Set(snapshot.conversations.map(({ paneKey }) => paneKey)))
+      this.answered.saw(snapshot)
+      listener(snapshot)
+      this.chats.workers.watched(snapshot.conversations)
+      for (const { paneKey } of snapshot.conversations) {
+        this.progress.observe(paneKey)
+      }
+    } catch (error) {
+      this.listeners.delete(listener)
+      if (this.listeners.size === 0 && this.release) {
+        this.release()
+        this.release = null
+      }
+      throw error
+    }
     return () => {
       this.listeners.delete(listener)
       if (this.listeners.size === 0) {
@@ -249,6 +206,7 @@ export class ConversationEvents {
   }
 
   linked({ workspace, link }: LinkedConversation, actsFor?: ConnectorActsFor): void {
+    this.progress.forget(link.paneKey)
     this.emit({
       kind: 'linked',
       ...conversationPane(link, workspace.worktreeId),
@@ -256,6 +214,7 @@ export class ConversationEvents {
       ...(actsFor ? { actsFor } : {})
     })
     this.chats.joined(link.paneKey, link.sessionId)
+    this.progress.observe(link.paneKey)
   }
 
   /** A link dropped because its chat is gone. */
@@ -270,6 +229,7 @@ export class ConversationEvents {
   /** A delivery an already linked chat took. */
   delivered(link: ExternalConversationLink): void {
     this.chats.delivered(link.paneKey, link.sessionId)
+    this.progress.observe(link.paneKey)
   }
 
   /** Before a connector answers a prompt; call the result if the answer didn't land. */
@@ -293,7 +253,6 @@ export class ConversationEvents {
     this.chats.clear()
     this.activity.clear()
     this.progress.clear()
-    clearSourceProgressModes()
     this.answered.clear()
     this.deps.onWatchDisposed?.()
   }

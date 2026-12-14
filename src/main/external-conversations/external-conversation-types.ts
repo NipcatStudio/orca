@@ -12,7 +12,7 @@ import type {
   ConnectorChoiceRef,
   ConnectorFailure
 } from '../../shared/connectors/connector-cloud-contract'
-import type { BotSessionOverrides } from '../bots/bot-session-start'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 
 export type ConversationKey = { source: ConversationSource; externalId: string }
 

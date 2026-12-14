@@ -5,6 +5,8 @@ import type { ConnectorTurnActivityStep } from './connector-turn-activity-contra
 export const CONNECTOR_TURN_PROGRESS_LIMITS = {
   maxSummaryChars: 120,
   maxReasoningTailChars: 200,
+  // A reasoning message over this many UTF-16 units is omitted rather than redacted partially.
+  maxReasoningScanChars: 32_768,
   minGapMs: 1_200
 } as const
 

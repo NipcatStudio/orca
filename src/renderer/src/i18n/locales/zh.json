@@ -34202,7 +34202,7 @@
       "settingsHint": "打开该频道的插件面板以更改连接方式。",
       "connect": "连接",
       "connectHint": "完成该频道的 Bot 设置。",
-      "panelComponents": "该频道使用 Orca 自带的控件绘制设置。",
+      "panelComponents": "该频道使用 Orca 自带的控件显示设置界面。",
       "openPanel": "打开其面板",
       "panelLoading": "正在加载频道设置…",
       "panelUnresponsive": "该频道的设置面板已停止响应。",

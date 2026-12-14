@@ -34122,7 +34122,7 @@
       "settingsHint": "開啟該頻道的外掛面板以變更連線方式。",
       "connect": "連線",
       "connectHint": "完成該頻道的 Bot 設定。",
-      "panelComponents": "該頻道使用 Orca 內建的控制項繪製設定。",
+      "panelComponents": "該頻道使用 Orca 內建的控制項顯示設定介面。",
       "openPanel": "開啟其面板",
       "panelLoading": "正在載入頻道設定…",
       "panelUnresponsive": "該頻道的設定面板已停止回應。",
