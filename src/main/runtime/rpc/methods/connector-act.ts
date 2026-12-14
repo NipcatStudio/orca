@@ -129,6 +129,13 @@ export async function actAsBot(
   if (runtime.lookAround.botOfLook(sessionId) && !lookAroundConnectorVerbAllowed(verb, args)) {
     throw new ConnectorActError('look_around_reads_only', LOOK_AROUND_REFUSAL)
   }
+  if (!params.localChannel && !ref && verb === 'reply') {
+    const source = runtime.getExternalConversationSeam()?.replyTarget(chatPaneKey(sessionId))
+      ?.key.source
+    if (source && runtime.getLocalChannelRegistry?.()?.has(source)) {
+      return actOnLocalChannel(bot.id, { ...params, localChannel: source }, context, turn)
+    }
+  }
   if (params.localChannel || args.nativeCard) {
     return actOnLocalChannel(bot.id, params, context, turn)
   }

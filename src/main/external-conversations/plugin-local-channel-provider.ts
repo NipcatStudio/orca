@@ -1,3 +1,4 @@
+import type { JournalConnectorReplyRouteKind } from '../../shared/agent-session/journal/journal-connector-reply'
 import { ConnectorActionResponse } from '../../shared/connector-action-contract'
 import type { PluginChannelWorkerMethod } from '../../shared/plugins/workers/plugin-channel-worker-protocol'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
@@ -14,7 +15,10 @@ import type {
   LocalChannelStatusSummary
 } from '../../shared/connectors/local-channel-contract'
 import type { ValidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
-import { LocalChannelReplyOutbox } from './local-channel-reply-outbox'
+import {
+  LocalChannelReplyOutbox,
+  type LocalChannelReplyOutboxDeps
+} from './local-channel-reply-outbox'
 
 /** One channel a plugin's manifest declares (`contributes.localChannels`). */
 export type PluginChannelDeclaration = {
@@ -82,6 +86,7 @@ export class PluginLocalChannelProvider implements LocalChannelProvider {
       callWorker: (method: PluginChannelWorkerMethod, params: unknown) => Promise<unknown>
       journal: () => ConnectorReplyJournal | null
       hostName: () => string
+      dmOwner?: LocalChannelReplyOutboxDeps['dmOwner']
       onOutboxSettled?: (conversation: { source: string; externalId: string }) => void
     }
   ) {
@@ -100,6 +105,7 @@ export class PluginLocalChannelProvider implements LocalChannelProvider {
           source: declaration.source,
           accounts: () => this.accounts,
           journal: input.journal,
+          dmOwner: input.dmOwner,
           sendReply: (reply) => this.sendReply(reply),
           // The worker's own send API validates the key; a stable one makes a retry idempotent.
           replyId: ({ account, answerDeliveryId }) => `outbox:${account}:${answerDeliveryId}`,
@@ -130,7 +136,10 @@ export class PluginLocalChannelProvider implements LocalChannelProvider {
     return this.accounts
   }
 
-  replyAccount(account?: string): { account: string } | undefined {
+  replyAccount(
+    account?: string,
+    routeKind?: JournalConnectorReplyRouteKind
+  ): { account: string; routeKind?: JournalConnectorReplyRouteKind } | undefined {
     if (!this.outbox) {
       return undefined
     }
@@ -138,7 +147,7 @@ export class PluginLocalChannelProvider implements LocalChannelProvider {
     if (!selected || !this.accounts.includes(selected)) {
       throw new Error('Name a registered channel account')
     }
-    return { account: selected }
+    return { account: selected, ...(routeKind ? { routeKind } : {}) }
   }
 
   async status(botId?: string): Promise<LocalChannelStatus | null> {
@@ -257,7 +266,14 @@ export class PluginLocalChannelProvider implements LocalChannelProvider {
   }
 
   async threadKeyOfRef(messageRef?: string) {
-    return asString(await this.input.callWorker('threadKeyOfRef', { messageRef })) ?? null
+    try {
+      return asString(await this.input.callWorker('threadKeyOfRef', { messageRef })) ?? null
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'unknown_method') {
+        return null
+      }
+      throw error
+    }
   }
 
   async wakingMessageRef(conversation: LocalChannelConversationKey) {

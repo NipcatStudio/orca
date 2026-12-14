@@ -15,7 +15,8 @@ import type { PluginWorkerHandle } from '../plugins/workers/parent-process/plugi
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
-import { findLink } from './external-conversation-links'
+import { findLink, reconcileDuplicateConversationLinks } from './external-conversation-links'
+import { configuredDmOwner, outboxDmOwner } from './local-channel-dm-owner'
 import { readThreadMute } from './external-conversation-link-writes'
 import { runtimeConversationHost } from './external-conversation-runtime-host'
 import {
@@ -124,7 +125,20 @@ export function installPluginLocalChannels(
       if (registry.has(source) && owner !== undefined && owner !== declaration.pluginKey) {
         continue
       }
+      const loaded = store()
+      const removed = reconcileDuplicateConversationLinks(loaded, source, (link) =>
+        configuredDmOwner(loaded, link)
+      )
+      if (removed) {
+        console.warn(`[${source}] removed ${removed} duplicate conversation links`)
+      }
       const provider = new PluginLocalChannelProvider({
+        dmOwner: (row) =>
+          outboxDmOwner(store(), row, async () => {
+            const reads = await getStructuredAgentSessionHost()?.journalReads(row.sessionId)
+            const body = await reads?.submissionBody(row.messageId, { family: true })
+            return body?.asker?.place.kind === 'direct_message'
+          }),
         declaration,
         callWorker: (method, params) => calls.call(declaration.pluginKey, method, source, params),
         journal,
@@ -233,7 +247,7 @@ export function installPluginLocalChannels(
         agent: input.agent,
         target,
         prompt: input.prompt,
-        reply: provider.replyAccount(input.account),
+        reply: provider.replyAccount(input.account, input.routeKind),
         ...(input.asker ? { asker: input.asker } : {}),
         ...(input.note ? { note: input.note } : {})
       })
@@ -250,7 +264,7 @@ export function installPluginLocalChannels(
       const key = { source: input.source, externalId: input.externalId }
       const delivery = await seam.send(runtimeConversationHost(runtime), key, input.deliveryId, {
         text: input.text,
-        reply: provider.replyAccount(input.account),
+        reply: provider.replyAccount(input.account, input.routeKind),
         ...(input.asker ? { asker: input.asker } : {}),
         ...(input.note ? { note: input.note } : {})
       })

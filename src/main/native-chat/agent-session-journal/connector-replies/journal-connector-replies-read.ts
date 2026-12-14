@@ -1,6 +1,7 @@
 import type Database from '../../../sqlite/sync-database'
 import {
   JOURNAL_CONNECTOR_REPLY_OUTCOMES,
+  JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS,
   JOURNAL_CONNECTOR_REPLY_PROSE_BYTES,
   type JournalConnectorAcknowledgement,
   type JournalConnectorReplyKey,
@@ -13,7 +14,7 @@ import {
 // Every column a row reads but prose, which a page reads bounded.
 const OWED_COLUMNS = `account,delivery_id,source,external_id,session_id,epoch,message_id,queued,
   outcome,answer_delivery_id,turn_item_id,failure_json,links_json,took_ms,turn_started_at,filled_at,cut_turn_id,
-  cut_kind,claim_message_id,tools_ran,empty_retried`
+  cut_kind,claim_message_id,tools_ran,empty_retried,route_kind`
 const ALL_REPLY_COLUMNS = `${OWED_COLUMNS},prose,quiet_rule,directed_slack_ref,acknowledgements`
 
 /** Rows not yet accepted: unfilled, or filled and unsent; one session's, specific keys, unfilled only, or every one. */
@@ -123,12 +124,14 @@ export function readOwedJournalConnectorReplies(
 }
 
 function replyRowOf(row: Record<string, unknown>): JournalConnectorReplyRow {
+  const routeKind = JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS.find((kind) => kind === row.route_kind)
   const outcome = JOURNAL_CONNECTOR_REPLY_OUTCOMES.find((known) => known === row.outcome)
   return {
     account: String(row.account),
     deliveryId: String(row.delivery_id),
     conversation: { source: String(row.source), externalId: String(row.external_id) },
     sessionId: String(row.session_id),
+    ...(routeKind ? { routeKind } : {}),
     epoch: String(row.epoch),
     messageId: String(row.message_id),
     queued: Number(row.queued) === 1,
