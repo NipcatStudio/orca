@@ -206,7 +206,7 @@ test('overview builds a single-line preview with waitReason priority and digest 
   assert.ok(!long.preview.includes('@everyone'))
 })
 
-test('echo renders bot bodies without prefix and prefixes owner replies', () => {
+test('echo renders bot bodies without prefix and quotes owner replies', () => {
   const botEvent = {
     kind: 'commented',
     id: 1,
@@ -217,7 +217,11 @@ test('echo renders bot bodies without prefix and prefixes owner replies', () => 
   assert.equal(echo(botEvent), '### 标题')
   assert.equal(
     echo({ ...botEvent, actor: { kind: 'owner' }, data: { text: '按方案 A' } }),
-    '🧑 **主人在 Orca 回复**\n按方案 A'
+    '> 按方案 A\n-# 来自 Orca'
+  )
+  assert.equal(
+    echo({ ...botEvent, actor: { kind: 'owner' }, data: { text: '第一行\n\n第二行' } }),
+    '> 第一行\n>\n> 第二行\n-# 来自 Orca'
   )
 })
 
@@ -462,7 +466,7 @@ test('Orca answer sync rewrites the decision card to a green confirmation with r
   assert.equal(edit.body.content, '')
   assert.equal(edit.body.embeds?.[0]?.color, 0x22c55e)
   assert.equal(edit.body.embeds?.[0]?.title, '✅ 已在 Orca 确认 · Proceed?')
-  assert.equal(edit.body.embeds?.[0]?.description, '**主人在 Orca 回复**：按方案 A 执行')
+  assert.equal(edit.body.embeds?.[0]?.description, '**回复内容**：按方案 A 执行')
   assert.equal(edit.body.embeds?.[0]?.footer?.text, '双向已同步 · 来自 Orca')
   const expand = (
     edit.body.components as { toJSON(): { components: Record<string, unknown>[] } }[]
