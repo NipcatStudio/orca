@@ -54,9 +54,8 @@ async function expand(account: Account, i: Interaction, id: string) {
     await reject(i, 'This decision is not available.')
     return
   }
-  await i.deferUpdate()
   const body = flag === '1' ? expandedEdit(archive) : collapsedEdit(archive)
-  await i.editReply({ ...body, components: body.components as never, allowedMentions: quiet })
+  await i.update({ ...body, components: body.components as never, allowedMentions: quiet })
 }
 async function select(account: Account, i: StringSelectMenuInteraction, id: string) {
   const { state } = account.api
@@ -73,7 +72,6 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
     await reject(i, 'Already handled.')
     return
   }
-  await i.deferUpdate()
   const form = formOf(state, card.groupId, card.questions)
   const values = (Array.isArray(i.values) ? i.values : []).filter(
     (value): value is string => typeof value === 'string'
@@ -88,7 +86,7 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
     form: true,
     hasButtons: false
   })
-  await i.editReply({
+  await i.update({
     content: card.mention,
     embeds,
     components: formRows(card, form) as never,
