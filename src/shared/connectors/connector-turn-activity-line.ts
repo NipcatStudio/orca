@@ -7,6 +7,7 @@ import {
   isLowSurrogate,
   sliceAtCodeUnitLimit
 } from '../text/surrogate-safe-text-slice'
+import { redactLocalPaths } from './slack-local-paths'
 
 // What a tool is doing, in words a thread's readers follow without knowing the tool. Keys are tool
 // names lowercased with separators dropped (read_file, ReadFile and Read.File are one).

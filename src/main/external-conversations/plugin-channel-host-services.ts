@@ -8,7 +8,6 @@ import type { PluginChannelBridgeHostServices } from '../plugins/workers/host-ap
 import { installedLeaveLines } from './external-conversation-leave-lines'
 import { findLink } from './external-conversation-links'
 import { readThreadMute } from './external-conversation-link-writes'
-import { runtimeConversationHost } from './external-conversation-runtime-host'
 import type { ConversationEvent, ConversationSnapshot } from './external-conversation-events'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { pluginChannelBotItems } from './plugin-channel-bot-items'
@@ -70,6 +69,7 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
       itemRunsPlugin: (pluginKey, item) => botRunsPlugin(pluginKey, item.ownerBotId)
     }),
     async answerPrompt({ pluginKey, source, externalId, promptId, optionId, text }) {
+      const { runtimeConversationHost } = await import('./external-conversation-runtime-host')
       deps.requireChannel(pluginKey, source)
       const seam = runtime.getExternalConversationSeam?.()
       if (!seam) {
@@ -87,6 +87,7 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
       }
     },
     async watch({ pluginKey, source, progress }) {
+      const { runtimeConversationHost } = await import('./external-conversation-runtime-host')
       deps.requireChannel(pluginKey, source)
       const requested = progress ?? 'off'
       const active = watched.get(source)
