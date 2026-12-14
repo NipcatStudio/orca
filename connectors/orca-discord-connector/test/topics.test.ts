@@ -304,13 +304,26 @@ test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange r
   assert.ok(comment.content?.includes('https://github.com/x/y'))
   const ask = log.sends[1] as {
     content?: string
-    embeds?: Record<string, unknown>[]
+    embeds?: {
+      color?: number
+      title?: string
+      author?: { name?: string }
+      description?: string
+      fields?: { name: string; value: string; inline?: boolean }[]
+      footer?: { text?: string }
+    }[]
     components?: { toJSON(): { components: { style: number; label: string }[] } }[]
   }
   assert.equal(ask.content, '<@owner> 🟠 待你决定')
+  assert.equal(ask.embeds?.length, 1)
   assert.equal(ask.embeds?.[0]?.color, 0xf97316)
-  assert.equal(ask.embeds?.[0]?.title, '用哪个方案？')
-  assert.match(String(ask.embeds?.[0]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
+  assert.equal(ask.embeds?.[0]?.title, undefined)
+  assert.deepEqual(ask.embeds?.[0]?.author, { name: '🟠 待你决定' })
+  assert.equal(ask.embeds?.[0]?.description, '**背景**\n请选择方案')
+  assert.deepEqual(ask.embeds?.[0]?.fields, [
+    { name: '用哪个方案？', value: '直接点击下方按钮确认', inline: false }
+  ])
+  assert.deepEqual(ask.embeds?.[0]?.footer, { text: '点按钮确认，或直接回复' })
   const button = ask.components?.[0]?.toJSON().components[0]
   assert.equal(button?.style, ButtonStyle.Primary)
   assert.ok(button?.label.startsWith('⭐ 1. 方案 A'))
@@ -383,12 +396,20 @@ test('Discord button click rewrites the decision card to a green confirmation wi
   const edit = edits[0] as {
     content?: string
     components?: unknown[]
-    embeds?: { title?: string; description?: string; color?: number; footer?: { text?: string } }[]
+    embeds?: {
+      title?: string
+      description?: string
+      author?: { name?: string }
+      color?: number
+      footer?: { text?: string }
+    }[]
   }
   assert.equal(edit.content, '')
+  assert.equal(edit.embeds?.length, 1)
   assert.equal(edit.embeds?.[0]?.color, 0x22c55e)
-  assert.equal(edit.embeds?.[0]?.title, '✅ 已确认 · 用哪个方案？')
-  assert.equal(edit.embeds?.[0]?.description, '**你的选择**：方案 A')
+  assert.equal(edit.embeds?.[0]?.author?.name, '✅ 已确认')
+  assert.equal(edit.embeds?.[0]?.title, undefined)
+  assert.equal(edit.embeds?.[0]?.description, '**用哪个方案？**\n**你的选择**：方案 A')
   assert.equal(edit.embeds?.[0]?.footer?.text, '已同步回 Orca · 来自 Discord')
   const expand = (edit.components as { toJSON(): { components: Record<string, unknown>[] } }[])[0]
   const expandButton = expand?.toJSON().components[0]
@@ -457,6 +478,7 @@ test('Orca answer sync rewrites the decision card to a green confirmation with r
       embeds?: {
         title?: string
         description?: string
+        author?: { name?: string }
         color?: number
         footer?: { text?: string }
       }[]
@@ -464,9 +486,11 @@ test('Orca answer sync rewrites the decision card to a green confirmation with r
   }
   assert.equal(edit.channel, 'thread-1')
   assert.equal(edit.body.content, '')
+  assert.equal(edit.body.embeds?.length, 1)
   assert.equal(edit.body.embeds?.[0]?.color, 0x22c55e)
-  assert.equal(edit.body.embeds?.[0]?.title, '✅ 已在 Orca 确认 · Proceed?')
-  assert.equal(edit.body.embeds?.[0]?.description, '**回复内容**：按方案 A 执行')
+  assert.equal(edit.body.embeds?.[0]?.author?.name, '✅ 已确认')
+  assert.equal(edit.body.embeds?.[0]?.title, undefined)
+  assert.equal(edit.body.embeds?.[0]?.description, '**Proceed?**\n**回复内容**：按方案 A 执行')
   assert.equal(edit.body.embeds?.[0]?.footer?.text, '双向已同步 · 来自 Orca')
   const expand = (
     edit.body.components as { toJSON(): { components: Record<string, unknown>[] } }[]

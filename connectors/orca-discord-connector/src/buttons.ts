@@ -1,14 +1,16 @@
 import { ActionRowBuilder as AR, ButtonBuilder as BB, ButtonStyle as BS } from 'discord.js'
 import { Problem, ref, source, type Host } from './config.ts'
 import { hash } from './media.ts'
-import { clipText, quiet, safeText } from './markdown.ts'
+import { quiet } from './markdown.ts'
 import type { State, Choice, Route } from './state.ts'
 import type { Discord } from './discord.ts'
 import { archiveQuestion, cardTitle, cleanContext, defaultForm, saveCard } from './cards.ts'
 import type { ArchiveQuestion, AskDetails, Decision, Option } from './cards.ts'
+import { buttonLabel } from './card-format.ts'
 import { askEmbeds, formRows } from './card-view.ts'
 import { groupFor, saveForm, writeArchive } from './cards.ts'
 export * from './cards.ts'
+export * from './card-orca.ts'
 export * from './card-view.ts'
 export function buttons(group: string, choices: Option[]) {
   const entries = choices.map((choice, i) => ({
@@ -19,12 +21,11 @@ export function buttons(group: string, choices: Option[]) {
   for (let start = 0; start < entries.length; start += 5) {
     const row = new AR<BB>()
     entries.slice(start, start + 5).forEach(({ id, choice }, offset) => {
-      const label = `${choice.recommended ? '⭐ ' : ''}${start + offset + 1}. ${choice.label}`
       const style = choice.recommended ? BS.Primary : BS.Secondary
       row.addComponents(
         new BB()
           .setStyle(style)
-          .setLabel(clipText(safeText(label), 80))
+          .setLabel(buttonLabel(choice, start + offset))
           .setCustomId(id)
       )
     })

@@ -88,6 +88,8 @@ type Embed = {
   title?: string
   description?: string
   color?: number
+  author?: { name?: string }
+  fields?: { name: string; value: string; inline?: boolean }[]
   footer?: { text?: string }
 }
 
@@ -207,7 +209,7 @@ const threeQuestions = [
   }
 ]
 
-test('a three-question ask renders recommended select menus, deduped context and form buttons', async (t) => {
+test('a three-question ask renders one compact embed, recommended menus and one form button', async (t) => {
   const { sent, ask } = await harness(t, {
     text: '请帮我拍板',
     context: '设计背景\n\n1. 用哪个方案？\n   - 方案 A\n   - 方案 B',
@@ -215,12 +217,27 @@ test('a three-question ask renders recommended select menus, deduped context and
   })
   const { id } = await ask()
   const body = sent[0] as { embeds: Embed[]; components: Row[] }
-  assert.equal(body.embeds[0]?.color, 0xf97316)
-  assert.match(String(body.embeds[0]?.description), /^设计背景\n\n\*\*1\.\*\* 方案 A/)
-  assert.ok(!String(body.embeds[0]?.description).includes('1. 用哪个方案？'))
-  assert.equal(body.embeds.length, 3)
-  assert.equal(body.embeds[0]?.title, '问题 1/3：用哪个方案？')
-  assert.match(String(body.embeds[0]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
+  assert.equal(body.embeds.length, 1)
+  const embed = body.embeds[0]!
+  assert.equal(embed.color, 0xf97316)
+  assert.equal(embed.author?.name, '🟠 待你决定')
+  assert.equal(embed.title, undefined)
+  assert.equal(embed.description, '设计背景')
+  assert.deepEqual(embed.fields, [
+    {
+      name: '1. 用哪个方案？',
+      value: '⭐ 方案 A — 快速上线\n· 方案 B — 更稳妥',
+      inline: false
+    },
+    {
+      name: '2. 什么时候发布？',
+      value: '· 今天 — 立即发布\n⭐ 明天 — 先观察一天',
+      inline: false
+    },
+    { name: '3. 要不要通知用户？', value: '⭐ 通知 — 发布公告\n· 不通知', inline: false }
+  ])
+  assert.equal(embed.footer?.text, '下拉可切换，点按钮提交或直接回复')
+  assert.ok(!JSON.stringify(embed).includes('问题 1/3'))
   assert.equal(body.components.length, 4)
   for (const [index, row] of body.components.slice(0, 3).entries()) {
     const menu = row.toJSON().components[0]!
@@ -240,14 +257,13 @@ test('a three-question ask renders recommended select menus, deduped context and
     label: string
     style: number
     custom_id: string
+    disabled?: boolean
   }[]
   assert.deepEqual(
     actions.map((action) => [action.label, action.style, action.custom_id]),
-    [
-      ['⭐ 一键按推荐确认', ButtonStyle.Primary, `orca:rec:${id}`],
-      ['✅ 提交当前选择', ButtonStyle.Success, `orca:sub:${id}`]
-    ]
+    [['⭐ 确认推荐方案', ButtonStyle.Primary, `orca:rec:${id}`]]
   )
+  assert.ok(!actions[0]?.disabled)
 })
 
 test('selecting a dropdown stages it, and submit posts prompt → label answers then shows an expandable green card', async (t) => {
@@ -265,13 +281,26 @@ test('selecting a dropdown stages it, and submit posts prompt → label answers 
   await account.click(select.body as never)
   assert.equal(select.deferred(), 0)
   const refreshed = select.updates[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(refreshed.embeds.length, 1)
   assert.equal(refreshed.embeds[0]?.color, 0xf97316)
+  assert.equal(refreshed.embeds[0]?.author?.name, '🟠 待你决定')
   const menu = refreshed.components[1]!.toJSON().components[0] as {
     options: { label: string; default?: boolean }[]
   }
   assert.equal(menu.options[0]?.label, '今天')
   assert.equal(menu.options[0]?.default, true)
   assert.ok(!menu.options[1]?.default)
+  const switched = refreshed.components[3]!.toJSON().components as {
+    label: string
+    style: number
+    custom_id: string
+    disabled?: boolean
+  }[]
+  assert.deepEqual(
+    switched.map((action) => [action.label, action.style, action.custom_id]),
+    [['✅ 确认选择', ButtonStyle.Success, `orca:sub:${id}`]]
+  )
+  assert.ok(!switched[0]?.disabled)
 
   const submit = interaction({ customId: `orca:sub:${id}`, messageId: message })
   await account.click(submit.body as never)
@@ -285,11 +314,13 @@ test('selecting a dropdown stages it, and submit posts prompt → label answers 
   assert.equal(comments[0]!.itemUid, 'u')
   assert.equal(comments[0]!.requestId, `discord:msg:${message}`)
   const edit = submit.edits[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(edit.embeds.length, 1)
+  assert.equal(edit.embeds[0]?.author?.name, '✅ 已确认')
   assert.equal(edit.embeds[0]?.color, 0x22c55e)
-  assert.equal(edit.embeds[0]?.title, '✅ 已确认 · 请帮我拍板')
+  assert.equal(edit.embeds[0]?.title, undefined)
   assert.equal(
     edit.embeds[0]?.description,
-    '**你的选择**：\n用哪个方案？ → 方案 A\n什么时候发布？ → 今天\n要不要通知用户？ → 通知'
+    '**请帮我拍板**\n**你的选择**：\n用哪个方案？ → 方案 A\n什么时候发布？ → 今天\n要不要通知用户？ → 通知'
   )
   assert.equal(edit.embeds[0]?.footer?.text, '已同步回 Orca · 来自 Discord')
   const expand = edit.components[0]?.toJSON().components[0] as {
@@ -317,11 +348,13 @@ test('the recommended button submits every recommended option in one click', asy
     '用哪个方案？ → 方案 A\n什么时候发布？ → 明天\n要不要通知用户？ → 通知'
   )
   const edit = rec.edits[0] as { embeds: Embed[] }
+  assert.equal(edit.embeds.length, 1)
+  assert.equal(edit.embeds[0]?.author?.name, '✅ 已确认')
   assert.equal(edit.embeds[0]?.color, 0x22c55e)
 })
 
 test('a multi-select question joins several picks with 、 and asks for a pick when none is staged', async (t) => {
-  const { account, ask, comments } = await harness(t, {
+  const { account, sent, ask, comments } = await harness(t, {
     text: '请选择风险',
     questions: [
       {
@@ -332,6 +365,17 @@ test('a multi-select question joins several picks with 、 and asks for a pick w
     ]
   })
   const { message, id } = await ask()
+  const asked = sent[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(asked.embeds.length, 1)
+  assert.equal(asked.embeds[0]?.author?.name, '🟠 待你决定')
+  assert.equal(asked.embeds[0]?.fields?.[0]?.name, '1. 选哪些风险？')
+  assert.equal(asked.embeds[0]?.fields?.[0]?.value, '（可多选）\n· 性能\n· 安全\n· 兼容')
+  const initial = asked.components[1]!.toJSON().components[0] as {
+    label: string
+    disabled?: boolean
+  }
+  assert.equal(initial.label, '✅ 确认选择')
+  assert.equal(initial.disabled, true)
   const menu = (account.api.state as State).get(`card:${id}`)
   assert.ok(menu)
   const empty = interaction({ customId: `orca:sub:${id}`, messageId: message })
@@ -347,7 +391,9 @@ test('a multi-select question joins several picks with 、 and asks for a pick w
   })
   await account.click(select.body as never)
   assert.equal(select.deferred(), 0)
-  const refreshed = select.updates[0] as { components: Row[] }
+  const refreshed = select.updates[0] as { components: Row[]; embeds: Embed[] }
+  assert.equal(refreshed.embeds.length, 1)
+  assert.equal(refreshed.embeds[0]?.author?.name, '🟠 待你决定')
   const selectMenu = refreshed.components[0]!.toJSON().components[0] as {
     min_values: number
     max_values: number
@@ -363,12 +409,20 @@ test('a multi-select question joins several picks with 、 and asks for a pick w
       ['兼容', true]
     ]
   )
+  const action = refreshed.components[1]!.toJSON().components[0] as {
+    label: string
+    disabled?: boolean
+  }
+  assert.equal(action.label, '✅ 确认选择')
+  assert.ok(!action.disabled)
   const submit = interaction({ customId: `orca:sub:${id}`, messageId: message })
   await account.click(submit.body as never)
   assert.equal(comments[0]!.text, '性能、兼容')
   const edit = submit.edits[0] as { embeds: Embed[] }
-  assert.equal(edit.embeds[0]?.title, '✅ 已确认 · 选哪些风险？')
-  assert.equal(edit.embeds[0]?.description, '**你的选择**：性能、兼容')
+  assert.equal(edit.embeds.length, 1)
+  assert.equal(edit.embeds[0]?.author?.name, '✅ 已确认')
+  assert.equal(edit.embeds[0]?.title, undefined)
+  assert.equal(edit.embeds[0]?.description, '**选哪些风险？**\n**你的选择**：性能、兼容')
 })
 
 test('a confirmed card expands original context, questions and picks, collapses back, and survives restart', async (t) => {
@@ -384,17 +438,19 @@ test('a confirmed card expands original context, questions and picks, collapses 
   await account.click(expand.body as never)
   assert.equal(expand.deferred(), 0)
   const opened = expand.updates[0] as { embeds: Embed[]; components: Row[] }
-  assert.equal(opened.embeds[0]?.color, 0x22c55e)
-  assert.equal(opened.embeds[0]?.title, '📄 原问题 · 请帮我拍板')
-  assert.match(String(opened.embeds[0]?.description), /设计背景/)
-  assert.match(String(opened.embeds[0]?.description), /最终答案/)
-  assert.equal(opened.embeds[1]?.title, '问题 1/3：用哪个方案？')
-  assert.match(
-    String(opened.embeds[1]?.description),
-    /✅ \*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐 \*\*（已选）\*\*/
+  assert.equal(opened.embeds.length, 1)
+  const embed = opened.embeds[0]!
+  assert.equal(embed.color, 0x22c55e)
+  assert.equal(embed.author?.name, '✅ 已确认')
+  assert.equal(embed.title, undefined)
+  assert.match(String(embed.description), /设计背景/)
+  assert.match(String(embed.description), /最终答案/)
+  assert.deepEqual(
+    embed.fields?.map((field) => field.name),
+    ['1. 用哪个方案？', '2. 什么时候发布？', '3. 要不要通知用户？']
   )
-  assert.match(String(opened.embeds[1]?.description), /▫️ \*\*2\.\*\* 方案 B — 更稳妥/)
-  assert.equal(opened.embeds.length, 4)
+  assert.match(String(embed.fields?.[0]?.value), /✅ ⭐ 方案 A — 快速上线（已选）/)
+  assert.match(String(embed.fields?.[0]?.value), /· 方案 B — 更稳妥/)
   const collapse = opened.components[0]?.toJSON().components[0] as {
     label: string
     custom_id: string
@@ -406,10 +462,12 @@ test('a confirmed card expands original context, questions and picks, collapses 
   await account.click(close.body as never)
   assert.equal(close.deferred(), 0)
   const closed = close.updates[0] as { embeds: Embed[]; components: Row[] }
-  assert.equal(closed.embeds[0]?.title, '✅ 已确认 · 请帮我拍板')
+  assert.equal(closed.embeds.length, 1)
+  assert.equal(closed.embeds[0]?.author?.name, '✅ 已确认')
+  assert.equal(closed.embeds[0]?.title, undefined)
   assert.equal(
     closed.embeds[0]?.description,
-    '**你的选择**：\n用哪个方案？ → 方案 A\n什么时候发布？ → 明天\n要不要通知用户？ → 通知'
+    '**请帮我拍板**\n**你的选择**：\n用哪个方案？ → 方案 A\n什么时候发布？ → 明天\n要不要通知用户？ → 通知'
   )
   const reopen = closed.components[0]?.toJSON().components[0] as {
     label: string
@@ -470,9 +528,11 @@ test('an answer given in Orca updates the card in place to a green expandable ca
   const body = edit.body as { embeds: Embed[]; components: Row[] }
   assert.equal(edit.channel, THREAD)
   assert.equal(edit.message, message)
+  assert.equal(body.embeds.length, 1)
   assert.equal(body.embeds[0]?.color, 0x22c55e)
-  assert.equal(body.embeds[0]?.title, '✅ 已在 Orca 确认 · 请帮我拍板')
-  assert.equal(body.embeds[0]?.description, '**回复内容**：按方案 A 执行')
+  assert.equal(body.embeds[0]?.author?.name, '✅ 已确认')
+  assert.equal(body.embeds[0]?.title, undefined)
+  assert.equal(body.embeds[0]?.description, '**请帮我拍板**\n**回复内容**：按方案 A 执行')
   assert.equal(body.embeds[0]?.footer?.text, '双向已同步 · 来自 Orca')
   const expand = body.components[0]?.toJSON().components[0] as {
     label: string
@@ -488,9 +548,84 @@ test('an answer given in Orca updates the card in place to a green expandable ca
   await account.click(open.body as never)
   assert.equal(open.deferred(), 0)
   const opened = open.updates[0] as { embeds: Embed[]; components: Row[] }
-  assert.equal(opened.embeds[0]?.title, '📄 原问题 · 请帮我拍板')
-  assert.equal(opened.embeds[1]?.title, '问题 1/3：用哪个方案？')
-  assert.match(String(opened.embeds[1]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
+  assert.equal(opened.embeds.length, 1)
+  assert.equal(opened.embeds[0]?.author?.name, '✅ 已确认')
+  assert.equal(opened.embeds[0]?.title, undefined)
+  assert.deepEqual(
+    opened.embeds[0]?.fields?.map((field) => field.name),
+    ['1. 用哪个方案？', '2. 什么时候发布？', '3. 要不要通知用户？']
+  )
+  assert.match(String(opened.embeds[0]?.fields?.[0]?.value), /⭐ 方案 A — 快速上线/)
   const collapse = opened.components[0]?.toJSON().components[0] as { label: string }
   assert.equal(collapse.label, '🔼 收起原问题')
+})
+
+test('a single-question button ask omits untruncated option labels from its body', async (t) => {
+  const { sent, ask } = await harness(t, {
+    text: '请确认',
+    questions: [
+      {
+        prompt: '用哪个方案？',
+        options: [{ label: '方案 A', recommended: true }, { label: '方案 B' }]
+      }
+    ]
+  })
+  await ask()
+  const body = sent[0] as { embeds: Embed[]; components: Row[] }
+  assert.equal(body.embeds.length, 1)
+  const embed = body.embeds[0]!
+  assert.equal(embed.author?.name, '🟠 待你决定')
+  assert.equal(embed.color, 0xf97316)
+  assert.equal(embed.title, undefined)
+  assert.equal(embed.description, '**用哪个方案？**')
+  assert.equal(embed.fields, undefined)
+  assert.equal(embed.footer?.text, '点按钮确认，或直接回复')
+  const labels = body.components.flatMap((row) =>
+    (row.toJSON().components as { label?: string }[]).map((component) => component.label)
+  )
+  assert.deepEqual(labels, ['⭐ 1. 方案 A', '2. 方案 B'])
+})
+
+test('a contextual single-question ask truncates context and lists only clipped button options', async (t) => {
+  const longLabel = '很长的方案名称'.repeat(20)
+  const { sent, ask } = await harness(t, {
+    text: '请确认',
+    context: '背景说明'.repeat(600),
+    questions: [
+      {
+        prompt: '用哪个方案？',
+        options: [{ label: longLabel, recommended: true }, { label: '方案 B' }]
+      }
+    ]
+  })
+  await ask()
+  const body = sent[0] as { embeds: Embed[] }
+  assert.equal(body.embeds.length, 1)
+  const embed = body.embeds[0]!
+  assert.equal(Array.from(String(embed.description)).length, 1500)
+  assert.equal(embed.fields?.length, 1)
+  assert.equal(embed.fields?.[0]?.name, '用哪个方案？')
+  assert.equal(embed.fields?.[0]?.inline, false)
+  const value = String(embed.fields?.[0]?.value)
+  assert.match(value, /^⭐ 很长的方案名称/)
+  assert.match(value, /\n· 方案 B$/)
+  assert.ok(!value.includes('1.'))
+  assert.ok(value.split('\n').every((line) => Array.from(line).length <= 90))
+})
+
+test('long option fields stay inside the 1024 character Discord field limit', async (t) => {
+  const options = Array.from({ length: 20 }, (_, index) => ({
+    label: `${index + 1}号${'很长的选项说明'.repeat(10)}`,
+    ...(index === 0 ? { recommended: true } : {})
+  }))
+  const { sent, ask } = await harness(t, {
+    text: '请选择',
+    questions: [{ prompt: '选哪些？', multi: true, options }]
+  })
+  await ask()
+  const body = sent[0] as { embeds: Embed[] }
+  const value = String(body.embeds[0]?.fields?.[0]?.value)
+  assert.equal(Array.from(value).length, 1024)
+  assert.ok(value.endsWith('…'))
+  assert.ok(value.split('\n').every((line) => Array.from(line).length <= 90))
 })
