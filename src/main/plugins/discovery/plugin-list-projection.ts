@@ -230,6 +230,7 @@ export async function buildPluginList(
           title: panel.title,
           ...projectPluginPanelIcon(panel.icon),
           tabKey: pluginPanelTabKey(plugin.pluginKey, panel.id),
+          ui: panel.ui ?? 'html',
           ...projectPluginPanelRetention(panel)
         })),
         customEditors: plugin.manifest.contributes.customEditors.map((editor, index) => ({
@@ -276,7 +277,8 @@ export async function buildPluginList(
         mcpServers: plugin.manifest.contributes.mcpServers.map(pluginMcpServerListing),
         localChannels: plugin.manifest.contributes.localChannels.map((channel) => ({
           displayName: channel.displayName,
-          source: channel.source
+          source: channel.source,
+          ...(channel.settingsPanelId ? { settingsPanelId: channel.settingsPanelId } : {})
         })),
         vmRecipes: service.contentPacks.vmRecipes.preview(plugin.pluginKey).map(({ recipe }) => ({
           id: recipe.id,
