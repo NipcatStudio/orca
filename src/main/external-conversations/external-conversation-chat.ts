@@ -36,6 +36,7 @@ export type ConversationChat = StructuredAgentTurnHost &
     | 'cancel'
     | 'subscribeTurnCompletions'
     | 'journalReads'
+    | 'observeJournalPublications'
     | 'currentWork'
     | 'publishedWork'
     | 'conversation'
@@ -66,6 +67,25 @@ export function runtimeChatHost(runtime: {
 
 export function currentChat(chats: ConversationChatHost | undefined): ConversationChat | null {
   return chats?.current() ?? null
+}
+
+/** The journal wiring live turn progress reads only when a source asked for thinking. */
+export function chatProgressReads(chats: ConversationChatHost | undefined): {
+  observeJournalPublications: (sessionId: string, observer: () => void) => () => void
+  latestRunningMessageText: (
+    sessionId: string,
+    role: 'reasoning' | 'assistant',
+    maxChars: number
+  ) => Promise<string>
+} {
+  return {
+    observeJournalPublications: (sessionId, observer) =>
+      currentChat(chats)?.observeJournalPublications(sessionId, observer) ?? (() => {}),
+    latestRunningMessageText: async (sessionId, role, maxChars) => {
+      const reads = await currentChat(chats)?.journalReads(sessionId)
+      return (await reads?.latestRunningMessageText(role, maxChars)) ?? ''
+    }
+  }
 }
 
 /** A chat's prompt raised or turn ended, as its host's own feed reports it. */

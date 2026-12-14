@@ -7,6 +7,7 @@ import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
 import {
   type ConversationChatHost,
+  chatProgressReads,
   chatTurnFacts,
   watchChatNews
 } from './external-conversation-chat'
@@ -27,6 +28,7 @@ import { conversationOwnsTurn } from './external-conversation-chat-turns'
 import { conversationWorkerActivities } from './external-conversation-workers'
 import { chatPromptReads } from './external-conversation-prompt-standing'
 import type { DeliveryReceipts } from './external-conversation-delivery-receipts'
+import { setSourceProgressMode, sourceProgressFor } from './external-conversation-turn-progress'
 import {
   HOST_CLOCK,
   type ExternalConversationHost,
@@ -132,11 +134,8 @@ export class ExternalConversationSeam {
    *  turn the owner typed that the Slack mirror posted to the thread is the thread's ask as well. */
   conversationTurn(chats: ConversationChatHost | undefined, sessionId: string): boolean {
     const linked = findLinkForSession(this.deps.store, sessionId)
-    return Boolean(
-      linked &&
-      (conversationOwnsTurn(linked.link, this.turnFacts(chats)) ||
-        this.deps.slackMirror?.()?.turnPosted(sessionId))
-    )
+    const owns = linked && conversationOwnsTurn(linked.link, this.turnFacts(chats))
+    return Boolean(owns || (linked && this.deps.slackMirror?.()?.turnPosted(sessionId)))
   }
 
   linkForSession = (sessionId: string) => findLinkForSession(this.deps.store, sessionId)?.link
@@ -148,6 +147,12 @@ export class ExternalConversationSeam {
   /** Null unless a watch runs (replies need the connector) and the chat is linked. */
   replyTarget(paneKey: string): ReturnType<ConversationEvents['replyTarget']> {
     return this.events?.replyTarget(paneKey) ?? null
+  }
+
+  /** A source's plugin watch asked for (or stopped) live turn progress. */
+  setSourceProgress(source: string, progress?: 'off' | 'status' | 'thinking'): void {
+    setSourceProgressMode(source, progress)
+    this.events?.forgetProgressSource(source)
   }
 
   /** A snapshot of every linked conversation first, then its events; returns the release. */
@@ -169,6 +174,8 @@ export class ExternalConversationSeam {
       chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
       chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
       workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
+      progressFor: sourceProgressFor,
+      ...chatProgressReads(host.chat),
       workerActivities: (links, options) => conversationWorkerActivities(host, links, options),
       promptsAudience: () => this.deps.promptsAudience?.() === true,
       mirrorTurn: (sessionId) => this.deps.slackMirror?.()?.turnEnded(sessionId) ?? null,

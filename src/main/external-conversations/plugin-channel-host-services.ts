@@ -44,9 +44,12 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
 } {
   const { runtime, calls } = deps
   const watched = new Map<string, { pluginKey: string; release: () => void }>()
+  const progressBySource = new Map<string, 'status' | 'thinking'>()
   const stopWatching = (source: string): void => {
     watched.get(source)?.release()
     watched.delete(source)
+    progressBySource.delete(source)
+    runtime.getExternalConversationSeam?.()?.setSourceProgress(source, 'off')
   }
   const botRunsPlugin = (pluginKey: string, botId: string) =>
     deps.botsOf(pluginKey).some((bot) => bot.id === botId)
@@ -81,9 +84,13 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
         ...('reason' in delivery && delivery.reason ? { reason: delivery.reason } : {})
       }
     },
-    async watch({ pluginKey, source }) {
+    async watch({ pluginKey, source, progress }) {
       deps.requireChannel(pluginKey, source)
-      if (watched.get(source)?.pluginKey === pluginKey) {
+      const requested = progress ?? 'off'
+      if (
+        watched.get(source)?.pluginKey === pluginKey &&
+        (progressBySource.get(source) ?? 'off') === requested
+      ) {
         return
       }
       const seam = runtime.getExternalConversationSeam?.()
@@ -91,6 +98,12 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
         throw new Error('connectors are off on this host')
       }
       stopWatching(source)
+      if (requested === 'off') {
+        progressBySource.delete(source)
+      } else {
+        progressBySource.set(source, requested)
+      }
+      seam.setSourceProgress(source, requested)
       const release = seam.watch(
         runtimeConversationHost(runtime),
         (event: ConversationSnapshot | ConversationEvent) => {

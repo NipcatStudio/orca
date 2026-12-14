@@ -33,7 +33,11 @@ export type PluginChannelBridgeHostServices = {
     text?: string
   }): Promise<PluginChannelDeliveryOutcome>
   /** Delivers this channel's conversations to the worker as `channel.seamEvent` calls. */
-  watch(input: { pluginKey: string; source: string }): Promise<void>
+  watch(input: {
+    pluginKey: string
+    source: string
+    progress?: 'status' | 'thinking'
+  }): Promise<void>
   unwatch(input: { pluginKey: string; source: string }): Promise<void>
   /** A turn's reply or end reached the thread: the line Orca owes may post now. */
   leaveLines(input: {
@@ -132,7 +136,11 @@ export const PLUGIN_CHANNEL_BRIDGE_HANDLERS: Record<BridgeHostMethodName, BoundP
       })
   ),
   'channel.seam.watch': bind(api['channel.seam.watch'], async (params, { pluginId, services }) => {
-    await channels(services).watch({ pluginKey: pluginId, source: params.source })
+    await channels(services).watch({
+      pluginKey: pluginId,
+      source: params.source,
+      ...(params.progress ? { progress: params.progress } : {})
+    })
     return OK
   }),
   'channel.seam.unwatch': bind(

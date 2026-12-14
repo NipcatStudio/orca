@@ -16,16 +16,63 @@ import type {
   JournalRestartProgress
 } from './journal-lifecycle-reads'
 import { readJournalStoredItem } from './journal-stored-output-rows'
+import { hasJournalTextTailTable } from './journal-text-tail'
+import { sliceTailAtCodeUnitLimit } from '../../../shared/text/surrogate-safe-text-slice'
 
 export type JournalSqlLifecycleRead =
   | { kind: 'latest-prompt' }
+  | { kind: 'latest-running-message-text'; role: 'reasoning' | 'assistant'; maxChars: number }
   | { kind: 'restart-progress'; cursor: AgentJournalCursor }
   | { kind: 'outgrown-child'; input: JournalOutgrownChildRead }
 
 export type JournalSqlLifecycleReadResult =
   | { kind: 'latest-prompt'; prompt: string }
+  | { kind: 'latest-running-message-text'; text: string }
   | { kind: 'restart-progress'; progress: JournalRestartProgress }
   | { kind: 'outgrown-child'; child: JournalOutgrownChild }
+
+const RUNNING_TEXT_MAX_CHARS = 4096
+
+/** Only the newest running message's tail, joins its streamed tail only until it fills `maxChars`. */
+function latestRunningMessageText(
+  db: Database.Database,
+  prefix: readonly [string, string],
+  operation: Extract<JournalSqlLifecycleRead, { kind: 'latest-running-message-text' }>
+): string {
+  const maxChars = Math.min(RUNNING_TEXT_MAX_CHARS, Math.max(0, Math.floor(operation.maxChars)))
+  if (maxChars === 0) {
+    return ''
+  }
+  const row = db
+    .prepare(`SELECT item_id,json_extract(payload_json,'$.revision') AS revision,
+      json_extract(payload_json,'$.body.blocks[0].text') AS text
+      FROM journal_items INDEXED BY journal_items_unsettled
+      WHERE session_id=? AND epoch=? AND hidden=0
+        AND (lifecycle_state IN ('running','pending') OR live_work=1)
+        AND lifecycle_state='running' AND kind='message' AND message_role=?
+      ORDER BY ordinal DESC LIMIT 1`)
+    .get(...prefix, operation.role)
+  if (!row) {
+    return ''
+  }
+  let tail = typeof row.text === 'string' ? row.text : ''
+  if (hasJournalTextTailTable(db)) {
+    const revision = Number(row.revision ?? 0)
+    let appended = ''
+    const parts = db
+      .prepare(`SELECT text FROM journal_text_tail
+        WHERE session_id=? AND epoch=? AND item_id=? AND seq>? ORDER BY seq DESC`)
+      .iterate(...prefix, String(row.item_id), revision)
+    for (const part of parts) {
+      appended = String(part.text) + appended
+      if (appended.length >= maxChars) {
+        break
+      }
+    }
+    tail = appended.length >= maxChars ? appended : tail + appended
+  }
+  return sliceTailAtCodeUnitLimit(tail, maxChars)
+}
 
 /** Runs synchronously in the caller's existing reader snapshot. */
 export function readJournalDomainLifecycle(
@@ -45,6 +92,12 @@ export function readJournalDomainLifecycle(
       }
     }
     return { kind: 'latest-prompt', prompt: '' }
+  }
+  if (operation.kind === 'latest-running-message-text') {
+    return {
+      kind: 'latest-running-message-text',
+      text: latestRunningMessageText(db, prefix, operation)
+    }
   }
   if (operation.kind === 'restart-progress') {
     return {

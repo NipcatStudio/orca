@@ -124,6 +124,9 @@ export function toConnectorEvent(
       return cloudFeatures.has('workers' satisfies ConnectorCloudFeature)
         ? { kind: 'workers', conversation, paneKey, running: event.running }
         : null
+    case 'turn-progress':
+      // Local channel progress only; nothing about it goes to a cloud.
+      return null
     case 'activity':
       return cloudFeatures.has(CONNECTOR_CLOUD_TURN_ACTIVITY_FEATURE)
         ? {
