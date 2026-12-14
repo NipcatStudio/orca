@@ -1,7 +1,7 @@
 import { MessageFlags } from 'discord.js'
 import { laneNameOf, source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
 import { ask, optionsOf, groupFor, orcaConfirmedEdit, type AskQuestion } from './buttons.ts'
-import type { Discord, Root } from './discord.ts'
+import { previewOf, type Discord, type Root } from './discord.ts'
 import { filename, hash } from './media.ts'
 import { clipText, normalizeEmbedText, outgoing, safeText, type FilePart } from './markdown.ts'
 import { record, text } from './messages.ts'
@@ -28,13 +28,14 @@ export function overview(item: Item, lane?: string | readonly Record<string, unk
   const card = STATUS_CARD[status] ?? { label: status, color: 0x64748b }
   const laneName = laneNameOf(item, lane)
   const title = `#${item.number} ${item.title}`
+  const waitReason = text(record(item).waitReason).trim()
+  const preview = previewOf(item, status, card.label, waitReason)
   const fields: { name: string; value: string; inline?: boolean }[] = [
     { name: '状态', value: card.label, inline: true }
   ]
   if (laneName) {
     fields.push({ name: '所属专线', value: clipText(safeText(laneName), 1024), inline: true })
   }
-  const waitReason = text(record(item).waitReason).trim()
   if (status === 'waiting' && waitReason) {
     fields.push({
       name: '当前等待',
@@ -60,7 +61,8 @@ export function overview(item: Item, lane?: string | readonly Record<string, unk
   return {
     root,
     status,
-    digest: hash(JSON.stringify(root)),
+    preview,
+    digest: hash(JSON.stringify({ root, preview })),
     closed: Number(status === 'done' || status === 'canceled')
   }
 }
@@ -71,20 +73,20 @@ export async function syncRoot(
   account: string,
   lane?: string | readonly Record<string, unknown>[] | null
 ) {
-  const { root, status, digest, closed } = overview(item, lane)
+  const { root, status, preview, digest, closed } = overview(item, lane)
   let topic = state.topic(item.uid)
   if (!topic) {
     if (closed) {
       return null
     }
-    const thread = await api.create(root, status)
+    const thread = await api.create(root, status, preview)
     topic = { thread, root: thread, uid: item.uid, cursor: 0, closed: 0, digest }
     state.save(topic)
     state.accept(thread, thread)
     state.bind({ channel: thread, external: `${account}:${thread}`, message: thread, thread: 1 })
   } else if (topic.digest !== digest) {
     const reopened = topic.closed === 1 && !closed
-    topic.root = await api.update(topic.thread, topic.root, root, status)
+    topic.root = await api.update(topic.thread, topic.root, root, status, preview)
     state.bind({
       channel: topic.thread,
       external: `${account}:${topic.thread}`,
