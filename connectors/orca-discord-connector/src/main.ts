@@ -7,6 +7,7 @@ import { Account } from './account.ts'
 import type { Params } from './actions.ts'
 import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
 import { inspectToken, listForums } from './discovery.ts'
+import { draftKeyFor, readBotExtras, writeDraft } from './draft.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
 
@@ -161,43 +162,27 @@ export class Runtime {
       const { bots } = await this.orca.host.call('channel.bots.list', { source })
       this.bots = bots
       return Promise.all(
-        bots.map(async (b) => {
-          let hasToken = false
-          try {
-            hasToken = !!(await this.orca.secrets.get(keyFor(b.id)))?.trim()
-          } catch {
-            hasToken = false
-          }
-          let lanes: { id: string; slug: string; name: string }[] = []
-          try {
-            const res = await this.orca.host.call('channel.botItems.lanes', { botId: b.id })
-            if (Array.isArray(res?.lanes)) {
-              lanes = res.lanes
-                .map(record)
-                .filter((l) => l.state === 'active' && text(l.id))
-                .map((l) => ({
-                  id: text(l.id),
-                  slug: text(l.slug),
-                  name: text(l.name) || text(l.slug) || text(l.id)
-                }))
-            }
-          } catch {
-            lanes = []
-          }
-          return {
-            id: b.id,
-            name: b.name,
-            key: keyFor(b.id),
-            hasToken,
-            lanes,
-            config: b.config ? configOf(b.config) : null,
-            status: this.status(b.id)
-          }
-        })
+        bots.map(async (b) => ({
+          id: b.id,
+          name: b.name,
+          key: keyFor(b.id),
+          ...(await readBotExtras(this.orca, b.id)),
+          config: b.config ? configOf(b.config) : null,
+          status: this.status(b.id)
+        }))
       )
     }
     if (action === 'inspectToken') {
-      return inspectToken(await this.resolveToken(p), signal)
+      const inline = text(p.token).trim()
+      const token = await this.resolveToken(p)
+      const result = await inspectToken(token, signal)
+      let tokenSaved = false
+      if (inline && id) {
+        await this.ensureBot(id)
+        await this.orca.secrets.set(keyFor(id), inline)
+        tokenSaved = true
+      }
+      return { ...result, tokenSaved }
     }
     if (action === 'listForums') {
       return listForums(
@@ -208,6 +193,14 @@ export class Runtime {
       )
     }
     await this.ensureBot(id)
+    if (action === 'saveDraft') {
+      await writeDraft(this.orca, id, p.draft)
+      return { ok: true }
+    }
+    if (action === 'clearDraft') {
+      await this.orca.storage.delete(draftKeyFor(id))
+      return { ok: true }
+    }
     if (action === 'sync') {
       const account = this.accounts.get(id)
       if (!account) {
@@ -224,6 +217,7 @@ export class Runtime {
       throw new Problem('A Bot Token is required.')
     }
     await this.orca.host.call('channel.bots.updateConfig', { source, botId: id, config })
+    await this.orca.storage?.delete(draftKeyFor(id)).catch(() => {})
     await this.serial.run(() => this.refresh())
     return { ok: true }
   }
@@ -244,7 +238,15 @@ export class Runtime {
         })
       )
     }
-    for (const name of ['list', 'save', 'sync', 'inspectToken', 'listForums']) {
+    for (const name of [
+      'list',
+      'save',
+      'sync',
+      'inspectToken',
+      'listForums',
+      'saveDraft',
+      'clearDraft'
+    ]) {
       this.subscriptions.push(
         this.orca.panels.handle(`discord.${name}`, async (raw, ctx) => {
           try {

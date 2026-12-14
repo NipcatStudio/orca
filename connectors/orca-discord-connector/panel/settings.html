@@ -8,6 +8,13 @@
         --ok: #16a34a;
         --warn: #d97706;
         --bad: #dc2626;
+        color-scheme: dark;
+      }
+      html.light {
+        color-scheme: light;
+      }
+      html.dark {
+        color-scheme: dark;
       }
       * {
         box-sizing: border-box;
@@ -64,6 +71,16 @@
         background: var(--orca-input, var(--orca-background));
         padding: 0.42rem 0.6rem;
         min-width: 0;
+      }
+      select {
+        color-scheme: inherit;
+        background-color: var(--orca-input, var(--orca-background, #18181b));
+        color: var(--orca-foreground, #f4f4f5);
+      }
+      select option,
+      select optgroup {
+        background-color: var(--orca-popover, var(--orca-background, #18181b));
+        color: var(--orca-popover-foreground, var(--orca-foreground, #f4f4f5));
       }
       input[type='checkbox'] {
         padding: 0;
@@ -206,11 +223,18 @@
       .dot.bad {
         background: var(--bad);
       }
-      .owner-list {
+      .owner-list,
+      .channel-list {
         display: grid;
         gap: 0.35rem;
       }
-      .owner-row {
+      .channel-list {
+        max-height: 11.5rem;
+        overflow-y: auto;
+        padding-right: 0.15rem;
+      }
+      .owner-row,
+      .channel-row {
         display: flex;
         align-items: center;
         gap: 0.5rem;
@@ -219,8 +243,12 @@
         border: 1px solid var(--orca-border, #2a2f3a);
         background: var(--orca-input, transparent);
       }
-      .owner-id {
+      .owner-id,
+      .channel-meta {
         margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
         font-size: 11.5px;
         color: var(--orca-muted-foreground, #9ca3af);
       }
@@ -290,7 +318,7 @@
           </div>
         </label>
         <p id="tokenState" class="muted">
-          Stored in Orca’s encrypted secret store. Never shown again after saving.
+          Stored in Orca’s encrypted secret store. Verified tokens are saved automatically.
         </p>
         <div id="botSummary" class="bot-summary" hidden>
           <div class="row between">
@@ -347,6 +375,22 @@
         <p id="ownerEmpty" class="muted">
           Click Verify &amp; Load to load owners automatically, or enter IDs under Advanced.
         </p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">4. Watched Notification Channels (Optional)</h2>
+        <p class="muted">
+          Listen to selected text or announcement channels without @mentioning the Bot (e.g. build,
+          CI, or crash alerts). Unchecked channels still require an Owner @mention.
+        </p>
+        <div id="watchedList" class="channel-list"></div>
+        <p id="watchedEmpty" class="muted">
+          Select a server above to load text and announcement channels.
+        </p>
+        <label class="row">
+          <input id="watchedIncludeBots" type="checkbox" checked />
+          Include bot &amp; webhook notifications (excludes this Bot)
+        </label>
       </section>
 
       <details id="advanced">
@@ -425,13 +469,28 @@
       const REQUIRED_TAGS = ['planned', 'in_progress', 'needs_you', 'waiting', 'done', 'canceled']
 
       let bots = []
+      let activeBotId = null
       let inspection = null
       let forumData = null
+      let selectedWatched = new Set()
       let epoch = 0
       let busy = false
+      let draftTimer = null
+      let restoring = false
+      let dirty = false
 
       const selectedBot = () => bots.find((b) => b.id === el('bot').value) || null
       const inlineToken = () => el('secret').value.trim()
+
+      function syncColorScheme(scheme) {
+        const mode =
+          scheme === 'light' || scheme === 'dark'
+            ? scheme
+            : document.documentElement.classList.contains('light')
+              ? 'light'
+              : 'dark'
+        document.documentElement.style.colorScheme = mode
+      }
 
       function setNotice(message, tone = '') {
         const node = el('notice')
@@ -462,9 +521,61 @@
         return [...new Set(value.trim().split(/[\s,]+/).filter(Boolean))]
       }
 
-      function renderLanes(bot) {
+      function currentLaneValue() {
+        return !el('laneSelectField').hidden
+          ? el('laneSelect').value.trim()
+          : el('laneManual').value.trim()
+      }
+
+      function collectOwnerIds() {
+        const checked = [...el('ownerList').querySelectorAll('input[type="checkbox"]:checked')].map(
+          (n) => n.value
+        )
+        const extra = parseIds(el('extraOwners').value)
+        return [...new Set([...checked, ...extra])]
+      }
+
+      function collectWatchedIds() {
+        return [...selectedWatched].filter((id) => SNOWFLAKE.test(id))
+      }
+
+      function buildDraftPayload() {
+        return {
+          guildId: (el('manualGuildId').value.trim() || el('guildSelect').value).trim(),
+          forumId: (el('manualForumId').value.trim() || el('forumSelect').value).trim(),
+          watchedChannelIds: collectWatchedIds(),
+          watchedIncludeBots: el('watchedIncludeBots').checked,
+          ownerIds: collectOwnerIds(),
+          extraOwners: el('extraOwners').value.trim(),
+          defaultInboundLaneId: currentLaneValue(),
+          enabled: el('enabled').checked,
+          allowWrites: el('writes').checked,
+          inspection: inspection || null
+        }
+      }
+
+      function flushDraftSave(force = false) {
+        if (restoring || !window.orca?.plugin || (!dirty && !force)) return
+        clearTimeout(draftTimer)
+        draftTimer = null
+        const targetId = activeBotId || el('bot').value
+        const bot = bots.find((b) => b.id === targetId)
+        if (!bot) return
+        const draft = buildDraftPayload()
+        bot.draft = draft
+        void window.orca.plugin.request('discord.saveDraft', { botId: bot.id, draft }).catch(() => {})
+      }
+
+      function scheduleDraftSave() {
+        if (restoring) return
+        dirty = true
+        clearTimeout(draftTimer)
+        draftTimer = setTimeout(() => flushDraftSave(false), 250)
+      }
+
+      function renderLanes(bot, savedLane) {
         const lanes = Array.isArray(bot?.lanes) ? bot.lanes : []
-        const saved = bot?.config?.defaultInboundLaneId ?? ''
+        const saved = savedLane ?? ''
         const select = el('laneSelect')
         const manual = el('laneManual')
         if (lanes.length > 0) {
@@ -473,7 +584,8 @@
           const options = [new Option('Use the Bot’s home chat', '', false, saved === '')]
           let matched = saved === ''
           for (const lane of lanes) {
-            const label = lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+            const label =
+              lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
             const isMatch = saved === lane.id || (lane.slug && saved === lane.slug)
             if (isMatch) matched = true
             options.push(new Option(label, lane.id, false, isMatch))
@@ -515,7 +627,9 @@
             options.push(new Option(g.name, g.id, false, match))
           }
           if (selectedGuildId && !found) {
-            options.push(new Option(`Saved Server (${selectedGuildId})`, selectedGuildId, false, true))
+            options.push(
+              new Option(`Saved Server (${selectedGuildId})`, selectedGuildId, false, true)
+            )
           }
         }
         select.replaceChildren(...options)
@@ -537,7 +651,9 @@
             )
           )
         } else if (!forums.length) {
-          options.push(new Option('No Forum channels found in this server', '', false, !selectedForumId))
+          options.push(
+            new Option('No Forum channels found in this server', '', false, !selectedForumId)
+          )
           if (selectedForumId) {
             options.push(new Option(`Saved Forum (${selectedForumId})`, selectedForumId, false, true))
           }
@@ -556,6 +672,65 @@
         }
         select.replaceChildren(...options)
         renderForumChecklist()
+      }
+
+      function buildWatchedRow(channelId, nameText, badges, checked) {
+        const row = document.createElement('label')
+        row.className = 'channel-row'
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.value = channelId
+        input.checked = checked
+        input.onchange = () => {
+          if (input.checked) {
+            selectedWatched.add(channelId)
+          } else {
+            selectedWatched.delete(channelId)
+          }
+          scheduleDraftSave()
+        }
+        const name = document.createElement('span')
+        name.textContent = nameText
+        const meta = document.createElement('span')
+        meta.className = 'channel-meta'
+        for (const [label, tone] of badges) {
+          const b = document.createElement('span')
+          b.className = `badge ${tone}`
+          b.textContent = label
+          meta.append(b)
+        }
+        row.append(input, name, meta)
+        return row
+      }
+
+      function renderWatchedChannels() {
+        const list = el('watchedList')
+        const empty = el('watchedEmpty')
+        const channels = forumData?.textChannels ?? []
+        const seen = new Set()
+        const rows = []
+
+        for (const c of channels) {
+          seen.add(c.id)
+          const badges = []
+          if (c.type === 5) badges.push(['Announcement', ''])
+          if (c.isPrivateHint) badges.push(['Private', 'ok'])
+          if (!c.canView) badges.push(['No view access', 'bad'])
+          rows.push(buildWatchedRow(c.id, `#${c.name}`, badges, selectedWatched.has(c.id)))
+        }
+        for (const savedId of selectedWatched) {
+          if (!seen.has(savedId)) {
+            rows.push(buildWatchedRow(savedId, `Saved Channel (${savedId})`, [], true))
+          }
+        }
+
+        list.replaceChildren(...rows)
+        empty.hidden = rows.length > 0
+        if (!rows.length) {
+          empty.textContent = forumData
+            ? 'No text or announcement channels found in this server.'
+            : 'Select a server above to load text and announcement channels.'
+        }
       }
 
       function renderForumChecklist() {
@@ -583,7 +758,8 @@
         tagCount.textContent = forum.isAdministrator
           ? `Admin · ${forum.availableTagCount}/${maxTags} tags`
           : `${forum.availableTagCount}/${maxTags} tags`
-        tagCount.className = missing.length === 0 ? 'badge ok' : forum.tagRoomOk ? 'badge warn' : 'badge bad'
+        tagCount.className =
+          missing.length === 0 ? 'badge ok' : forum.tagRoomOk ? 'badge warn' : 'badge bad'
 
         const chips = (forumData?.requiredTags ?? REQUIRED_TAGS).map((name) => {
           const span = document.createElement('span')
@@ -653,7 +829,24 @@
         el('copyInvite').hidden = !safeUrl
       }
 
-      function renderOwners(savedOwnerIds, preserveChecked) {
+      function buildOwnerRow(userId, labelText, checked) {
+        const row = document.createElement('label')
+        row.className = 'owner-row'
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.value = userId
+        input.checked = checked
+        input.onchange = scheduleDraftSave
+        const name = document.createElement('span')
+        name.textContent = labelText
+        const idTag = document.createElement('span')
+        idTag.className = 'owner-id mono'
+        idTag.textContent = userId
+        row.append(input, name, idTag)
+        return row
+      }
+
+      function renderOwners(savedOwnerIds, preserveChecked, explicitExtra) {
         const list = el('ownerList')
         const empty = el('ownerEmpty')
         const discovered = inspection?.owners ?? []
@@ -678,77 +871,76 @@
           }
           const extras = [...savedSet].filter((id) => !discoveredIds.has(id))
           if (!preserveChecked) {
-            el('extraOwners').value = extras.join(', ')
+            el('extraOwners').value =
+              explicitExtra !== undefined ? explicitExtra : extras.join(', ')
           }
         } else if (savedSet.size > 0) {
           for (const id of savedSet) {
-            rows.push(buildOwnerRow(id, `Saved Owner`, true))
+            rows.push(buildOwnerRow(id, 'Saved Owner', true))
           }
           if (!preserveChecked) {
-            el('extraOwners').value = ''
+            el('extraOwners').value = explicitExtra ?? ''
           }
         } else if (!preserveChecked) {
-          el('extraOwners').value = ''
+          el('extraOwners').value = explicitExtra ?? ''
         }
 
         list.replaceChildren(...rows)
         empty.hidden = rows.length > 0
       }
 
-      function buildOwnerRow(userId, labelText, checked) {
-        const row = document.createElement('label')
-        row.className = 'owner-row'
-        const input = document.createElement('input')
-        input.type = 'checkbox'
-        input.value = userId
-        input.checked = checked
-        const name = document.createElement('span')
-        name.textContent = labelText
-        const idTag = document.createElement('span')
-        idTag.className = 'owner-id mono'
-        idTag.textContent = userId
-        row.append(input, name, idTag)
-        return row
-      }
-
-      function collectOwnerIds() {
-        const checked = [...el('ownerList').querySelectorAll('input[type="checkbox"]:checked')].map(
-          (n) => n.value
-        )
-        const extra = parseIds(el('extraOwners').value)
-        return [...new Set([...checked, ...extra])]
-      }
-
       function showBot(autoInspect = true) {
+        restoring = true
+        dirty = false
+        clearTimeout(draftTimer)
+        draftTimer = null
         epoch++
         const currentEpoch = epoch
         const bot = selectedBot()
-        const config = bot?.config ?? null
-        inspection = null
+        activeBotId = bot?.id ?? null
+        const draft = bot?.draft ?? null
+        const source = draft ?? bot?.config ?? null
+
+        inspection = draft?.inspection ?? null
         forumData = null
+        selectedWatched = new Set(
+          Array.isArray(source?.watchedChannelIds)
+            ? source.watchedChannelIds.filter((id) => SNOWFLAKE.test(id))
+            : []
+        )
         el('secret').value = ''
-        el('manualGuildId').value = config?.guildId ?? ''
-        el('manualForumId').value = config?.forumId ?? ''
-        el('enabled').checked = config?.enabled !== false
-        el('writes').checked = !!config?.allowWrites
+        el('manualGuildId').value = source?.guildId ?? ''
+        el('manualForumId').value = source?.forumId ?? ''
+        el('watchedIncludeBots').checked = source?.watchedIncludeBots !== false
+        el('enabled').checked = source?.enabled !== false
+        el('writes').checked = !!source?.allowWrites
 
         el('tokenState').textContent = !bot
           ? 'Create an Orca Bot first.'
           : bot.hasToken
-            ? 'A Bot Token is saved in Orca’s encrypted store. Click Verify & Load to inspect servers and forums, or paste a new token to replace it.'
+            ? 'Bot Token is saved in Orca’s encrypted store. Click Verify & Load to refresh, or paste a new token to replace it.'
             : 'No Bot Token saved for this Bot yet. Paste a token above and click Verify & Load.'
 
         renderBotSummary()
-        renderGuildOptions(config?.guildId ?? '')
-        renderForumOptions(config?.forumId ?? '')
-        renderOwners(config?.ownerIds ?? [], false)
-        renderLanes(bot)
+        renderGuildOptions(source?.guildId ?? '')
+        renderForumOptions(source?.forumId ?? '')
+        renderWatchedChannels()
+        renderOwners(source?.ownerIds ?? [], false, draft ? draft.extraOwners : undefined)
+        renderLanes(bot, source?.defaultInboundLaneId ?? '')
+        restoring = false
 
         if (!bot) {
           setNotice('Create an Orca Bot first.')
           return
         }
-        setNotice(bot.status.lastError || `Status: ${bot.status.state}`, bot.status.lastError ? 'error' : '')
+        if (draft) {
+          setNotice('Restored unsaved draft. Click Save settings when ready.')
+        } else {
+          setNotice(
+            bot.status.lastError || `Status: ${bot.status.state}`,
+            bot.status.lastError ? 'error' : ''
+          )
+        }
 
         if (autoInspect && bot.hasToken) {
           void inspectAndLoad({ silent: true, expectedEpoch: currentEpoch })
@@ -760,6 +952,7 @@
         if (!bot || !SNOWFLAKE.test(guildId)) {
           forumData = null
           renderForumOptions(el('manualForumId').value.trim())
+          renderWatchedChannels()
           return
         }
         const token = inlineToken()
@@ -785,19 +978,23 @@
             el('manualForumId').value = matched
           }
           renderForumOptions(matched)
+          renderWatchedChannels()
           if (!silent) {
+            const countText = `${result.forums.length} Forum(s), ${(result.textChannels ?? []).length} text/announcement channel(s)`
             setNotice(
               result.forums.length
-                ? `Loaded ${result.forums.length} Forum channel(s).`
-                : 'No Forum channels found in this server. Create a private Forum channel in Discord and click Refresh.'
+                ? `Loaded ${countText}.`
+                : `No Forum channels found (${(result.textChannels ?? []).length} text channel(s)). Create a private Forum channel in Discord and click Refresh.`
             )
+            scheduleDraftSave()
           }
         } catch (err) {
           if (expectedEpoch !== epoch) return
           forumData = null
           renderForumOptions(el('manualForumId').value.trim())
+          renderWatchedChannels()
           if (!silent) {
-            setNotice(safeError(err, 'Unable to load Forum channels for this server.'), 'error')
+            setNotice(safeError(err, 'Unable to load channels for this server.'), 'error')
           }
         }
       }
@@ -824,6 +1021,12 @@
           if (expectedEpoch !== epoch) return
           const hadInspection = !!inspection
           inspection = result
+          if (result.tokenSaved) {
+            bot.hasToken = true
+            el('secret').value = ''
+            el('tokenState').textContent =
+              'Bot Token verified and saved in Orca’s encrypted store.'
+          }
           renderBotSummary()
 
           const desiredGuild = el('manualGuildId').value.trim() || el('guildSelect').value
@@ -836,17 +1039,22 @@
             el('manualGuildId').value = nextGuild
           }
           renderGuildOptions(nextGuild)
-          renderOwners(bot.config?.ownerIds ?? [], hadInspection)
+          const baseline = bot.draft ?? bot.config
+          renderOwners(baseline?.ownerIds ?? [], hadInspection)
 
           if (nextGuild && SNOWFLAKE.test(nextGuild)) {
             await loadForumsForGuild(nextGuild, { silent: true, expectedEpoch })
           } else {
             forumData = null
             renderForumOptions(el('manualForumId').value.trim())
+            renderWatchedChannels()
           }
 
           if (!silent) {
+            dirty = true
+            flushDraftSave(true)
             const parts = [`Verified @${result.bot.username}`]
+            if (result.tokenSaved) parts.push('token saved securely')
             parts.push(`${result.guilds.length} server(s)`)
             if (!result.messageContentIntent) {
               parts.push('enable Message Content Intent in Discord Developer Portal')
@@ -893,7 +1101,10 @@
         }
       }
 
-      el('bot').onchange = () => showBot(true)
+      el('bot').onchange = () => {
+        flushDraftSave(false)
+        showBot(true)
+      }
 
       el('verify').onclick = () => {
         if (!busy) {
@@ -915,7 +1126,7 @@
           return
         }
         runAction(async () => {
-          setNotice('Refreshing Forum channels…')
+          setNotice('Refreshing server channels…')
           await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
         })
       }
@@ -924,11 +1135,14 @@
         const guildId = el('guildSelect').value
         el('manualGuildId').value = guildId
         el('manualForumId').value = ''
+        selectedWatched = new Set()
         forumData = null
         renderForumOptions('')
+        renderWatchedChannels()
+        scheduleDraftSave()
         if (SNOWFLAKE.test(guildId)) {
           runAction(async () => {
-            setNotice('Loading Forum channels…')
+            setNotice('Loading server channels…')
             await loadForumsForGuild(guildId, { silent: false, expectedEpoch: epoch })
           })
         }
@@ -937,6 +1151,7 @@
       el('forumSelect').onchange = () => {
         el('manualForumId').value = el('forumSelect').value
         renderForumChecklist()
+        scheduleDraftSave()
       }
 
       el('manualGuildId').oninput = () => {
@@ -944,6 +1159,7 @@
         if (SNOWFLAKE.test(val)) {
           renderGuildOptions(val)
         }
+        scheduleDraftSave()
       }
 
       el('manualForumId').oninput = () => {
@@ -951,7 +1167,15 @@
         if (SNOWFLAKE.test(val)) {
           renderForumOptions(val)
         }
+        scheduleDraftSave()
       }
+
+      el('extraOwners').oninput = scheduleDraftSave
+      el('laneSelect').onchange = scheduleDraftSave
+      el('laneManual').oninput = scheduleDraftSave
+      el('watchedIncludeBots').onchange = scheduleDraftSave
+      el('enabled').onchange = scheduleDraftSave
+      el('writes').onchange = scheduleDraftSave
 
       el('inviteLink').onclick = (e) => {
         const url = el('inviteLink').dataset.url || ''
@@ -978,25 +1202,32 @@
 
       el('settings').onsubmit = (e) => {
         e.preventDefault()
+        clearTimeout(draftTimer)
+        draftTimer = null
         runAction(async () => {
           const bot = selectedBot()
           if (!bot) throw new Error('Create an Orca Bot first.')
           const guildId = (el('manualGuildId').value.trim() || el('guildSelect').value).trim()
           const forumId = (el('manualForumId').value.trim() || el('forumSelect').value).trim()
           const ownerIds = collectOwnerIds()
-          const lane = !el('laneSelectField').hidden
-            ? el('laneSelect').value.trim()
-            : el('laneManual').value.trim()
+          const watchedChannelIds = collectWatchedIds()
+          const lane = currentLaneValue()
 
           if (!SNOWFLAKE.test(guildId)) {
-            throw new Error('Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).')
+            throw new Error(
+              'Select a Discord server (or enter a 16–20 digit Guild ID in Advanced).'
+            )
           }
           if (!SNOWFLAKE.test(forumId)) {
             throw new Error(
               'Select a private Forum channel (or enter a 16–20 digit Forum ID in Advanced).'
             )
           }
-          if (!ownerIds.length || ownerIds.length > 20 || !ownerIds.every((id) => SNOWFLAKE.test(id))) {
+          if (
+            !ownerIds.length ||
+            ownerIds.length > 20 ||
+            !ownerIds.every((id) => SNOWFLAKE.test(id))
+          ) {
             throw new Error('Select at least one Owner (up to 20 valid Discord User IDs).')
           }
 
@@ -1011,7 +1242,9 @@
             ownerIds,
             defaultInboundLaneId: lane,
             enabled: el('enabled').checked,
-            allowWrites: el('writes').checked
+            allowWrites: el('writes').checked,
+            watchedChannelIds,
+            watchedIncludeBots: el('watchedIncludeBots').checked
           }
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
           await loadBots(bot.id, true)
@@ -1019,7 +1252,9 @@
         })
       }
 
-      el('forget').onclick = () =>
+      el('forget').onclick = () => {
+        clearTimeout(draftTimer)
+        draftTimer = null
         runAction(
           async () => {
             const bot = selectedBot()
@@ -1030,12 +1265,14 @@
                 config: { ...bot.config, enabled: false }
               })
             }
+            await window.orca.plugin.request('discord.clearDraft', { botId: bot.id }).catch(() => {})
             await window.orca.secrets.delete(bot.key)
             await loadBots(bot.id, false)
             setNotice('Disconnected and forgot Bot Token.')
           },
           { clearSecret: true }
         )
+      }
 
       el('sync').onclick = () =>
         runAction(async () => {
@@ -1045,10 +1282,19 @@
           setNotice('Sync requested.', 'ok')
         })
 
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          flushDraftSave(false)
+        }
+      })
+      window.addEventListener('pagehide', () => flushDraftSave(false))
+
       runAction(async () => {
         for (let i = 0; i < 100 && !window.orca?.plugin; i++) {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
+        syncColorScheme()
+        window.orca?.on?.('theme', (theme) => syncColorScheme(theme?.colorScheme))
         const parts = window.name.split(':')
         await loadBots(parts[parts.indexOf('discord-settings') + 1], true)
       })
