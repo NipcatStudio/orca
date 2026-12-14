@@ -57,6 +57,7 @@ test('one item, one stable root across concurrent refresh, content edits, close 
     async archive(thread: string) {
       changes.push(`archive ${thread}`)
     },
+    async react() {},
     async edit() {},
     async send() {
       throw new Error('Unavailable')
@@ -254,7 +255,8 @@ test('adopted topic retains its bot-owned overview and settles a late question o
     async edit(_channel: string, message: string) {
       settled.push(message)
     },
-    async archive() {}
+    async archive() {},
+    async react() {}
   }
   const host = testHost(t, {
     async call(name: string) {
