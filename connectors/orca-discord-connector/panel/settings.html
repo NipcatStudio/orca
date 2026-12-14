@@ -1125,8 +1125,14 @@
         }
       }
 
+      function claimsForum(bot) {
+        return bot?.config && bot.config.enabled !== false
+      }
+
       function linkedBy(id) {
-        return bots.find((b) => b.config?.forumBindings?.some((row) => row.botId === id))
+        return bots.find(
+          (b) => claimsForum(b) && b.config.forumBindings?.some((row) => row.botId === id)
+        )
       }
 
       function bindingSummary(forum, id) {
@@ -1159,7 +1165,7 @@
         const currentForum = el('manualForumId').value.trim() || el('forumSelect').value
         const otherForums = new Set(
           bots
-            .filter((b) => b.id !== activeBotId && b.config)
+            .filter((b) => b.id !== activeBotId && claimsForum(b))
             .flatMap((b) => [
               b.config.forumId,
               ...(b.config.forumBindings ?? []).map((row) => row.forumChannelId)
@@ -1193,7 +1199,7 @@
             binding.botId,
             (id) =>
               id === activeBotId ||
-              !!bots.find((b) => b.id === id)?.config ||
+              claimsForum(bots.find((b) => b.id === id)) ||
               !!(linkedBy(id) && linkedBy(id).id !== activeBotId) ||
               bindings.some((b) => b !== binding && b.botId === id),
             (id) => (binding.botId = id)

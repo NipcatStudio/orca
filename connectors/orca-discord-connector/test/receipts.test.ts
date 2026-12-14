@@ -45,3 +45,20 @@ test('NO_REPLY settlement removes eyes without a reply or turn event and leaves 
   await a.serial.tail
   assert.deepEqual([...reactions], ['789'])
 })
+
+test('archived threads and deleted messages settle receipts without a warning or retry', async (t) => {
+  const { a, message, logs } = await setup(t)
+  await a.inbox.receive(message())
+  await a.inbox.receive(message({ id: '456' }))
+  a.api.react = async (_channel, id) => {
+    throw Object.assign(
+      new Error('unavailable'),
+      id === '123' ? { status: 400, code: 50083 } : { code: 10008 }
+    )
+  }
+  assert.equal(a.api.state.receipts().length, 2)
+  await a.inbox.clear()
+  assert.deepEqual(a.api.state.receipts(), [])
+  assert.deepEqual(logs, [])
+  assert.equal(a.lastError, undefined)
+})

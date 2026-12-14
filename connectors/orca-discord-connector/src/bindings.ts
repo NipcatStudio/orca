@@ -8,6 +8,12 @@ export function primaryConfig(bot: Bot) {
 }
 
 export function validateBindings(bots: Bot[], primary: string, config: Config) {
+  if (!bots.some((b) => b.id === primary)) {
+    throw new Problem('Select an existing Bot.')
+  }
+  if (!config.enabled) {
+    return []
+  }
   const ids = new Set([primary, ...(config.forumBindings ?? []).map((b) => b.botId)])
   const forums = new Set([
     config.forumId,
@@ -22,7 +28,8 @@ export function validateBindings(bots: Bot[], primary: string, config: Config) {
       targets.push(bot)
     }
     const other = bot.config
-    if (!other || other.forumOnly) {
+    // A disabled connection keeps its settings but releases its forum for reuse.
+    if (!other || other.forumOnly || other.enabled === false) {
       continue
     }
     if (
@@ -36,7 +43,7 @@ export function validateBindings(bots: Bot[], primary: string, config: Config) {
       throw new Problem('Each Bot and forum can only be linked once.')
     }
   }
-  if (targets.length !== ids.size - 1 || !bots.some((b) => b.id === primary)) {
+  if (targets.length !== ids.size - 1) {
     throw new Problem('Select an existing Bot.')
   }
   return targets

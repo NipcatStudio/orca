@@ -36,7 +36,7 @@ async function connections(runtime: Runtime) {
       const targets = validateBindings(runtime.bots, bot.id, config)
       const active = new Set<string>()
       for (const target of targets) {
-        if (!target.config?.forumOnly) {
+        if (!target.config) {
           runtime.issues.set(target.id, 'Save the primary Bot settings to authorize this forum.')
         } else if (!target.paused) {
           active.add(target.id)
