@@ -103,6 +103,19 @@ describe('useBotItemWalk: a deletion racing a Closed page read', () => {
     expect(result.current.pending).toBe(false)
   })
 
+  it('keeps a restored item open when the same item asks to open again', () => {
+    const botKey = `bot-${bots++}`
+    const first = renderHook(() => useBotItemWalk(pagedList().list, botKey))
+    act(() => first.result.current.open('uid-2'))
+    first.unmount()
+    // Replayed from history: reading the same item again must not reset its restored state.
+    const { result } = renderHook(() => useBotItemWalk(pagedList().list, botKey))
+    expect(result.current.uid).toBe('uid-2')
+    act(() => result.current.open('uid-2'))
+    act(() => result.current.markGone('uid-2'))
+    expect(result.current.uid).toBeNull()
+  })
+
   it('still steps over the next page with no deletion', async () => {
     const { list, land } = pagedList()
     const { result } = renderHook(() => useBotItemWalk(list, `bot-${bots++}`))

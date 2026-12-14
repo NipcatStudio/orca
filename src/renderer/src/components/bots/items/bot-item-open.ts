@@ -9,8 +9,12 @@ import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { routeBotOpen, runFromOwnerRouting } from '@/lib/workspace/ownership/route-bot-open'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
+import { revealWorkspaceSurface } from '@/lib/workspace/activation/workspace-surface-reveal'
 import { useAppStore } from '@/store'
-import { setWorktreeNavBotItemActivator } from '@/store/slices/ui/workspace-navigation-bot-item'
+import {
+  setWorktreeNavBotItemActivator,
+  type WorktreeNavHistoryBotItemEntry
+} from '@/store/slices/ui/workspace-navigation-bot-item'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { botOfHomeWorkspace } from '../../../../../shared/bots/bot-homes'
@@ -19,7 +23,7 @@ import { botItemPanel } from '../../../../../shared/bots/bot-item-number-panel'
 
 export type BotItemOpenRequest = { bot: string; uid: string; ownerBotId?: string }
 
-let request: BotItemOpenRequest | null = null
+const requests = new Map<string, BotItemOpenRequest>()
 const listeners = new Set<() => void>()
 
 function announce(): void {
@@ -27,18 +31,27 @@ function announce(): void {
 }
 
 export function openBotItem(bot: BotRef, uid: string, ownerBotId?: string): void {
-  if (!useAppStore.getState().isNavigatingHistory) {
+  const state = useAppStore.getState()
+  if (!state.isNavigatingHistory) {
     // Why: the item detail is a page Back/Forward steps through, like a workspace's list.
-    useAppStore.getState().recordViewVisit({
+    state.recordViewVisit({
       kind: 'bot-item',
       botId: bot.id,
       hostId: bot.hostId,
-      itemUid: uid
+      itemUid: uid,
+      ...(state.activeWorktreeId ? { workspaceId: state.activeWorktreeId } : {})
     })
   }
-  request = { bot: botRefKey(bot), uid, ownerBotId }
-  useAppStore.getState().setRightSidebarTab('bot-activity')
-  useAppStore.getState().setRightSidebarOpen(true)
+  const key = botRefKey(bot)
+  // Only the newest ask survives: an unconsumed ask for another bot must not open an old item later.
+  for (const pendingKey of requests.keys()) {
+    if (pendingKey !== key) {
+      requests.delete(pendingKey)
+    }
+  }
+  requests.set(key, { bot: key, uid, ownerBotId })
+  state.setRightSidebarTab('bot-activity')
+  state.setRightSidebarOpen(true)
   announce()
 }
 
@@ -52,10 +65,17 @@ export function openBotItemInHome(uid: string, ownerBotId?: string): void {
   }
 }
 
-// Why: registered here (not in the history slice) so Back reaches the same request a chip's click makes.
-setWorktreeNavBotItemActivator((entry) =>
+/** Back to an item's page: show the bot's workspace first, so its panel is there to take the ask. */
+function revealBotItemHistoryEntry(entry: WorktreeNavHistoryBotItemEntry): void {
+  const state = useAppStore.getState()
+  if (entry.workspaceId && entry.workspaceId !== state.activeWorktreeId) {
+    revealWorkspaceSurface(state, entry.workspaceId)
+  }
   openBotItem({ id: entry.botId, hostId: entry.hostId }, entry.itemUid)
-)
+}
+
+// Why: registered here (not in the history slice) so Back reaches the same request a chip's click makes.
+setWorktreeNavBotItemActivator(revealBotItemHistoryEntry)
 
 /** How an item link's open ended: `unreachable` when its computer didn't answer, as opposed to
  *  answering that it has no such item; `cancelled` when a newer navigation took over meanwhile. */
@@ -145,7 +165,7 @@ export function runBotItemLinkOpen(
 
 /** Whether `bot`'s panel is about to open straight into one item instead of showing its Items list. */
 export function hasPendingBotItemOpenRequest(bot: BotRef): boolean {
-  return request !== null && request.bot === botRefKey(bot)
+  return requests.has(botRefKey(bot))
 }
 
 function subscribe(listener: () => void): () => void {
@@ -155,14 +175,14 @@ function subscribe(listener: () => void): () => void {
 
 /** The ask waiting for `bot`'s panel to take it, or null. */
 export function usePendingBotItemOpenRequest(bot: BotRef): BotItemOpenRequest | null {
-  const pending = useSyncExternalStore(subscribe, () => request)
-  return pending?.bot === botRefKey(bot) ? pending : null
+  const key = botRefKey(bot)
+  return useSyncExternalStore(subscribe, () => requests.get(key) ?? null)
 }
 
 /** Drops `ask` when the user stayed where they were instead of going to it, so nothing opens it later. */
 export function declineBotItemOpenRequest(ask: BotItemOpenRequest): void {
-  if (request === ask) {
-    request = null
+  if (requests.get(ask.bot) === ask) {
+    requests.delete(ask.bot)
     announce()
   }
 }
@@ -174,8 +194,8 @@ export function useBotItemOpenRequest(
 ): void {
   const pending = usePendingBotItemOpenRequest(bot)
   useEffect(() => {
-    if (pending && request === pending) {
-      request = null
+    if (pending && requests.get(pending.bot) === pending) {
+      requests.delete(pending.bot)
       announce()
       open(pending.uid, pending.ownerBotId)
     }
