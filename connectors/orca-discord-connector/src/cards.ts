@@ -84,7 +84,8 @@ export function cleanContext(raw: string, questions: AskQuestion[]) {
   return blocks.join('\n\n').trim()
 }
 export const cardId = (group: string) => hash(group).slice(0, 24)
-export const cardTitle = (prompt: string) => clipText(oneLine(prompt) || '需要你拍板', 256)
+export const cardTitle = (prompt: string) =>
+  clipText(oneLine(plainHead(prompt)) || '需要你拍板', 60)
 function archiveOf(raw: Archive): CardArchive {
   return {
     id: raw.id,
