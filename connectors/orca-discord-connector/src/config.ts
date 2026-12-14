@@ -1,3 +1,10 @@
+import {
+  type TopicAgent,
+  type TopicEffort,
+  topicAgentOf,
+  topicEffortOf,
+  topicModelOf
+} from './topic-defaults.ts'
 import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
@@ -29,62 +36,7 @@ export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
 export type CardStyle = 'classic' | 'v2'
 export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
-export const TOPIC_AGENTS = [
-  'claude',
-  'codex',
-  'antigravity',
-  'grok',
-  'opencode',
-  'omp',
-  'pi',
-  'cursor',
-  'hermes',
-  'copilot',
-  'opencode2',
-  'kimi',
-  'kiro',
-  'aug',
-  'goose',
-  'kilo',
-  'mimo-code',
-  'gemini',
-  'droid',
-  'qwen-code',
-  'cline',
-  'devin',
-  'codebuddy',
-  'dsh',
-  'qoder-cn'
-] as const
-export type TopicAgent = (typeof TOPIC_AGENTS)[number]
-const topicAgents: ReadonlySet<string> = new Set(TOPIC_AGENTS)
-export const TOPIC_EFFORTS = [
-  'none',
-  'off',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-  'ultra',
-  'persistent'
-] as const
-export type TopicEffort = (typeof TOPIC_EFFORTS)[number]
-const topicEfforts: ReadonlySet<string> = new Set(TOPIC_EFFORTS)
-const TOPIC_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
-export const topicAgentOf = (value: unknown): TopicAgent | '' => {
-  const s = text(value).trim()
-  return topicAgents.has(s) ? (s as TopicAgent) : ''
-}
-export const topicModelOf = (value: unknown) => {
-  const s = text(value).trim()
-  return s && s.length <= 128 && TOPIC_MODEL_PATTERN.test(s) ? s : ''
-}
-export const topicEffortOf = (value: unknown): TopicEffort | '' => {
-  const s = text(value).trim().toLowerCase()
-  return topicEfforts.has(s) ? (s as TopicEffort) : ''
-}
+export * from './topic-defaults.ts'
 export type PreviousAccount = {
   revision: string
   stopped: boolean
@@ -108,7 +60,9 @@ export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>
       : ('status' as const)
   }
 }
+export type ForumBinding = { botId: string; forumChannelId: string }
 export type Config = {
+  forumBindings?: ForumBinding[]
   guildId: string
   forumId: string
   ownerIds: string[]
@@ -124,7 +78,7 @@ export type Config = {
   defaultTopicEffort: string
 }
 export class Problem extends Error {}
-export function configOf(value: unknown): Config {
+export function configOf(value: unknown, primaryId = ''): Config {
   const c = record(value)
   const guildId = text(c.guildId).trim(),
     forumId = text(c.forumId).trim()
@@ -151,13 +105,32 @@ export function configOf(value: unknown): Config {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
   if (
-    (defaultTopicAgent && !topicAgents.has(defaultTopicAgent)) ||
+    (defaultTopicAgent && !topicAgentOf(defaultTopicAgent)) ||
     (defaultTopicModel && !topicModelOf(defaultTopicModel)) ||
-    (defaultTopicEffort && !topicEfforts.has(defaultTopicEffort))
+    (defaultTopicEffort && !topicEffortOf(defaultTopicEffort))
   ) {
     throw new Problem('Check the default topic agent, model and effort.')
   }
+  const bots = new Set([primaryId])
+  const forums = new Set([forumId])
+  if (c.forumBindings !== undefined && !Array.isArray(c.forumBindings)) {
+    throw new Problem('Invalid forum bindings.')
+  }
+  const forumBindings = c.forumBindings?.map((entry: unknown) => {
+    const botId = text(record(entry).botId).trim(),
+      forumChannelId = text(record(entry).forumChannelId).trim()
+    if (!botId || botId.length > 128 || !snowflake(forumChannelId)) {
+      throw new Problem('Invalid forum bindings.')
+    }
+    if (bots.has(botId) || forums.has(forumChannelId)) {
+      throw new Problem('Each Bot and forum can only be linked once.')
+    }
+    bots.add(botId)
+    forums.add(forumChannelId)
+    return { botId, forumChannelId }
+  })
   return {
+    ...(forumBindings?.length ? { forumBindings } : {}),
     guildId,
     forumId,
     ownerIds,

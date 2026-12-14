@@ -1,18 +1,21 @@
 import { join } from 'node:path'
-import { Events, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js'
+import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js'
 import { ask, groupFor, optionsOf, orcaArchiveEdit } from './buttons.ts'
 import { handleClick } from './card-actions.ts'
 import { Discord } from './discord.ts'
 import { diagnostic, source, Serial, Problem, type Config, type Host, type Item } from './config.ts'
-import { Downloads, hash } from './media.ts'
+import { Downloads } from './media.ts'
 import { record, text } from './messages.ts'
 import { Inbox } from './inbox.ts'
 import { Progress } from './progress.ts'
 import { syncTopic } from './topics.ts'
 import { externalOf, type Params } from './actions.ts'
-import { State } from './state.ts'
+import { connect } from './gateway.ts'
+import { State, partitionKey } from './state.ts'
 
 export class Account {
+  primary: Account
+  forums = new Map<string, Account>()
   api: Discord
   inbox: Inbox
   key: string
@@ -32,16 +35,18 @@ export class Account {
     revision: string,
     notify: () => void,
     log: (line: string) => void,
-    apiMinor = 0
+    apiMinor = 0,
+    primary?: Account
   ) {
-    const key = hash(JSON.stringify([bot, config.guildId, config.forumId]))
+    this.primary = primary ?? this
+    const key = partitionKey(bot, config.guildId, config.forumId)
     const dir = join(base, key)
     this.key = `${source}:${key}`
     this.host = host
     this.revision = revision
     this.notify = notify
     this.log = log
-    this.api = new Discord(config, new State(dir))
+    this.api = new Discord(config, new State(dir, bot), primary?.api.client)
     this.api.progress = new Progress(this.api, this.serial)
     this.api.onWarn = (op, e) => this.log(`[discord-bot] ${diagnostic(op, e).error}`)
     this.inbox = new Inbox(
@@ -53,6 +58,17 @@ export class Account {
       (op, e) => this.warn(op, e),
       apiMinor
     )
+    this.primary.forums.set(config.forumId, this)
+    this.inbox.forumOnly = !!primary
+    this.inbox.accepts = (m) => {
+      const parent = m.channel.isThread() ? m.channel.parentId : null
+      if (parent && this.primary.forums.has(parent)) {
+        return this.primary.forums.get(parent) === this
+      }
+      return (
+        this === this.primary && !config.forumBindings?.some((b) => b.forumChannelId === parent)
+      )
+    }
   }
   summary() {
     const connected = this.api.client.isReady()
@@ -86,39 +102,15 @@ export class Account {
       .catch((e) => this.warn(name, e))
   }
   login(token: string) {
-    const { client } = this.api
-    client.on(Events.Error, (e) => this.warn('gateway', e))
-    client.on(Events.ShardError, (e) => this.warn('gateway', e))
-    client.on(Events.ShardDisconnect, () => this.notify())
-    client.on(Events.ShardResume, () => this.run('resume', () => this.catchUp()))
-    client.on(Events.ClientReady, () => {
-      this.notify()
-      this.run('startup', async () => {
-        await this.catchUp(true)
-      })
-      if (!this.interval) {
-        this.interval = setInterval(
-          () =>
-            this.run('reconcile', async () => {
-              await this.inbox.clear(undefined, Date.now() - 600000)
-              await this.sync()
-            }),
-          300000
-        )
-      }
-    })
-    client.on(Events.MessageCreate, (m) => this.run('receive', () => this.inbox.receive(m)))
-    client.on(Events.InteractionCreate, (i) => {
-      if ((i.isButton() || i.isStringSelectMenu()) && i.customId.startsWith('orca:')) {
-        void this.click(i).catch((e) => this.warn('decision', e))
-      }
-    })
-    void client
-      .login(token)
-      .catch(() => this.warn('login', new Problem('Check Bot Token and Message Content Intent.')))
+    connect(this, token)
   }
   async click(i: ButtonInteraction | StringSelectMenuInteraction) {
-    await handleClick(this, i)
+    const parent = i.channel?.isThread() ? i.channel.parentId : null
+    const forums = this.primary.forums
+    const target = parent
+      ? forums.get(parent)
+      : [...forums.values()].find((a) => a.api.state.bound(i.channelId))
+    await handleClick(target ?? this.primary, i)
   }
   async catchUp(startup = false) {
     this.lastError = undefined
@@ -139,11 +131,15 @@ export class Account {
       if (item.ownerBotId !== botId || this.stopped) {
         return
       }
-      await syncTopic(this.api.state, this.api, this.host, this.key, this.api.config.ownerIds, item)
-      const topic = this.api.state.topic(item.uid)
-      if (topic && item.status !== 'working') {
-        await this.inbox.clear(`${this.key}:${topic.thread}`)
-      }
+      await syncTopic(
+        this.api.state,
+        this.api,
+        this.host,
+        this.key,
+        this.api.config.ownerIds,
+        item,
+        (external) => this.inbox.clear(external)
+      )
     }
     const pending = new Set(
       uids ??
@@ -153,7 +149,7 @@ export class Account {
           .map((t) => t.uid)
     )
     if (!uids) {
-      await this.api.forum()
+      await this.api.tags(await this.api.forum())
       let cursor: { at: number; number: number } | undefined
       while (!this.stopped) {
         const result = await this.host.call('channel.botItems.list', {
@@ -255,7 +251,10 @@ export class Account {
     this.stopped = true
     clearInterval(this.interval)
     this.api.progress?.dispose()
-    await this.api.client.destroy()
+    if (this === this.primary) {
+      await Promise.all([...this.forums.values()].filter((a) => a !== this).map((a) => a.close()))
+      await this.api.client.destroy()
+    }
     await this.serial.tail
     this.api.state.close()
   }

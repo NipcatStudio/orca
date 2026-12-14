@@ -19,7 +19,7 @@ export * from './cards.ts'
 export * from './card-orca.ts'
 export * from './card-view.ts'
 export * from './card-v2.ts'
-type Sender = Pick<Discord, 'send'> & Partial<Pick<Discord, 'config' | 'onWarn'>>
+type Sender = Pick<Discord, 'send'> & Partial<Pick<Discord, 'config' | 'onWarn' | 'channelsFor'>>
 export function buttons(group: string, choices: Option[]) {
   const entries = choices.map((choice, i) => ({
     id: `orca:${hash(JSON.stringify([group, i, choice])).slice(0, 40)}`,
@@ -92,7 +92,11 @@ export async function ask(
   })
   if (longContext(context)) {
     const silent = MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications
-    for (const [index, part] of outgoing(contextText(context)).entries()) {
+    for (const [index, part] of outgoing(
+      contextText(context),
+      [],
+      discord.channelsFor?.(r.channel)
+    ).entries()) {
       await discord.send(r.channel, `askctx:${groupId}:${index}`, { ...part, flags: silent })
     }
   }

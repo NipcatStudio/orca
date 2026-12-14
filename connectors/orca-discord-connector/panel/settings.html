@@ -55,6 +55,38 @@
         gap: 0.3rem;
         font-weight: 500;
       }
+      .binding-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
+        gap: 0.45rem;
+        align-items: center;
+      }
+      .bindings {
+        display: grid;
+        gap: 0.55rem;
+      }
+      .bindings:empty {
+        display: none;
+      }
+      form,
+      .card,
+      .field,
+      .inline-control,
+      .bindings,
+      .binding-row {
+        min-width: 0;
+      }
+      @media (max-width: 420px) {
+        .binding-row {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .binding-row span {
+          display: none;
+        }
+        .binding-row select:first-child {
+          grid-column: 1 / -1;
+        }
+      }
       .inline-control {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
@@ -334,7 +366,7 @@
       <section class="card">
         <h2 class="card-title">1. Orca Bot &amp; Discord Token</h2>
         <label class="field">
-          Orca Bot
+          Primary Orca Bot
           <select id="bot" required></select>
         </label>
         <label class="field">
@@ -398,6 +430,15 @@
             </div>
           </details>
         </div>
+        <div class="row between">
+          <span>Additional Bot forums (optional)</span>
+          <button type="button" id="addBinding">Add mapping</button>
+        </div>
+        <p class="muted">
+          Each Bot uses its own private forum on this server. Mentions and DMs go to the primary
+          Bot.
+        </p>
+        <div class="bindings" id="bindings"></div>
       </section>
 
       <section class="card">
@@ -588,6 +629,11 @@
         (navigator.language || '').toLowerCase().startsWith('zh') ||
         (document.documentElement.lang || '').toLowerCase().startsWith('zh')
       const ZH = {
+        'Primary Orca Bot': '主 Orca Bot',
+        'Additional Bot forums (optional)': '附加 Bot 工单论坛映射（可选）',
+        'Add mapping': '添加映射',
+        'Each Bot uses its own private forum on this server. Mentions and DMs go to the primary Bot.':
+          '每个 Bot 使用本服独立的私有论坛。文字频道 @ 和私信仍由主 Bot 接收。',
         'Discord settings': 'Discord 设置',
         '1. Orca Bot & Discord Token': '1. Orca Bot 与 Discord 令牌',
         'Bot Token': 'Bot 令牌',
@@ -655,6 +701,8 @@
         'Loading Bots…': '正在加载机器人…'
       }
       const ERROR_ZH = {
+        'Invalid forum bindings.': '为每行选择 Bot 和论坛，或删除空行。',
+        'Each Bot and forum can only be linked once.': '每个 Bot 和论坛只能绑定一次。',
         'Invalid Bot Token. Check or reset it in Discord.':
           'Bot 令牌无效，请在 Discord 中检查或重置。',
         'Access denied. Check the bot’s server permissions.':
@@ -725,6 +773,7 @@
       let activeBotId = null
       let inspection = null
       let forumData = null
+      let bindings = []
       let selectedWatched = new Set()
       let epoch = 0
       let busy = false
@@ -825,6 +874,7 @@
         return {
           guildId: (el('manualGuildId').value.trim() || el('guildSelect').value).trim(),
           forumId: (el('manualForumId').value.trim() || el('forumSelect').value).trim(),
+          forumBindings: bindings.map((row) => ({ ...row })),
           watchedChannelIds: collectWatchedIds(),
           watchedIncludeBots: el('watchedIncludeBots').checked,
           ownerIds: collectOwnerIds(),
@@ -1075,7 +1125,132 @@
         }
       }
 
+      function linkedBy(id) {
+        return bots.find((b) => b.config?.forumBindings?.some((row) => row.botId === id))
+      }
+
+      function bindingSummary(forum, id) {
+        if (!id) return ''
+        if (!forum) return L('Refresh to check forum access.', '刷新频道以检查论坛权限。')
+        const missing = forum.missingTags.length
+        const needs = PERM_LABELS.filter(
+          ([key]) => !forum.permissions[key] && (key !== 'ManageChannels' || missing)
+        ).map(([, en, zh]) => L(en, zh))
+        const tags = L(`Tags ${6 - missing}/6`, `状态标签 ${6 - missing}/6`)
+        const info = [
+          forum.isPrivateHint ? '' : L('Visible to @everyone', '@everyone 可见'),
+          needs.length
+            ? L('Missing ', '缺少权限 ') + needs.join(L(', ', '、'))
+            : L('Permissions OK', '权限齐全'),
+          tags,
+          !forum.tagRoomOk
+            ? L('No tag space', '标签空位不足')
+            : missing && forum.permissions.ManageChannels
+              ? L('Created on connection', '连接时自动补齐')
+              : ''
+        ]
+        return info.filter(Boolean).join(' · ')
+      }
+
+      function renderBindings() {
+        const box = el('bindings')
+        box.replaceChildren()
+        const forums = forumData?.forums ?? []
+        const currentForum = el('manualForumId').value.trim() || el('forumSelect').value
+        const otherForums = new Set(
+          bots
+            .filter((b) => b.id !== activeBotId && b.config)
+            .flatMap((b) => [
+              b.config.forumId,
+              ...(b.config.forumBindings ?? []).map((row) => row.forumChannelId)
+            ])
+        )
+        function select(label, options, selected, taken, change) {
+          const node = document.createElement('select')
+          node.setAttribute('aria-label', label)
+          node.add(new Option(label, ''))
+          if (selected && !options.some((o) => o.id === selected))
+            options.push({ id: selected, name: selected })
+          for (const { id, name } of options) {
+            const option = new Option(name, id, false, id === selected)
+            option.disabled = taken(id)
+            node.add(option)
+          }
+          node.disabled = busy
+          node.onchange = () => {
+            change(node.value)
+            renderBindings()
+            scheduleDraftSave()
+          }
+          return node
+        }
+        for (const binding of bindings) {
+          const row = document.createElement('div')
+          row.className = 'binding-row'
+          const bot = select(
+            L('Select Bot', '选择 Bot'),
+            bots.map((b) => ({ id: b.id, name: b.name })),
+            binding.botId,
+            (id) =>
+              id === activeBotId ||
+              !!bots.find((b) => b.id === id)?.config ||
+              !!(linkedBy(id) && linkedBy(id).id !== activeBotId) ||
+              bindings.some((b) => b !== binding && b.botId === id),
+            (id) => (binding.botId = id)
+          )
+          const arrow = document.createElement('span')
+          arrow.className = 'muted'
+          arrow.textContent = '→'
+          const forum = select(
+            L('Select forum', '选择论坛'),
+            forums.map((f) => ({ id: f.id, name: '#' + f.name })),
+            binding.forumChannelId,
+            (id) =>
+              id === currentForum ||
+              otherForums.has(id) ||
+              bindings.some((b) => b !== binding && b.forumChannelId === id),
+            (id) => (binding.forumChannelId = id)
+          )
+          const remove = document.createElement('button')
+          remove.type = 'button'
+          remove.textContent = L('Remove', '删除')
+          remove.disabled = busy
+          remove.onclick = () => {
+            bindings = bindings.filter((b) => b !== binding)
+            renderBindings()
+            scheduleDraftSave()
+          }
+          row.append(bot, arrow, forum, remove)
+          box.append(row)
+          const f = forums.find((f) => f.id === binding.forumChannelId)
+          const conflict = [bot, forum].some((node) => node.selectedOptions[0]?.disabled)
+          const note = document.createElement('p')
+          const target = bots.find((b) => b.id === binding.botId)
+          const problem = conflict
+            ? L('Already linked', '绑定重复')
+            : binding.botId && !target
+              ? L('Bot unavailable', 'Bot 不可用')
+              : target?.paused
+                ? L('Bot paused', 'Bot 已暂停')
+                : (target?.status?.lastError ?? '')
+          note.textContent = [problem, bindingSummary(f, binding.forumChannelId)]
+            .filter(Boolean)
+            .join(' · ')
+          note.className =
+            problem || !f?.isPrivateHint || !f.tagRoomOk || !f.permissions.ViewChannel
+              ? 'muted warn'
+              : 'muted'
+          if (note.textContent) box.append(note)
+        }
+      }
+      el('addBinding').onclick = () => {
+        bindings.push({ botId: '', forumChannelId: '' })
+        renderBindings()
+        scheduleDraftSave()
+      }
+
       function renderForumChecklist() {
+        renderBindings()
         const box = el('forumChecklist')
         const forumId = el('forumSelect').value || el('manualForumId').value.trim()
         const forum = forumData?.forums?.find((f) => f.id === forumId)
@@ -1271,6 +1446,9 @@
         const draft = bot?.draft ?? null
         const source = draft ?? bot?.config ?? null
 
+        bindings = (source?.forumBindings ?? bot?.config?.forumBindings ?? []).map((row) => ({
+          ...row
+        }))
         inspection = draft?.inspection ?? null
         forumData = null
         selectedWatched = new Set(
@@ -1367,7 +1545,7 @@
           if (expectedEpoch !== epoch) return
           forumData = result
           const desiredForum = el('manualForumId').value.trim() || el('forumSelect').value
-          const matched = result.forums.some((f) => f.id === desiredForum)
+          const matched = desiredForum
             ? desiredForum
             : result.forums.length === 1
               ? result.forums[0].id
@@ -1496,7 +1674,17 @@
       async function loadBots(preferredId, autoInspect = true) {
         bots = await window.orca.plugin.request('discord.list')
         el('bot').replaceChildren(
-          ...bots.map((bot) => new Option(bot.name, bot.id, false, bot.id === preferredId))
+          ...bots
+            .filter((bot) => !linkedBy(bot.id))
+            .map(
+              (bot) =>
+                new Option(
+                  bot.name,
+                  bot.id,
+                  false,
+                  bot.id === (linkedBy(preferredId)?.id ?? preferredId)
+                )
+            )
         )
         showBot(autoInspect)
       }
@@ -1559,6 +1747,7 @@
         el('manualGuildId').value = guildId
         el('manualForumId').value = ''
         selectedWatched = new Set()
+        bindings = bindings.map((row) => ({ ...row, forumChannelId: '' }))
         forumData = null
         renderForumOptions('')
         renderWatchedChannels()
@@ -1696,6 +1885,16 @@
             )
           }
 
+          const ids = new Set([bot.id])
+          const forumIds = new Set([forumId])
+          for (const row of bindings) {
+            if (!bots.some((b) => b.id === row.botId) || !SNOWFLAKE.test(row.forumChannelId))
+              throw new Error(T('Invalid forum bindings.'))
+            if (ids.has(row.botId) || forumIds.has(row.forumChannelId))
+              throw new Error('Each Bot and forum can only be linked once.')
+            ids.add(row.botId)
+            forumIds.add(row.forumChannelId)
+          }
           const token = inlineToken()
           if (token) {
             await window.orca.secrets.set(bot.key, token)
@@ -1704,6 +1903,7 @@
           const config = {
             guildId,
             forumId,
+            forumBindings: bindings,
             ownerIds,
             defaultInboundLaneId: lane,
             enabled: el('enabled').checked,
@@ -1751,7 +1951,10 @@
           const bot = selectedBot()
           if (!bot) return
           await window.orca.plugin.request('discord.sync', { botId: bot.id })
-          setNotice(L('Sync requested.', '已请求同步。'), 'ok')
+          setNotice(
+            L('Sync requested for all linked forums.', '已请求同步该连接下的所有论坛。'),
+            'ok'
+          )
         })
 
       document.addEventListener('visibilitychange', () => {

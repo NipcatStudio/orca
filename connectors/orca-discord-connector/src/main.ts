@@ -1,19 +1,16 @@
-import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { ChannelWorkerMethod, OrcaWorkerApi } from 'orca/worker'
-import type { Disposable, HostResult } from 'orca/host'
-import { Account, reconnectNeeded } from './account.ts'
+import type { Disposable } from 'orca/host'
+import type { Account } from './account.ts'
 import type { Params } from './actions.ts'
-import { configOf, diagnostic, keyFor, seamWatch, Problem, Serial, source } from './config.ts'
+import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
 import { inspectToken, listForums } from './discovery.ts'
 import { draftKeyFor, readBotExtras, writeDraft } from './draft.ts'
-import { hash } from './media.ts'
+import { primaryConfig, saveBindings, type Bot } from './bindings.ts'
+import { refreshConnections } from './connections.ts'
 import { record, text } from './messages.ts'
 
 import { handlers as buildHandlers, type Handler } from './handlers.ts'
 
-type Bot = HostResult<'channel.bots.list'>['bots'][number]
 export class Runtime {
   orca: OrcaWorkerApi
   accounts = new Map<string, Account>()
@@ -49,81 +46,7 @@ export class Runtime {
     }
   }
   async refresh() {
-    if (this.stopped) {
-      return
-    }
-    const { host, storage, secrets } = this.orca
-    this.bots = (await host.call('channel.bots.list', { source })).bots
-    const wanted = new Set<string>()
-    const tokens = new Set<string>()
-    this.issues.clear()
-    const start: (() => void)[] = []
-    for (const bot of this.bots) {
-      if (bot.paused || !bot.config || bot.config.enabled === false) {
-        continue
-      }
-      try {
-        const config = configOf(bot.config)
-        const token = await secrets.get(keyFor(bot.id))
-        if (!token) {
-          throw new Problem('Save a Bot Token in Discord settings.')
-        }
-        if (tokens.has(token) || tokens.size >= 16) {
-          throw new Problem('Use a unique Discord bot for each connection (maximum 16).')
-        }
-        tokens.add(token)
-        const revision = hash(JSON.stringify([config, token]))
-        const previous = this.accounts.get(bot.id)
-        if (reconnectNeeded(previous, revision)) {
-          let partition = await storage.get('profile')
-          if (typeof partition !== 'string' || !/^[-a-f0-9]{36}$/.test(partition)) {
-            partition = randomUUID()
-            await storage.set('profile', partition)
-          }
-          if (previous) {
-            this.accounts.delete(bot.id)
-            await previous.close()
-          }
-          const account = new Account(
-            host,
-            bot.id,
-            config,
-            join(homedir(), '.orca', 'discord-bot', partition),
-            revision,
-            () => this.notify(),
-            (line) => this.orca.log(line),
-            Number(this.orca.api?.minor ?? 0)
-          )
-          this.accounts.set(bot.id, account)
-          start.push(() => account.login(token))
-        }
-        wanted.add(bot.id)
-      } catch (e) {
-        this.issues.set(bot.id, diagnostic('configuration', e).error)
-      }
-    }
-    for (const [id, account] of this.accounts) {
-      if (!wanted.has(id)) {
-        this.accounts.delete(id)
-        await account.close()
-      }
-    }
-    const active = [...this.accounts.values()]
-    const accounts = active.map((a) => a.key)
-    const watch = seamWatch(
-      Number(this.orca.api?.minor ?? 0),
-      active.map((a) => a.api.config)
-    )
-    try {
-      await host.call('channel.register', { source, accounts, status: this.status('') })
-      await host.call('channel.seam.watch', watch)
-    } finally {
-      if (!this.stopped) {
-        for (const launch of start) {
-          launch()
-        }
-      }
-    }
+    await refreshConnections(this)
   }
   schedule(delay = 500) {
     if (this.stopped) {
@@ -174,7 +97,8 @@ export class Runtime {
           name: b.name,
           key: keyFor(b.id),
           ...(await readBotExtras(this.orca, b.id)),
-          config: b.config ? configOf(b.config) : null,
+          config: primaryConfig(b),
+          paused: b.paused,
           status: this.status(b.id)
         }))
       )
@@ -213,19 +137,23 @@ export class Runtime {
       if (!account) {
         throw new Problem('Connect this Bot first.')
       }
-      account.run('sync', () => account.catchUp())
+      for (const member of account.primary.forums.values()) {
+        member.run('sync', () => member.catchUp())
+      }
       return { ok: true }
     }
     if (action !== 'save') {
       throw new Problem('Unknown settings action.')
     }
-    const config = configOf(p.config)
+    const config = configOf(p.config, id)
     if (config.enabled && !(await this.orca.secrets.get(keyFor(id)))) {
       throw new Problem('A Bot Token is required.')
     }
-    await this.orca.host.call('channel.bots.updateConfig', { source, botId: id, config })
-    await this.orca.storage?.delete(draftKeyFor(id)).catch(() => {})
-    await this.serial.run(() => this.refresh())
+    await this.serial.run(async () => {
+      await saveBindings(this.orca.host, id, config)
+      await this.orca.storage?.delete(draftKeyFor(id)).catch(() => {})
+      await this.refresh()
+    })
     return { ok: true }
   }
   async start() {
@@ -281,7 +209,9 @@ export class Runtime {
       s.dispose()
     }
     await this.serial.tail
-    await Promise.all([...this.accounts.values()].map((a) => a.close()))
+    await Promise.all(
+      [...this.accounts.values()].filter((a) => a === a.primary).map((a) => a.close())
+    )
     this.accounts.clear()
     await this.orca.host
       .call('channel.seam.unwatch', { source })

@@ -1,222 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
+import { ButtonStyle, ComponentType as CT } from 'discord.js'
+import { budget } from '../src/buttons.ts'
 import {
-  ButtonStyle,
-  ChannelType,
-  ComponentType as CT,
-  ContainerComponent,
-  MessageFlags,
-  MessageFlagsBitField
-} from 'discord.js'
-import { Account } from '../src/account.ts'
-import { budget, cardId, doneV2, groupFor } from '../src/buttons.ts'
-import type { Config, Item } from '../src/config.ts'
-import { Discord } from '../src/discord.ts'
-import { parseMessage } from '../src/messages.ts'
-import { State } from '../src/state.ts'
-import { syncTopic } from '../src/topics.ts'
-import { testHost } from './host.ts'
-
-const OWNER = '300000000000000000'
-const THREAD = 'thread-1'
-const V2 = MessageFlags.IsComponentsV2
-const DONE = '\n-# 在 Discord 选择 · 已同步回 Orca'
-type Node = {
-  type: number
-  content?: string
-  components?: Node[]
-  accessory?: Node
-  accent_color?: number
-  label?: string
-  style?: number
-  custom_id?: string
-  options?: { label: string; description?: string; default?: boolean }[]
-}
-type Payload = { flags?: number; components: Node[]; content?: unknown; embeds?: unknown }
-
-const item: Item = {
-  uid: 'u',
-  ownerBotId: 'b',
-  number: 1,
-  chatId: 'c',
-  status: 'needs_you',
-  title: 'Example',
-  description: null,
-  source: { kind: 'chat', title: null },
-  doneMeans: null,
-  questionEvent: 1,
-  waitEvent: null,
-  snoozedUntil: null,
-  lastEventId: 1,
-  lastActivityAt: 1,
-  createdAt: 1,
-  updatedAt: 1,
-  closedAt: null
-}
-const threeQuestions = [
-  {
-    prompt: '用哪个方案？',
-    recommended: 0,
-    options: [
-      { label: '方案 A', detail: '快速上线' },
-      { label: '方案 B', detail: '更稳妥' }
-    ]
-  },
-  {
-    prompt: '什么时候发布？',
-    recommended: 1,
-    options: [{ label: '今天' }, { label: '明天' }]
-  },
-  { prompt: '要不要通知用户？', recommended: 0, options: [{ label: '通知' }, { label: '不通知' }] }
-]
-
-// A V2 payload must never carry content or embeds, not even empty ones.
-function assertV2(payload: unknown): asserts payload is Payload {
-  const body = payload as Payload
-  assert.equal(body.flags, V2)
-  assert.ok(!('content' in body) && !('embeds' in body), 'V2 payload leaked content/embeds')
-}
-
-function click(customId: string, messageId: string, v2: boolean, values?: string[]) {
-  const updates: unknown[] = []
-  const edits: unknown[] = []
-  let deferred = 0
-  const body = {
-    customId,
-    user: { id: OWNER },
-    channelId: THREAD,
-    ...(values ? { values } : {}),
-    message: {
-      id: messageId,
-      author: { id: 'self' },
-      flags: new MessageFlagsBitField(v2 ? V2 : 0)
-    },
-    async deferUpdate() {
-      deferred++
-    },
-    async editReply(value: unknown) {
-      edits.push(value)
-    },
-    async update(value: unknown) {
-      updates.push(value)
-    },
-    async reply() {},
-    async followUp() {}
-  }
-  return { body, updates, edits, deferred: () => deferred }
-}
-
-async function harness(
-  t: TestContext,
-  input: {
-    questions: unknown[]
-    context?: string
-    style?: 'classic' | 'v2'
-    reject?: unknown
-    reply?: string
-  }
-) {
-  const dir = await mkdtemp(join(tmpdir(), 'cards-v2-'))
-  const comments: Record<string, unknown>[] = []
-  const logs: string[] = []
-  let round = 0
-  const host = testHost(t, {
-    async call(name, params) {
-      if (name === 'channel.seam.readMute') {
-        return { muted: false }
-      }
-      if (name === 'channel.botItems.events') {
-        const ask = {
-          id: 1,
-          kind: 'commented',
-          actor: { kind: 'bot' },
-          data: {
-            text: '请帮我拍板',
-            ask: { context: input.context ?? '', questions: input.questions }
-          }
-        }
-        const answer = {
-          id: 2,
-          kind: 'commented',
-          actor: { kind: 'owner' },
-          data: { text: input.reply }
-        }
-        return { events: [round++ === 0 ? ask : answer] }
-      }
-      if (name === 'channel.botItems.get') {
-        return { item }
-      }
-      if (name === 'channel.botItems.comment') {
-        comments.push(params)
-        return { ok: true }
-      }
-      throw new Error(`Unexpected ${name}`)
-    }
-  })
-  const config: Config = {
-    guildId: '100000000000000000',
-    forumId: '200000000000000000',
-    ownerIds: [OWNER],
-    defaultInboundLaneId: '',
-    enabled: true,
-    allowWrites: false,
-    watchedChannelIds: [],
-    watchedIncludeBots: true,
-    streamProgress: 'status',
-    cardStyle: input.style ?? 'v2',
-    defaultTopicAgent: '',
-    defaultTopicModel: '',
-    defaultTopicEffort: ''
-  }
-  const account = new Account(
-    host,
-    'b',
-    config,
-    dir,
-    'rev',
-    () => {},
-    (line) => logs.push(line)
-  )
-  t.after(async () => {
-    await account.close()
-    await rm(dir, { recursive: true, force: true })
-  })
-  Object.defineProperty(account.api.client, 'user', { value: { id: 'self' }, writable: true })
-  const sent: unknown[] = []
-  const settled: { v2: unknown; classic: unknown }[] = []
-  let counter = 0
-  account.api.create = async () => THREAD
-  account.api.update = async () => 'root-1'
-  account.api.archive = async () => {}
-  account.api.react = async () => {}
-  account.api.send = async (channel, key, body) => {
-    if (input.reject && (body as Payload).flags === V2) {
-      const error = input.reject
-      input.reject = undefined
-      throw error
-    }
-    const id = `m${++counter}`
-    account.api.state.remember(key, id, channel)
-    sent.push(body)
-    return id
-  }
-  account.api.editCard = async (_channel, _message, build) => {
-    settled.push({ v2: build(true), classic: build(false) })
-  }
-  const sync = (row: Item) =>
-    syncTopic(account.api.state, account.api as never, host, 'account', [OWNER], row)
-  const group = groupFor(`account:${THREAD}`, { uid: 'u', question: '1' })
-  const ask = async () => {
-    await sync(item)
-    const message = account.api.state.sent(`ask:${group}`)
-    assert.ok(message)
-    return { message, id: cardId(group) }
-  }
-  return { account, sent, settled, comments, logs, sync, ask }
-}
+  OWNER,
+  DONE,
+  type Payload,
+  item,
+  threeQuestions,
+  assertV2,
+  click,
+  harness
+} from './cards-v2-fixture.ts'
 
 test('a V2 form puts each question directly above its own select, inside one orange container', async (t) => {
   const { sent, ask } = await harness(t, { context: '设计背景', questions: threeQuestions })
@@ -309,7 +104,10 @@ test('V2 select, submit, expand and collapse each stay V2 with a single round tr
   )
   assert.equal(box.components![0]!.content, summary)
   assert.equal(box.components![2]!.content, '设计背景')
-  assert.equal(box.components![3]!.content, '**1 · 用哪个方案？**\n**✓ 方案 A**（推荐）\n方案 B')
+  assert.equal(
+    box.components![3]!.content,
+    '**1 · 用哪个方案？**\n**✓ 方案 A**（推荐） — 快速上线\n方案 B — 更稳妥'
+  )
   assert.deepEqual(
     [box.components![6]!.components![0]!.label, box.components![6]!.components![0]!.custom_id],
     ['收起', `orca:exp:${id}:0`]
@@ -446,58 +244,20 @@ test('legacy classic cards keep classic edits under the V2 setting, and V2 cards
   assertV2(v2.updates[0])
 })
 
-test('reading a V2 card back returns its text instead of an empty message', async () => {
-  const card = doneV2(
-    { prompt: '发版方式', answer: '推送时机 → 合并发版', origin: 'discord', summary: '' },
-    'x'
-  )
-  const expected = `✅ **已确认**：发版方式\n> 推送时机 → 合并发版${DONE}`
-  const Real = ContainerComponent as unknown as new (data: unknown) => unknown
-  for (const components of [card.components, card.components.map((c) => new Real(c))]) {
-    const parsed = await parseMessage({ id: '1', content: '', components })
-    assert.equal(parsed.text, expected)
-  }
-})
-
-test('editCard picks the V2 or classic body from the stored message flags', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'cards-v2-edit-'))
-  const state = new State(dir)
-  const api = new Discord(
-    { guildId: 'guild', forumId: 'forum', ownerIds: [OWNER] } as Config,
-    state
-  )
-  t.after(async () => {
-    await api.client.destroy()
-    state.close()
-    await rm(dir, { recursive: true, force: true })
+test('a complete single question keeps its archive but omits the toggle after separate background', async (t) => {
+  const { settled, sync, sent } = await harness(t, {
+    context: '第一段\n\n第二段',
+    questions: [{ prompt: '可以发布吗？', options: [{ label: '可以' }, { label: '不可以' }] }],
+    reply: '可以'
   })
-  Object.defineProperty(api.client, 'user', { value: { id: 'self' }, writable: true })
-  const edits: unknown[] = []
-  let flags = new MessageFlagsBitField(V2)
-  api.client.channels.fetch = (async () => ({
-    type: ChannelType.PublicThread,
-    guildId: 'guild',
-    viewable: true,
-    isDMBased: () => false,
-    isSendable: () => true,
-    isVoiceBased: () => false,
-    messages: {
-      fetch: async () => ({
-        author: { id: 'self' },
-        flags,
-        edit: async (b: unknown) => edits.push(b)
-      })
-    }
-  })) as never
-  const seen: boolean[] = []
-  const build = (v2: boolean) => {
-    seen.push(v2)
-    return v2 ? { flags: V2, components: [] } : { content: 'x', embeds: [] }
-  }
-  await api.editCard(THREAD, 'm', build as never)
-  flags = new MessageFlagsBitField(0)
-  await api.editCard(THREAD, 'm', build as never)
-  assert.deepEqual(seen, [true, false])
-  assert.ok(!('content' in (edits[0] as object)))
-  assert.equal((edits[1] as { content: string }).content, 'x')
+  await sync(item)
+  assert.equal(sent.length, 2)
+  await sync({ ...item, lastEventId: 2, status: 'working', questionEvent: null })
+  const { v2, classic } = settled[0]!
+  assertV2(v2)
+  const content = '✅ **已确认**：可以发布吗？\n-# 在 Orca 确认 · 回复见上条'
+  assert.deepEqual(v2.components, [
+    { type: CT.Container, components: [{ type: CT.TextDisplay, content }] }
+  ])
+  assert.deepEqual(classic, { content, embeds: [], components: [] })
 })

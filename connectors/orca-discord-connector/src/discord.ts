@@ -13,6 +13,7 @@ import {
 } from 'discord.js'
 import { Problem, type Config } from './config.ts'
 import { isV2 } from './card-format.ts'
+import { formatLinks, type GuildChannels } from './format-links.ts'
 import { quiet } from './markdown.ts'
 import { hash } from './media.ts'
 import type { Root } from './root.ts'
@@ -66,25 +67,35 @@ function tagFor<T extends { name: string }>(tags: readonly T[], status: string):
   return tags.find((t) => names.includes(t.name))
 }
 // Plain-text root: Forum list, gallery and push previews all read the first message content.
-const rootBody = (root: Root) => ({
-  content: root.content,
-  embeds: [],
-  flags: MessageFlags.SuppressEmbeds as const
-})
+const rootBody = (root: Root, channels?: GuildChannels) => {
+  const linked = formatLinks(root.content, channels)
+  return {
+    content: linked.length <= 2000 ? linked : root.content,
+    embeds: [],
+    flags: MessageFlags.SuppressEmbeds as const
+  }
+}
 export function canView(visible: boolean) {
   if (!visible) {
     throw new Problem('ViewChannel is missing for the configured forum.')
   }
 }
 export class Discord {
-  client = gateway()
+  client: Client
   config: Config
   state: State
   progress?: Progress
   onWarn?: (op: string, e: unknown) => void
-  constructor(config: Config, state: State) {
+  constructor(config: Config, state: State, client = gateway()) {
+    this.client = client
     this.config = config
     this.state = state
+  }
+  channelsFor(channel: string) {
+    const c = this.client.channels.cache.get(channel)
+    return c && !c.isDMBased() && c.guildId === this.config.guildId
+      ? c.guild.channels.cache.values()
+      : undefined
   }
   async forum() {
     const c = await this.client.channels.fetch(this.config.forumId)
@@ -170,7 +181,7 @@ export class Discord {
     const thread = await forum.threads.create({
       name: root.name.slice(0, 100),
       appliedTags: [tagFor(tags, status)!.id],
-      message: { ...rootBody(root), allowedMentions: quiet }
+      message: { ...rootBody(root, this.channelsFor(forum.id)), allowedMentions: quiet }
     })
     return thread.id
   }
@@ -188,9 +199,9 @@ export class Discord {
       appliedTags: [tagFor(tags, status)!.id, ...extra.slice(0, 4)]
     })
     if (!message) {
-      return this.send(thread, `overview:${thread}`, rootBody(root))
+      return this.send(thread, `overview:${thread}`, rootBody(root, this.channelsFor(thread)))
     }
-    await this.edit(thread, message, rootBody(root))
+    await this.edit(thread, message, rootBody(root, this.channelsFor(thread)))
     return message
   }
   async archive(thread: string) {
@@ -240,7 +251,7 @@ export class Discord {
     const message = await c.send({
       allowedMentions: quiet,
       ...body,
-      nonce: hash(id).slice(0, 24),
+      nonce: hash(JSON.stringify([channel, id])).slice(0, 24),
       enforceNonce: true
     })
     this.state.remember(id, message.id, channel)

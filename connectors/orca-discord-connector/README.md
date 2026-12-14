@@ -26,8 +26,14 @@ For a persistent installation use `orca plugin install ./resources/connectors/or
 
 1. Use a dedicated Discord bot and a private Forum accessible only to the intended owners. **All open Items for the selected Orca Bot, including their comments, can appear there.** Limit which other channels the bot can view. Enable Message Content Intent in the Discord developer portal.
 2. Allow View Channel, Read Message History, Send Messages, Send Messages in Threads, Manage Threads, Embed Links, Attach Files and Add Reactions. Create the tags `planned`, `in_progress`, `needs_you`, `waiting`, `done`, `canceled` or allow Manage Channels so the connector can add them. Leave room for all six tags.
-3. In the plugin’s **Discord settings** panel, select an existing Orca Bot. Provide Guild ID, Forum Channel ID, owner User IDs, and optionally an active default Lane ID or slug. Enter the Bot Token only in the password field; the panel uses Orca’s encrypted secrets store. Use a separate Discord bot per connection. Leave proactive writes off unless needed. Save, then check the status and sync.
-4. Send an owner DM, create a forum post, or mention the bot in the configured guild. Start a message with `[lane]` or `#lane` to override the default. Existing Item threads always route back to that Item, without a mention. In an owner-created thread the bot maintains its own summary instead of editing the owner’s message. For a single-choice decision, choose one button; answer multi-part questions in Orca.
+3. In the plugin’s **Discord settings** panel, select an existing Orca Bot. Provide Guild ID, Forum Channel ID, owner User IDs, and optionally an active default Lane ID or slug. Enter the Bot Token only in the password field; the panel uses Orca’s encrypted secrets store. Each connection uses one Discord token. Leave proactive writes off unless needed. Save, then check the status and sync.
+4. Send an owner DM, create a forum post, or mention the bot in the configured guild. Start a message with `[lane]` or `#lane` to override the default. Existing Item threads always route back to that Item, without a mention. In an owner-created thread the bot maintains its own summary instead of editing the owner’s message. Use the decision buttons or submit the form in the thread.
+
+## Additional forums
+
+Under **Additional Bot forums**, select one Orca Bot and one private forum per row on the same server. Each Bot and forum can appear only once. The primary Bot keeps its original forum, DMs, text mentions, watched channels and default Lane. Additional forums share the Discord connection, owner list and card style. New posts there use that Bot’s home chat unless you specify a Lane.
+
+**Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** checks tags and synchronizes all active forums on this connection. Existing single-Bot installations need no changes.
 
 ## Bot-session actions
 
@@ -48,4 +54,4 @@ The worker accepts the verbs below. The host CLI checks a fixed list **before** 
 
 Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Files are limited to 8 MiB each. Replies over four parts become Markdown files.
 
-The worker keeps a separate WAL database and a content-addressed media cache under `~/.orca/discord-bot/<profile>/<account>/`. Treat those files as private. Forget the token in the panel before removal, then stop the worker before deleting local data. Deleting `state.db` loses topic mapping and deduplication, so reconnecting can create duplicate topics. Removing local data does not delete messages or attachments in Discord or Orca.
+The worker keeps a separate WAL database per Bot, server and forum and a content-addressed media cache under `~/.orca/discord-bot/<profile>/<account>/`. Treat those files as private. Forget the token in the panel before removal, then stop the worker before deleting local data. Deleting `state.db` loses topic mapping and deduplication, so reconnecting can create duplicate topics. Removing local data does not delete messages or attachments in Discord or Orca.

@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 const root = fileURLToPath(new URL('..', import.meta.url))
-const output = resolve(root, '../../resources/connectors/orca-discord-connector')
+const local = process.argv.includes('--local')
+const output = resolve(root, local ? 'dist' : '../../resources/connectors/orca-discord-connector')
 const manifest = JSON.parse(await readFile(join(root, 'orca-plugin.json'), 'utf8'))
 assert.equal(manifest.main, 'worker.mjs')
 const optional = {
@@ -60,7 +61,9 @@ async function check(dir) {
 await mkdir(output, { recursive: true })
 assert.equal(
   await realpath(output),
-  join(await realpath(`${root}/../..`), 'resources', 'connectors', 'orca-discord-connector')
+  local
+    ? join(await realpath(root), 'dist')
+    : join(await realpath(`${root}/../..`), 'resources', 'connectors', 'orca-discord-connector')
 )
 await check(output)
 const allowed = new Set(['worker.mjs', 'orca-plugin.json', 'panel'])

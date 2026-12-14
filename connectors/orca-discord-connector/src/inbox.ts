@@ -14,29 +14,15 @@ import {
 } from './config.ts'
 import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
-import { parseMessage, type Entry } from './messages.ts'
-import type { Discord } from './discord.ts'
+import { parseMessage } from './messages.ts'
+import { gone, type Discord } from './discord.ts'
 import type { Route } from './state.ts'
 
-export type Incoming = Entry & {
-  id: string
-  content: string
-  author: { id: string; bot: boolean; displayName?: string; username?: string }
-  channelId: string
-  guildId?: string | null
-  webhookId?: string | null
-  system?: boolean
-  url?: string
-  mentions: { users: { has(id: string): boolean } }
-  channel: {
-    type: ChannelType
-    isThread(): boolean
-    parentId?: string | null
-    name?: string | null
-    messages: { fetch(id: string): Promise<Entry> }
-  }
-}
+import { mentionOf, type Incoming } from './mentions.ts'
+export type { Incoming } from './mentions.ts'
 export class Inbox {
+  forumOnly = false
+  accepts: (m: Incoming) => boolean = () => true
   api: Discord
   host: Host
   botId: string
@@ -110,8 +96,8 @@ export class Inbox {
       try {
         await this.api.react(r.channel, r.message, '👀', true)
       } catch (e) {
-        this.warn('clear reaction', e)
-        if (Date.now() - r.at < 6 * 3600000) {
+        if (!gone(e)) {
+          this.warn('clear reaction', e)
           continue
         }
       }
@@ -121,7 +107,7 @@ export class Inbox {
   async receive(m: Incoming) {
     const { state, config, client } = this.api
     const self = client.user?.id
-    if (!self || !m.author || state.received(m.id) || m.system) {
+    if (!self || !this.accepts(m) || !m.author || state.received(m.id) || m.system) {
       return
     }
     const dm = m.channel.type === ChannelType.DM
@@ -146,11 +132,13 @@ export class Inbox {
     const externalNotice = kind === 'external'
     const item = forum ? state.bound(m.channelId) : undefined
     const starter = forum && m.id === m.channelId
-    const incoming = m.content.replace(new RegExp(`^\\s*<@!?${self}>\\s*`), '')
+    if (this.forumOnly && !item && !starter) {
+      return
+    }
+    const { body: incoming, mentionedSelf, mentionsOtherOnly } = mentionOf(m, self)
     const subscribed = thread && !item && !starter ? state.threadRoute(m.channelId) : undefined
-    const mentionsOtherOnly = !m.mentions.users.has(self) && /<@!?\d+>/.test(m.content)
     const followThread = !!subscribed && !mentionsOtherOnly
-    if (!dm && !watched && !item && !starter && !followThread && !m.mentions.users.has(self)) {
+    if (!dm && !watched && !item && !starter && !followThread && !mentionedSelf) {
       return
     }
     this.rate.take()

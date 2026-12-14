@@ -1,7 +1,6 @@
 import { clipText } from './markdown.ts'
 import { clipBlock } from './root.ts'
-import { arrayOf, cardTitle, type CardArchive } from './cards.ts'
-import type { Option } from './cards.ts'
+import { arrayOf, cardTitle, writeArchive, type CardArchive, type Option } from './cards.ts'
 import {
   META_DISCORD,
   META_ORCA,
@@ -9,6 +8,7 @@ import {
   NEUTRAL,
   contextText,
   flat,
+  longContext,
   toggleRow,
   type Field
 } from './card-format.ts'
@@ -39,7 +39,27 @@ export function confirmedEdit(archive: Done, archiveId?: string) {
   }
 }
 
-export const collapsedEdit = (archive: CardArchive) => confirmedEdit(archive, archive.id)
+export function toggleId(
+  id: string,
+  { prompt, questions, context }: Pick<CardArchive, 'prompt' | 'questions' | 'context'>
+) {
+  const [question] = questions
+  if (questions.length > 1 || (context.trim() && !longContext(context))) {
+    return id
+  }
+  const title = cardTitle(prompt)
+  if (title !== flat(prompt) || title !== flat(question?.prompt || prompt)) {
+    return id
+  }
+  return question?.options.some((option) => option.detail?.trim()) ? id : undefined
+}
+
+export function writeConfirmation(...args: Parameters<typeof writeArchive>) {
+  return toggleId(writeArchive(...args), args[2])
+}
+
+export const collapsedEdit = (archive: CardArchive) =>
+  confirmedEdit(archive, toggleId(archive.id, archive))
 
 export function optionLines(options: Option[], selected: string[]) {
   const picked = new Set(selected.map(flat))
@@ -47,7 +67,8 @@ export function optionLines(options: Option[], selected: string[]) {
     .map((option) => {
       const label = flat(option.label)
       const tag = option.recommended ? '（推荐）' : ''
-      return clipText(picked.has(label) ? `**✓ ${label}**${tag}` : `${label}${tag}`, 120)
+      const name = picked.has(label) ? `**✓ ${label}**${tag}` : `${label}${tag}`
+      return clipText(option.detail ? `${name} — ${flat(option.detail)}` : name, 120)
     })
     .join('\n')
 }

@@ -11,13 +11,13 @@ import {
   pickedLabels,
   readArchive,
   resolvedPicks,
-  saveForm,
-  writeArchive
+  saveForm
 } from './cards.ts'
 import type { ArchiveQuestion, Card } from './cards.ts'
 import { askView, collapsedEdit, confirmedEdit, expandedEdit, formRows } from './card-view.ts'
 import { META_DISCORD, isV2 } from './card-format.ts'
 import { askV2, collapsedV2, doneV2, expandedV2 } from './card-v2.ts'
+import { writeConfirmation } from './card-done.ts'
 import { decide } from './buttons.ts'
 type Interaction = ButtonInteraction | StringSelectMenuInteraction
 type Pick = { question: ArchiveQuestion; labels: string[]; index: number }
@@ -176,7 +176,7 @@ async function confirm(
   const selected = card.questions.map((_, index) => {
     return picks.find((pick) => pick.index === index)?.labels ?? []
   })
-  const archiveId = writeArchive(state, card.groupId, {
+  const archiveId = writeConfirmation(state, card.groupId, {
     prompt: card.prompt,
     context: card.context,
     questions: card.questions,
@@ -223,7 +223,7 @@ async function choose(account: Account, i: ButtonInteraction) {
     const existing = readArchive(state, cardId(choice.groupId))
     const option = { label: choice.label, ...(choice.optionId ? { id: choice.optionId } : {}) }
     const question: ArchiveQuestion = { prompt, options: [option] }
-    const archiveId = writeArchive(state, choice.groupId, {
+    const archiveId = writeConfirmation(state, choice.groupId, {
       prompt,
       context: existing?.context ?? '',
       questions: existing?.questions.length ? existing.questions : [question],
