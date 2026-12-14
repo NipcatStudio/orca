@@ -77,6 +77,22 @@ it('inherits the Bot defaults when every launch override is blank', () => {
   ).toEqual({ model: 'gpt-5.5', options: { effort: 'high' } })
 })
 
+it('keeps the saved effort for a dynamically configured model without overrides', () => {
+  const bot = makeTestBot({
+    agent: 'opencode',
+    launch: { model: 'custom/model-x', options: { effort: 'high' } }
+  })
+  for (const overrides of [undefined, { agent: ' ', model: '', effort: '\t' }]) {
+    const effective = botWithSessionOverrides(bot, overrides)
+    expect(
+      botEffectiveLaunchOptions({ nativeChatSessionOptions: {}, agentLaunchChoices: {} }, effective)
+    ).toMatchObject({
+      model: 'custom/model-x',
+      effort: 'high'
+    })
+  }
+})
+
 it('refuses bogus effort and filters inherited options the new model cannot run', () => {
   for (const agent of BOT_AGENTS) {
     const bot = makeTestBot({ agent })

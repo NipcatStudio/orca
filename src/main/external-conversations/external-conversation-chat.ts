@@ -1,4 +1,5 @@
 // A conversation's native chat (structured session): its deliveries, prompts, turns and Stop.
+import { registerWatch } from './external-conversation-watch'
 import { randomUUID } from 'node:crypto'
 import {
   openerAnswerDeliveryId,
@@ -161,15 +162,16 @@ export function watchChatNews(
         }
       }
     }) ?? (() => {})
-  let release = subscribe(chats.current())
-  const stopFollowing = chats.onChanged(() => {
-    release()
-    release = subscribe(chats.current())
+  return registerWatch((cleanup) => {
+    let release = subscribe(chats.current())
+    cleanup.defer(() => release())
+    cleanup.defer(
+      chats.onChanged(() => {
+        release()
+        release = subscribe(chats.current())
+      })
+    )
   })
-  return () => {
-    stopFollowing()
-    release()
-  }
 }
 
 /** Whether mail finishing its conversation's ask (isConversationReport) opened the chat's running turn;

@@ -79,7 +79,7 @@ function deps(
       timer.unref?.()
       return { cancel: () => clearTimeout(timer) }
     },
-    now: () => Date.now(),
+    now: () => TURN,
     ...overrides
   }
 }
@@ -136,4 +136,36 @@ it('rolls back the listener and release when the watch snapshot throws', () => {
   expect(() => events.watch(() => {})).toThrow('snapshot failed')
   expect(unsubscribe).toHaveBeenCalledTimes(1)
   expect(releaseChats).toHaveBeenCalledTimes(1)
+})
+
+it('removes the pane subscription if chat news registration throws', () => {
+  let panes = 0
+  const events = new ConversationEvents(
+    deps(storeWith(LINK), {
+      onAgentPaneChange: () => {
+        panes++
+        return () => {
+          panes--
+        }
+      },
+      onChatNews: () => {
+        throw new Error('news failed')
+      }
+    })
+  )
+  expect(() => events.watch(() => {})).toThrow('news failed')
+  expect(panes).toBe(0)
+  expect(
+    events.tell({
+      kind: 'turn-ended',
+      conversation: LINK,
+      worktreeId: FOLDER_ID,
+      paneKey: PANE,
+      turnId: TURN,
+      stopReason: null,
+      at: TURN
+    })
+  ).toBe(false)
+  events.dispose()
+  expect(panes).toBe(0)
 })

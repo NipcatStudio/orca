@@ -1,8 +1,5 @@
-import type {
-  ConnectorAsker,
-  ConnectorAnswer
-} from '../../shared/connectors/connector-cloud-contract'
-import { slackChannelPlaceOf, type SlackPlace } from '../../shared/connectors/slack-place'
+import type { ConnectorAsker } from '../../shared/connector-asker-contract'
+import type { ConnectorAnswer } from '../../shared/connectors/connector-cloud-contract'
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
@@ -191,7 +188,10 @@ export class ExternalConversationSeam {
       onAgentPaneChange: this.deps.onAgentPaneChange,
       ...chatPromptReads(host.chat),
       onChatNews: (listener) => (host.chat ? watchChatNews(host.chat, listener) : () => {}),
-      onWatchDisposed: () => this.chatDeliveries.followUnwatched(host.chat),
+      onWatchDisposed: () => {
+        this.sourceProgress.clear()
+        this.chatDeliveries.followUnwatched(host.chat)
+      },
       chatTurnOrigin: (sessionId, turnAt) => this.chatDeliveries.origin(sessionId, turnAt),
       ...(this.deps.actsForOf ? { actsForOf: this.deps.actsForOf } : {}),
       chatTurnDelivered: this.turnFacts(host.chat).delivered,
@@ -209,7 +209,7 @@ export class ExternalConversationSeam {
       ...HOST_CLOCK
     })
     this.chatDeliveries.stopFollowing()
-    return this.audiences.watch(host, listener, (heard) => events.watch(heard), this.deps.watched)
+    return this.events.watch(listener, this.deps.watched)
   }
 
   /** A turn end held for the owner's Slack posts, told now; false while nothing watches. */
