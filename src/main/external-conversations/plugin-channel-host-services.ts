@@ -1,6 +1,7 @@
 // Host API 1.12 for a channel's worker: the rest of the conversation — a prompt answered, the seam
 // watched, the "left this thread" line released — plus the Bot Items and attachments a topics bridge
 // needs. Core owns the seam and the items; the worker owns its channel's own state.
+import { registerWatch } from './external-conversation-watch'
 import type { Bot } from '../../shared/bot-types'
 import type { BotItemsRemote } from '../bots/bot-items-ops'
 import type { PluginChannelBridgeHostServices } from '../plugins/workers/host-api/plugin-host-channel-bridge-method-bindings'
@@ -43,13 +44,14 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
   stopWatching: (source: string) => void
 } {
   const { runtime, calls } = deps
-  const watched = new Map<string, { pluginKey: string; release: () => void }>()
-  const progressBySource = new Map<string, 'status' | 'thinking'>()
+  const watched = new Map<
+    string,
+    { pluginKey: string; progress: 'off' | 'status' | 'thinking'; release: () => void }
+  >()
   const stopWatching = (source: string): void => {
-    watched.get(source)?.release()
+    const active = watched.get(source)
     watched.delete(source)
-    progressBySource.delete(source)
-    runtime.getExternalConversationSeam?.()?.setSourceProgress(source, 'off')
+    active?.release()
   }
   const botRunsPlugin = (pluginKey: string, botId: string) =>
     deps.botsOf(pluginKey).some((bot) => bot.id === botId)
@@ -87,10 +89,8 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
     async watch({ pluginKey, source, progress }) {
       deps.requireChannel(pluginKey, source)
       const requested = progress ?? 'off'
-      if (
-        watched.get(source)?.pluginKey === pluginKey &&
-        (progressBySource.get(source) ?? 'off') === requested
-      ) {
+      const active = watched.get(source)
+      if (active?.pluginKey === pluginKey && active.progress === requested) {
         return
       }
       const seam = runtime.getExternalConversationSeam?.()
@@ -98,38 +98,31 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
         throw new Error('connectors are off on this host')
       }
       stopWatching(source)
-      if (requested === 'off') {
-        progressBySource.delete(source)
-      } else {
-        progressBySource.set(source, requested)
-      }
-      seam.setSourceProgress(source, requested)
-      let release: () => void
-      try {
-        release = seam.watch(
-          runtimeConversationHost(runtime),
-          (event: ConversationSnapshot | ConversationEvent) => {
-            if (event.kind === 'snapshot') {
-              return
+      const release = registerWatch((cleanup) => {
+        cleanup.defer(() => seam.setSourceProgress(source, 'off'))
+        seam.setSourceProgress(source, requested)
+        cleanup.defer(
+          seam.watch(
+            runtimeConversationHost(runtime),
+            (event: ConversationSnapshot | ConversationEvent) => {
+              if (event.kind === 'snapshot') {
+                return
+              }
+              if (event.conversation.source !== source) {
+                return
+              }
+              // A turn end this channel saw is taken: the line Orca owes it posts now.
+              if (event.kind === 'turn-ended') {
+                installedLeaveLines()?.turnEndsTaken([
+                  { kind: 'turn-ended', conversation: event.conversation, turnId: event.turnId }
+                ])
+              }
+              calls.notify(pluginKey, 'seamEvent', source, event)
             }
-            if (event.conversation.source !== source) {
-              return
-            }
-            // A turn end this channel saw is taken: the line Orca owes it posts now.
-            if (event.kind === 'turn-ended') {
-              installedLeaveLines()?.turnEndsTaken([
-                { kind: 'turn-ended', conversation: event.conversation, turnId: event.turnId }
-              ])
-            }
-            calls.notify(pluginKey, 'seamEvent', source, event)
-          }
+          )
         )
-      } catch (error) {
-        progressBySource.delete(source)
-        seam.setSourceProgress(source, 'off')
-        throw error
-      }
-      watched.set(source, { pluginKey, release })
+      })
+      watched.set(source, { pluginKey, progress: requested, release })
     },
     async unwatch({ pluginKey, source }) {
       deps.requireChannel(pluginKey, source)
