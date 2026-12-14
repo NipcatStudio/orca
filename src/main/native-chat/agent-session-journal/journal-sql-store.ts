@@ -84,7 +84,7 @@ export class SqlAgentSessionJournal extends SqlJournalAppends {
     super()
     this.stateDirectory = database.stateDirectory
     this.goalAttachments = new JournalGoalAttachmentInverse(identity.sessionId)
-    this.reads = journalSqlReads(database.readers, identity.sessionId)
+    this.reads = journalSqlReads(database.readers, identity.sessionId, opened.openRecovery)
     this.stopMarks = new SqlJournalStopMarks(this.reads, (run) => this.readInOrder(run))
     this.queuedMessages = new SqlJournalQueuedMessages(
       {

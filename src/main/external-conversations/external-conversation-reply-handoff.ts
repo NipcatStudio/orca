@@ -83,7 +83,11 @@ export function replyHandoff(
     if (!reads) {
       return () => undefined
     }
-    const { snapshot, waitingCards = [] } = await reads.operationWindow({
+    const {
+      snapshot,
+      waitingCards = [],
+      recoveredThrough
+    } = await reads.operationWindow({
       itemIds: [id],
       placedOnly: true,
       includeWaitingCards: true,
@@ -184,6 +188,8 @@ export function replyHandoff(
     }
     let pending = false
     let answered = false
+    // Without an opening boundary, only a newer accepted prompt's completed root turn proves progress.
+    let settledThrough = recoveredThrough?.epoch === cursor.epoch ? recoveredThrough.sequence : 0
     const opened = new Set<string>()
     const valid = new Set(eligible)
     for (const item of eligible) {
@@ -196,6 +202,14 @@ export function replyHandoff(
         continue
       }
       opened.add(next.itemId)
+      if (
+        recoveredThrough === undefined &&
+        turn.state === 'completed' &&
+        next.body.role === 'user' &&
+        sends.get(next.itemId)?.dispatchState === 'accepted'
+      ) {
+        settledThrough = Math.max(settledThrough, next.sequence)
+      }
       if (!link || !report(next.body, turn.originTurnItemId)) {
         continue
       }
@@ -212,13 +226,16 @@ export function replyHandoff(
         }
       }
     }
-    const waiting = (message: AgentJournalMessageItem) => {
+    const waiting = (message: AgentJournalMessageItem, acceptedSequence?: number) => {
       const stamp = message.connectorDelivery
       if (stamp) {
         if (!stamps.some((s) => s.account === stamp.account && s.deliveryId === stamp.deliveryId)) {
           taken.add(key(stamp.account, stamp.conversation))
         }
-      } else if (report(message)) {
+      } else if (
+        (acceptedSequence === undefined || acceptedSequence > settledThrough) &&
+        report(message)
+      ) {
         pending = true
       }
     }
@@ -246,7 +263,7 @@ export function replyHandoff(
           (item.sequence > (opener?.sequence ?? original.sequence) && item.body.from)) &&
         (send.dispatchState === 'pending' || send.dispatchState === 'accepted')
       ) {
-        waiting(item.body)
+        waiting(item.body, send.dispatchState === 'accepted' ? item.sequence : undefined)
       }
     }
     return (row) => {

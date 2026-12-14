@@ -7,6 +7,7 @@ import type {
   JournalInputReader
 } from './journal-input-reads'
 import type { JournalSqlReads } from './journal-sql-reads-types'
+import type { JournalOpenRecoveryResult } from './journal-sql-open-command'
 import type { JournalItemKindsSelection } from './journal-reads'
 import { withJournalSqlFindReads } from './journal-find-reads'
 import { collectJournalHistoryItems } from './journal-history-items'
@@ -27,8 +28,10 @@ function answered<K extends PointKind>(
 /** Each read is one WAL snapshot on a reader worker; nothing about the chat is retained here. */
 export function journalSqlReads(
   readers: Pick<JournalSqlReaderPool, 'point'>,
-  sessionId: string
+  sessionId: string,
+  opening?: JournalOpenRecoveryResult
 ): JournalSqlReads {
+  const recoveredThrough = opening && (opening.recoveredThrough ?? null)
   const read = async <K extends PointKind>(
     operation: JournalSqlPointRead['operation'] & { kind: K },
     options?: { signal?: AbortSignal }
@@ -75,8 +78,12 @@ export function journalSqlReads(
     botMemorySources: async (after) => (await read({ kind: 'bot-memory-sources', after })).sources,
     botAsks: async (limit) => (await read({ kind: 'bot-asks', limit })).asks,
     automationResultNotes: async () => (await read({ kind: 'automation-result-notes' })).snapshot,
-    operationWindow: async (anchors, options) =>
-      (await read({ kind: 'operation-window', anchors }, options)).window,
+    operationWindow: async (anchors, options) => {
+      const { window } = await read({ kind: 'operation-window', anchors }, options)
+      return anchors.includeWaitingCards && recoveredThrough !== undefined
+        ? { ...window, recoveredThrough }
+        : window
+    },
     turnAttribution: async (turnId, through) =>
       (await read({ kind: 'turn-attribution', turnId, through })).attribution,
     turnAnswersConversation: async (turnId, conversation) =>
