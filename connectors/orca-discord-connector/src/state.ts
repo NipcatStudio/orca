@@ -109,6 +109,12 @@ export class State {
       .get(external)
     return row && readRoute(row)
   }
+  threadRoute(channel: string) {
+    const row = this.db
+      .prepare('SELECT * FROM routes WHERE channel=? AND thread=1 ORDER BY rowid DESC LIMIT 1')
+      .get(channel)
+    return row && readRoute(row)
+  }
   lookup(value: string) {
     if (!value.startsWith('discord:msg:')) {
       return undefined
