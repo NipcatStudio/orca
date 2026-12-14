@@ -31848,7 +31848,9 @@
         "place": "{{index}} / {{total}}",
         "deleted": "此事项已被删除",
         "moreLinks": "还有 {{count}} 个链接",
-        "loading": "正在加载事项…"
+        "loading": "正在加载事项…",
+        "jumpToTop": "回到顶部",
+        "workersRunning": "{{count}} 个运行中"
       },
       "activity": {
         "canceled": "取消了此事项",

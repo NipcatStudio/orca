@@ -38,8 +38,7 @@ import { nativeChatFileOpenDeps } from '../../native-chat/links/actions/native-c
 import { nativeChatPlainLinkClickBehavior } from '../../native-chat/links/actions/native-chat-link-click-behavior'
 import type { NativeChatLinkActionRequestHost } from '../../native-chat/links/actions/native-chat-link-click-context'
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
-import type { Bot } from '../../../../../shared/bot-types'
-import type { BotOpenFileTarget } from '../../../../../shared/window-ownership/bot-open-request'
+import type { ExplicitFileOpenDestination } from '../../terminal-pane/links/files/terminal-file-open-failure'
 
 export type BotItemFileContext = {
   fileLinkContext: NativeChatFileLinkContext
@@ -168,7 +167,8 @@ export function handleBotItemFileLinkClick(
   path: string,
   context: BotItemFileContext,
   event: BotItemFileLinkClickEvent,
-  linkActionHost: NativeChatLinkActionRequestHost | null
+  linkActionHost: NativeChatLinkActionRequestHost | null,
+  options?: { explicitDestination?: ExplicitFileOpenDestination }
 ): boolean {
   const resolved = resolveBotItemFileTarget(path, context)
   if (!resolved) {
@@ -178,12 +178,24 @@ export function handleBotItemFileLinkClick(
     return false
   }
   const state = useAppStore.getState()
-  const routeBot =
-    resolved.siblingBot ??
-    (resolved.worktreeId === context.fileLinkContext.worktreeId ? context.ownerBot : undefined)
-  const deps: TerminalFileLinkActionDeps = {
-    ...botItemFileDeps(path, resolved, context),
-    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {})
+  const deps: TerminalFileLinkActionDeps & { explicitDestination?: ExplicitFileOpenDestination } = {
+    worktreeId: resolved.worktreeId,
+    worktreePath: resolved.worktreePath,
+    runtimeEnvironmentId: context.fileLinkContext.runtimeEnvironmentId,
+    hostFileOnly: true,
+    omitOpenInNewTab: true,
+    confineToWorktree: true,
+    sourceTabId:
+      selectFocusedTab(state, resolved.worktreeId)?.id ?? context.fileLinkContext.sourceTabId,
+    onContainmentRefused: (reason) =>
+      reason === 'is-directory' ? refuseFolder(path) : refuse(path),
+    onOpenFailure: (failure) => showFileLinkOpenFailureToast(path, failure),
+    ...(options?.explicitDestination
+      ? {
+          explicitDestination: options.explicitDestination,
+          onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
+        }
+      : {})
   }
   if (isTerminalLinkDirectActivation(event)) {
     event.preventDefault()
@@ -200,7 +212,7 @@ export function handleBotItemFileLinkClick(
   event.preventDefault()
   event.stopPropagation()
   const behavior = nativeChatPlainLinkClickBehavior(state.settings)
-  if (behavior === 'actions' && linkActionHost) {
+  if (behavior === 'actions' && linkActionHost && !options?.explicitDestination) {
     const anchor = event.currentTarget
     const keyboardAnchor = event.detail === 0 ? anchor.getBoundingClientRect() : null
     linkActionHost.request({
