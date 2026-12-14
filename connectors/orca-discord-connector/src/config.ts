@@ -27,6 +27,8 @@ export const keyFor = (bot: string) => `bot.${hash(bot).slice(0, 32)}`
 export type StreamProgress = 'off' | 'status' | 'thinking'
 export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
+export type CardStyle = 'classic' | 'v2'
+export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
 export const TOPIC_AGENTS = [
   'claude',
   'codex',
@@ -116,6 +118,7 @@ export type Config = {
   watchedChannelIds: string[]
   watchedIncludeBots: boolean
   streamProgress: StreamProgress
+  cardStyle?: CardStyle
   defaultTopicAgent: string
   defaultTopicModel: string
   defaultTopicEffort: string
@@ -164,6 +167,8 @@ export function configOf(value: unknown): Config {
     watchedChannelIds,
     watchedIncludeBots: c.watchedIncludeBots !== false,
     streamProgress: streamProgressOf(c.streamProgress),
+    // Classic stays implicit so existing configs keep their revision and do not reconnect.
+    ...(cardStyleOf(c.cardStyle) === 'v2' ? { cardStyle: 'v2' as const } : {}),
     defaultTopicAgent,
     defaultTopicModel,
     defaultTopicEffort

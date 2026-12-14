@@ -262,6 +262,9 @@ test('adopted topic retains its bot-owned overview and settles a late question o
     async edit(_channel: string, message: string) {
       settled.push(message)
     },
+    async editCard(_channel: string, message: string) {
+      settled.push(message)
+    },
     async archive() {},
     async react() {}
   }
@@ -316,6 +319,10 @@ test('topic defaults validate in config and survive draft sanitization', () => {
   assert.throws(() => configOf({ ...base, defaultTopicAgent: 'not-an-agent' }))
   assert.throws(() => configOf({ ...base, defaultTopicModel: 'bad model name' }))
   assert.throws(() => configOf({ ...base, defaultTopicEffort: 'ludicrous' }))
+  assert.equal(configOf(base).cardStyle, undefined, 'classic must not change existing revisions')
+  assert.equal(configOf({ ...base, cardStyle: 'v2' }).cardStyle, 'v2')
+  assert.equal(configOf({ ...base, cardStyle: 'fancy' }).cardStyle, undefined)
+  assert.equal(sanitizeDraft({ ...base, cardStyle: 'v2' })?.cardStyle, 'v2')
   const invalid = sanitizeDraft({
     ...base,
     defaultTopicAgent: 'bad',
