@@ -15,7 +15,8 @@ import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { useBotItemQuestionSteps } from './use-bot-item-question-steps'
 import { botItemOtherDraftsScope } from './bot-item-other-drafts'
 import type { BotItemHeldAnswer } from '../../../../../shared/bots/bot-item-held-answers'
-import { NativeChatJumpToLatest } from '../../native-chat/viewport/scroll/NativeChatJumpToLatest'
+import { BotItemJumps } from './BotItemJumpToTop'
+import { BotItemStickyHeader } from './BotItemStickyHeader'
 import { NativeChatPaneFileDropSurface } from '../../native-chat/attachments/intake/NativeChatPaneFileDropSurface'
 import {
   NativeChatMarkdownImageOwnerContext,
@@ -312,13 +313,14 @@ export function BotItemBody({
                         item={item}
                         lastEvent={view.events.at(-1)}
                         deleted={deleted}
+                        fileContext={fileContext}
                         {...chatLocation}
                       />
                       <div
                         ref={scrollRef}
                         data-bot-item-scroller=""
                         {...scrollerProps}
-                        className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+                        className="scrollbar-sleek relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
                       >
                         <BotItemHeader
                           bot={bot}
@@ -328,6 +330,7 @@ export function BotItemBody({
                           onStatus={(to) => notes.move([item], to)}
                           snoozing={snoozing}
                         />
+                        <BotItemStickyHeader item={item} />
                         <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                           {item.description ? (
                             <BotItemClampedText
@@ -382,7 +385,7 @@ export function BotItemBody({
                         aria-hidden
                         className="pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-linear-to-b from-transparent to-[var(--bot-item-surface,var(--sidebar))]"
                       />
-                      <NativeChatJumpToLatest visible={showJump} onJump={jumpToLatest} />
+                      <BotItemJumps scroller={scrollRef} show={showJump} jump={jumpToLatest} />
                     </div>
                   </NativeChatLinkActionRequestContext>
                 </NativeChatLinkClickContext>
