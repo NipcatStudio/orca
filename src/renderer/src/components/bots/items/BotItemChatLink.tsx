@@ -59,7 +59,7 @@ export function BotItemChatLink({
       className={cn(
         'flex max-w-full min-w-0 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
         appearance === 'pill'
-          ? 'h-6 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground hover:bg-accent disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent'
+          ? 'h-6 min-w-12 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground hover:bg-accent disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent'
           : 'text-foreground hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:hover:no-underline',
         !chat.originalChat && className
       )}

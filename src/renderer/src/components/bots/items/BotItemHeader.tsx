@@ -98,6 +98,7 @@ export function BotItemHeader({
         ) : null}
       </div>
       <BotItemLinkChips bot={bot} links={item.links} chat={chatTitle} />
+      <div data-bot-item-header-end="" aria-hidden className="pointer-events-none h-0" />
     </div>
   )
 }

@@ -1,26 +1,56 @@
-// One-line item summary pinned over the body once its header scrolls off: status, number, title and
-// live workers; clicking it returns to the top. The sentinel keeps the zero-height box at the scroller top.
+// One-line item summary pinned over the body once the header's end scrolls past the top: status,
+// number, title and live workers; clicking it returns to the top. Its 28px bar is the measured ref
+// that keeps scroll-padding below the sticky header for focus and the initial question reveal.
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { useScrolledUnder } from '@/lib/list-interaction/use-scrolled-under'
+import { motionSafeScrollBehavior } from '@/hooks/theme/usePrefersReducedMotion'
 import { formatBotItemNumber, type BotItem } from '../../../../../shared/bots/bot-items'
 import { botItemOpenWork } from '../../../../../shared/bots/bot-item-open-work'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 
-export function BotItemStickyHeader({ item }: { item: BotItem }): React.JSX.Element {
+export function BotItemStickyHeader({
+  item,
+  headerRef
+}: {
+  item: BotItem
+  headerRef?: RefObject<HTMLDivElement | null>
+}): React.JSX.Element {
   const t = useTranslate()
-  const [sentinel, scrolledUnder] = useScrolledUnder()
+  const sticky = useRef<HTMLDivElement | null>(null)
+  const [scrolledUnder, setScrolledUnder] = useState(false)
+  useEffect(() => {
+    const scroller = sticky.current?.closest<HTMLDivElement>('[data-bot-item-scroller]')
+    const sentinel = scroller?.querySelector<HTMLElement>('[data-bot-item-header-end]')
+    if (!scroller || !sentinel || typeof IntersectionObserver === 'undefined') {
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1)
+        setScrolledUnder(entry ? !entry.isIntersecting : false)
+      },
+      { root: scroller }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [])
   const workers = botItemOpenWork(item.links).workers.length
   const backToTop = (): void => {
-    sentinel.current?.parentElement?.scrollTo({ top: 0, behavior: 'smooth' })
+    sticky.current
+      ?.closest<HTMLElement>('[data-bot-item-scroller]')
+      ?.scrollTo({ top: 0, behavior: motionSafeScrollBehavior() })
   }
   return (
-    <>
+    <div
+      ref={sticky}
+      data-bot-item-sticky-header=""
+      className="pointer-events-none sticky top-0 z-10 h-0"
+    >
       <div
-        ref={sentinel}
-        aria-hidden
-        className="pointer-events-none invisible absolute inset-x-0 top-0 h-0"
-      />
-      <div data-bot-item-sticky-header="" className="pointer-events-none sticky top-0 z-10 h-0">
+        ref={headerRef}
+        data-shown={scrolledUnder}
+        className="pointer-events-auto flex h-7 w-full items-center border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] text-xs text-foreground transition-opacity duration-150 ease-out motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:opacity-0"
+      >
         <button
           type="button"
           data-shown={scrolledUnder}
@@ -28,7 +58,7 @@ export function BotItemStickyHeader({ item }: { item: BotItem }): React.JSX.Elem
           aria-hidden={!scrolledUnder || undefined}
           title={t('bots.items.view.jumpToTop', 'Back to top')}
           onClick={backToTop}
-          className="pointer-events-auto flex h-7 w-full items-center gap-1.5 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] text-xs text-foreground outline-none transition-opacity duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:opacity-0"
+          className="flex h-full w-full min-w-0 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <BotItemStatusIcon status={item.status} />
           <span className="shrink-0 font-normal tabular-nums text-muted-foreground">
@@ -42,6 +72,6 @@ export function BotItemStickyHeader({ item }: { item: BotItem }): React.JSX.Elem
           ) : null}
         </button>
       </div>
-    </>
+    </div>
   )
 }

@@ -81,7 +81,7 @@ export function BotItemPinnedChatBar({
             chat={chat}
             title={title}
             appearance="pill"
-            className="min-w-0 flex-1"
+            className="min-w-20 flex-1"
             ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
               number: item.number,
               chat: title
@@ -89,7 +89,7 @@ export function BotItemPinnedChatBar({
           />
         </>
       ) : null}
-      {page ? <BotItemPinnedPageChip page={page} fileContext={fileContext} /> : null}
+      {page ? <BotItemPinnedPageChip bot={bot} page={page} fileContext={fileContext} /> : null}
       {!deleted && (
         <BotItemMoveLane
           key={`${item.uid}:${item.lastEventId}`}

@@ -54,7 +54,7 @@ it('opens the item’s chat from the pinned bar pill with full title tooltip and
   const pill = screen.getByRole('button')
   expect(pill.textContent).toBe('Side chat')
   expect(pill.className).toContain('rounded-full')
-  expect(pill.className).toContain('min-w-0')
+  expect(pill.className).toContain('min-w-12')
   expect(pill.querySelector('.truncate')?.textContent).toBe('Side chat')
   expect(pill.getAttribute('title')).toBe('Side chat')
 
@@ -96,8 +96,8 @@ it('disables a deleted chat when no fallback session exists and shows a clear re
     />
   )
 
-  const pill = screen.getByRole('button') as HTMLButtonElement
-  expect(pill.disabled).toBe(true)
+  const pill = screen.getByRole('button')
+  expect(pill.hasAttribute('disabled')).toBe(true)
   expect(pill.getAttribute('title')).toBe('Original chat was deleted.')
 
   fireEvent.click(pill)
@@ -176,8 +176,8 @@ it('disables an archived lane without fallback while still allowing jump to orig
     />
   )
 
-  const laneButton = screen.getByRole('button', { name: 'Orca tools' }) as HTMLButtonElement
-  expect(laneButton.disabled).toBe(true)
+  const laneButton = screen.getByRole('button', { name: 'Orca tools' })
+  expect(laneButton.hasAttribute('disabled')).toBe(true)
   expect(laneButton.getAttribute('title')).toBe('Original lane was archived.')
 
   const originalButton = screen.getByRole('button', { name: 'View original chat' })

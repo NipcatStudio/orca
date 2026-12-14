@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { AppState } from '../../types'
+import { makeFolderWorkspace } from '../../folder-workspaces/folder-workspace.test-fixture'
 import { setWorktreeNavBotItemActivator } from './workspace-navigation-bot-item'
 import type { WorktreeNavHistoryBotItemEntry } from './workspace-navigation-bot-item'
 import {
   canGoBackWorktreeHistory,
   canGoForwardWorktreeHistory,
   createWorktreeNavHistorySlice,
+  isLiveEntry,
   setWorktreeNavActivator
 } from './workspace-navigation-history'
 import {
@@ -55,7 +57,7 @@ function createHistoryStore(): StoreApi<AppState> {
 beforeEach(() => {
   // Every page has somewhere to go; the tests that check the wiring replace these.
   setWorktreeNavActivator(() => {})
-  setWorktreeNavBotItemActivator(() => {})
+  setWorktreeNavBotItemActivator(() => true)
   setWorktreeNavBotLaneActivator(() => {})
 })
 
@@ -69,7 +71,10 @@ it('steps back from the chat to the item it links and forward to the chat again'
   const store = createHistoryStore()
   const items: string[] = []
   const workspaces: string[] = []
-  setWorktreeNavBotItemActivator((entry) => items.push(entry.itemUid))
+  setWorktreeNavBotItemActivator((entry) => {
+    items.push(entry.itemUid)
+    return true
+  })
   setWorktreeNavActivator((worktreeId) => workspaces.push(worktreeId))
 
   store.getState().recordWorktreeVisit(WORKTREE)
@@ -110,6 +115,50 @@ it('drops the forward entries a new page branches over', () => {
   store.getState().recordViewVisit(OTHER_ITEM)
   expect(store.getState().worktreeNavHistory).toEqual([WORKTREE, OTHER_ITEM])
   expect(store.getState().worktreeNavHistoryIndex).toBe(1)
+})
+
+it('keys the same item apart by its saved workspace and host', () => {
+  const store = createHistoryStore()
+  store.getState().recordViewVisit(ITEM)
+  store.getState().recordViewVisit(OTHER_ITEM)
+  const inFolder = { ...OTHER_ITEM, itemUid: ITEM.itemUid, workspaceId: 'folder:folder-1' }
+  store.getState().recordViewVisit(inFolder)
+  const inFolderOtherHost = { ...inFolder, workspaceExecutionHostId: 'runtime:env-1' as const }
+  store.getState().recordViewVisit(inFolderOtherHost)
+  expect(store.getState().worktreeNavHistory).toEqual([
+    ITEM,
+    OTHER_ITEM,
+    inFolder,
+    inFolderOtherHost
+  ])
+})
+
+it('checks a saved bot-item workspace is still listed on its saved host', () => {
+  const catalog = {
+    folderWorkspaces: [makeFolderWorkspace({ id: 'folder-1' })],
+    worktreesByRepo: {}
+  }
+  const live: WorktreeNavHistoryBotItemEntry = {
+    ...ITEM,
+    workspaceId: 'folder:folder-1',
+    workspaceExecutionHostId: 'local'
+  }
+  expect(isLiveEntry(live, catalog)).toBe(true)
+  expect(isLiveEntry({ ...live, workspaceExecutionHostId: 'runtime:env-1' }, catalog)).toBe(false)
+  expect(isLiveEntry({ ...live, workspaceId: 'folder:gone' }, catalog)).toBe(false)
+  expect(isLiveEntry(ITEM, { folderWorkspaces: [], worktreesByRepo: {} })).toBe(true)
+})
+
+it('keeps the index when the bot item activator refuses its workspace', () => {
+  setWorktreeNavBotItemActivator(() => false)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const store = createHistoryStore()
+  store.getState().recordViewVisit(ITEM)
+  store.getState().recordWorktreeVisit(WORKTREE)
+  store.getState().goBackWorktree()
+  expect(store.getState().worktreeNavHistoryIndex).toBe(1)
+  expect(warn).toHaveBeenCalledOnce()
+  warn.mockRestore()
 })
 
 it('counts an item page as live without a listed workspace behind it', () => {
