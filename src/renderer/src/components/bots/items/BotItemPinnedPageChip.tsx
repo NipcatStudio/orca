@@ -1,17 +1,26 @@
-// The item's pinned page pill: its newest local page file or page link, opened in Orca's own browser
-// tab whatever the link setting says, right beside the chat and lane pills in the top bar.
+// The item's pinned page pill: its newest local page file or page link, right beside the chat and
+// lane pills. Files use the item's explicit Orca browser destination; web pages reuse the item's own
+// host-aware source resolver, so a remote bot's page never borrows an unrelated active workspace.
 import { ExternalLink, Globe, LayoutDashboard } from 'lucide-react'
-import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
+import { showBrowserOpenFailure } from '@/lib/browser/workspace/workspace-browser-open-failure-toast'
+import { openRoutedHttpLink } from '@/lib/browser/navigation/http-link-destinations'
 import { cn } from '@/lib/class-names'
+import { useAppStore } from '@/store'
+import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { BotItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
+import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import { handleBotItemFileLinkClick, type BotItemFileContext } from './bot-item-file-open'
+import { resolveBotItemWebLinkTarget } from './bot-item-link-context'
 import { useBotItemLinkOpened } from './bot-item-link-opened'
 
 export function BotItemPinnedPageChip({
+  bot,
   page,
   fileContext,
   className
 }: {
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string }
   page: BotItemPinnedPage
   fileContext: BotItemFileContext | undefined
   className?: string
@@ -19,6 +28,31 @@ export function BotItemPinnedPageChip({
   const onLinkOpened = useBotItemLinkOpened()
   const disabled = page.kind === 'file' && !fileContext
   const Icon = page.kind === 'file' ? LayoutDashboard : Globe
+  const openWeb = (url: string): void => {
+    const state = useAppStore.getState()
+    const target = resolveBotItemWebLinkTarget(state, bot)
+    if (!target) {
+      showBrowserOpenFailure(null)
+      return
+    }
+    const sourceOwner = resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
+    if (
+      sourceOwner.kind === 'unknown' ||
+      (sourceOwner.kind !== 'local' &&
+        !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner))
+    ) {
+      showBrowserOpenFailure(null)
+      return
+    }
+    // Why: forceDestination 'orca' maps to forceInApp, keeping the page in its owning host's browser.
+    openRoutedHttpLink(url, {
+      worktreeId: target.worktreeId,
+      ...(target.sourceTabId ? { sourceTabId: target.sourceTabId } : {}),
+      sourceOwner,
+      forceDestination: 'orca'
+    })
+    onLinkOpened?.()
+  }
   const open = (event: React.MouseEvent<HTMLButtonElement>): void => {
     if (page.kind === 'file') {
       if (
@@ -31,9 +65,7 @@ export function BotItemPinnedPageChip({
       }
       return
     }
-    if (openAppHttpLink(page.url, { event, destination: 'orca' }) !== 'none') {
-      onLinkOpened?.()
-    }
+    openWeb(page.url)
   }
   return (
     <button
@@ -43,7 +75,7 @@ export function BotItemPinnedPageChip({
       disabled={disabled}
       onClick={open}
       className={cn(
-        'flex h-6 max-w-40 min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent',
+        'flex h-6 max-w-40 min-w-0 shrink items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent',
         className
       )}
     >

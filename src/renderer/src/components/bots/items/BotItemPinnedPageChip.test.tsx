@@ -1,21 +1,31 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useAppStore } from '@/store'
+import { makeFolderWorkspace } from '@/store/folder-workspaces/folder-workspace.test-fixture'
 import type { Bot } from '../../../../../shared/bot-types'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 import { BotItemPinnedChatBar } from './BotItemPinnedChatBar'
+import { BotItemPinnedPageChip } from './BotItemPinnedPageChip'
 import type { BotItemFileContext } from './bot-item-file-open'
 
-const { handleBotItemFileLinkClick, openAppHttpLink } = vi.hoisted(() => ({
-  handleBotItemFileLinkClick: vi.fn(() => true),
-  openAppHttpLink: vi.fn(() => 'orca')
-}))
+const { handleBotItemFileLinkClick, openRoutedHttpLink, showBrowserOpenFailure } = vi.hoisted(
+  () => ({
+    handleBotItemFileLinkClick: vi.fn(() => true),
+    openRoutedHttpLink: vi.fn(),
+    showBrowserOpenFailure: vi.fn()
+  })
+)
 
 vi.mock('./bot-item-file-open', () => ({ handleBotItemFileLinkClick }))
 vi.mock('./bot-item-link-opened', () => ({ useBotItemLinkOpened: () => null }))
-vi.mock('@/lib/browser/navigation/app-http-link-open', async (importOriginal) => {
+vi.mock('@/lib/browser/navigation/http-link-destinations', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
-  return { ...actual, openAppHttpLink }
+  return { ...actual, openRoutedHttpLink }
+})
+vi.mock('@/lib/browser/workspace/workspace-browser-open-failure-toast', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return { ...actual, showBrowserOpenFailure }
 })
 
 const BOT: Bot = {
@@ -37,6 +47,7 @@ const BOT: Bot = {
   createdAt: 1,
   updatedAt: 1
 }
+const REMOTE_BOT = { hostId: 'runtime:env-1' as const, folderWorkspaceId: 'fw-remote' }
 
 const FILE_CONTEXT: BotItemFileContext = {
   fileLinkContext: {
@@ -50,6 +61,8 @@ const FILE_CONTEXT: BotItemFileContext = {
     target: { kind: 'local' }
   }
 }
+
+const initialStore = useAppStore.getState()
 
 function renderBar(item: ReturnType<typeof makeTestBotItem>) {
   return render(
@@ -67,10 +80,21 @@ function renderBar(item: ReturnType<typeof makeTestBotItem>) {
   )
 }
 
+beforeEach(() => {
+  useAppStore.setState({
+    activeView: 'tasks',
+    activeWorktreeId: null,
+    activeWorkspaceExecutionHostId: null,
+    folderWorkspaces: [makeFolderWorkspace({ id: 'fw-1', folderPath: '/bots/reviewer' })]
+  })
+})
+
 afterEach(() => {
   cleanup()
   handleBotItemFileLinkClick.mockClear()
-  openAppHttpLink.mockClear()
+  openRoutedHttpLink.mockClear()
+  showBrowserOpenFailure.mockClear()
+  useAppStore.setState(initialStore)
 })
 
 it('renders no pinned bar without chat, page link, or lane move', () => {
@@ -102,7 +126,7 @@ it('pins the newest html page and opens it in Orca browser', () => {
   )
 })
 
-it('falls back to a page url and opens it in Orca browser', () => {
+it('opens a page url from the bot folder in Orca browser', () => {
   const item = makeTestBotItem(42, {
     links: [
       { kind: 'file', ref: 'notes.md' },
@@ -117,8 +141,37 @@ it('falls back to a page url and opens it in Orca browser', () => {
   }
   expect(chip.textContent).toContain('docs.example.com/guide')
   fireEvent.click(chip)
-  expect(openAppHttpLink).toHaveBeenCalledWith('https://docs.example.com/guide/', {
-    event: expect.anything(),
-    destination: 'orca'
+  expect(openRoutedHttpLink).toHaveBeenCalledWith('https://docs.example.com/guide/', {
+    worktreeId: 'folder:fw-1',
+    sourceOwner: { kind: 'local' },
+    forceDestination: 'orca'
   })
+})
+
+it('keeps a remote bot page off the active local workspace and reports the refusal', () => {
+  useAppStore.setState({
+    activeView: 'terminal',
+    activeWorktreeId: 'wt-local',
+    activeWorkspaceExecutionHostId: 'local'
+  })
+  const { container } = render(
+    <BotItemPinnedPageChip
+      bot={REMOTE_BOT}
+      page={{
+        kind: 'web',
+        url: 'http://localhost:5173/board',
+        label: 'localhost:5173/board',
+        tip: 'localhost'
+      }}
+      fileContext={undefined}
+    />
+  )
+  const chip = container.querySelector<HTMLButtonElement>('[data-bot-item-pinned-page]')
+  expect(chip).not.toBeNull()
+  if (!chip) {
+    return
+  }
+  fireEvent.click(chip)
+  expect(openRoutedHttpLink).not.toHaveBeenCalled()
+  expect(showBrowserOpenFailure).toHaveBeenCalledWith(null)
 })
