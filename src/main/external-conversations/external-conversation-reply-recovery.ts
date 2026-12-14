@@ -13,10 +13,8 @@ import { readAgentJournalTurn } from '../../shared/agent-session/lifecycle/recor
 import { readAgentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
 import type { ConnectorFailure } from '../../shared/connectors/connector-cloud-contract'
 import { connectorFailure } from './external-conversation-failure'
-import type {
-  ConnectorReplyCutJournal,
-  ConnectorReplyJournal
-} from '../connector-cloud/connector-reply-outbox'
+import type { ConnectorReplyCutJournal } from '../connector-cloud/connector-reply-outbox'
+import type { ReplyHandoff } from './external-conversation-reply-handoff'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
 import { fillRecoveredTurn } from './external-conversation-reply-turn-fill'
 import { heldHeads } from './external-conversation-reply-empty-retry'
@@ -25,8 +23,10 @@ import type { ExternalConversationLinkStore } from './external-conversation-link
 import {
   claimCut,
   expectOf,
+  keyOf,
   queuedSupersededConversations,
   readReplyEvidence,
+  type ReplyRecoveryVerdict,
   rowVerdict,
   turnVerdictOf
 } from './external-conversation-reply-evidence'
@@ -73,6 +73,7 @@ export class ConnectorReplyRecovery {
       /** The chat's agent, which names it in the failure a source shows. */
       agentOf: (sessionId: string) => string
       fillTurn: ConversationReplyFill
+      handoff?: ReplyHandoff
       /** Rows were filled: wake the sender. */
       filled: () => void
       /** Whether a usage-limit cut's requests still wait for its automatic continue. */
@@ -84,27 +85,17 @@ export class ConnectorReplyRecovery {
     }
   ) {
     this.continuationsSettled = deps.continuationsSettled === undefined
-    void deps.continuationsSettled?.then(
-      () => this.settleCuts(),
-      () => this.settleCuts()
-    )
-  }
-
-  // Every watched chat is settled again: its cuts can close now.
-  private settleCuts(): void {
-    this.continuationsSettled = true
-    for (const sessionId of this.watches.keys()) {
-      this.later(sessionId)
+    const settleCuts = () => {
+      this.continuationsSettled = true
+      this.watches.forEach((_, id) => this.later(id))
     }
+    void deps.continuationsSettled?.then(settleCuts, settleCuts)
   }
 
   /** One pass over every row: filled ones go, unfilled chats are opened two at a time and settled. */
   async boot(): Promise<void> {
-    const rows =
-      (await this.deps
-        .journal()
-        ?.read()
-        .catch((): JournalConnectorReplyRow[] => [])) ?? []
+    const journal = this.deps.journal()
+    const rows = (await journal?.read().catch(() => [])) ?? []
     if (rows.some((row) => row.fill)) {
       this.deps.filled()
     }
@@ -165,36 +156,49 @@ export class ConnectorReplyRecovery {
     if (!journal || !chat) {
       return
     }
-    const sending = this.deps.retrySending ?? (() => false)
-    const unfilled = (await journal.read(sessionId, { unfilledOnly: true })).filter(
-      (r) => !r.fill && !sending(r)
-    )
-    if (unfilled.length === 0) {
+    const { handoff, retrySending, filled } = this.deps
+    const available = (row: Unfilled) => !row.fill && !retrySending?.(row)
+    const readOpen = async () =>
+      (await journal.read(sessionId, { unfilledOnly: true })).filter(available)
+    const unfilled = await readOpen()
+    if (!unfilled.length) {
       this.unwatch(sessionId)
-      this.deps.filled()
-      return
+      return filled()
     }
     if (!this.deps.hasSession(sessionId)) {
-      await this.fillEach(journal, unfilled, 'not_found')
+      await journal.fillOutcomes(
+        unfilled.map((row) => ({
+          ...keyOf(row),
+          outcome: 'not_found',
+          answerDeliveryId: row.deliveryId,
+          ...expectOf(row)
+        }))
+      )
       this.unwatch(sessionId)
-      this.deps.filled()
-      return
+      return filled()
     }
     if (open) {
       // Opening runs death settlement, so a turn the quit cut short reads interrupted.
       await chat.conversation(sessionId)
     }
-    const view = await readReplyEvidence(chat, sessionId, unfilled, (submission) =>
+    this.watch(chat, sessionId)
+    const rejectionOf = (submission: AgentJournalSubmission) =>
       this.rejectionOf(sessionId, submission)
-    )
+    const view = await readReplyEvidence(chat, sessionId, unfilled, rejectionOf)
     const { snapshot } = view
     const turns = view.turns()
     // Requests a turn with no verdict yet claims: owed and watched until it has one (O3). Requests
     // a cut turn claims: owed to a continuation until this start's own continuations settled.
     const unresolved: AgentJournalConnectorDelivery[] = []
     const cut: AgentJournalConnectorDelivery[] = []
+    const fillTurn: ConversationReplyFill = (turn) => {
+      // The second pass must leave any rows this turn deliberately deferred open.
+      unresolved.push(...turn.stamps)
+      return this.deps.fillTurn(turn)
+    }
+    const deps = { ...this.deps, fillTurn }
     for (const turn of turns) {
-      const verdict = await fillRecoveredTurn(chat, sessionId, snapshot, turn, this.deps)
+      const verdict = await fillRecoveredTurn(chat, sessionId, snapshot, turn, deps)
       ;(verdict.kind === 'cut' ? cut : unresolved).push(...verdict.stamps)
     }
     const idle = !turns.some((turn) => readAgentJournalTurn(turn.body)?.state === 'running')
@@ -202,10 +206,7 @@ export class ConnectorReplyRecovery {
       0,
       ...turns.filter((turn) => turnVerdictOf(turn) !== null).map((turn) => turn.sequence)
     )
-    const settled = this.continuationsSettled
-    const left = (await journal.read(sessionId, { unfilledOnly: true })).filter(
-      (r) => !r.fill && !sending(r)
-    )
+    const left = await readOpen()
     const endedCuts = new Set<string>()
     const paused = left.flatMap((row) =>
       row.cut?.kind === 'usage_limit' && row.claimMessageId === undefined ? [row.cut.turnId] : []
@@ -218,21 +219,36 @@ export class ConnectorReplyRecovery {
       }
     }
     const facts = {
-      view,
+      view: handoff ? { ...view, isSupersededEmpty: () => false } : view,
       cut,
       unresolved,
-      settled,
+      settled: this.continuationsSettled,
       endedCuts,
       idle,
       lastEnded,
       startedAt: this.startedAt,
       queuedConversations: queuedSupersededConversations(left, view),
-      rejectionOf: (submission: AgentJournalSubmission) => this.rejectionOf(sessionId, submission)
+      rejectionOf
     }
-    const fills = left.flatMap((row) => {
+    const fills: { row: Unfilled; verdict: ReplyRecoveryVerdict }[] = []
+    for (const row of left) {
       const verdict = rowVerdict(row, facts)
-      return verdict ? [{ row, verdict }] : []
-    })
+      if (!verdict) {
+        continue
+      }
+      if (verdict.outcome === 'no_answer' && row.cut) {
+        const state = await handoff?.(row.cut.turnId, row)
+        if (state === 'pending') {
+          continue
+        }
+        if (state === 'taken') {
+          verdict.outcome = 'unattributed'
+        } else if (row.retryToolsRan) {
+          verdict.toolsRan = true
+        }
+      }
+      fills.push({ row, verdict })
+    }
     const heads = heldHeads(
       fills.flatMap(({ row, verdict }) =>
         verdict.outcome === 'no_answer' || verdict.prose ? [row] : []
@@ -241,29 +257,22 @@ export class ConnectorReplyRecovery {
     )
     await journal.fillOutcomes(
       fills.map(({ row, verdict }) => ({
-        account: row.account,
-        deliveryId: row.deliveryId,
-        outcome: verdict.outcome,
+        ...keyOf(row),
+        ...verdict,
         answerDeliveryId: heads.get(row) ?? row.deliveryId,
-        ...expectOf(row),
-        ...(verdict.failure ? { failure: verdict.failure } : {}),
-        ...(verdict.prose ? { prose: verdict.prose } : {}),
-        ...(verdict.toolsRan ? { toolsRan: verdict.toolsRan } : {})
+        ...expectOf(row)
       }))
     )
     const owed = (await journal.read(sessionId, { unfilledOnly: true })).filter((row) => !row.fill)
-    if (owed.length > 0) {
-      this.watch(chat, sessionId)
-      if (owed.some((row) => row.cut?.kind === 'usage_limit' && !row.claimMessageId)) {
-        this.paused.add(sessionId)
-      } else {
-        this.paused.delete(sessionId)
-      }
+    if (owed.some((row) => row.cut?.kind === 'usage_limit' && !row.claimMessageId)) {
+      this.paused.add(sessionId)
     } else {
       this.paused.delete(sessionId)
+    }
+    if (!owed.length) {
       this.unwatch(sessionId)
     }
-    this.deps.filled()
+    filled()
   }
 
   /** A continuation about to be sent for a cut of this chat (Phase 1 §1.4): claimCut. */
@@ -294,22 +303,6 @@ export class ConnectorReplyRecovery {
     const fact = readAgentSessionFailureFact(submission.rejection)
     const failure = fact && connectorFailure(fact, this.deps.agentOf(sessionId))
     return failure ? { failure } : {}
-  }
-
-  private async fillEach(
-    journal: ConnectorReplyJournal,
-    rows: readonly Unfilled[],
-    outcome: 'not_found'
-  ): Promise<void> {
-    await journal.fillOutcomes(
-      rows.map((row) => ({
-        account: row.account,
-        deliveryId: row.deliveryId,
-        outcome,
-        answerDeliveryId: row.deliveryId,
-        ...expectOf(row)
-      }))
-    )
   }
 
   private watch(chat: ReplyRecoveryChat, sessionId: string): void {
