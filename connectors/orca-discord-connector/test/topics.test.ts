@@ -133,12 +133,12 @@ test('reopened Item unarchives, clears closed, and best-effort removes the done 
 
 test('overview builds a colored structured Embed with Chinese status badges, lane and wait fields', () => {
   const badges = {
-    planned: ['⚪ ◌ 计划中', 0x71717a],
-    working: ['🟡 ◑ 进行中', 0xeab308],
-    needs_you: ['🟠 ● 待你决定', 0xf97316],
-    waiting: ['⏳ ◒ 等待中', 0x71717a],
+    planned: ['⚪ 计划中', 0x71717a],
+    working: ['🟡 进行中', 0xeab308],
+    needs_you: ['🟠 待你决定', 0xf97316],
+    waiting: ['⏳ 等待中', 0x71717a],
     done: ['✅ 已完成', 0x22c55e],
-    canceled: ['🚫 ⊘ 已取消', 0x52525b]
+    canceled: ['🚫 已取消', 0x52525b]
   } as const
   for (const [status, [badge, color]] of Object.entries(badges)) {
     const { root } = overview({ ...item, status } as Item)
@@ -159,7 +159,7 @@ test('overview builds a colored structured Embed with Chinese status badges, lan
   assert.equal(root.name, '[交付专线] #1 Example')
   assert.equal(root.description, '**背景**\n\n正文')
   assert.deepEqual(root.fields, [
-    { name: '状态', value: '⏳ ◒ 等待中', inline: true },
+    { name: '状态', value: '⏳ 等待中', inline: true },
     { name: '所属专线', value: '交付专线', inline: true },
     { name: '当前等待', value: '等待 CI', inline: false },
     { name: '验收标准', value: '**验收**\n全部通过', inline: false }
@@ -175,7 +175,7 @@ test('overview builds a single-line preview with waitReason priority and digest 
     waitReason: '等待 CI\n通过后发布'
   } as Item
   const { preview, digest } = overview(waiting, [{ id: 'lane-1', name: '交付专线' }])
-  assert.equal(preview, '⏳ ◒ 等待中 · 等待 CI 通过后发布')
+  assert.equal(preview, '⏳ 等待中 · 等待 CI 通过后发布')
   assert.ok(!preview.includes('\n'))
   const other = overview({ ...waiting, waitReason: '等待评审' } as Item, [
     { id: 'lane-1', name: '交付专线' }
@@ -194,7 +194,7 @@ test('overview builds a single-line preview with waitReason priority and digest 
   assert.equal(doneMeans.preview, '✅ 已完成 · 验收：全部测试通过')
 
   const bare = overview({ ...item, status: 'working' } as Item)
-  assert.equal(bare.preview, '🟡 ◑ 进行中 · #1 Example')
+  assert.equal(bare.preview, '🟡 进行中 · #1 Example')
 
   const long = overview({
     ...item,
@@ -303,7 +303,7 @@ test('topic sync adds SuppressEmbeds to ordinary comments and builds an orange r
     embeds?: Record<string, unknown>[]
     components?: { toJSON(): { components: { style: number; label: string }[] } }[]
   }
-  assert.equal(ask.content, '<@owner> 🟠 ● **待你决定**')
+  assert.equal(ask.content, '<@owner> 🟠 待你决定')
   assert.equal(ask.embeds?.[0]?.color, 0xf97316)
   assert.equal(ask.embeds?.[0]?.title, '用哪个方案？')
   assert.match(String(ask.embeds?.[0]?.description), /\*\*1\.\*\* 方案 A — 快速上线 ⭐ 推荐/)
@@ -382,11 +382,14 @@ test('Discord button click rewrites the decision card to a green confirmation wi
     embeds?: { title?: string; description?: string; color?: number; footer?: { text?: string } }[]
   }
   assert.equal(edit.content, '')
-  assert.deepEqual(edit.components, [])
   assert.equal(edit.embeds?.[0]?.color, 0x22c55e)
   assert.equal(edit.embeds?.[0]?.title, '✅ 已确认 · 用哪个方案？')
   assert.equal(edit.embeds?.[0]?.description, '**你的选择**：方案 A')
   assert.equal(edit.embeds?.[0]?.footer?.text, '已同步回 Orca · 来自 Discord')
+  const expand = (edit.components as { toJSON(): { components: Record<string, unknown>[] } }[])[0]
+  const expandButton = expand?.toJSON().components[0]
+  assert.equal(expandButton?.label, '📄 展开原问题')
+  assert.match(String(expandButton?.custom_id), /^orca:exp:[0-9a-f]+:1$/)
 })
 
 test('Orca answer sync rewrites the decision card to a green confirmation with reply summary', async (t) => {
@@ -457,9 +460,14 @@ test('Orca answer sync rewrites the decision card to a green confirmation with r
   }
   assert.equal(edit.channel, 'thread-1')
   assert.equal(edit.body.content, '')
-  assert.deepEqual(edit.body.components, [])
   assert.equal(edit.body.embeds?.[0]?.color, 0x22c55e)
   assert.equal(edit.body.embeds?.[0]?.title, '✅ 已在 Orca 确认 · Proceed?')
   assert.equal(edit.body.embeds?.[0]?.description, '**主人在 Orca 回复**：按方案 A 执行')
   assert.equal(edit.body.embeds?.[0]?.footer?.text, '双向已同步 · 来自 Orca')
+  const expand = (
+    edit.body.components as { toJSON(): { components: Record<string, unknown>[] } }[]
+  )[0]
+  const expandButton = expand?.toJSON().components[0]
+  assert.equal(expandButton?.label, '📄 展开原问题')
+  assert.match(String(expandButton?.custom_id), /^orca:exp:[0-9a-f]+:1$/)
 })
