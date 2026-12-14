@@ -104,24 +104,31 @@ export function pluginChannelBridgeServices(deps: PluginChannelBridgeDeps): {
         progressBySource.set(source, requested)
       }
       seam.setSourceProgress(source, requested)
-      const release = seam.watch(
-        runtimeConversationHost(runtime),
-        (event: ConversationSnapshot | ConversationEvent) => {
-          if (event.kind === 'snapshot') {
-            return
+      let release: () => void
+      try {
+        release = seam.watch(
+          runtimeConversationHost(runtime),
+          (event: ConversationSnapshot | ConversationEvent) => {
+            if (event.kind === 'snapshot') {
+              return
+            }
+            if (event.conversation.source !== source) {
+              return
+            }
+            // A turn end this channel saw is taken: the line Orca owes it posts now.
+            if (event.kind === 'turn-ended') {
+              installedLeaveLines()?.turnEndsTaken([
+                { kind: 'turn-ended', conversation: event.conversation, turnId: event.turnId }
+              ])
+            }
+            calls.notify(pluginKey, 'seamEvent', source, event)
           }
-          if (event.conversation.source !== source) {
-            return
-          }
-          // A turn end this channel saw is taken: the line Orca owes it posts now.
-          if (event.kind === 'turn-ended') {
-            installedLeaveLines()?.turnEndsTaken([
-              { kind: 'turn-ended', conversation: event.conversation, turnId: event.turnId }
-            ])
-          }
-          calls.notify(pluginKey, 'seamEvent', source, event)
-        }
-      )
+        )
+      } catch (error) {
+        progressBySource.delete(source)
+        seam.setSourceProgress(source, 'off')
+        throw error
+      }
       watched.set(source, { pluginKey, release })
     },
     async unwatch({ pluginKey, source }) {

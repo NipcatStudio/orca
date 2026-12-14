@@ -1,5 +1,6 @@
 import { JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS } from '../../agent-session/journal/journal-connector-reply'
 import { BOT_AGENTS } from '../../bots/bot-agents'
+import { BOT_EFFORT_VALUES } from '../../bots/bot-effort-values'
 import { localChannelConfig as channelBotConfig } from '../../connectors/local-channel-config'
 import { z } from 'zod'
 import { ConnectorAsker } from '../../connector-asker-contract'
@@ -76,7 +77,8 @@ const conversationKey = {
 }
 
 const CHANNEL_MODEL_OVERRIDE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
-const CHANNEL_EFFORT_OVERRIDE_PATTERN = /^[a-z][a-z0-9._-]*$/
+const blankOverride = (value: unknown): unknown =>
+  typeof value === 'string' ? value.trim() || undefined : value
 
 const channelSeamStartParams = lazyZodSchema(() =>
   z.strictObject({
@@ -89,9 +91,12 @@ const channelSeamStartParams = lazyZodSchema(() =>
     laneId: z.string().min(1).max(128).optional(),
     agent: z.string().min(1).max(64),
     /** New topic chats only: default agent/model/effort choices; absent or blank inherit Bot/Lane defaults. */
-    agentOverride: z.enum(BOT_AGENTS).optional(),
-    model: z.string().min(1).max(128).regex(CHANNEL_MODEL_OVERRIDE_PATTERN).optional(),
-    effort: z.string().min(1).max(32).regex(CHANNEL_EFFORT_OVERRIDE_PATTERN).optional(),
+    agentOverride: z.preprocess(blankOverride, z.enum(BOT_AGENTS).optional()),
+    model: z.preprocess(
+      blankOverride,
+      z.string().min(1).max(128).regex(CHANNEL_MODEL_OVERRIDE_PATTERN).optional()
+    ),
+    effort: z.preprocess(blankOverride, z.enum(BOT_EFFORT_VALUES).optional()),
     prompt: z.string().min(1).max(200_000),
     asker: ConnectorAsker.optional(),
     note: z.string().min(1).max(4000).optional()

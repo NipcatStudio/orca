@@ -222,6 +222,9 @@ export class ChatTurns {
   news(news: ChatNews): void {
     const generation = this.generation
     const paneKey = chatPaneKey(news.sessionId)
+    if (news.kind !== 'prompt') {
+      this.deps.turnEnded?.(paneKey)
+    }
     if (news.kind === 'closed') {
       // Closed mid-turn, the turn ends with no completion: its delivery owns no later turn.
       this.deps.chatTurnOrigin(news.sessionId, this.startedAt.get(paneKey) ?? null)
@@ -229,9 +232,6 @@ export class ChatTurns {
       this.told.delete(paneKey)
       this.dates.forget(paneKey)
       return
-    }
-    if (news.kind !== 'prompt') {
-      this.deps.turnEnded?.(paneKey)
     }
     const linked = this.deps.linkedFor(paneKey)
     const mirrored = news.kind === 'turn-ended' ? this.deps.mirrorTurn?.(news.sessionId) : null

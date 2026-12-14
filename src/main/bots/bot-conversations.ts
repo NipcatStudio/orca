@@ -8,8 +8,8 @@ import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-sc
 import type { ConversationBots } from '../external-conversations/external-conversation-bots'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimeBotChats, startBotSession } from './bot-chat-session'
-import type { BotSessionOverrides } from './bot-session-start'
-import { botWithSessionOverrides } from './bot-start-options'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
+import { botSessionOverridesRefusal, botWithSessionOverrides } from './bot-start-options'
 import { handleBotItemAskPress, runtimeBotItemAskPress } from './bot-item-ask-press'
 import type { BotController } from './bot-controller'
 import { laneMailTarget } from './bot-lane-mail'
@@ -49,6 +49,7 @@ export function botConversations(deps: {
       }
       // Overrides apply only to a new topic chat; bot-chat and bot-lane destinations keep their defaults.
       let sessionId: string
+      let effectiveBot = bot
       if (target.kind === 'bot-lane') {
         sessionId = deps.ensureLaneChat
           ? await deps.ensureLaneChat(bot, target.laneId)
@@ -56,12 +57,21 @@ export function botConversations(deps: {
       } else if (target.kind === 'bot-chat') {
         sessionId = await deps.ensureChat(target.botId)
       } else {
+        const refusal = botSessionOverridesRefusal(bot, opener.overrides)
+        if (refusal) {
+          throw new Error(refusal)
+        }
+        effectiveBot = botWithSessionOverrides(bot, opener.overrides)
         const actsFor = connectorOpenerActsFor(opener)
         sessionId = opener.overrides
-          ? await deps.startSession(bot, actsFor, opener.overrides)
-          : await deps.startSession(bot, actsFor)
+          ? await deps.startSession(effectiveBot, actsFor, opener.overrides)
+          : await deps.startSession(effectiveBot, actsFor)
       }
-      return { worktreeId: folderWorkspaceKey(bot.folderWorkspaceId), sessionId, agent: bot.agent }
+      return {
+        worktreeId: folderWorkspaceKey(bot.folderWorkspaceId),
+        sessionId,
+        agent: effectiveBot.agent
+      }
     },
     workLinks: async ({ bot, source, externalId }) =>
       bot
