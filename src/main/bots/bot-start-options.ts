@@ -23,23 +23,12 @@ type LaunchSettings = Parameters<typeof explicitStructuredLaunchSeedOptions>[0]
  * explicit default for the agent (Settings > Agents), else the agent's own default. A launch that
  * sets only options keeps them over that default.
  */
-function botOwnStartOptions(
-  bot: Pick<Bot, 'agent' | 'launch'>
-): Record<string, string> | undefined {
-  const own = botLaunchSeedOptions(bot.launch)
-  if (!own?.effort || botLaunchEffortSupported(bot.agent, own.model, own.effort)) {
-    return own
-  }
-  const { effort: _invalid, ...rest } = own
-  return Object.keys(rest).length ? rest : undefined
-}
-
 export function botStartOptions(
   settings: () => LaunchSettings,
   bot: Pick<Bot, 'agent' | 'launch'>,
   background: boolean
 ): Record<string, string> {
-  const own = botOwnStartOptions(bot)
+  const own = botLaunchSeedOptions(bot.launch)
   if (!background || own?.model) {
     return own ?? {}
   }
@@ -77,22 +66,24 @@ export function botWithSessionOverrides(bot: Bot, overrides: BotSessionOverrides
   }
   const effectiveAgent = agent && isBotAgent(agent) ? agent : bot.agent
   const base = agent && isBotAgent(agent) && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
-  if (!model && !effort) {
-    return base
-  }
   const effectiveModel = model || base.launch?.model
   const changedModel = Boolean(effectiveModel && effectiveModel !== base.launch?.model)
   const options =
     changedModel && effectiveModel
       ? botLaunchOptionsForModel(effectiveAgent, effectiveModel, { ...base.launch?.options })
       : { ...base.launch?.options }
-  if (effort && botLaunchEffortSupported(effectiveAgent, effectiveModel, effort)) {
-    options.effort = effort
-  } else if (effort) {
+  const effectiveEffort = effort || options.effort
+  if (
+    effectiveEffort &&
+    botLaunchEffortSupported(effectiveAgent, effectiveModel, effectiveEffort)
+  ) {
+    options.effort = effectiveEffort
+  } else {
     delete options.effort
   }
   if (!effectiveModel && !Object.keys(options).length) {
-    return base
+    const { launch: _launch, ...withoutLaunch } = base
+    return withoutLaunch
   }
   const launch = {
     ...(effectiveModel ? { model: effectiveModel } : {}),

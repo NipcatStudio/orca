@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { journalSqlReads } from './journal-sql-reads'
 import { readJournalSqlPoint } from './journal-sql-point-read'
-import { messageFixture, target } from './journal-sql-message.test-fixture'
+import { message, messageFixture, target } from './journal-sql-message.test-fixture'
 
 function seedText(
   seedItem: ReturnType<typeof messageFixture>['seedItem'],
@@ -40,21 +40,30 @@ it('reads the newest running message whole only while it fits maxChars', async (
   expect(await reads.latestRunningMessageText('reasoning', 5)).toBe('')
   expect(await reads.latestRunningMessageText('assistant', 100)).toBe('streaming answer')
   expect(await reads.latestRunningMessageText('reasoning', 0)).toBe('')
+})
 
-  db.prepare(`INSERT INTO journal_text_tail(session_id,epoch,item_id,seq,text,saved_chars,folded_chars,saved_hash,skeleton)
-    VALUES(?,?,?,?,?,?,?,?,?)`).run(
-    target.sessionId,
-    target.epoch,
-    'reasoning-newest',
-    2,
-    ' + tail',
-    18,
-    18,
-    'hash',
-    '{}'
+it('requires a complete chain of saved snapshots with matching lengths and content', async () => {
+  const { db, commit } = messageFixture()
+  const reads = journalSqlReads(
+    { point: async (request) => readJournalSqlPoint(db, request) },
+    target.sessionId
   )
-  expect(await reads.latestRunningMessageText('reasoning', 100)).toBe('newest thought abcde + tail')
-  expect(await reads.latestRunningMessageText('reasoning', 7)).toBe('')
+  const read = () => reads.latestRunningMessageText('reasoning', 100)
+  for (const text of [
+    'newest thought abcde',
+    'newest thought abcde +',
+    'newest thought abcde + tail'
+  ]) {
+    const snapshot = message(text)
+    await commit({ ...snapshot, body: { ...snapshot.body, role: 'reasoning', state: 'running' } })
+  }
+  expect(await read()).toBe('newest thought abcde + tail')
+  db.exec('UPDATE journal_text_tail SET saved_chars=saved_chars-1 WHERE seq=2')
+  expect(await read()).toBe('')
+  db.exec("UPDATE journal_text_tail SET saved_chars=saved_chars+1, text=' -' WHERE seq=2")
+  expect(await read()).toBe('')
+  db.exec('DELETE FROM journal_text_tail WHERE seq=2')
+  expect(await read()).toBe('')
 })
 
 it('fail-closes a too-long running message without reading its text into JS', async () => {
@@ -99,6 +108,10 @@ it('fail-closes a too-long running message without reading its text into JS', as
     { point: async (request) => readJournalSqlPoint(recordingDb, request) },
     target.sessionId
   )
+  expect(await reads.latestRunningMessageText('reasoning', 32_768)).toBe('')
+  seedText(seedItem, 'reasoning-emoji', 2, 'reasoning', 'running', '😀'.repeat(20_000))
+  expect(await reads.latestRunningMessageText('reasoning', 32_768)).toBe('')
+  seedText(seedItem, 'reasoning-nul', 3, 'reasoning', 'running', `safe\0${huge}`)
   expect(await reads.latestRunningMessageText('reasoning', 32_768)).toBe('')
   expect(Math.max(...measured.map((value) => value.length))).toBeLessThan(1024)
 })

@@ -1,5 +1,17 @@
+import { PLUGIN_CHANNEL_HOST_API } from '../../shared/plugins/workers/plugin-host-api-channel'
+import { testPluginManifest } from '../plugins/plugin-service.test-fixture'
+import { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { DeliveryReceipts } from './external-conversation-delivery-receipts'
+import { ExternalConversationSeam } from './external-conversation-seam'
+import { installPluginLocalChannels } from './plugin-local-channels-install'
+import * as runtimeHost from './external-conversation-runtime-host'
+import * as chatSend from './external-conversation-chat-send'
 import { describe, expect, it, vi } from 'vitest'
-import type { ExternalConversationBot } from '../../shared/connectors/external-conversation-link'
+import type {
+  ExternalConversationBot,
+  ExternalConversationLink
+} from '../../shared/connectors/external-conversation-link'
 import type { ExternalConversationLinkStore } from './external-conversation-links'
 import { botChatFor, connectorSessionOverrides } from './external-conversation-bots'
 import type { ConversationBots } from './external-conversation-bots'
@@ -110,4 +122,114 @@ describe('channel start overrides', () => {
       })
     ).rejects.toThrow('invalid_effort')
   })
+})
+
+it('validates effort only after receipt replay and topic or lane reuse', async () => {
+  const runtime = new OrcaRuntimeService()
+  const db = new OrchestrationDb(':memory:')
+  const bot = makeTestBot({ launch: { model: 'gpt-5.6-sol' }, localChannels: { testchan: {} } })
+  const folder = {
+    id: bot.folderWorkspaceId,
+    externalConversations: new Array<ExternalConversationLink>()
+  }
+  const seam = new ExternalConversationSeam({
+    store: {
+      ...emptyStore,
+      getFolderWorkspaces: () => [folder],
+      getFolderWorkspace: () => folder,
+      updateFolderWorkspace: (_, patch) => {
+        Object.assign(folder, patch)
+      }
+    },
+    receipts: new DeliveryReceipts(() => db),
+    onWorkspaceRemoved: () => () => {},
+    readHookRow: () => null,
+    onAgentPaneChange: () => () => {}
+  })
+  const pluginKey = 'samples.channel'
+  try {
+    runtime.getExternalConversationSeam = () => seam
+    vi.spyOn(runtime.bots, 'assertEnabled').mockImplementation(() => {})
+    vi.spyOn(runtime, 'requireStore')
+    vi.mocked(runtime.requireStore, { partial: true }).mockReturnValue({
+      getBots: () => [bot],
+      getRepos: () => [],
+      getAllWorktreeMeta: () => ({})
+    })
+    const sessions: string[] = []
+    vi.spyOn(chatSend, 'deliverToChat').mockImplementation(async (_, link) => {
+      sessions.push(link.sessionId)
+      return { outcome: 'accepted' }
+    })
+    vi.spyOn(runtimeHost, 'runtimeConversationHost').mockReturnValue({
+      bots: botConversations({
+        bots: { enabled: () => true, list: () => [bot] },
+        ensureChat: async () => 'chat',
+        ensureLaneChat: async () => 'lane',
+        startSession: async () => 'topic',
+        botWork: { pullRequests: async () => [] }
+      })
+    })
+    const manifest = testPluginManifest({
+      manifestVersion: 2,
+      id: 'channel',
+      engines: { orca: '>=1.4.309' },
+      execution: 'trusted-worker',
+      main: 'worker.js',
+      capabilities: [{ kind: 'bots:channel' }],
+      contributes: {
+        localChannels: [{ source: KEY.source, displayName: 'Test', capabilities: {} }]
+      }
+    })
+    const services = installPluginLocalChannels(
+      {
+        getDiscovered: () => [
+          {
+            pluginKey,
+            manifest,
+            isDev: true,
+            rootDir: '.',
+            consentFingerprint: 'test',
+            contentHash: null
+          }
+        ],
+        isApprovedPlugin: () => true,
+        onChanged: () => () => {},
+        findApprovedPlugin: () => null,
+        workerState: () => ({ state: 'stopped' }),
+        eventDelivery: {
+          ensureWorker: async () => {
+            throw new Error('unexpected worker')
+          }
+        },
+        captureLog: () => () => {}
+      },
+      runtime
+    )!
+    const start = (deliveryId: string, externalId = KEY.externalId, laneId?: string) =>
+      services.start({
+        pluginKey,
+        ...PLUGIN_CHANNEL_HOST_API['channel.seam.start'].params.parse({
+          source: KEY.source,
+          externalId,
+          deliveryId,
+          laneId,
+          agent: 'codex',
+          botId: bot.id,
+          effort: 'ultra',
+          prompt: 'hello'
+        })
+      })
+    expect(await start('first')).toMatchObject({ outcome: 'started' })
+    bot.launch = { model: 'gpt-5.5' }
+    expect(await start('first')).toMatchObject({ outcome: 'started' })
+    expect(await start('linked')).toMatchObject({ outcome: 'started' })
+    expect(await start('lane', 'thread-2', 'lane-1')).toMatchObject({ outcome: 'started' })
+    expect(await start('new', 'thread-3')).toEqual({ outcome: 'refused', reason: 'invalid_effort' })
+    expect(sessions).toEqual(['topic', 'topic', 'lane'])
+  } finally {
+    vi.restoreAllMocks()
+    seam.dispose('connectors_disabled')
+    db.close()
+  }
 })

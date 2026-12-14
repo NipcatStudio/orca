@@ -17,7 +17,7 @@ import type {
   JournalRestartProgress
 } from './journal-lifecycle-reads'
 import { readJournalStoredItem } from './journal-stored-output-rows'
-import { hasJournalTextTailTable } from './journal-text-tail'
+import { hasJournalTextTailTable, journalTextHash } from './journal-text-tail'
 import { CONNECTOR_TURN_PROGRESS_LIMITS } from '../../../shared/connectors/connector-turn-progress-contract'
 
 export type JournalSqlLifecycleRead =
@@ -43,49 +43,89 @@ function latestRunningMessageText(
   operation: Extract<JournalSqlLifecycleRead, { kind: 'latest-running-message-text' }>
 ): string {
   const maxChars = Math.min(MAX_REASONING_SCAN_CHARS, Math.max(0, Math.floor(operation.maxChars)))
-  if (maxChars === 0) {
+  if (!Number.isFinite(maxChars) || maxChars === 0) {
     return ''
   }
-  const hasTail = hasJournalTextTailTable(db)
-  const tailChars = hasTail
-    ? `(SELECT COALESCE(SUM(length(tail.text)),0) FROM journal_text_tail tail
-        WHERE tail.session_id=journal_items.session_id AND tail.epoch=journal_items.epoch
-          AND tail.item_id=journal_items.item_id
-          AND tail.seq > COALESCE(json_extract(journal_items.payload_json,'$.revision'),0))`
-    : '0'
+  // UTF-8 bytes bound UTF-16 units, and BLOB searches see past embedded NULs.
   const meta = db
-    .prepare(`SELECT item_id,
-      json_extract(payload_json,'$.revision') AS revision,
-      length(json_extract(payload_json,'$.body.blocks[0].text')) AS folded_chars,
-      ${tailChars} AS tail_chars
-      FROM journal_items INDEXED BY journal_items_unsettled
-      WHERE session_id=? AND epoch=? AND hidden=0
-        AND (lifecycle_state IN ('running','pending') OR live_work=1)
-        AND lifecycle_state='running' AND kind='message' AND message_role=?
-      ORDER BY ordinal DESC LIMIT 1`)
+    .prepare(`SELECT item_id, revision, folded_revision, octet_length(folded) AS bytes,
+      instr(CAST(folded AS BLOB), X'00') AS nul
+      FROM (SELECT item_id, revision, json_extract(payload_json,'$.revision') AS folded_revision,
+        json_extract(payload_json,'$.body.blocks[0].text') AS folded,
+        json_array_length(payload_json,'$.body.blocks') AS blocks,
+        json_extract(payload_json,'$.body.blocks[0].type') AS block_type
+        FROM journal_items INDEXED BY journal_items_unsettled
+        WHERE session_id=? AND epoch=? AND hidden=0
+          AND (lifecycle_state IN ('running','pending') OR live_work=1)
+          AND lifecycle_state='running' AND kind='message' AND message_role=?
+        ORDER BY ordinal DESC LIMIT 1)
+      WHERE blocks=1 AND block_type='text' AND typeof(folded)='text'`)
     .get(...prefix, operation.role)
-  if (!meta) {
+  if (!meta || meta.nul !== 0 || Number(meta.bytes) > maxChars) {
     return ''
   }
-  const totalChars = Number(meta.folded_chars ?? 0) + Number(meta.tail_chars ?? 0)
-  if (!Number.isFinite(totalChars) || totalChars > maxChars) {
+  const key = [...prefix, String(meta.item_id)] as const
+  const revision = meta.folded_revision
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
     return ''
   }
-  const itemId = String(meta.item_id)
-  const revision = Number(meta.revision ?? 0)
+  const count = Number(meta.revision) - revision
+  if (!Number.isSafeInteger(count) || count < 0) {
+    return ''
+  }
+  if (hasJournalTextTailTable(db)) {
+    const tail = db
+      .prepare(`SELECT count(*) AS parts, COALESCE(sum(octet_length(text)),0) AS bytes,
+        COALESCE(max(instr(CAST(text AS BLOB), X'00')),0) AS nul
+        FROM journal_text_tail WHERE session_id=? AND epoch=? AND item_id=?`)
+      .get(...key)
+    if (
+      !tail ||
+      tail.parts !== count ||
+      tail.nul !== 0 ||
+      Number(meta.bytes) + Number(tail.bytes) > maxChars
+    ) {
+      return ''
+    }
+  } else if (count !== 0) {
+    return ''
+  }
   const stored = db
     .prepare(`SELECT json_extract(payload_json,'$.body.blocks[0].text') AS text
       FROM journal_items WHERE session_id=? AND epoch=? AND item_id=?`)
-    .get(...prefix, itemId)
-  let text = typeof stored?.text === 'string' ? stored.text : ''
-  if (hasTail) {
-    const parts = db
-      .prepare(`SELECT text FROM journal_text_tail
-        WHERE session_id=? AND epoch=? AND item_id=? AND seq>? ORDER BY seq`)
-      .all(...prefix, itemId, revision)
-    text += parts.map((part) => String(part.text)).join('')
+    .get(...key)
+  if (typeof stored?.text !== 'string' || Buffer.byteLength(stored.text) !== meta.bytes) {
+    return ''
   }
-  return text.length <= maxChars && text.length <= MAX_REASONING_SCAN_CHARS ? text : ''
+  let text = stored.text
+  if (count > 0) {
+    const parts = db
+      .prepare(`SELECT seq,text,folded_chars,saved_chars,
+          CASE WHEN seq=? THEN saved_hash END AS saved_hash FROM journal_text_tail
+        WHERE session_id=? AND epoch=? AND item_id=? ORDER BY seq`)
+      .iterate(revision + count, ...key)
+    let seq = revision
+    for (const part of parts) {
+      if (
+        part.seq !== ++seq ||
+        part.folded_chars !== stored.text.length ||
+        typeof part.text !== 'string'
+      ) {
+        return ''
+      }
+      text += part.text
+      if (part.saved_chars !== text.length) {
+        return ''
+      }
+      if (seq === meta.revision && part.saved_hash !== journalTextHash(text)) {
+        return ''
+      }
+    }
+    if (seq !== meta.revision) {
+      return ''
+    }
+  }
+  return text.length <= maxChars ? text : ''
 }
 
 /** Runs synchronously in the caller's existing reader snapshot. */
