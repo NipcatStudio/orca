@@ -61,7 +61,7 @@ export function BotItemChatLink({
         appearance === 'pill'
           ? 'h-6 min-w-12 rounded-full border border-border bg-muted/40 px-2 text-xs text-foreground hover:bg-accent disabled:cursor-default disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground disabled:hover:bg-transparent'
           : 'text-foreground hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:hover:no-underline',
-        !chat.originalChat && className
+        (appearance === 'pill' || !chat.originalChat || chat.originalChat.gone) && className
       )}
       onClick={openPrimary}
     >
@@ -81,7 +81,13 @@ export function BotItemChatLink({
       })
     : originalLabel
   return (
-    <span className={cn('inline-flex max-w-full min-w-0 items-center gap-1', className)}>
+    <span
+      className={
+        appearance === 'pill'
+          ? 'contents'
+          : cn('inline-flex max-w-full min-w-0 items-center gap-1', className)
+      }
+    >
       {primary}
       <button
         type="button"
@@ -91,7 +97,7 @@ export function BotItemChatLink({
         className={cn(
           'inline-flex shrink-0 items-center gap-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
           appearance === 'pill'
-            ? 'h-6 rounded-full border border-border/70 bg-muted/20 px-2 text-xs hover:bg-accent @max-[340px]/item-pane:px-1.5'
+            ? 'h-6 rounded-full border border-border/70 bg-muted/20 px-2 text-xs whitespace-nowrap hover:bg-accent @max-[340px]/item-pane:px-1.5'
             : 'text-xs hover:underline'
         )}
         onClick={() => {
