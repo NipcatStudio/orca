@@ -3,10 +3,13 @@
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
+import { botItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
 import { useBotLanes } from '../use-bot-lanes'
 import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
-import { BotItemMoveLane } from './BotItemMoveLane'
+import { BotItemMoveLane, botItemLaneMoveOptions } from './BotItemMoveLane'
 import { BotItemChatLink } from './BotItemChatLink'
+import { BotItemPinnedPageChip } from './BotItemPinnedPageChip'
+import type { BotItemFileContext } from './bot-item-file-open'
 import {
   botItemChatTarget,
   hasBotItemChatTarget,
@@ -50,15 +53,19 @@ export function BotItemPinnedChatBar({
   item,
   lastEvent,
   lanes,
-  deleted
+  deleted,
+  fileContext
 }: BotItemChatLocation & {
   bot: Bot
   item: BotItem
   lastEvent?: BotItemEvent
   deleted: boolean
+  fileContext?: BotItemFileContext
 }): React.JSX.Element | null {
   const t = useTranslate()
-  if (!hasChat) {
+  const page = botItemPinnedPage(item.links)
+  const hasMove = !deleted && (botItemLaneMoveOptions(bot, item, lanes)?.choices.length ?? 0) > 0
+  if (!hasChat && !page && !hasMove) {
     return null
   }
   return (
@@ -66,18 +73,23 @@ export function BotItemPinnedChatBar({
       data-bot-item-pinned-chat-bar=""
       className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
     >
-      <span className="shrink-0 text-xs text-muted-foreground">{fieldLabel}</span>
-      <BotItemChatLink
-        bot={bot}
-        chat={chat}
-        title={title}
-        appearance="pill"
-        className="min-w-0 flex-1"
-        ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
-          number: item.number,
-          chat: title
-        })}
-      />
+      {hasChat ? (
+        <>
+          <span className="shrink-0 text-xs text-muted-foreground">{fieldLabel}</span>
+          <BotItemChatLink
+            bot={bot}
+            chat={chat}
+            title={title}
+            appearance="pill"
+            className="min-w-0 flex-1"
+            ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
+              number: item.number,
+              chat: title
+            })}
+          />
+        </>
+      ) : null}
+      {page ? <BotItemPinnedPageChip page={page} fileContext={fileContext} /> : null}
       {!deleted && (
         <BotItemMoveLane
           key={`${item.uid}:${item.lastEventId}`}

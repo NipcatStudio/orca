@@ -44,6 +44,7 @@ import type { NativeChatLinkActionRequestHost } from '../../native-chat/links/ac
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotOpenFileTarget } from '../../../../../shared/window-ownership/bot-open-request'
+import type { ExplicitFileOpenDestination } from '../../terminal-pane/links/files/terminal-file-open-failure'
 
 export type BotItemFileContext = {
   /** Where opens land: the bot's folder, or a group room's home with the bot's folder as pathBase. */
@@ -175,7 +176,8 @@ export function handleBotItemFileLinkClick(
   path: string,
   context: BotItemFileContext,
   event: BotItemFileLinkClickEvent,
-  linkActionHost: NativeChatLinkActionRequestHost | null
+  linkActionHost: NativeChatLinkActionRequestHost | null,
+  options?: { explicitDestination?: ExplicitFileOpenDestination }
 ): boolean {
   const resolved = resolveBotItemFileTarget(path, context)
   if (!resolved) {
@@ -191,9 +193,15 @@ export function handleBotItemFileLinkClick(
     baseDeps.worktreeId === resolved.confineTo.worktreeId
       ? (resolved.siblingBot ?? context.ownerBot)
       : undefined
-  const deps: TerminalFileLinkActionDeps = {
+  const deps: TerminalFileLinkActionDeps & { explicitDestination?: ExplicitFileOpenDestination } = {
     ...baseDeps,
-    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {})
+    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {}),
+    ...(options?.explicitDestination
+      ? {
+          explicitDestination: options.explicitDestination,
+          onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
+        }
+      : {})
   }
   if (isTerminalLinkDirectActivation(event)) {
     event.preventDefault()
@@ -210,7 +218,7 @@ export function handleBotItemFileLinkClick(
   event.preventDefault()
   event.stopPropagation()
   const behavior = nativeChatPlainLinkClickBehavior(state.settings)
-  if (behavior === 'actions' && linkActionHost) {
+  if (behavior === 'actions' && linkActionHost && !options?.explicitDestination) {
     const anchor = event.currentTarget
     const keyboardAnchor = event.detail === 0 ? anchor.getBoundingClientRect() : null
     linkActionHost.request({
