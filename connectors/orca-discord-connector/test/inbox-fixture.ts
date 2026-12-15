@@ -7,10 +7,12 @@ import { Account } from '../src/account.ts'
 import type { Config } from '../src/config.ts'
 import { testHost } from './host.ts'
 import type { Incoming } from '../src/inbox.ts'
+import { record, text } from '../src/messages.ts'
 
 export async function setup(t: TestContext, options: { config?: Partial<Config> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'inbound-'))
   const deliveries: Record<string, unknown>[] = []
+  const stored: { name: string; mimeType: string; bytes: string }[] = []
   const logs: string[] = []
   const host = testHost(t, {
     async call(method: string, data: Record<string, unknown>) {
@@ -21,8 +23,20 @@ export async function setup(t: TestContext, options: { config?: Partial<Config> 
           return { muted: false }
         case 'channel.seam.readLink':
           return { muted: false, linked: false }
-        case 'channel.attachments.store':
-          return { paths: ['stored/image.png'] }
+        case 'channel.attachments.store': {
+          const files = Array.isArray(data.files)
+            ? data.files.map((value) => {
+                const file = record(value)
+                return {
+                  name: text(file.name),
+                  mimeType: text(file.mimeType),
+                  bytes: text(file.bytes)
+                }
+              })
+            : []
+          stored.push(...files)
+          return { paths: files.map((file) => `stored/${file.name}`) }
+        }
         case 'channel.seam.start':
         case 'channel.botItems.add':
         case 'channel.botItems.comment':
@@ -87,5 +101,5 @@ export async function setup(t: TestContext, options: { config?: Partial<Config> 
     author: { id: 'owner', bot: false, displayName: 'Owner' },
     ...patch
   })
-  return { a, message, deliveries, reactions, logs }
+  return { a, message, deliveries, reactions, logs, stored }
 }
