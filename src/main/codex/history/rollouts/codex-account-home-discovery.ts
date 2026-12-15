@@ -19,6 +19,19 @@ export function ownedCodexRolloutRoots(home: string): string[] {
   })
 }
 
+// A redirected sessions root could make usage scan unrelated, unbounded trees.
+export function ownedCodexSessionDirectories(home: string): string[] {
+  return ['sessions', 'archived_sessions']
+    .map((name) => join(home, name))
+    .filter((path) => {
+      try {
+        return lstatSync(path).isDirectory()
+      } catch {
+        return false
+      }
+    })
+}
+
 // Enumerate disk to include retired accounts without a settings store; WSL scans its own homes.
 export function getCodexAccountHomeRolloutRoots(): string[] {
   const accountsRoot = join(getOrcaUserDataPath(), 'codex-accounts')

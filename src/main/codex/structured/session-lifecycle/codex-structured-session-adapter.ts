@@ -40,8 +40,7 @@ import { codexSessionLaunchOutgrown } from '../launch/codex-background-compactio
 import { openCodexStart, recoverCodexRewindAtStart } from './codex-structured-start-verdict'
 import { CodexComposerPredictions } from '../turns/codex-composer-predictions'
 import { codexHoldsLiveProviderProcess } from './codex-live-provider-process'
-import { prepareCodexSessionDelete } from './codex-structured-session-close'
-import * as cliFreshness from '../launch/codex-launched-cli-freshness'
+import * as closing from './codex-structured-session-close'
 
 export class CodexStructuredSessionAdapter implements SessionAdapter {
   private readonly sessions = new Map<string, CodexSession>()
@@ -325,8 +324,9 @@ export class CodexStructuredSessionAdapter implements SessionAdapter {
   projectOptions = (sessionId: string, options: Readonly<Record<string, string>>) =>
     projectCodexSessionOptions(this.sessions.get(sessionId), options)
 
+  archiveAutomationThreadOnClose = closing.archiveAutomationThreadOnClose(this.sessions)
   prepareChatDelete: NonNullable<SessionAdapter['prepareChatDelete']> = (id, roots) =>
-    prepareCodexSessionDelete(this.sessions.get(id), roots, this.deps.requestTimeoutMs)
+    closing.prepareCodexSessionDelete(this.sessions.get(id), roots, this.deps.requestTimeoutMs)
 
   closeSession: NonNullable<SessionAdapter['closeSession']> = (sessionId, observeClose) =>
     this.teardown.close(sessionId, observeClose)
