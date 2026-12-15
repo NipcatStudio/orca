@@ -141,13 +141,16 @@ export async function syncTopic(
   item: Item,
   clearReceipts?: (external: string) => Promise<void>
 ) {
+  let synced = false
   await syncBinding(state, api, host, account, item, async () => {
     const laneName = await laneNameFor(host, item)
     const topic = await syncRoot(state, api, item, account, laneName)
     if (topic) {
       await syncEvents(state, api, host, account, owners, item, topic, clearReceipts)
+      synced = true
     }
   })
+  return synced
 }
 
 async function syncEvents(
