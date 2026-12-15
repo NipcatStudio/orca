@@ -50,5 +50,15 @@ export const narrowLongSettings = defineFixture({
       }
     }
   },
-  render: () => <BotPluginChannelPanel bot={fixtureCos} channel={channel} />
+  render: () => <BotPluginChannelPanel bot={fixtureCos} channel={channel} />,
+  async interact(frame) {
+    // The sandbox reports its size asynchronously after the host handshake.
+    for (let i = 0; i < 120; i++) {
+      if ((frame.querySelector('iframe')?.clientHeight ?? 0) >= 1224) {
+        return
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+    throw new Error('Settings did not expand to the end of the document')
+  }
 })
