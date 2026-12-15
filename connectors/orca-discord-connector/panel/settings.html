@@ -506,12 +506,17 @@
         border-radius: var(--orca-radius, 6px);
         padding: 0 0.375rem;
       }
+      .lane-group .badge {
+        white-space: nowrap;
+      }
+      .lane-group .badge,
       .item-row .badge {
         justify-self: start;
         border: 0;
         padding: 0.2rem 0.5rem;
         font-size: 12px;
       }
+      .lane-group .badge::before,
       .item-row .badge::before {
         content: '';
         width: 6px;
@@ -519,12 +524,14 @@
         border-radius: 50%;
         background: var(--orca-muted-foreground);
       }
+      .lane-group .badge::before,
       .item-row .badge.synced::before {
         background: var(--ok);
       }
       .item-row .badge.paused::before {
         background: var(--warn);
       }
+      .lane-group .badge,
       .item-row .badge.synced {
         background: color-mix(in srgb, var(--ok) 10%, transparent);
       }
@@ -1058,14 +1065,17 @@
 
       function renderPolicy() {
         el('laneHelp').textContent = policy.defaultSync
-          ? L('All lanes and Home sync by default.', '所有专线和 Home 均默认同步。')
+          ? L(
+              'The plugin syncs all lanes and unassigned Items by default.',
+              '插件默认同步所有专线和无专线工单。'
+            )
           : L(
-              'Unchecked and new lanes are off by default. Existing threads and Items started in Discord keep syncing.',
-              '未勾选的专线与新建专线默认不同步到 Discord；存量已建帖工单与 Discord 发起的工单保留同步。'
+              'Check additional lanes for Discord and save. Orca-enabled lanes and existing threads keep syncing unless an Item is turned off.',
+              '勾选后保存，可为 Discord 额外开启同步。Orca 已开启的专线和已有帖子继续同步，单条工单关闭时除外。'
             )
         const groups = []
         if (policy.defaultSync) {
-          const reset = element('button', '', L('Use selected lanes only', '改为仅同步勾选的专线'))
+          const reset = element('button', '', L('Stop syncing all by default', '取消插件默认全选'))
           reset.type = 'button'
           reset.onclick = () => {
             policy.defaultSync = false
@@ -1085,10 +1095,7 @@
           const selected = new Set(
             Array.isArray(policy.enabledLanesByBot[id]) ? policy.enabledLanesByBot[id] : []
           )
-          for (const lane of [
-            ...bot.lanes,
-            { id: '', name: L('Home (no lane)', 'Home（无专线）') }
-          ]) {
+          for (const lane of [...bot.lanes, { id: '', name: L('No lane', '无专线') }]) {
             const label = element('label', '')
             const check = element('input', '')
             check.type = 'checkbox'
@@ -1107,7 +1114,10 @@
               el('savePolicy').hidden = false
               scheduleDraftSave()
             }
-            label.append(check, lane.name)
+            label.append(check, element('span', '', lane.name))
+            if (lane.externalSyncDefault) {
+              label.append(element('span', 'badge', L('Enabled in Orca', 'Orca 专线已开启')))
+            }
             options.append(label)
           }
           groups.push(group)
@@ -1125,7 +1135,8 @@
         override_off: L('Manual off', '手动关闭'),
         existing_topic: L('Existing thread', '存量保留'),
         lane_enabled: L('Lane default', '专线默认'),
-        home_enabled: L('Home default', 'Home 默认'),
+        home_enabled: L('Home default', 'Home 专线默认'),
+        plugin_enabled: L('Plugin default', '插件默认'),
         default_off: L('Default off', '默认关闭')
       }
       function segmented(group, options, current, change, disabled = false) {
@@ -1148,7 +1159,10 @@
         const title = element('div', 'item-title')
         title.append(element('span', 'muted', '#' + item.number), element('span', '', item.title))
         const meta = element('div', 'item-meta muted')
-        meta.append(item.botName, element('span', 'item-lane', item.laneName))
+        meta.append(
+          item.botName,
+          element('span', 'item-lane', item.laneName || L('No lane', '无专线'))
+        )
         copy.append(title, meta)
         const paused = !item.enabled && item.hasExistingTopic
         const status = synced(item)
@@ -1250,14 +1264,19 @@
           item.error = safeError(err, L('Could not save sync mode.', '未能保存同步设置。'))
         } finally {
           item.saving = false
-          if (epoch === currentEpoch) renderItems(item)
+          if (epoch === currentEpoch) {
+            renderItems(item)
+            if (refreshPending) scheduleItemRefresh()
+          }
         }
       }
 
-      async function refreshItems() {
+      async function refreshItems(background = false) {
         const currentEpoch = epoch
+        clearTimeout(refreshTimer)
+        refreshPending = false
         loadingItems = true
-        el('itemMessage').textContent = L('Loading…', '正在加载…')
+        if (!background) el('itemMessage').textContent = L('Loading…', '正在加载…')
         renderItems()
         try {
           const result = await window.orca.plugin.request('discord.listItems', {
@@ -1265,6 +1284,13 @@
           })
           if (epoch !== currentEpoch) return
           items = result.items
+          if (result.lanesByBot) {
+            for (const bot of bots) {
+              const lanes = result.lanesByBot[bot.id]
+              if (Array.isArray(lanes)) bot.lanes = lanes
+            }
+            renderPolicy()
+          }
           el('itemMessage').textContent = result.errors?.join(' · ') || ''
         } catch (err) {
           if (epoch === currentEpoch)
@@ -1276,11 +1302,24 @@
           if (epoch === currentEpoch) {
             loadingItems = false
             renderItems()
+            if (refreshPending) scheduleItemRefresh()
           }
         }
       }
 
+      let refreshTimer
+      let refreshPending = false
+      function scheduleItemRefresh() {
+        if (el('itemManual').hidden) return
+        refreshPending = true
+        clearTimeout(refreshTimer)
+        refreshTimer = setTimeout(() => {
+          if (!loadingItems && !items.some((item) => item.saving)) void refreshItems(true)
+        }, 250)
+      }
+
       function showItems(bot) {
+        clearTimeout(refreshTimer)
         items = []
         const config = bot?.config
         el('itemManual').hidden = !config?.enabled
@@ -1297,7 +1336,7 @@
         void refreshItems()
       }
       el('itemBot').onchange = el('itemSearch').oninput = renderItems
-      el('itemReload').onclick = refreshItems
+      el('itemReload').onclick = () => refreshItems()
       segmented(
         el('itemFilter'),
         [
@@ -2441,6 +2480,7 @@
         }
         syncColorScheme()
         window.orca?.on?.('theme', (theme) => syncColorScheme(theme?.colorScheme))
+        window.orca?.plugin?.on?.('discord.itemsChanged', scheduleItemRefresh)
         await loadBots()
       })
     </script>
