@@ -1,3 +1,4 @@
+import type { BotItemExternalSync } from '../../../../shared/bots/bot-items'
 import { PLUGIN_HOST_API } from '../../../../shared/plugins/workers/plugin-host-api'
 import type { PluginHostMethodName } from '../../../../shared/plugins/workers/plugin-host-api'
 import type {
@@ -78,6 +79,7 @@ export type PluginChannelBridgeHostServices = {
     botId: string
   }): Promise<{ lanes: Record<string, unknown>[] }>
   addItem(input: {
+    externalSync?: BotItemExternalSync
     pluginKey: string
     botId: string
     laneId: string | null
@@ -87,6 +89,11 @@ export type PluginChannelBridgeHostServices = {
     images?: readonly PluginChannelAttachmentInput[]
     requestId?: string
   }): Promise<{ itemUid: string; eventId: number | null }>
+  setItemExternalSync(input: {
+    pluginKey: string
+    itemUid: string
+    externalSync: BotItemExternalSync
+  }): Promise<{ item: PluginChannelBotItemRow }>
   commentItem(input: {
     pluginKey: string
     botId: string
@@ -215,12 +222,18 @@ export const PLUGIN_CHANNEL_BRIDGE_HANDLERS: Record<BridgeHostMethodName, BoundP
         pluginKey: pluginId,
         botId: params.botId,
         laneId: params.laneId,
+        ...(params.externalSync ? { externalSync: params.externalSync } : {}),
         title: params.title,
         text: params.text,
         ...(params.imagePaths ? { imagePaths: params.imagePaths } : {}),
         ...(params.images ? { images: params.images } : {}),
         ...(params.requestId ? { requestId: params.requestId } : {})
       })
+  ),
+  'channel.botItems.setExternalSync': bind(
+    api['channel.botItems.setExternalSync'],
+    async (params, { pluginId, services }) =>
+      await channels(services).setItemExternalSync({ pluginKey: pluginId, ...params })
   ),
   'channel.botItems.comment': bind(
     api['channel.botItems.comment'],

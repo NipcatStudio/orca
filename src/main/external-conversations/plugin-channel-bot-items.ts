@@ -11,13 +11,10 @@ import type {
 } from '../../shared/plugins/workers/plugin-host-api-channel-bridge'
 import type { BotItemsRemote } from '../bots/bot-items-ops'
 import type { BotItemRecord } from '../bots/bot-items-schema'
-import { runtimeBotChats } from '../bots/bot-chat-session'
-import { laneMailTarget } from '../bots/bot-lane-mail'
 import { parseAgentSessionAttachmentStorePath } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
 import type { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
 import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { submitOwnerItemComment } from '../runtime/rpc/methods/bots-items-owner-comment'
 import type { PluginChannelBridgeHostServices } from '../plugins/workers/host-api/plugin-host-channel-bridge-method-bindings'
 
 const IMAGE_MIME: Readonly<Record<string, string>> = {
@@ -35,6 +32,7 @@ function rowOf(item: BotItemRecord): PluginChannelBotItemRow {
     ownerBotId: item.ownerBotId,
     chatId: item.chatId,
     laneId: item.laneId,
+    externalSync: item.externalSync ?? 'inherit',
     source: item.source,
     title: item.title,
     description: item.description,
@@ -144,6 +142,7 @@ export function pluginChannelBotItems(
   | 'itemViews'
   | 'botLanes'
   | 'addItem'
+  | 'setItemExternalSync'
   | 'commentItem'
   | 'storeAttachments'
   | 'readAttachment'
@@ -201,11 +200,21 @@ export function pluginChannelBotItems(
       requireBot(deps, pluginKey, botId)
       return { lanes: [...deps.lanes(botId)] }
     },
-    async addItem({ pluginKey, botId, laneId, title, text, imagePaths: paths, images, requestId }) {
+    async addItem({
+      pluginKey,
+      botId,
+      laneId,
+      externalSync,
+      title,
+      text,
+      imagePaths: paths,
+      images,
+      requestId
+    }) {
       const bot = requireBot(deps, pluginKey, botId)
       const sessionId = laneId
-        ? (await laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)).sessionId
-        : await runtimeBotChats(deps.runtime).ensure(bot.id, 'owner')
+        ? (await (await import('../bots/bot-lane-mail')).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)).sessionId
+        : await (await import('../bots/bot-chat-session')).runtimeBotChats(deps.runtime).ensure(bot.id, 'owner')
       const chatId = deps.runtime.botItems.chatRootOf(sessionId)
       const store = deps.items()
       const stored = await imagePaths(paths, images)
@@ -213,7 +222,8 @@ export function pluginChannelBotItems(
         {
           ownerBotId: bot.id,
           chatId,
-          laneId: laneId ?? undefined,
+          laneId: laneId ?? (await import('../bots/bot-lanes')).laneOfChat(deps.runtime, chatId)?.id,
+          externalSync,
           source: { kind: 'thread', title },
           title,
           status: 'working',
@@ -221,7 +231,7 @@ export function pluginChannelBotItems(
         },
         { kind: 'bot', botId: bot.id, chatId }
       )
-      const comment = await submitOwnerItemComment(
+      const comment = await (await import('../runtime/rpc/methods/bots-items-owner-comment')).submitOwnerItemComment(
         deps.runtime,
         {
           botId: bot.id,
@@ -235,6 +245,16 @@ export function pluginChannelBotItems(
       )
       return { itemUid: created.uid, eventId: comment.eventId }
     },
+    async setItemExternalSync({ pluginKey, itemUid, externalSync }) {
+      const owned = await ownedItem(pluginKey, itemUid)
+      const item = await deps
+        .items()
+        .ownerExternalSync(owned.uid, owned.ownerBotId, owned.version, externalSync, {
+          kind: 'owner'
+        })
+      deps.runtime.botItems.changed([item])
+      return { item: rowOf(item) }
+    },
     async commentItem({
       pluginKey,
       botId,
@@ -247,7 +267,7 @@ export function pluginChannelBotItems(
     }) {
       const item = await ownedItem(pluginKey, itemUid)
       const stored = await imagePaths(paths, images)
-      const comment = await submitOwnerItemComment(
+      const comment = await (await import('../runtime/rpc/methods/bots-items-owner-comment')).submitOwnerItemComment(
         deps.runtime,
         {
           botId,

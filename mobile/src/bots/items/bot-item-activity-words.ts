@@ -7,13 +7,7 @@ export function str(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-export function fieldName(field: string, t: Translate): string {
-  return field === 'doneMeans'
-    ? t('bots.items.field.doneMeansLower', 'done means')
-    : field === 'description'
-      ? t('bots.items.field.description', 'description')
-      : t('bots.items.field.title', 'title')
-}
+export { fieldName } from '../../../../src/shared/bots/bot-item-field-name'
 
 export function statusWord(value: unknown, t: Translate): string {
   const status = BOT_ITEM_STATUSES.find((entry) => entry === value)
