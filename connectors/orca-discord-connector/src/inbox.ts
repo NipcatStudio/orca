@@ -84,12 +84,20 @@ export class Inbox {
     return { images, notes }
   }
   async muted(externalId: string) {
+    const route = this.api.state.route(externalId)
+    if (route && this.api.state.deleting(route.channel)) {
+      return true
+    }
     const result = await this.host.call('channel.seam.readMute', { source, externalId })
     return result.muted || !!(result.botId && result.botId !== this.botId)
   }
   async clear(external?: string, cutoff = Infinity) {
     for (const r of this.api.state.receipts()) {
-      if ((external && r.external !== external) || r.at > cutoff) {
+      if (
+        (external && r.external !== external) ||
+        r.at > cutoff ||
+        this.api.state.deleting(r.channel)
+      ) {
         continue
       }
       try {

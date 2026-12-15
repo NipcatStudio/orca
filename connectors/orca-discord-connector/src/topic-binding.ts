@@ -1,3 +1,4 @@
+import type { Account } from './account.ts'
 import { Problem, source, type Host, type Item } from './config.ts'
 import type { Discord } from './discord.ts'
 import { record } from './messages.ts'
@@ -28,6 +29,28 @@ async function sameForum(state: State, api: Forum, topic: Topic) {
     state.save(topic)
   }
   return topic.forumId === api.config.forumId
+}
+
+const deletionAction = (item: Item) => `delete topic for Item #${item.number} (will retry)`
+
+export function clearDeletionWarning(account: Account, item: Item) {
+  if (account.lastError?.startsWith(deletionAction(item))) {
+    account.lastError = undefined
+    account.notify()
+  }
+}
+
+export async function deleteItemTopic(account: Account, item: Item, topic: Topic) {
+  const { api } = account
+  api.progress?.cancel(`${account.key}:${topic.thread}`)
+  api.state.set(`deleting:${topic.thread}`, '1')
+  try {
+    await api.deleteTopic(topic.thread)
+    api.state.deleteTopic(topic)
+  } catch (e) {
+    return account.warn(deletionAction(item), e)
+  }
+  clearDeletionWarning(account, item)
 }
 
 export async function syncBinding(
@@ -64,7 +87,7 @@ export async function syncBinding(
       }
       reason = 'thread or message missing'
     }
-    if (!state.dropTopic(prior)) {
+    if (!state.deleteTopic(prior)) {
       return
     }
     api.onInfo?.(`Item #${item.number}: removed stale topic (${reason}).`)
