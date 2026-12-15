@@ -55,8 +55,7 @@ export class WindowsKillOnCloseJob {
     { windowsJobOwner: 'relay' as const }
   )
 
-  /** Outside-caller jobs assign the root before it runs where the suspended launcher allows it;
-   *  otherwise it joins just after it starts, when it may already have started children. */
+  /** Only suspended assignment guarantees the root cannot start children before joining. */
   readonly spawn: ProviderProcessSpawner = Object.assign(
     (spec: ProcessSpec) => this.launch(spec, false),
     { windowsJobOwner: 'relay' as const }

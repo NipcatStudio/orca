@@ -1,7 +1,8 @@
 import { loadWindowsSecurityAsync } from '../../shared/secure-storage/windows-security-addon'
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { createInterface } from 'node:readline'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runProcess } from '@orca/process-host'
 import { setWindowsProcessIsolator } from '@orca/process-host/windows-process-isolator'
 import { createWindowsProcessIsolator } from '../startup/windows-startup/windows-process-isolator'
@@ -31,41 +32,54 @@ async function expectPidExit(pid: number): Promise<void> {
   await expect.poll(() => isPidAlive(pid), { timeout: 5000 }).toBe(false)
 }
 
-async function readLineFromStdout(
-  child: ReturnType<typeof spawn>,
-  timeoutMs = 5_000
-): Promise<string> {
-  return new Promise<string>((resolveLine, rejectLine) => {
-    let buffer = ''
-    const timer = setTimeout(() => {
-      cleanup()
-      rejectLine(
-        new Error(`Timed out waiting for child stdout line (got: ${JSON.stringify(buffer)})`)
-      )
-    }, timeoutMs)
-    const onData = (chunk: Buffer | string): void => {
-      buffer += chunk.toString()
-      const idx = buffer.indexOf('\n')
-      if (idx !== -1) {
-        cleanup()
-        resolveLine(buffer.slice(0, idx).trim())
-      }
-    }
-    const onError = (err: Error): void => {
-      cleanup()
-      rejectLine(err)
-    }
-    const cleanup = (): void => {
-      clearTimeout(timer)
-      child.stdout?.off('data', onData)
-      child.off('error', onError)
-    }
-    child.stdout?.on('data', onData)
-    child.once('error', onError)
-  })
+async function readLineFromStdout(child: ReturnType<typeof spawn>): Promise<string> {
+  const lines = createInterface({ input: child.stdout! })
+  for await (const line of lines) {
+    return line
+  }
+  throw new Error('Parent exited without reporting a descendant')
 }
 
-const SLEEP_SCRIPT = 'setTimeout(() => {}, 60000);'
+const SLEEP_SCRIPT = 'setInterval(() => {}, 60000);'
+
+const SPAWN_DESCENDANT = `
+  const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], {
+    detached: true, stdio: 'ignore', windowsHide: true
+  })
+  child.unref()
+  console.log(child.pid)
+`
+
+function startParent(job: WindowsProcessJob, script = SPAWN_DESCENDANT) {
+  const parent = spawn(
+    process.execPath,
+    [
+      '-e',
+      `
+    process.stdin.once('data', () => { ${script} })
+    process.stdin.resume()
+  `
+    ],
+    { windowsHide: true }
+  )
+  try {
+    const assigned = job.assign(parent.pid!)
+    expect(assigned.assigned).toBe(true)
+    expect(job.holds(parent.pid!)).toBe(true)
+    return { parent, assigned }
+  } catch (error) {
+    parent.kill()
+    throw error
+  }
+}
+
+async function spawnDescendant(parent: ReturnType<typeof spawn>): Promise<number> {
+  const line = readLineFromStdout(parent)
+  parent.stdin!.write('spawn')
+  const pid = Number(await line)
+  expect(pid).toBeGreaterThan(0)
+  return pid
+}
 
 describeWindows('Windows Job Object & CCD Affinity integration', () => {
   beforeAll(async () => {
@@ -80,25 +94,10 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     const job = WindowsProcessJob.create({ killOnClose: true, allowBreakaway: false })
     expect(job).not.toBeNull()
 
-    const parent = spawn(
-      process.execPath,
-      [
-        '-e',
-        `const { spawn } = require('node:child_process');
-         const grand = spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], { stdio: 'ignore',windowsHide:true });
-         console.log(JSON.stringify({ parentPid: process.pid, childPid: grand.pid }));
-         setTimeout(() => {}, 60000);`
-      ],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-
     try {
-      expect(parent.pid).toBeDefined()
-      const assigned = job!.assign(parent.pid!)
-      expect(assigned.assigned).toBe(true)
-
-      const line = await readLineFromStdout(parent)
-      const { parentPid, childPid }: { parentPid: number; childPid: number } = JSON.parse(line)
+      const { parent } = startParent(job!)
+      const parentPid = parent.pid!
+      const childPid = await spawnDescendant(parent)
       expect(isPidAlive(parentPid)).toBe(true)
       expect(isPidAlive(childPid)).toBe(true)
       expect(job!.holds(parentPid)).toBe(true)
@@ -114,57 +113,81 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     }
   })
 
-  it('terminates child and grandchild tree on runProcess timeout via Windows isolator', async () => {
-    setWindowsProcessIsolator(createWindowsProcessIsolator({ resolveAffinityMask: () => null }))
+  it('withholds tree proof when a descendant predates Job assignment', async () => {
+    const cleanup = WindowsProcessJob.create()!
+    const isolation = WindowsProcessJob.create()!
+    const verified = vi.fn()
+    try {
+      const { parent } = startParent(cleanup, SPAWN_DESCENDANT + SLEEP_SCRIPT)
+      const earlyPid = await spawnDescendant(parent)
+      expect(cleanup.holds(earlyPid)).toBe(true)
+      setWindowsProcessIsolator((child) => {
+        isolation.assign(child.pid!)
+        return isolation
+      })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const pending = runProcess({
+        program: process.execPath,
+        launch: () => ({ child: parent, withdrawPendingLaunch: () => {} }),
+        timeoutMs: 30000,
+        onTreeTerminationVerified: verified
+      })
+      expect(isolation.holds(parent.pid!)).toBe(true)
+      expect(isolation.holds(earlyPid)).toBe(false)
+      vi.advanceTimersByTime(30000)
+      expect((await pending).timedOut).toBe(true)
+      vi.useRealTimers()
+      await expectPidExit(parent.pid!)
+      expect(isPidAlive(earlyPid)).toBe(true)
+      expect(verified).not.toHaveBeenCalled()
+      expect(cleanup.terminate()).toBe(true)
+      await expectPidExit(earlyPid)
+    } finally {
+      vi.useRealTimers()
+      isolation.terminate()
+      cleanup.terminate()
+    }
+  })
 
-    let reportedChildPid: number | null = null
-    const result = await runProcess({
-      program: process.execPath,
-      args: [
-        '-e',
-        `const { spawn } = require('node:child_process');
-         const grand = spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], { stdio: 'ignore',windowsHide:true });
-         process.stderr.write(String(grand.pid) + '\\n');
-         setTimeout(() => {}, 60000);`
-      ],
-      timeoutMs: 600,
-      onStderr: (chunk) => {
-        const parsed = Number(chunk.toString().trim())
-        if (Number.isInteger(parsed) && parsed > 0) {
-          reportedChildPid = parsed
-        }
-      }
+  it('terminates an acknowledged descendant on runProcess timeout', async () => {
+    const cleanup = WindowsProcessJob.create()!
+    const isolate = createWindowsProcessIsolator()
+    let assigned = false
+    setWindowsProcessIsolator((child, spec) => {
+      const handle = isolate(child, spec)
+      assigned = handle?.assigned === true
+      return handle
     })
-
-    expect(result.timedOut).toBe(true)
-    expect(reportedChildPid).not.toBeNull()
-    await expectPidExit(reportedChildPid!)
+    try {
+      const { parent } = startParent(cleanup, SPAWN_DESCENDANT + SLEEP_SCRIPT)
+      const line = readLineFromStdout(parent)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const pending = runProcess({
+        program: process.execPath,
+        launch: () => ({ child: parent, withdrawPendingLaunch: () => {} }),
+        input: 'spawn',
+        timeoutMs: 30000
+      })
+      expect(assigned).toBe(true)
+      const childPid = Number(await line)
+      expect(cleanup.holds(childPid)).toBe(true)
+      vi.advanceTimersByTime(30000)
+      expect((await pending).timedOut).toBe(true)
+      vi.useRealTimers()
+      await expectPidExit(parent.pid!)
+      await expectPidExit(childPid)
+    } finally {
+      vi.useRealTimers()
+      cleanup.terminate()
+    }
   })
 
   it('reaps orphaned grandchild after parent exits early', async () => {
-    const job = WindowsProcessJob.create({ killOnClose: true, allowBreakaway: false })
-    expect(job).not.toBeNull()
-
-    const parent = spawn(
-      process.execPath,
-      [
-        '-e',
-        `const { spawn } = require('node:child_process');
-         const orphan = spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], {
-           detached: true,
-           stdio: 'ignore'
-         });
-         orphan.unref();
-         console.log(String(orphan.pid));
-         process.exit(0);`
-      ],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-
+    const job = WindowsProcessJob.create()!
     try {
-      expect(job!.assign(parent.pid!).assigned).toBe(true)
-      const orphanPid = Number(await readLineFromStdout(parent))
-      expect(orphanPid).toBeGreaterThan(0)
+      const { parent } = startParent(job)
+      const orphanPid = await spawnDescendant(parent)
+      parent.stdin.end()
 
       // Parent exits cleanly, leaving grandchild orphaned.
       await expectPidExit(parent.pid!)
@@ -184,23 +207,19 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     expect(job).not.toBeNull()
     const securityModulePath = resolve(__dirname, '../../../native/windows-security')
 
-    const parent = spawn(
-      process.execPath,
-      [
-        '-e',
+    try {
+      const { parent } = startParent(
+        job!,
         `const sec = require(${JSON.stringify(securityModulePath)});
          const cmd = '"' + process.execPath + '" -e "${SLEEP_SCRIPT}"';
          const env = 'SYSTEMROOT=' + (process.env.SYSTEMROOT || 'C:\\\\Windows') + '\\0\\0';
          const res = sec.spawnDetachedIsolated(process.execPath, cmd, '', env, () => {});
          console.log(JSON.stringify(res));
-         setTimeout(() => {}, 60000);`
-      ],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-
-    try {
-      expect(job!.assign(parent.pid!).assigned).toBe(true)
-      const line = await readLineFromStdout(parent)
+      `
+      )
+      const reply = readLineFromStdout(parent)
+      parent.stdin.write('spawn')
+      const line = await reply
       const spawned: { pid: number; breakawayDenied: boolean } = JSON.parse(line)
       expect(spawned.breakawayDenied).toBe(true)
       expect(isPidAlive(spawned.pid)).toBe(true)
@@ -220,22 +239,9 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     expect(outerJob).not.toBeNull()
     expect(innerJob).not.toBeNull()
 
-    const outerChild = spawn(
-      process.execPath,
-      [
-        '-e',
-        `const { spawn } = require('node:child_process');
-         const inner = spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], { stdio: 'ignore',windowsHide:true });
-         console.log(String(inner.pid));
-         setTimeout(() => {}, 60000);`
-      ],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-
     try {
-      expect(outerJob!.assign(outerChild.pid!).assigned).toBe(true)
-      const innerPid = Number(await readLineFromStdout(outerChild))
-      expect(innerPid).toBeGreaterThan(0)
+      const { parent: outerChild } = startParent(outerJob!)
+      const innerPid = await spawnDescendant(outerChild)
       expect(outerJob!.holds(innerPid)).toBe(true)
 
       // Assign the grandchild to an independent nested inner job.
@@ -282,27 +288,10 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     })
     expect(job).not.toBeNull()
 
-    const parent = spawn(
-      process.execPath,
-      [
-        '-e',
-        `const { spawn } = require('node:child_process');
-         setTimeout(() => {
-           const grand = spawn(process.execPath, ['-e', ${JSON.stringify(SLEEP_SCRIPT)}], { stdio: 'ignore',windowsHide:true });
-           console.log(JSON.stringify({ parentPid: process.pid, grandPid: grand.pid }));
-         }, 150);
-         setTimeout(() => {}, 60000);`
-      ],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-
     try {
-      const assigned = job!.assign(parent.pid!)
-      expect(assigned.assigned).toBe(true)
-
-      const line = await readLineFromStdout(parent)
-      const { parentPid, grandPid }: { parentPid: number; grandPid: number } = JSON.parse(line)
-
+      const { parent, assigned } = startParent(job!)
+      const parentPid = parent.pid!
+      const grandPid = await spawnDescendant(parent)
       expect(assigned.affinityScope).toBe('job')
       expect(assigned.effectiveMask).toBe(targetMask)
       const parentAffinity = readWindowsProcessAffinityMask(parentPid)
@@ -394,26 +383,48 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
   it('reports only root exit when runProcess preserves a live descendant', async () => {
     setWindowsProcessIsolator(createWindowsProcessIsolator({ resolveAffinityMask: () => null }))
 
-    let childTerminatedCount = 0
-    let treeVerifiedCount = 0
-    const result = await runProcess({
-      program: process.execPath,
-      args: [
-        '-e',
-        `const child = require('node:child_process').spawn(process.execPath, ['-e','setTimeout(()=>{},1500)'], {stdio:'ignore',windowsHide:true,detached:true}); child.unref();console.log(child.pid)`
-      ],
-      onChildTerminated: () => {
-        childTerminatedCount += 1
-      },
-      onTreeTerminationVerified: () => {
-        treeVerifiedCount += 1
-      }
-    })
+    const cleanup = WindowsProcessJob.create()!
+    const terminated = vi.fn()
+    const verified = vi.fn()
+    try {
+      const { parent } = startParent(cleanup)
+      const result = await runProcess({
+        program: process.execPath,
+        launch: () => ({ child: parent, withdrawPendingLaunch: () => {} }),
+        input: 'spawn',
+        onChildTerminated: terminated,
+        onTreeTerminationVerified: verified
+      })
+      expect(result.code).toBe(0)
+      const descendant = Number(result.stdout)
+      expect(cleanup.holds(descendant)).toBe(true)
+      expect(isPidAlive(descendant)).toBe(true)
+      expect(terminated).toHaveBeenCalledOnce()
+      expect(verified).not.toHaveBeenCalled()
+      expect(cleanup.terminate()).toBe(true)
+      await expectPidExit(descendant)
+    } finally {
+      cleanup.terminate()
+    }
+  })
 
-    expect(result.code).toBe(0)
-    expect(isPidAlive(Number(result.stdout))).toBe(true)
-    expect(childTerminatedCount).toBe(1)
-    expect(treeVerifiedCount).toBe(0)
+  it('protects a pending release from both terminate and close', async () => {
+    const security = await loadWindowsSecurityAsync()
+    if ('error' in security) {
+      throw new Error(security.error)
+    }
+    const job = WindowsProcessJob.create()!
+    const release = vi.spyOn(security.addon, 'releaseProcessJob').mockReturnValueOnce(false)
+    try {
+      expect(job.release()).toBe(false)
+      expect(job.terminate()).toBe(false)
+      expect(job.close()).toBe(false)
+      expect(job.terminated).toBe(false)
+      expect(job.release()).toBe(true)
+    } finally {
+      release.mockRestore()
+      job.release()
+    }
   })
 
   it('rejects negative or whitespace affinity strings at the native boundary (P2-2)', () => {
