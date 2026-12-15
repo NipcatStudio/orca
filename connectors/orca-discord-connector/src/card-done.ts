@@ -1,11 +1,13 @@
-import { clipText } from './markdown.ts'
 import { clipBlock } from './root.ts'
-import { arrayOf, cardTitle, writeArchive, type CardArchive, type Option } from './cards.ts'
+import { arrayOf, cardTitle, writeArchive, type CardArchive } from './cards.ts'
 import {
   META_DISCORD,
   META_ORCA,
   META_ORCA_ECHO,
   NEUTRAL,
+  cardText as clipText,
+  choiceLines,
+  fitFields,
   contextText,
   flat,
   longContext,
@@ -61,25 +63,12 @@ export function writeConfirmation(...args: Parameters<typeof writeArchive>) {
 export const collapsedEdit = (archive: CardArchive) =>
   confirmedEdit(archive, toggleId(archive.id, archive))
 
-export function optionLines(options: Option[], selected: string[]) {
-  const picked = new Set(selected.map(flat))
-  return options
-    .map((option) => {
-      const label = flat(option.label)
-      const tag = option.recommended ? '（推荐）' : ''
-      const name = picked.has(label) ? `**✓ ${label}**${tag}` : `${label}${tag}`
-      return clipText(option.detail ? `${name} — ${flat(option.detail)}` : name, 120)
-    })
-    .join('\n')
-}
-
 export function expandedEdit(archive: CardArchive) {
   const fields: Field[] = archive.questions.slice(0, 10).map((question, index) => ({
     name: clipText(`${index + 1} · ${flat(question.prompt || archive.prompt) || '问题'}`, 256),
-    value: clipText(
-      optionLines(question.options, arrayOf(archive.selected[index]).map(String)) || '（无选项）',
-      1024
-    ),
+    value:
+      choiceLines(question.options, 1024, arrayOf(archive.selected[index]).map(String)) ||
+      '（无选项）',
     inline: false
   }))
   const context = archive.context ? clipBlock(contextText(archive.context), 600, '…') : ''
@@ -90,7 +79,7 @@ export function expandedEdit(archive: CardArchive) {
       {
         color: NEUTRAL,
         ...(description ? { description } : {}),
-        ...(fields.length ? { fields } : {})
+        ...(fields.length ? { fields: fitFields(fields, 6000 - description.length) } : {})
       }
     ],
     components: [toggleRow(archive.id, true)]
