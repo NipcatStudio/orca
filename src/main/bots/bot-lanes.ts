@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
 import { isBotAgent } from '../../shared/bot-types'
-import type { BotLane, BotLaneEdit, BotLaneStore, BotLaneView } from '../../shared/bots/bot-lanes'
+import {
+  botLaneMatchesDefaults,
+  mergeBotLaneDefaults,
+  type BotLane,
+  type BotLaneEdit,
+  type BotLaneStore,
+  type BotLaneView
+} from '../../shared/bots/bot-lanes'
 import {
   botHomeActsFor,
   botHomeOpenable,
@@ -52,11 +59,23 @@ export function requireBotLane(
 }
 
 export function botLaneView(runtime: OrcaRuntimeService, bot: Bot, lane: BotLane): BotLaneView {
+  const currentSessionId = lane.currentChatId
+    ? (botChatTakingMailNow(runtime, bot, lane.currentChatId)?.sessionId ?? null)
+    : null
+  const record = currentSessionId
+    ? (readAgentSessionRecordStore()?.getRecord(currentSessionId) ?? null)
+    : null
+  const activeAgent = record?.provider ?? null
+  const activeModel = record?.options?.model?.trim() || null
   return {
     ...lane,
-    currentSessionId: lane.currentChatId
-      ? (botChatTakingMailNow(runtime, bot, lane.currentChatId)?.sessionId ?? null)
-      : null
+    currentSessionId,
+    activeAgent,
+    activeModel,
+    matchesDefaults: botLaneMatchesDefaults(bot, lane.defaults, {
+      agent: activeAgent,
+      model: activeModel
+    })
   }
 }
 
@@ -81,6 +100,7 @@ export async function createBotLane(
     name: string
     purpose: string
     fromChat?: string
+    keepChatAgent?: boolean
     migrateOpenItems?: boolean
   }
 ): Promise<BotLane> {
@@ -88,7 +108,8 @@ export async function createBotLane(
     if (input.migrateOpenItems && !input.fromChat) {
       throw new Error('lane_chat_required')
     }
-    if (input.defaults?.agent && !isBotAgent(input.defaults.agent)) {
+    const defaults = mergeBotLaneDefaults(undefined, input.defaults)
+    if (defaults?.agent && !isBotAgent(defaults.agent)) {
       throw new Error('lane_invalid_agent')
     }
     if (input.slug === 'home') {
@@ -121,7 +142,7 @@ export async function createBotLane(
       name: input.name,
       purpose: input.purpose,
       charter: input.charter,
-      defaults: input.defaults,
+      defaults,
       ...(input.externalSyncDefault ? { externalSyncDefault: true } : {}),
       charterRevision: 1,
       currentChatId: input.fromChat ? runtime.botItems.chatRootOf(input.fromChat) : null,
@@ -142,11 +163,23 @@ export async function createBotLane(
           homeOf === 'owner' ? null : [homeOf.accountId]
         )
     }
+    let result = lane
+    if (
+      record &&
+      !input.keepChatAgent &&
+      !botLaneMatchesDefaults(bot, defaults, {
+        agent: record.provider,
+        model: record.options?.model?.trim() || null
+      })
+    ) {
+      result = { ...lane, currentChatId: null, version: lane.version + 1, updatedAt: now + 1 }
+      await save(runtime, result, lane.version)
+    }
     runtime.notifyBotsChanged?.({
       botIds: [bot.id],
       kinds: ['bot', 'chats', 'items']
     })
-    return lane
+    return result
   })
 }
 
@@ -166,11 +199,15 @@ export async function editBotLane(
     if (!botHomeOpenable(bot, homeOf)) {
       throw new Error('bot_not_shared')
     }
-    if (input.defaults?.agent && !isBotAgent(input.defaults.agent)) {
+    const nextDefaults =
+      input.defaults !== undefined
+        ? mergeBotLaneDefaults(lane.defaults, input.defaults)
+        : lane.defaults
+    if (nextDefaults?.agent && !isBotAgent(nextDefaults.agent)) {
       throw new Error('lane_invalid_agent')
     }
-    if (input.defaults) {
-      input = { ...input, defaults: { ...lane.defaults, ...input.defaults } }
+    if (input.defaults !== undefined) {
+      input = { ...input, defaults: nextDefaults }
     }
     const changed = (
       ['name', 'purpose', 'charter', 'defaults', 'externalSyncDefault'] as const
