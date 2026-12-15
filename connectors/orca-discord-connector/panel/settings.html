@@ -378,6 +378,194 @@
         border-color: color-mix(in srgb, var(--ok) 45%, transparent);
         background: color-mix(in srgb, var(--ok) 10%, transparent);
       }
+      #syncSettings {
+        padding: 0;
+        gap: 0;
+        overflow-wrap: anywhere;
+      }
+      #syncSettings section {
+        min-width: 0;
+        padding: 0.75rem;
+        display: grid;
+        gap: 0.5rem;
+      }
+      #syncSettings h2 {
+        font-size: inherit;
+        font-weight: 600;
+        margin: 0;
+      }
+      #syncSettings button,
+      #itemTools select,
+      #itemSearch {
+        font-size: 12px;
+        padding: 0 0.55rem;
+        height: 28px;
+      }
+      #itemManual,
+      .lane-group,
+      .item-row {
+        border-top: 1px solid var(--orca-border);
+      }
+      .lane-group,
+      .item-row {
+        display: grid;
+        align-items: center;
+        gap: 0.5rem 0.75rem;
+        padding: 0.625rem 0;
+      }
+      .lane-group {
+        grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+      }
+      .lane-group:last-child,
+      .item-row:last-child {
+        padding-bottom: 0;
+      }
+      .lane-group strong,
+      .item-title {
+        font-weight: 500;
+      }
+      .lane-group .row {
+        gap: 0.5rem 1rem;
+      }
+      .lane-group label {
+        display: inline-flex;
+        gap: 0.375rem;
+        align-items: center;
+        cursor: pointer;
+      }
+      .lane-group input {
+        margin: 0;
+        flex: none;
+      }
+      #itemTools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      #itemBot {
+        max-width: 35%;
+      }
+      #itemSearch {
+        flex: 1 1 9rem;
+      }
+      #itemReload {
+        margin-left: auto;
+      }
+      .segments {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        border-radius: var(--orca-radius, 6px);
+        background: var(--orca-muted);
+        padding: 2px;
+      }
+      #syncSettings .segments button {
+        background: transparent;
+        border-color: transparent;
+        height: 24px;
+        color: var(--orca-muted-foreground);
+        padding: 0 0.5rem;
+      }
+      #syncSettings .segments button:hover {
+        color: var(--orca-foreground);
+      }
+      #syncSettings .segments button[aria-pressed='true'] {
+        border-color: var(--orca-border);
+        background: var(--orca-background);
+        color: var(--orca-foreground);
+        font-weight: 600;
+      }
+      #itemFilter,
+      #itemFilter button {
+        border-radius: 999px;
+      }
+      #itemList {
+        min-width: 0;
+        max-height: 32rem;
+        overflow-y: auto;
+      }
+      .item-row {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+      }
+      .item-row .segments {
+        justify-self: end;
+      }
+      .item-title,
+      .item-meta {
+        display: flex;
+        align-items: center;
+        gap: 0.375rem;
+      }
+      .item-meta {
+        margin-top: 0.2rem;
+        flex-wrap: wrap;
+      }
+      .item-lane {
+        background: var(--orca-muted);
+        border-radius: var(--orca-radius, 6px);
+        padding: 0 0.375rem;
+      }
+      .item-row .badge {
+        justify-self: start;
+        border: 0;
+        padding: 0.2rem 0.5rem;
+        font-size: 12px;
+      }
+      .item-row .badge::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--orca-muted-foreground);
+      }
+      .item-row .badge.synced::before {
+        background: var(--ok);
+      }
+      .item-row .badge.paused::before {
+        background: var(--warn);
+      }
+      .item-row .badge.synced {
+        background: color-mix(in srgb, var(--ok) 10%, transparent);
+      }
+      .item-row .badge.paused {
+        background: color-mix(in srgb, var(--warn) 10%, transparent);
+      }
+      .sync-error {
+        color: var(--orca-destructive, var(--bad));
+        grid-column: 1 / -1;
+      }
+      #itemMessage:empty {
+        display: none;
+      }
+      @media (max-width: 560px) {
+        .lane-group {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        #itemSearch {
+          flex-basis: 60%;
+        }
+        .item-row {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        #itemList {
+          max-height: 38rem;
+        }
+        .item-copy {
+          grid-column: 1 / -1;
+        }
+        .item-meta {
+          margin-top: 0.25rem;
+        }
+      }
+      @media (max-width: 365px) {
+        .item-row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .item-row .segments {
+          justify-self: start;
+        }
+      }
       [hidden] {
         display: none !important;
       }
@@ -522,6 +710,32 @@
           </label>
         </div>
       </section>
+
+      <div class="card" id="syncSettings">
+        <section id="lanePolicy">
+          <div class="row between">
+            <h2 id="laneHeading"></h2>
+            <button type="submit" id="savePolicy" hidden>Save settings</button>
+          </div>
+          <p class="muted" id="laneHelp"></p>
+          <div id="laneGroups"></div>
+        </section>
+        <section id="itemManual">
+          <div class="row between">
+            <h2 id="itemHeading"></h2>
+            <span class="muted" id="itemCount" aria-live="polite"></span>
+          </div>
+          <p class="muted" id="itemHelp"></p>
+          <div id="itemTools">
+            <select id="itemBot" aria-label="Bot"></select>
+            <input id="itemSearch" type="search" />
+            <div class="segments" id="itemFilter" role="group"></div>
+            <button id="itemReload" type="button">Refresh</button>
+          </div>
+          <p class="muted" id="itemMessage" role="status"></p>
+          <div id="itemList"></div>
+        </section>
+      </div>
 
       <details id="advanced">
         <summary>Advanced (manual IDs)</summary>
@@ -688,6 +902,10 @@
         'Channel outside the configured guild.': '频道不在已配置的服务器中。',
         'Not a managed forum thread.': '不是受管理的论坛帖子。',
         'Invalid emoji.': '表情符号无效。',
+        'Item unavailable.': '工单已关闭或不可用。',
+        'Invalid Item or sync mode.': '工单或同步方式无效。',
+        'Item sync storage is full. Reset unused overrides to Inherit.':
+          '工单同步存储已满，请将不再使用的手动设置切回「跟随」。',
         'Unknown settings action.': '未知的设置操作。',
         'Unavailable channel.': '频道不可用。'
       }
@@ -780,8 +998,9 @@
 
       function setBusy(state) {
         busy = state
-        document.querySelectorAll('button, select').forEach((node) => {
-          node.disabled = state
+        document.querySelectorAll('button, select, #laneGroups input').forEach((node) => {
+          if (node.closest('#itemManual')) return
+          node.disabled = state || (node.type === 'checkbox' && policy.defaultSync)
         })
       }
 
@@ -812,10 +1031,292 @@
         return [...selectedWatched].filter((id) => SNOWFLAKE.test(id))
       }
 
+      let policy = {}
+      let items = []
+      let filter = 'all'
+      let loadingItems = false
+
+      el('laneHeading').textContent = L('Outbound Item sync', '工单出站同步策略')
+      el('itemHeading').textContent = L('Individual Item sync', '单条工单手动同步')
+      el('itemHelp').textContent = L(
+        'Changes apply immediately. Off pauses outgoing updates and keeps the Discord thread and history.',
+        '切换立即生效。关闭仅暂停推送，保留 Discord 帖子和历史。'
+      )
+      el('itemSearch').placeholder = L('Search # or title', '搜索 #编号或标题')
+      el('itemSearch').setAttribute('aria-label', el('itemSearch').placeholder)
+      el('itemSearch').onkeydown = (event) => {
+        if (event.key === 'Enter') event.preventDefault()
+      }
+      el('itemFilter').setAttribute('aria-label', L('Sync status', '同步状态'))
+
+      function element(tag, className, label) {
+        const node = document.createElement(tag)
+        node.className = className
+        if (label != null) node.textContent = label
+        return node
+      }
+
+      function renderPolicy() {
+        el('laneHelp').textContent = policy.defaultSync
+          ? L('All lanes and Home sync by default.', '所有专线和 Home 均默认同步。')
+          : L(
+              'Unchecked and new lanes are off by default. Existing threads and Items started in Discord keep syncing.',
+              '未勾选的专线与新建专线默认不同步到 Discord；存量已建帖工单与 Discord 发起的工单保留同步。'
+            )
+        const groups = []
+        if (policy.defaultSync) {
+          const reset = element('button', '', L('Use selected lanes only', '改为仅同步勾选的专线'))
+          reset.type = 'button'
+          reset.onclick = () => {
+            policy.defaultSync = false
+            el('savePolicy').hidden = false
+            renderPolicy()
+            scheduleDraftSave()
+          }
+          groups.push(reset)
+        }
+        const ids = new Set([activeBotId, ...bindings.map((b) => b.botId)])
+        for (const id of ids) {
+          const bot = bots.find((b) => b.id === id)
+          if (!bot) continue
+          const group = element('div', 'lane-group')
+          const options = element('div', 'row')
+          group.append(element('strong', '', bot.name), options)
+          const selected = new Set(
+            Array.isArray(policy.enabledLanesByBot[id]) ? policy.enabledLanesByBot[id] : []
+          )
+          for (const lane of [
+            ...bot.lanes,
+            { id: '', name: L('Home (no lane)', 'Home（无专线）') }
+          ]) {
+            const label = element('label', '')
+            const check = element('input', '')
+            check.type = 'checkbox'
+            check.checked =
+              policy.defaultSync ||
+              (lane.id ? selected.has(lane.id) : policy.enabledHomeByBot[id] === true)
+            check.disabled = busy || policy.defaultSync
+            check.onchange = () => {
+              if (lane.id) {
+                if (check.checked) selected.add(lane.id)
+                else selected.delete(lane.id)
+                if (selected.size) policy.enabledLanesByBot[id] = [...selected]
+                else delete policy.enabledLanesByBot[id]
+              } else if (check.checked) policy.enabledHomeByBot[id] = true
+              else delete policy.enabledHomeByBot[id]
+              el('savePolicy').hidden = false
+              scheduleDraftSave()
+            }
+            label.append(check, lane.name)
+            options.append(label)
+          }
+          groups.push(group)
+        }
+        el('laneGroups').replaceChildren(...groups)
+      }
+
+      const modes = [
+        ['on', L('On', '开启')],
+        ['inherit', L('Inherit', '跟随')],
+        ['off', L('Off', '关闭')]
+      ]
+      const reasons = {
+        override_on: L('Manual on', '手动开启'),
+        override_off: L('Manual off', '手动关闭'),
+        existing_topic: L('Existing thread', '存量保留'),
+        lane_enabled: L('Lane default', '专线默认'),
+        home_enabled: L('Home default', 'Home 默认'),
+        default_off: L('Default off', '默认关闭')
+      }
+      function segmented(group, options, current, change, disabled = false) {
+        group.replaceChildren(
+          ...options.map(([value, label]) => {
+            const button = element('button', '', label)
+            button.type = 'button'
+            button.value = value
+            button.disabled = disabled
+            button.setAttribute('aria-pressed', String(value === current))
+            button.onclick = () => change(value)
+            return button
+          })
+        )
+      }
+      const synced = (item) => item.enabled && item.hasExistingTopic
+      function itemRow(item) {
+        const row = element('div', 'item-row')
+        const copy = element('div', 'item-copy')
+        const title = element('div', 'item-title')
+        title.append(element('span', 'muted', '#' + item.number), element('span', '', item.title))
+        const meta = element('div', 'item-meta muted')
+        meta.append(item.botName, element('span', 'item-lane', item.laneName))
+        copy.append(title, meta)
+        const paused = !item.enabled && item.hasExistingTopic
+        const status = synced(item)
+          ? L('Synced', '已同步')
+          : paused
+            ? L('Paused', '已暂停')
+            : item.enabled
+              ? L('Pending', '待同步')
+              : L('Not synced', '未同步')
+        const tone = synced(item) ? 'synced' : paused ? 'paused' : ''
+        const badge = element(
+          'span',
+          'badge ' + tone,
+          item.saving ? L('Saving…', '保存中…') : status + ' · ' + reasons[item.reason]
+        )
+        const group = element('div', 'segments')
+        group.setAttribute('role', 'group')
+        group.setAttribute('aria-label', item.botName + ' #' + item.number)
+        segmented(
+          group,
+          modes,
+          item.override,
+          (mode) => changeMode(item, mode),
+          item.saving || loadingItems
+        )
+        row.append(copy, badge, group)
+        if (item.error) row.append(element('span', 'muted sync-error', item.error))
+        return row
+      }
+
+      const rows = new WeakMap()
+      function renderItems(changed) {
+        const query = el('itemSearch').value.trim().toLowerCase()
+        const botId = el('itemBot').value
+        const visible = items.filter(
+          (item) =>
+            (!botId || item.botId === botId) &&
+            (filter === 'all' || synced(item) === (filter === 'synced')) &&
+            ('#' + item.number + ' ' + item.title.toLowerCase()).includes(query)
+        )
+        const list = el('itemList')
+        const top = list.scrollTop
+        if (rows.get(changed)?.isConnected && visible.includes(changed)) {
+          const updated = itemRow(changed)
+          rows.get(changed).replaceWith(updated)
+          rows.set(changed, updated)
+        } else {
+          list.replaceChildren(
+            ...visible.map((item) => {
+              const row = itemRow(item)
+              rows.set(item, row)
+              return row
+            })
+          )
+        }
+        if (!visible.length && !loadingItems) {
+          list.append(
+            element(
+              'p',
+              'muted',
+              items.length
+                ? L('No matches', '没有匹配的工单')
+                : L('No open Items', '暂无打开的工单')
+            )
+          )
+        }
+        list.scrollTop = top
+        el('itemCount').textContent = L(
+          visible.length + ' of ' + items.length,
+          '显示 ' + visible.length + ' / ' + items.length + ' 条'
+        )
+        el('itemReload').disabled = loadingItems || items.some((item) => item.saving)
+        for (const button of el('itemFilter').children) {
+          button.setAttribute('aria-pressed', String(button.value === filter))
+        }
+      }
+
+      async function changeMode(item, mode) {
+        if (item.saving || loadingItems) return
+        const currentEpoch = epoch
+        item.saving = true
+        item.error = ''
+        renderItems(item)
+        try {
+          const result = await window.orca.plugin.request('discord.setItemSync', {
+            primaryId: activeBotId,
+            botId: item.botId,
+            itemUid: item.itemUid,
+            mode
+          })
+          Object.assign(item, result)
+          if (result.error && isZh) {
+            item.error =
+              result.error === 'Saved. Discord is disconnected.'
+                ? '设置已保存。Discord 尚未连接，将在连接后同步。'
+                : '设置已保存，同步失败。' + result.error
+          }
+        } catch (err) {
+          item.error = safeError(err, L('Could not save sync mode.', '未能保存同步设置。'))
+        } finally {
+          item.saving = false
+          if (epoch === currentEpoch) renderItems(item)
+        }
+      }
+
+      async function refreshItems() {
+        const currentEpoch = epoch
+        loadingItems = true
+        el('itemMessage').textContent = L('Loading…', '正在加载…')
+        renderItems()
+        try {
+          const result = await window.orca.plugin.request('discord.listItems', {
+            botId: activeBotId
+          })
+          if (epoch !== currentEpoch) return
+          items = result.items
+          el('itemMessage').textContent = result.errors?.join(' · ') || ''
+        } catch (err) {
+          if (epoch === currentEpoch)
+            el('itemMessage').textContent = safeError(
+              err,
+              L('Unable to load Items.', '无法加载工单。')
+            )
+        } finally {
+          if (epoch === currentEpoch) {
+            loadingItems = false
+            renderItems()
+          }
+        }
+      }
+
+      function showItems(bot) {
+        items = []
+        const config = bot?.config
+        el('itemManual').hidden = !config?.enabled
+        if (!config?.enabled) return
+        const ids = [bot.id, ...(config.forumBindings ?? []).map((b) => b.botId)]
+        const picker = el('itemBot')
+        picker.hidden = ids.length === 1
+        picker.replaceChildren(
+          new Option(L('All Bots', '全部 Bot'), ''),
+          ...ids.map((id) => new Option(bots.find((b) => b.id === id)?.name || id, id))
+        )
+        el('itemSearch').value = ''
+        filter = 'all'
+        void refreshItems()
+      }
+      el('itemBot').onchange = el('itemSearch').oninput = renderItems
+      el('itemReload').onclick = refreshItems
+      segmented(
+        el('itemFilter'),
+        [
+          ['all', L('All', '全部')],
+          ['synced', L('Synced', '已同步')],
+          ['off', L('Not synced', '未同步')]
+        ],
+        filter,
+        (value) => {
+          filter = value
+          renderItems()
+        }
+      )
+
       function buildDraftPayload() {
         return {
           guildId: (el('manualGuildId').value.trim() || el('guildSelect').value).trim(),
           forumId: (el('manualForumId').value.trim() || el('forumSelect').value).trim(),
+          outboundSync: structuredClone(policy),
           forumBindings: bindings.map((row) => ({ ...row })),
           watchedChannelIds: collectWatchedIds(),
           watchedIncludeBots: el('watchedIncludeBots').checked,
@@ -1105,6 +1606,7 @@
       }
 
       function renderBindings() {
+        renderPolicy()
         const box = el('bindings')
         box.replaceChildren()
         const forums = forumData?.forums ?? []
@@ -1421,6 +1923,15 @@
         activeBotId = bot?.id ?? null
         const draft = bot?.draft ?? null
         const source = draft ?? bot?.config ?? null
+        const savedPolicy = draft?.outboundSync ?? bot?.config?.outboundSync
+        policy = {
+          defaultSync: savedPolicy?.defaultSync === true,
+          enabledLanesByBot: { ...savedPolicy?.enabledLanesByBot },
+          enabledHomeByBot: { ...savedPolicy?.enabledHomeByBot }
+        }
+        el('savePolicy').hidden =
+          !draft?.outboundSync ||
+          JSON.stringify(policy) === JSON.stringify(bot?.config?.outboundSync)
 
         bindings = (source?.forumBindings ?? bot?.config?.forumBindings ?? []).map((row) => ({
           ...row
@@ -1462,6 +1973,7 @@
         renderWatchedChannels()
         renderOwners(source?.ownerIds ?? [], false, draft ? draft.extraOwners : undefined)
         renderLanes(bot, source?.defaultInboundLaneId ?? '')
+        showItems(bot)
         restoring = false
 
         if (!bot) {
@@ -1864,6 +2376,7 @@
           const config = {
             guildId,
             forumId,
+            outboundSync: policy,
             forumBindings: bindings,
             ownerIds,
             defaultInboundLaneId: lane,

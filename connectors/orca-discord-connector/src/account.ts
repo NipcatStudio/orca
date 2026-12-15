@@ -8,6 +8,9 @@ import { Downloads } from './media.ts'
 import { record, text } from './messages.ts'
 import { Inbox } from './inbox.ts'
 import { Progress } from './progress.ts'
+import type { ItemOverrides } from './item-overrides.ts'
+import { openItems } from './open-items.ts'
+import { resolveItemSyncPolicy } from './sync-policy.ts'
 import { syncTopic } from './topics.ts'
 import { externalOf, type Params } from './actions.ts'
 import { connect } from './gateway.ts'
@@ -35,6 +38,7 @@ export class Account {
     revision: string,
     notify: () => void,
     log: (line: string) => void,
+    overrides: ItemOverrides,
     primary?: Account
   ) {
     this.primary = primary ?? this
@@ -55,6 +59,7 @@ export class Account {
       bot,
       this.key,
       new Downloads(join(dir, 'media')),
+      overrides,
       (op, e) => this.warn(op, e)
     )
     this.primary.forums.set(config.forumId, this)
@@ -88,17 +93,14 @@ export class Account {
     }
     return result
   }
-  run(name: string, fn: () => Promise<unknown>) {
-    if (this.stopped) {
-      return
-    }
-    void this.serial
-      .run(async () => {
-        if (!this.stopped) {
-          await fn()
-        }
-      })
-      .catch((e) => this.warn(name, e))
+  run<T>(name: string, fn: () => Promise<T>) {
+    const task = this.serial.run(async () => {
+      if (!this.stopped) {
+        return fn()
+      }
+    })
+    void task.catch((e) => this.warn(name, e))
+    return task
   }
   login(token: string) {
     connect(this, token)
@@ -126,11 +128,21 @@ export class Account {
       return
     }
     const botId = this.inbox.botId
+    const overrides = await this.inbox.overrides.read(botId)
     const apply = async (item: Item) => {
       if (item.ownerBotId !== botId || this.stopped) {
         return
       }
-      await syncTopic(
+      const policy = resolveItemSyncPolicy(
+        item,
+        this.api.config.outboundSync,
+        !!this.api.state.topic(item.uid),
+        overrides.get(item.uid)
+      )
+      if (!policy.enabled) {
+        return
+      }
+      return syncTopic(
         this.api.state,
         this.api,
         this.host,
@@ -148,31 +160,16 @@ export class Account {
           .map((t) => t.uid)
     )
     if (!uids) {
-      await this.api.tags(await this.api.forum())
-      let cursor: { at: number; number: number } | undefined
-      while (!this.stopped) {
-        const result = await this.host.call('channel.botItems.list', {
-          botId,
-          openOnly: true,
-          limit: 50,
-          cursor
-        })
-        for (const item of result.items) {
-          pending.delete(item.uid)
-          try {
-            await apply(item)
-          } catch (e) {
-            this.warn('forum sync', e)
-          }
+      for await (const item of openItems(this.host, botId)) {
+        if (this.stopped) {
+          return
         }
-        const last = result.items.at(-1)
-        if (!last || result.items.length < 50) {
-          break
+        pending.delete(item.uid)
+        try {
+          await apply(item)
+        } catch (e) {
+          this.warn('forum sync', e)
         }
-        if (last.number === cursor?.number && last.lastActivityAt === cursor.at) {
-          throw new Problem('Item cursor did not advance.')
-        }
-        cursor = { at: last.lastActivityAt, number: last.number }
       }
     }
     for (const itemUid of pending) {
@@ -181,11 +178,19 @@ export class Account {
       }
       try {
         const { item } = await this.host.call('channel.botItems.get', { itemUid })
-        if (item) {
-          await apply(item)
+        if (item && item.ownerBotId === botId) {
+          const synced = await apply(item)
+          if (synced === false && uids?.length === 1) {
+            return diagnostic('item sync', new Problem('This thread is muted or unavailable.'))
+          }
+        } else if (uids?.length === 1) {
+          return diagnostic('item sync', new Problem('Item unavailable.'))
         }
       } catch (e) {
-        this.warn('item sync', e)
+        const failure = this.warn('item sync', e)
+        if (uids?.length === 1) {
+          return failure
+        }
       }
     }
   }

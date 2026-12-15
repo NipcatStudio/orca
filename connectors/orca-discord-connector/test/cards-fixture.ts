@@ -7,7 +7,7 @@ import { Account } from '../src/account.ts'
 import { cardId, groupFor } from '../src/buttons.ts'
 import type { Config, Item } from '../src/config.ts'
 import { syncTopic } from '../src/topics.ts'
-import { testHost } from './host.ts'
+import { testHost, testOverrides } from './host.ts'
 
 const OWNER = '300000000000000000'
 const THREAD = 'thread-1'
@@ -147,7 +147,8 @@ export async function harness(
     dir,
     'rev',
     () => {},
-    () => {}
+    () => {},
+    testOverrides()
   )
   t.after(async () => {
     await account.close()

@@ -37,7 +37,11 @@ Under **Additional Bot forums**, select one Orca Bot and one private forum per r
 
 New Item comments mirror images and documents through Orca’s attachment store. The connector replaces local attachment references with filenames, uploads up to ten files per message (8 MiB each) and posts additional batches in the same thread. If a file is missing, oversized or rejected, the comment still posts with a short notice. Previously synced comments are not replayed.
 
-**Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** checks tags and synchronizes all active forums on this connection. Existing single-Bot installations need no changes.
+**Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** reconciles eligible Items across all active forums on this connection.
+
+**Outbound Item sync** starts off for new lanes and Home. Select lanes or Home separately for each Bot and save settings. Existing Discord threads keep syncing, including after an upgrade. Items created from a Discord forum start with **On**.
+
+**Individual Item sync** applies immediately. **On** syncs the Item now. **Off** pauses outgoing updates and keeps the thread, history and cursors. Incoming replies still reach Orca. **Inherit** clears the manual setting and resumes existing threads, or uses the saved lane or Home setting for Items without a thread.
 
 ## Bot-session actions
 

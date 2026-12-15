@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Account, reconnectNeeded } from './account.ts'
@@ -6,15 +8,47 @@ import { ownsConnection, primaryConfig, validateBindings } from './bindings.ts'
 import { diagnostic, keyFor, Problem, seamWatch, source, type Config } from './config.ts'
 import { hash } from './media.ts'
 import type { Runtime } from './main.ts'
+import { partitionKey } from './state.ts'
+
+const profileDir = (partition: string) => join(homedir(), '.orca', 'discord-bot', partition)
+const isProfile = (id: unknown): id is string =>
+  typeof id === 'string' && /^[-a-f0-9]{36}$/.test(id)
+
+export async function topicIds(runtime: Runtime, botId: string, guildId: string, forumId: string) {
+  const account = runtime.accounts.get(botId)
+  if (account) {
+    return new Set(account.api.state.topics().map((t) => t.uid))
+  }
+  const profile = await runtime.orca.storage.get('profile')
+  if (!isProfile(profile)) {
+    return new Set<string>()
+  }
+  const path = join(profileDir(profile), partitionKey(botId, guildId, forumId), 'state.db')
+  if (!existsSync(path)) {
+    return new Set<string>()
+  }
+  // Paused Bots keep their local history without opening a writable Account.
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    return new Set(
+      db
+        .prepare('SELECT uid FROM item_topics')
+        .all()
+        .map((row) => String(row.uid))
+    )
+  } finally {
+    db.close()
+  }
+}
 
 async function baseDir(runtime: Runtime) {
   const { storage } = runtime.orca
   let partition = await storage.get('profile')
-  if (typeof partition !== 'string' || !/^[-a-f0-9]{36}$/.test(partition)) {
+  if (!isProfile(partition)) {
     partition = randomUUID()
     await storage.set('profile', partition)
   }
-  return join(homedir(), '.orca', 'discord-bot', partition)
+  return profileDir(partition)
 }
 
 type Connection = { config: Config; token: string; revision: string; active: Set<string> }
@@ -96,6 +130,7 @@ export async function refreshConnections(runtime: Runtime) {
           revision,
           () => runtime.notify(),
           (line) => runtime.orca.log(line),
+          runtime.overrides,
           owner
         )
       primary = create(id, config)

@@ -1,5 +1,7 @@
 import type { ChannelWorkerMethod, OrcaWorkerApi } from 'orca/worker'
 import type { Disposable } from 'orca/host'
+import { listItems, setItemSync } from './item-sync.ts'
+import { ItemOverrides } from './item-overrides.ts'
 import type { Account } from './account.ts'
 import type { Params } from './actions.ts'
 import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
@@ -19,6 +21,7 @@ import { handlers as buildHandlers, type Handler } from './handlers.ts'
 
 export class Runtime {
   orca: OrcaWorkerApi
+  overrides: ItemOverrides
   accounts = new Map<string, Account>()
   bots: Bot[] = []
   issues = new Map<string, string>()
@@ -28,6 +31,7 @@ export class Runtime {
   stopped = false
   constructor(orca: OrcaWorkerApi) {
     this.orca = orca
+    this.overrides = new ItemOverrides(orca.storage)
   }
   status(bot: string) {
     const account = bot ? this.accounts.get(bot) : this.accounts.values().next().value
@@ -132,6 +136,12 @@ export class Runtime {
       )
     }
     await this.ensureBot(id)
+    if (action === 'listItems') {
+      return listItems(this, id)
+    }
+    if (action === 'setItemSync') {
+      return this.serial.run(() => setItemSync(this, id, p))
+    }
     if (action === 'saveDraft') {
       await writeDraft(this.orca, id, p.draft)
       return { ok: true }
@@ -185,6 +195,8 @@ export class Runtime {
       'list',
       'save',
       'sync',
+      'listItems',
+      'setItemSync',
       'inspectToken',
       'listForums',
       'saveDraft',

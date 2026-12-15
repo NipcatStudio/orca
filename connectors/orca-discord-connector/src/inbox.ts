@@ -7,12 +7,14 @@ import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
 import { parseMessage, record } from './messages.ts'
 import { gone, type Discord } from './discord.ts'
+import type { ItemOverrides } from './item-overrides.ts'
 import type { Route } from './state.ts'
 
 import { mentionOf, type Incoming } from './mentions.ts'
 export type { Incoming } from './mentions.ts'
 
 export class Inbox {
+  overrides: ItemOverrides
   forumOnly = false
   accepts: (m: Incoming) => boolean = () => true
   api: Discord
@@ -28,8 +30,10 @@ export class Inbox {
     botId: string,
     account: string,
     files: Downloads,
+    overrides: ItemOverrides,
     warn: Inbox['warn']
   ) {
+    this.overrides = overrides
     this.api = api
     this.host = host
     this.botId = botId
@@ -197,6 +201,9 @@ export class Inbox {
             cursor: 0,
             closed: 0
           })
+          await this.overrides
+            .set(this.botId, created.itemUid, 'on')
+            .catch((error) => this.warn('save inbound sync override', error))
         }
       } else {
         const key = { source, externalId: external }
