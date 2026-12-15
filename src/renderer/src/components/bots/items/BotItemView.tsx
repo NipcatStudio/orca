@@ -15,9 +15,9 @@ import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { useBotItemQuestionSteps } from './use-bot-item-question-steps'
 import { botItemOtherDraftsScope } from './bot-item-other-drafts'
 import type { BotItemHeldAnswer } from '../../../../../shared/bots/bot-item-held-answers'
-import { BotItemJumps } from './BotItemJumpToTop'
 import { BotItemStickyHeader } from './BotItemStickyHeader'
 import { NativeChatPaneFileDropSurface } from '../../native-chat/attachments/intake/NativeChatPaneFileDropSurface'
+import { NativeChatJumpToLatest } from '../../native-chat/viewport/scroll/NativeChatJumpToLatest'
 import {
   NativeChatMarkdownImageOwnerContext,
   type NativeChatMarkdownImageOwner
@@ -385,7 +385,7 @@ export function BotItemBody({
                         aria-hidden
                         className="pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-linear-to-b from-transparent to-[var(--bot-item-surface,var(--sidebar))]"
                       />
-                      <BotItemJumps scroller={scrollRef} show={showJump} jump={jumpToLatest} />
+                      <NativeChatJumpToLatest visible={showJump} onJump={jumpToLatest} />
                     </div>
                   </NativeChatLinkActionRequestContext>
                 </NativeChatLinkClickContext>
