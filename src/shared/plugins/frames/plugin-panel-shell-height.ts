@@ -9,7 +9,7 @@ export const PLUGIN_FRAME_HEIGHT_SCRIPT = `  function observeHeight() {
     var body = document.body
     var last = 0
     var width = window.innerWidth
-    var applied = []
+    var measuredByViewport = new Map()
     var locked = false
     var timer = null
     var next = 0
@@ -28,22 +28,25 @@ export const PLUGIN_FRAME_HEIGHT_SCRIPT = `  function observeHeight() {
     function measure() {
       timer = null
       if (!root.clientWidth) return
-      if (width !== window.innerWidth) {
-        width = window.innerWidth
-        reset()
-      }
-      if (locked) return
       var viewport = window.innerHeight
       var height = contentHeight()
+      var previous = measuredByViewport.get(viewport)
+      // Resize handlers can mutate the DOM without changing layout at this viewport.
+      if (width !== window.innerWidth || (previous !== undefined && previous !== height)) {
+        width = window.innerWidth
+        measuredByViewport.clear()
+        locked = false
+      }
+      if (locked) return
       if (height === last || height === viewport) {
-        applied = []
+        if (previous !== height) measuredByViewport.clear()
         last = height
         return
       }
-      // Content can reflow without any host resize (fonts, images or the minimum height).
-      if (applied.at(-1) === viewport) applied = []
       // Record applied sizes, including host clamps. Keep the largest size in a cycle.
+      var applied = Array.from(measuredByViewport.keys())
       var cycle = applied.indexOf(viewport)
+      measuredByViewport.set(viewport, height)
       if (cycle >= 0 || applied.length >= 3) {
         locked = true
         height = Math.max(viewport, ...applied.slice(Math.max(0, cycle)))
@@ -52,14 +55,9 @@ export const PLUGIN_FRAME_HEIGHT_SCRIPT = `  function observeHeight() {
           return
         }
       }
-      applied.push(viewport)
       last = height
       next = performance.now() + 200
       post({ kind: 'evt', event: E.contentHeight, payload: height })
-    }
-    function reset() {
-      applied = []
-      locked = false
     }
     // Coalesce animated layout changes within the frame's shared message budget.
     function schedule() {
@@ -72,7 +70,6 @@ export const PLUGIN_FRAME_HEIGHT_SCRIPT = `  function observeHeight() {
         for (var removed of record.removedNodes) if (removed.nodeType === 1) observer.unobserve(removed)
         for (var added of record.addedNodes) if (added.nodeType === 1) observer.observe(added)
       }
-      reset()
       schedule()
     })
     mutations.observe(root, { attributes: true, childList: true, characterData: true, subtree: true })
