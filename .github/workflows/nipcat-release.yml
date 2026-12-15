@@ -29,6 +29,11 @@ on:
         required: false
         default: ''
         type: string
+      platforms:
+        description: Build both platforms or repair one platform on the same release
+        type: choice
+        default: all
+        options: [all, windows, macos]
 
 permissions:
   contents: write
@@ -125,6 +130,7 @@ jobs:
 
   build-windows:
     needs: prepare
+    if: inputs.platforms != 'macos'
     runs-on: windows-2022
     timeout-minutes: 95
     permissions:
@@ -318,16 +324,17 @@ jobs:
 
   build-macos:
     needs: prepare
+    if: inputs.platforms != 'windows'
     runs-on: macos-15
     timeout-minutes: 95
     permissions:
       contents: read
-    env:
+    env: &macos-env
       ORCA_BACKGROUND_LAUNCH: '1'
       NODE_OPTIONS: --max-old-space-size=4096
       ORCA_NIPCAT_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
       ORCA_PUBLISH_OWNER: ${{ github.repository_owner }}
-    steps:
+    steps: &macos-steps
       - name: Checkout release commit
         uses: actions/checkout@v6
         with:
@@ -534,7 +541,7 @@ jobs:
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}
+          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}${{ github.job == 'build-macos-retry' && '-retry' || '' }}
           path: |
             dist/orca-macos-arm64.dmg
             dist/orca-macos-arm64.dmg.blockmap
@@ -545,56 +552,103 @@ jobs:
           compression-level: 0
           retention-days: 3
 
+  build-macos-retry:
+    needs: [prepare, build-macos]
+    if: >-
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      (inputs.platforms || 'all') == 'all' && github.run_attempt == '1' &&
+      (needs.build-macos.result == 'cancelled' || needs.build-macos.result == 'failure')
+    runs-on: macos-15
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    env: *macos-env
+    steps: *macos-steps
+
   publish-release:
     needs:
       - prepare
       - build-windows
       - build-macos
+    if: >-
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ needs.prepare.outputs.tag }}
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
+      WINDOWS_RESULT: ${{ needs.build-windows.result }}
+      MACOS_RESULT: ${{ needs.build-macos.result }}
+    steps: &publish-steps
       - name: Download Windows artifacts
+        if: github.job == 'publish-release' && env.WINDOWS_RESULT == 'success'
         uses: actions/download-artifact@v8
         with:
-          name: nipcat-windows-${{ needs.prepare.outputs.tag }}
+          pattern: nipcat-windows-${{ needs.prepare.outputs.tag }}
+          merge-multiple: true
           path: release-assets
 
       - name: Download macOS artifacts
+        if: env.MACOS_RESULT == 'success'
         uses: actions/download-artifact@v8
         with:
-          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}
+          pattern: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}${{ github.job == 'publish-macos-retry' && '-retry' || '' }}
+          merge-multiple: true
           path: release-assets
 
-      - name: Publish atomic GitHub Release on NipcatStudio/orca
+      - name: Publish available assets and report release readiness
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          ls -lh release-assets
-          for required in orca-windows-setup.exe latest.yml stable.yml orca-macos-arm64.dmg latest-mac.yml; do
-            if [[ ! -s "release-assets/$required" ]]; then
-              echo "::error::Refusing to publish incomplete release missing $required"
-              exit 1
-            fi
-          done
-
-          NOTES="$(printf '## Orca %s 更新说明\n\n由 NipcatStudio/orca 自动构建发布（Tag：`%s`）。\n\n### 下载与更新\n- **Windows (x64 NSIS)**：`orca-windows-setup.exe`，支持通过 `latest.yml` 和 `stable.yml` 自动静默更新。\n- **macOS (Apple Silicon arm64)**：`orca-macos-arm64.dmg` 与 `latest-mac.yml`（未签名/未公证构建首次打开请右键选择“打开”）。\n' "$VERSION" "$TAG")"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Orca ${VERSION}" \
-              --notes "$NOTES" \
-              --draft=false \
-              --prerelease=false \
-              --latest
-          else
-            gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" \
-              --title "Orca ${VERSION}" \
-              --notes "$NOTES" \
-              --latest
+          echo "### $TAG · $GITHUB_JOB · Windows: $WINDOWS_RESULT · macOS: $MACOS_RESULT" >>"$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          assets=(release-assets/*)
+          if (( ${#assets[@]} == 0 )); then
+            echo "::warning::No matching artifacts for $TAG, leaving release unchanged."
+            echo "未找到本轮构建产物，发布内容未变更。" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+
+          publish_flags=()
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --draft --title "Orca $VERSION" --notes "正在核对发布产物。"
+            publish_flags+=(--latest)
+          fi
+
+          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
+          has_asset() { grep -Fxq "$1" release-files.txt; }
+          windows='待补跑'
+          macos='待补跑'
+          if has_asset orca-windows-setup.exe && has_asset orca-windows-setup.exe.blockmap && has_asset latest.yml && has_asset stable.yml; then
+            windows='已就绪，`orca-windows-setup.exe` 支持通过 `latest.yml` 和 `stable.yml` 自动静默更新。'
+          fi
+          if has_asset orca-macos-arm64.dmg && has_asset latest-mac.yml && grep -Eq 'mac.*\.zip$' release-files.txt; then
+            macos='已就绪，`orca-macos-arm64.dmg` 与 `latest-mac.yml`（未签名/未公证构建首次打开请右键选择“打开”）。'
+          fi
+          {
+            printf '## Orca %s 更新说明\n\n由 NipcatStudio/orca 自动构建发布（Tag：`%s`）。\n\n### 下载与更新\n' "$VERSION" "$TAG"
+            printf -- '- **Windows (x64 NSIS)**：%s\n- **macOS (Apple Silicon arm64)**：%s\n' "$windows" "$macos"
+          } >release-notes.md
+          gh release edit "$TAG" --title "Orca $VERSION" --notes-file release-notes.md --draft=false --prerelease=false "${publish_flags[@]}"
+          cat release-notes.md >>"$GITHUB_STEP_SUMMARY"
+
+  publish-macos-retry:
+    # Serialize release edits even if the retry finishes before Windows.
+    needs: [prepare, build-windows, build-macos-retry, publish-release]
+    if: always() && !cancelled() && needs.build-macos-retry.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      WINDOWS_RESULT: ${{ needs.build-windows.result }}
+      MACOS_RESULT: ${{ needs.build-macos-retry.result }}
+    steps: *publish-steps
