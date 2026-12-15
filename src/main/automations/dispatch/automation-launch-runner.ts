@@ -247,6 +247,7 @@ function launchRunTargetOf(launch: AutomationLaunch) {
   return {
     sessionKind: launch.sessionKind ?? 'terminal',
     chatSessionId: launch.chatSessionId ?? null,
+    ...(launch.startedChatSessionId ? { startedChatSessionId: launch.startedChatSessionId } : {}),
     workspaceId: launch.workspaceId,
     workspaceDisplayName: launch.workspaceDisplayName ?? null,
     terminalSessionId: launch.terminalSessionId,

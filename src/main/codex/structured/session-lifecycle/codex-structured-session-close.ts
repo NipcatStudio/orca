@@ -13,6 +13,7 @@ import { stopCodexDedicatedSubtree } from '../../app-server/shared-servers/codex
 import { closeProcessRegistry } from '@orca/process-host/close-process-registry'
 import {
   cancelCodexAcquisitionAttempt,
+  type CodexStructuredSessionAdapterDeps,
   type CodexAcquisitionRegistry,
   type CodexSession,
   type CodexStructuredSessionEvent
@@ -155,6 +156,7 @@ export async function closeCodexPublishedSession(
         [session.threadId],
         350,
         undefined,
+        true,
         session.threadId
       )
     }
@@ -213,6 +215,20 @@ export async function closeCodexSession(
     requestedClose,
     ...(logger ? { logger } : {})
   })
+}
+
+export function codexChatDelete(
+  sessions: Map<string, CodexSession>,
+  acquisitions: CodexAcquisitionRegistry,
+  deps: () => CodexStructuredSessionAdapterDeps
+) {
+  return (id: string, roots?: readonly string[]) => {
+    const attempt = acquisitions.get(id)
+    if (attempt) {
+      attempt.threadDisposition = 'delete'
+    }
+    return prepareCodexSessionDelete(sessions.get(id), roots, deps().requestTimeoutMs)
+  }
 }
 
 export async function prepareCodexSessionDelete(

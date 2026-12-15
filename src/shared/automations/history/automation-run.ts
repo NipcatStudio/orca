@@ -142,6 +142,8 @@ export type AutomationRun = {
   /** 'chat' for a structured-session run (a bot or a chat-surface automation), whose id is chatSessionId. */
   sessionKind: 'terminal' | 'chat'
   chatSessionId: string | null
+  /** Set only when this run created its own chat. Delivery to an existing chat confers no ownership. */
+  startedChatSessionId?: string
   terminalSessionId: string | null
   /** Retain the executed pane/PTY because terminal tabs may later point elsewhere. */
   terminalPaneKey: string | null
@@ -211,7 +213,7 @@ export type AutomationRunsPage = {
 
 export type AutomationDispatchResult = Pick<
   AutomationRun,
-  'handledInTurn' | 'notStarted' | 'retryableStartFailure'
+  'handledInTurn' | 'notStarted' | 'retryableStartFailure' | 'startedChatSessionId'
 > & {
   runId: string
   /** When set, the update requires the target run to belong to this automation. */
