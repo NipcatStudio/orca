@@ -21,6 +21,7 @@ import {
 import { splitQualifiedPluginKey } from '../../../shared/plugins/catalog/plugin-marketplace'
 import { pluginManifestCompatibilityError } from '../../../shared/plugins/manifest/plugin-manifest-compatibility'
 import {
+  devPluginConsentIdentity,
   fingerprintPluginConsent,
   hasDeclarativePluginContributions,
   requiresPluginContentApproval
@@ -194,7 +195,7 @@ export async function devFolderConsentIdentity(
   contentIdentity?: string
 ): Promise<string> {
   const folder = await realpath(rootDir).catch(() => rootDir)
-  return `dev-folder:${folder}\0${contentIdentity ?? ''}`
+  return devPluginConsentIdentity(folder, contentIdentity)
 }
 
 async function readInstalledPlugin(

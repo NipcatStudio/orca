@@ -7,19 +7,33 @@ import {
 import { registerPluginWorkerSourceHooks } from './child-runtime/plugin-worker-source-hooks'
 import { pluginWorkerFatal } from '../../../shared/plugins/workers/plugin-host-protocol'
 import { pluginError, type PluginEnvelope } from '../../../shared/plugins/frames/plugin-protocol'
+import { BUNDLED_MCP_FLAG } from '../contributions/plugin-mcp-root'
 
-const PARENT_GONE_ERROR = pluginError('unavailable', 'Orca is no longer running')
-
-function sendToParent(message: PluginEnvelope): void {
-  // Why a callback: without one, a send to a dead parent (a closed channel, or EPIPE before IPC
-  // reports the disconnect) emits an uncaught 'error' that kills a deactivating worker.
-  process.send?.(message, (error) => {
-    if (error) {
-      // Fail host calls nobody will answer, so cleanup after an awaited `orca` call still runs.
-      runtime.failPendingHostCalls(PARENT_GONE_ERROR)
-    }
-  })
+if (process.argv[2] === BUNDLED_MCP_FLAG) {
+  void import('./child-runtime/plugin-mcp-entry')
+    .then(({ runBundledMcp }) => runBundledMcp(process.argv.slice(2)))
+    .catch((error: unknown) => {
+      console.error('[plugin-mcp]', error)
+      process.exitCode = 1
+    })
+} else {
+  runWorker()
 }
+
+function runWorker(): void {
+  const PARENT_GONE_ERROR = pluginError('unavailable', 'Orca is no longer running')
+
+  function sendToParent(message: PluginEnvelope): void {
+    // Why a callback: without one, a send to a dead parent (a closed channel, or EPIPE before IPC
+    // reports the disconnect) emits an uncaught 'error' that kills a deactivating worker.
+    process.send?.(message, (error) => {
+      if (error) {
+        // Fail host calls nobody will answer, so cleanup after an awaited `orca` call still runs.
+        runtime.failPendingHostCalls(PARENT_GONE_ERROR)
+      }
+    })
+  }
+
 
 const runtime = createPluginWorkerRuntime({
   send: sendToParent,
@@ -75,3 +89,5 @@ process.on('message', (raw: unknown) => {
     void runtime.handleMessage(raw)
   }
 })
+
+}
