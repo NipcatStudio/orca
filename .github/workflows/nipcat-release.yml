@@ -1,4 +1,6 @@
-name: Nipcat Dual-Platform Release Build
+name: Nipcat Release Build
+run-name: >-
+  Nipcat Release ${{ inputs.tag || github.ref_name }} (${{ inputs.platforms || 'windows' }})${{ inputs.request_id && format(' #{0}', inputs.request_id) || '' }}
 
 on:
   workflow_call:
@@ -15,6 +17,24 @@ on:
         description: Exact commit SHA or ref to build
         required: true
         type: string
+      platforms:
+        type: string
+        default: windows
+      release_notes:
+        type: string
+        default: ''
+      dispatch_macos_backfill:
+        description: Automatically backfill macOS after a Windows release
+        type: boolean
+        default: true
+      force_cloud_macos:
+        description: Bypass the private builder for macOS backfill
+        type: boolean
+        default: false
+      request_id:
+        description: Optional correlation ID
+        type: string
+        default: ''
   push:
     tags:
       - 'v*-nipcat.*'
@@ -32,16 +52,28 @@ on:
       platforms:
         description: Build both platforms or repair one platform on the same release
         type: choice
-        default: all
-        options: [all, windows, macos]
+        default: windows
+        options: [windows, all, macos]
       release_notes:
         description: Optional Markdown highlights and grouped changes. Leave empty to preserve existing notes or generate from commits.
         required: false
         type: string
+      dispatch_macos_backfill:
+        description: Automatically backfill macOS after a Windows release
+        type: boolean
+        default: true
+      force_cloud_macos:
+        description: Bypass the private builder for macOS backfill
+        type: boolean
+        default: false
+      request_id:
+        description: Optional correlation ID
+        type: string
+        default: ''
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 concurrency:
   group: nipcat-release-${{ inputs.tag || github.ref_name }}
@@ -49,13 +81,14 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.repository == 'NipcatStudio/orca' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    if: github.repository == 'NipcatStudio/orca'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
-      ref: ${{ steps.meta.outputs.ref }}
       commit_sha: ${{ steps.commit.outputs.commit_sha }}
     steps:
       - name: Resolve release metadata
@@ -66,71 +99,51 @@ jobs:
           INPUT_VERSION: ${{ inputs.version || '' }}
           INPUT_REF: ${{ inputs.ref || '' }}
           REF_NAME: ${{ github.ref_name }}
-          GITHUB_SHA_VAL: ${{ github.sha }}
+          PLATFORMS: ${{ inputs.platforms || 'windows' }}
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-$REF_NAME}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-nipcat\.[0-9]+)?$ ]]; then
-            echo "::error::Invalid Nipcat release tag '$TAG'; expected vX.Y.Z-nipcat.N or vX.Y.Z."
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nipcat\.[0-9]+$ ]]; then
+            echo "::error::Expected vX.Y.Z-nipcat.N."
             exit 1
           fi
           VERSION="${INPUT_VERSION:-${TAG#v}}"
-          BUILD_REF="${INPUT_REF:-refs/tags/$TAG}"
-          if [[ -z "$INPUT_REF" && "$GITHUB_EVENT_NAME" == "push" ]]; then
-            BUILD_REF="$GITHUB_SHA_VAL"
-          fi
+          [[ "$VERSION" == "${TAG#v}" && "$PLATFORMS" =~ ^(all|windows|macos)$ ]]
+          git check-ref-format "refs/heads/${INPUT_REF:-main}"
           echo "tag=$TAG" >>"$GITHUB_OUTPUT"
           echo "version=$VERSION" >>"$GITHUB_OUTPUT"
-          echo "ref=$BUILD_REF" >>"$GITHUB_OUTPUT"
-          echo "Resolved release: tag=$TAG version=$VERSION ref=$BUILD_REF"
 
-      - name: Checkout target ref for pre-release privacy audit
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ steps.meta.outputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Record exact build commit SHA
+      - name: Validate privacy and release highlights before packaging
         id: commit
         shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          SHA="$(git rev-parse HEAD)"
-          echo "commit_sha=$SHA" >>"$GITHUB_OUTPUT"
-          echo "Resolved commit_sha=$SHA"
-
-      - name: Verify custom modules contain no sensitive tokens
-        shell: bash
-        run: |
-          set -euo pipefail
-          PATTERN='(/[Uu]sers/[A-Za-z0-9._-]+|[A-Za-z]:\\\\[Uu]sers\\\\[A-Za-z0-9._-]+|\b(home|work|office)-(pc|mac)\b|\bmac-(air|mini|pro|studio)\b|\b192\.168\.[0-9]{1,3}\.[0-9]{1,3}\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b)'
-          TARGETS=(
-            connectors/orca-discord-connector
-            src/main/gemini-web-connector
-            src/main/local-bridge-connector
-            src/shared/history-swipe
-            src/shared/updater/release-channel.ts
-            src/main/window/main-window/main-window-swipe-navigation.ts
-            src/main/updater/mac-install/macos-squirrel-signature.ts
-            src/main/updater/releases/updater-github-private-releases.ts
-            src/main/updater/releases/updater-github-private-assets.ts
-            src/main/updater/releases/updater-github-private-feed-server.ts
-          )
-          for target in "${TARGETS[@]}"; do
-            if [[ ! -e "$target" ]]; then
-              echo "::error::Privacy gate path missing: $target"
-              exit 1
-            fi
-          done
-          status=0
-          grep -REn "$PATTERN" "${TARGETS[@]}" || status=$?
-          if [[ "$status" -eq 0 ]]; then
-            echo "::error::Privacy gate blocked release build."
-            exit 1
-          elif [[ "$status" -ne 1 ]]; then
-            echo "::error::Privacy gate grep failed with exit code $status."
-            exit 1
+          COMMIT_SHA="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          export COMMIT_SHA
+          baseline="${TAG%%-*}"
+          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
+          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$COMMIT_SHA"
+          if [[ -n "$INPUT_REF" ]]; then
+            ref="$(git rev-parse --verify --quiet --end-of-options "$INPUT_REF^{commit}" || git rev-parse --verify "refs/remotes/origin/$INPUT_REF^{commit}")"
+            [[ "$COMMIT_SHA" == "$ref" ]]
           fi
+          echo "commit_sha=$COMMIT_SHA" >>"$GITHUB_OUTPUT"
+          node config/scripts/release/nipcat-privacy-gate.mjs --base "refs/tags/$baseline" --ref "$COMMIT_SHA"
+          if ! gh release view "$TAG" --json body --template '{{.body}}' >existing.md; then
+            : >existing.md
+          fi
+          node config/scripts/release/nipcat-release-notes.mjs <existing.md >pending.md
 
   build-windows:
     needs: prepare
@@ -328,246 +341,39 @@ jobs:
 
   build-macos:
     needs: prepare
-    if: inputs.platforms != 'windows'
+    if: inputs.platforms == 'all' || inputs.platforms == 'macos'
     runs-on: macos-15
     timeout-minutes: 95
     permissions:
       contents: read
-    env: &macos-env
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.commit_sha }}
       ORCA_BACKGROUND_LAUNCH: '1'
       NODE_OPTIONS: --max-old-space-size=4096
       ORCA_NIPCAT_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
       ORCA_PUBLISH_OWNER: ${{ github.repository_owner }}
-    steps: &macos-steps
+    steps:
       - name: Checkout release commit
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
           persist-credentials: false
 
-      - name: Setup verified pnpm
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - name: Check out packaging action
+        uses: actions/checkout@v6
         with:
-          node-version-file: package.json
-          check-latest: true
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            mobile/pnpm-lock.yaml
-
-      - name: Ensure Rust toolchain for macOS arm64 native helpers
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-            echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          if command -v rustup >/dev/null 2>&1; then
-            rustup target add aarch64-apple-darwin
-          fi
-          cargo --version
-          rustc --version
-
-      - name: Cache macOS Rust native crates
-        uses: actions/cache@v5
+          ref: ${{ github.workflow_sha }}
+          path: .pipeline
+          sparse-checkout: .github/actions/nipcat-build-macos
+          persist-credentials: false
+      - uses: ./.pipeline/.github/actions/nipcat-build-macos
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/orca-terminal-host/.build
-            native/orca-terminal-host/target
-            native/orca-sidecar/.build
-            native/orca-sidecar/target
-          key: nipcat-rust-mac-v1-${{ hashFiles('native/orca-terminal-host/Cargo.lock', 'native/orca-sidecar/Cargo.lock', 'native/orca-terminal-host/src/**', 'native/orca-sidecar/src/**') }}
-          restore-keys: |
-            nipcat-rust-mac-v1-
-
-      - name: Configure pinned Node runtime cache
-        shell: bash
-        run: echo "ORCA_NODE_RUNTIME_CACHE_DIR=$HOME/Library/Caches/orca-node-runtime" >>"$GITHUB_ENV"
-
-      - name: Cache pinned Node runtime
-        uses: actions/cache@v5
-        with:
-          path: ~/Library/Caches/orca-node-runtime
-          key: nipcat-node-runtime-mac-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts') }}
-
-      - name: Resolve electron-builder cache key
-        id: eb-versions
-        shell: bash
-        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >>"$GITHUB_OUTPUT"
-
-      - name: Cache electron-builder downloads
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-          key: nipcat-eb-mac-${{ steps.eb-versions.outputs.versions }}
-          restore-keys: |
-            nipcat-eb-mac-
-
-      - name: Prune stale Electron downloads
-        shell: bash
-        run: |
-          if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then
-            node config/scripts/electron-installation/prune-electron-download-cache.mjs
-          fi
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if pnpm install --frozen-lockfile --cpu=current,arm64; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              echo "::error::pnpm install failed after 3 attempts"
-              exit 1
-            fi
-            echo "pnpm install attempt $attempt failed; retrying in 20s..."
-            sleep 20
-          done
-
-      - name: Stamp package.json version
-        shell: bash
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.version = process.env.ORCA_NIPCAT_BUILD_VERSION;
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-          '
-
-      - name: Build mobile web bundle
-        uses: ./.github/actions/install-mobile-dependencies
-
-      - name: Verify macOS entitlements
-        run: pnpm verify:macos-entitlements
-
-      - name: Cache macOS native helpers
-        id: macos-native-helpers
-        uses: actions/cache@v5
-        with:
-          path: |
-            native/computer-use-macos/.build/release
-            native/keyboard-layout-macos/.build/release
-            native/menu-bar-macos/.build/release
-            native/notification-status-macos/.build/release
-            native/process-footprint-macos/.build/release
-            native/socket-owner-macos/.build/release
-          key: nipcat-macos-helpers-v1-${{ hashFiles('native/*-macos/**', 'config/scripts/native-build/macos/**', 'config/scripts/native-build/posix/build-provider-exec.mjs', 'resources/build/entitlements.computer-use.mac.plist', 'resources/build/icon.icns') }}
-
-      - name: Detect Apple Developer ID signing secrets
-        id: signing
-        shell: bash
-        env:
-          HAS_CERT: ${{ secrets.MAC_CERTS != '' && '1' || '0' }}
-          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && '1' || '0' }}
-        run: |
-          if [[ "$HAS_CERT" == "1" && "$HAS_APPLE_ID" == "1" ]]; then
-            echo "signed=true" >>"$GITHUB_OUTPUT"
-            echo "Apple Developer ID signing & notarization enabled."
-          else
-            echo "signed=false" >>"$GITHUB_OUTPUT"
-            echo "No Apple Developer ID secrets configured; packaging ad-hoc signed .dmg/.zip."
-          fi
-
-      - name: Test and stage the standalone Discord connector
-        working-directory: connectors/orca-discord-connector
-        shell: bash
-        run: |
-          npm ci --workspaces=false --no-fund --no-audit
-          npm run typecheck
-          npm test
-          node scripts/stage-orca-plugin.mjs
-
-      - name: Build desktop & native helpers
-        shell: bash
-        env:
-          ORCA_REUSE_MACOS_NATIVE_HELPERS: ${{ steps.macos-native-helpers.outputs.cache-hit == 'true' && '1' || '' }}
-          ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
-        run: pnpm run build:release
-
-      - name: Package macOS arm64 DMG, ZIP & latest-mac.yml
-        shell: bash
-        env:
-          ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.commit_sha }}
-          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
-          ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.signing.outputs.signed == 'true' && 'true' || 'false' }}
-          CSC_LINK: ${{ secrets.MAC_CERTS }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          # An unset secret still arrives as an empty string, and electron-builder reads an empty CSC_LINK
-          # as a certificate path (resolving to the project dir) and fails with "not a file".
-          if [ -z "${CSC_LINK:-}" ]; then
-            unset CSC_LINK CSC_KEY_PASSWORD
-          fi
-          if [ -f config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs ]; then
-            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-arm64
-          fi
-          if [ -f config/scripts/native-build/node-addons/ensure-native-runtime.mjs ]; then
-            node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
-          else
-            node config/scripts/ensure-native-runtime.mjs --runtime=electron
-          fi
-          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dmg zip --arm64 --publish never
-          if [ -f config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs ]; then
-            node config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs dist
-          fi
-
-      - name: Validate macOS release artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          for required in orca-macos-arm64.dmg latest-mac.yml; do
-            if [[ ! -s "dist/$required" ]]; then
-              echo "::error::Missing or empty macOS release artifact: dist/$required"
-              exit 1
-            fi
-          done
-          if ! compgen -G "dist/*mac*.zip" >/dev/null; then
-            echo "::error::Missing macOS arm64 .zip archive in dist/"
-            exit 1
-          fi
-
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}${{ github.job == 'build-macos-retry' && '-retry' || '' }}
-          path: |
-            dist/orca-macos-arm64.dmg
-            dist/orca-macos-arm64.dmg.blockmap
-            dist/*mac*.zip
-            dist/*mac*.zip.blockmap
-            dist/latest-mac.yml
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-
-  build-macos-retry:
-    needs: [prepare, build-macos]
-    if: >-
-      always() && !cancelled() && needs.prepare.result == 'success' &&
-      (inputs.platforms || 'all') == 'all' && github.run_attempt == '1' &&
-      (needs.build-macos.result == 'cancelled' || needs.build-macos.result == 'failure')
-    runs-on: macos-15
-    timeout-minutes: 95
-    permissions:
-      contents: read
-    env: *macos-env
-    steps: *macos-steps
 
   publish-release:
     needs:
@@ -581,31 +387,32 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      actions: write
     env:
       WINDOWS_RESULT: ${{ needs.build-windows.result }}
       MACOS_RESULT: ${{ needs.build-macos.result }}
-    steps: &publish-steps
+    steps:
       - name: Check out the release notes script from the workflow revision
         uses: actions/checkout@v6
         with:
-          sparse-checkout: config/scripts/desktop-distribution/nipcat-release-notes.mjs
-          sparse-checkout-cone-mode: false
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Download Windows artifacts
-        if: github.job == 'publish-release' && env.WINDOWS_RESULT == 'success'
+        if: env.WINDOWS_RESULT == 'success'
         uses: actions/download-artifact@v8
         with:
           pattern: nipcat-windows-${{ needs.prepare.outputs.tag }}
           merge-multiple: true
-          path: release-assets
+          path: release-assets/windows
 
       - name: Download macOS artifacts
         if: env.MACOS_RESULT == 'success'
         uses: actions/download-artifact@v8
         with:
-          pattern: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}${{ github.job == 'publish-macos-retry' && '-retry' || '' }}
+          pattern: nipcat-macos-arm64-${{ needs.prepare.outputs.tag }}
           merge-multiple: true
-          path: release-assets
+          path: release-assets/macos
 
       - name: Publish available assets and report release readiness
         shell: bash
@@ -619,40 +426,63 @@ jobs:
         run: |
           set -euo pipefail
           echo "### $TAG · $GITHUB_JOB · Windows: $WINDOWS_RESULT · macOS: $MACOS_RESULT" >>"$GITHUB_STEP_SUMMARY"
-          shopt -s nullglob
-          assets=(release-assets/*)
-          if (( ${#assets[@]} == 0 )); then
-            echo "::warning::No matching artifacts for $TAG, leaving release unchanged."
-            echo "未找到本轮构建产物，发布内容未变更。" >>"$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          notes=config/scripts/desktop-distribution/nipcat-release-notes.mjs
+          shopt -s nullglob dotglob
+          notes=config/scripts/release/nipcat-release-notes.mjs
+          assets=()
+          for platform in windows macos; do
+            if [[ "$platform" == windows && "$WINDOWS_RESULT" != success ]] ||
+               [[ "$platform" == macos && "$MACOS_RESULT" != success ]]; then
+              continue
+            fi
+            files=(release-assets/"$platform"/*)
+            for file in "${files[@]}"; do
+              [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+            done
+            node "$notes" --validate-assets "$platform" "${files[@]##*/}" >local-assets.txt
+            if [[ "$platform" == macos ]]; then
+              [[ "$(node "$notes" --mac-ready local-assets.txt)" == true ]]
+            fi
+            assets+=("${files[@]}")
+          done
+          [[ ${#assets[@]} -gt 0 ]]
+          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$COMMIT_SHA" ]]
+          baseline="${TAG%%-*}"
+          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
+          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$COMMIT_SHA"
           publish_flags=()
           if gh release view "$TAG" --json body --template '{{.body}}' >existing.md; then
             node "$notes" <existing.md >pending.md
-            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release upload "$TAG" --clobber -- "${assets[@]}"
           else
             node "$notes" </dev/null >pending.md
-            gh release create "$TAG" "${assets[@]}" --draft --title "Orca $VERSION" --notes-file pending.md
-            publish_flags+=(--latest)
+            gh release create "$TAG" --draft --title "Orca $VERSION" --notes-file pending.md -- "${assets[@]}"
           fi
+          if [[ "$WINDOWS_RESULT" == success ]]; then publish_flags+=(--latest); fi
 
           gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
+          for file in "${assets[@]}"; do grep -Fxq "${file##*/}" release-files.txt; done
           node "$notes" --refresh release-files.txt <pending.md >release-notes.md
           node "$notes" --validate release-notes.md
           gh release edit "$TAG" --title "Orca $VERSION" --notes-file release-notes.md --draft=false --prerelease=false "${publish_flags[@]}"
           cat release-notes.md >>"$GITHUB_STEP_SUMMARY"
 
-  publish-macos-retry:
-    # Serialize release edits even if the retry finishes before Windows.
-    needs: [prepare, build-windows, build-macos-retry, publish-release]
-    if: always() && !cancelled() && needs.build-macos-retry.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    env:
-      WINDOWS_RESULT: ${{ needs.build-windows.result }}
-      MACOS_RESULT: ${{ needs.build-macos-retry.result }}
-    steps: *publish-steps
+      - name: Queue independent macOS backfill
+        # A direct tag push has no inputs and Actions compares a missing boolean equal to false.
+        if: >-
+          (inputs.platforms || 'windows') == 'windows' && env.WINDOWS_RESULT == 'success' &&
+          (!inputs.tag || inputs.dispatch_macos_backfill != false)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          FORCE_CLOUD: ${{ inputs.force_cloud_macos || false }}
+          REQUEST_ID: ${{ inputs.request_id || github.run_id }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh workflow run nipcat-macos-backfill.yml --ref main -f tag="$TAG" -f force_cloud="$FORCE_CLOUD" -f request_id="$REQUEST_ID"; then
+              exit 0
+            fi
+            if [[ "$attempt" != 3 ]]; then sleep 5; fi
+          done
+          echo "::warning::Failed to queue macOS backfill for $TAG after three attempts."
+          printf 'macOS 补传派发失败，请手动运行 `gh workflow run nipcat-macos-backfill.yml --ref main -f tag=%s -f force_cloud=%s`\n' "$TAG" "$FORCE_CLOUD" >>"$GITHUB_STEP_SUMMARY"
+          exit 0

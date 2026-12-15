@@ -1,0 +1,225 @@
+name: Build Nipcat macOS arm64
+description: Package and verify the five Apple Silicon release assets
+inputs:
+  MAC_CERTS:
+    description: Optional signing input MAC_CERTS
+    required: false
+  MAC_CERTS_PASSWORD:
+    description: Optional signing input MAC_CERTS_PASSWORD
+    required: false
+  APPLE_ID:
+    description: Optional signing input APPLE_ID
+    required: false
+  APPLE_APP_SPECIFIC_PASSWORD:
+    description: Optional signing input APPLE_APP_SPECIFIC_PASSWORD
+    required: false
+  APPLE_TEAM_ID:
+    description: Optional signing input APPLE_TEAM_ID
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Setup verified pnpm
+      uses: ./.github/actions/setup-pnpm
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version-file: package.json
+        check-latest: true
+        cache: pnpm
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          mobile/pnpm-lock.yaml
+
+    - name: Ensure Rust toolchain for macOS arm64 native helpers
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v cargo >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        if command -v rustup >/dev/null 2>&1; then
+          rustup target add aarch64-apple-darwin
+        fi
+        cargo --version
+        rustc --version
+
+    - name: Cache macOS Rust native crates
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          native/orca-terminal-host/.build
+          native/orca-terminal-host/target
+          native/orca-sidecar/.build
+          native/orca-sidecar/target
+        key: nipcat-rust-mac-v1-${{ hashFiles('native/orca-terminal-host/Cargo.lock', 'native/orca-sidecar/Cargo.lock', 'native/orca-terminal-host/src/**', 'native/orca-sidecar/src/**') }}
+        restore-keys: |
+          nipcat-rust-mac-v1-
+
+    - name: Configure pinned Node runtime cache
+      shell: bash
+      run: echo "ORCA_NODE_RUNTIME_CACHE_DIR=${ORCA_NODE_RUNTIME_CACHE_DIR:-$HOME/Library/Caches/orca-node-runtime}" >>"$GITHUB_ENV"
+
+    - name: Cache pinned Node runtime
+      uses: actions/cache@v5
+      with:
+        path: ~/Library/Caches/orca-node-runtime
+        key: nipcat-node-runtime-mac-${{ hashFiles('src/shared/node-runtime/node-runtime-pin.ts') }}
+
+    - name: Resolve electron-builder cache key
+      id: eb-versions
+      shell: bash
+      run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >>"$GITHUB_OUTPUT"
+
+    - name: Cache electron-builder downloads
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/Library/Caches/electron
+          ~/Library/Caches/electron-builder
+        key: nipcat-eb-mac-${{ steps.eb-versions.outputs.versions }}
+        restore-keys: |
+          nipcat-eb-mac-
+
+    - name: Prune stale Electron downloads
+      shell: bash
+      run: |
+        if [ -f config/scripts/electron-installation/prune-electron-download-cache.mjs ]; then
+          node config/scripts/electron-installation/prune-electron-download-cache.mjs
+        fi
+
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        for attempt in 1 2 3; do
+          if pnpm install --frozen-lockfile --cpu=current,arm64; then
+            break
+          fi
+          if [[ "$attempt" -eq 3 ]]; then
+            echo "::error::pnpm install failed after 3 attempts"
+            exit 1
+          fi
+          echo "pnpm install attempt $attempt failed; retrying in 20s..."
+          sleep 20
+        done
+
+    - name: Stamp package.json version
+      shell: bash
+      run: |
+        node -e '
+          const fs = require("node:fs");
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          pkg.version = process.env.ORCA_NIPCAT_BUILD_VERSION;
+          fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+        '
+
+    - name: Build mobile web bundle
+      uses: ./.github/actions/install-mobile-dependencies
+
+    - name: Verify macOS entitlements
+      shell: bash
+      run: pnpm verify:macos-entitlements
+
+    - name: Cache macOS native helpers
+      id: macos-native-helpers
+      uses: actions/cache@v5
+      with:
+        path: |
+          native/computer-use-macos/.build/release
+          native/keyboard-layout-macos/.build/release
+          native/menu-bar-macos/.build/release
+          native/notification-status-macos/.build/release
+          native/process-footprint-macos/.build/release
+          native/socket-owner-macos/.build/release
+        key: nipcat-macos-helpers-v1-${{ hashFiles('native/*-macos/**', 'config/scripts/native-build/macos/**', 'config/scripts/native-build/posix/build-provider-exec.mjs', 'resources/build/entitlements.computer-use.mac.plist', 'resources/build/icon.icns') }}
+
+    - name: Detect Apple Developer ID signing secrets
+      id: signing
+      shell: bash
+      env:
+        HAS_CERT: ${{ inputs.MAC_CERTS != '' && '1' || '0' }}
+        HAS_APPLE_ID: ${{ inputs.APPLE_ID != '' && inputs.APPLE_APP_SPECIFIC_PASSWORD != '' && inputs.APPLE_TEAM_ID != '' && '1' || '0' }}
+      run: |
+        if [[ "$HAS_CERT" == "1" && "$HAS_APPLE_ID" == "1" ]]; then
+          echo "signed=true" >>"$GITHUB_OUTPUT"
+          echo "Apple Developer ID signing & notarization enabled."
+        else
+          echo "signed=false" >>"$GITHUB_OUTPUT"
+          echo "No Apple Developer ID secrets configured; packaging ad-hoc signed .dmg/.zip."
+        fi
+
+    - name: Test and stage the standalone Discord connector
+      working-directory: connectors/orca-discord-connector
+      shell: bash
+      run: |
+        npm ci --workspaces=false --no-fund --no-audit
+        npm run typecheck
+        npm test
+        node scripts/stage-orca-plugin.mjs
+
+    - name: Build desktop & native helpers
+      shell: bash
+      env:
+        ORCA_REUSE_MACOS_NATIVE_HELPERS: ${{ steps.macos-native-helpers.outputs.cache-hit == 'true' && '1' || '' }}
+        ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
+      run: pnpm run build:release
+
+    - name: Package macOS arm64 DMG, ZIP & latest-mac.yml
+      shell: bash
+      env:
+        ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+        ORCA_MAC_RELEASE: ${{ steps.signing.outputs.signed == 'true' && '1' || '' }}
+        CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.signing.outputs.signed == 'true' && 'true' || 'false' }}
+        CSC_LINK: ${{ inputs.MAC_CERTS }}
+        CSC_KEY_PASSWORD: ${{ inputs.MAC_CERTS_PASSWORD }}
+        APPLE_ID: ${{ inputs.APPLE_ID }}
+        APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.APPLE_APP_SPECIFIC_PASSWORD }}
+        APPLE_TEAM_ID: ${{ inputs.APPLE_TEAM_ID }}
+      run: |
+        set -euo pipefail
+        # An unset secret still arrives as an empty string, and electron-builder reads an empty CSC_LINK
+        # as a certificate path (resolving to the project dir) and fails with "not a file".
+        if [ -z "${CSC_LINK:-}" ]; then
+          unset CSC_LINK CSC_KEY_PASSWORD
+        fi
+        if [ -f config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs ]; then
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON config/scripts/orcad-distribution/prebuilds/pinned-node-downloads.mjs darwin-arm64
+        fi
+        if [ -f config/scripts/native-build/node-addons/ensure-native-runtime.mjs ]; then
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+        else
+          node config/scripts/ensure-native-runtime.mjs --runtime=electron
+        fi
+        pnpm exec electron-builder --config config/electron-builder.config.cjs --mac dmg zip --arm64 --publish never
+        if [ -f config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs ]; then
+          node config/scripts/desktop-distribution/macos/gate-mac-update-manifests.mjs dist
+        fi
+
+    - name: Validate macOS release artifacts
+      shell: bash
+      run: |
+        set -euo pipefail
+        zip="dist/Orca-${ORCA_NIPCAT_BUILD_VERSION}-arm64-mac.zip"
+        for required in dist/orca-macos-arm64.dmg{,.blockmap} "$zip"{,.blockmap} dist/latest-mac.yml; do
+          [[ -f "$required" && -s "$required" && ! -L "$required" ]] || { echo "::error::Invalid macOS asset $required"; exit 1; }
+        done
+
+    - name: Upload macOS artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: nipcat-macos-arm64-${{ env.TAG }}
+        path: |
+          dist/orca-macos-arm64.dmg
+          dist/orca-macos-arm64.dmg.blockmap
+          dist/Orca-${{ env.ORCA_NIPCAT_BUILD_VERSION }}-arm64-mac.zip
+          dist/Orca-${{ env.ORCA_NIPCAT_BUILD_VERSION }}-arm64-mac.zip.blockmap
+          dist/latest-mac.yml
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3

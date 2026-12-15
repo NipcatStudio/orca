@@ -1,14 +1,11 @@
-import { execFileSync } from 'node:child_process'
+import { privateData } from './nipcat-privacy-gate.mjs'
+import { customCommits, git, upstreamBaseline } from './nipcat-sync-replay.mjs'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const start = '<!-- nipcat-downloads:start -->'
 const end = '<!-- nipcat-downloads:end -->'
 const downloads = /<!-- nipcat-downloads:start -->[\s\S]*?<!-- nipcat-downloads:end -->/
-const item = /item\s*#\s*\d+/i
-// Match prepare's privacy gate, including both literal and escaped Windows paths.
-const privateData =
-  /\/(?:users|home|tmp|volumes)\/[\w.-]+|[a-z]:\\|\b[a-z]:\/(?!\/)|\b(?:home|work|office)-(?:pc|mac)\b|\bmac-(?:air|mini|pro|studio)\b|\b(?:192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i
 const boilerplate =
   /^(?:(?:由\s*NipcatStudio\/orca\s*|本次)?(?:自动)?构建发布|正在核对发布产物|## Orca .*更新说明|### 下载与(?:安装|更新)|上游.*Full Changelog)|^(?:[-*]\s*)?\**(?:Windows|macOS).*(?:已就绪|待补跑|下载 `orca-)/i
 
@@ -28,7 +25,7 @@ function hasChanges(notes) {
 }
 
 export function validate(notes) {
-  if (item.test(notes) || privateData.test(notes)) {
+  if (privateData(notes)) {
     throw new Error('Release notes contain private data or an internal ticket number.')
   }
   if (!hasChanges(notes)) {
@@ -56,7 +53,7 @@ function fromCommits(subjects) {
       continue
     }
     const change = message.replace(/^[\s:：-]+/, '').trim()
-    if (!hasChanges(change)) {
+    if (!hasChanges(change) || privateData(change)) {
       continue
     }
     const key = /^feat$/i.test(kind) ? '✨ 新增' : /^fix$/i.test(kind) ? '🐛 修复' : '⚡ 优化'
@@ -72,24 +69,53 @@ function fromCommits(subjects) {
   ].join('\n\n')
 }
 
-function downloadBlock(files) {
-  const windows = [
-    'orca-windows-setup.exe',
-    'orca-windows-setup.exe.blockmap',
-    'latest.yml',
-    'stable.yml'
-  ].every((file) => files.includes(file))
-  const mac =
-    files.includes('orca-macos-arm64.dmg') &&
-    files.includes('latest-mac.yml') &&
-    files.some((file) => /mac.*\.zip$/.test(file))
+const windowsAssets = [
+  'orca-windows-setup.exe',
+  'orca-windows-setup.exe.blockmap',
+  'latest.yml',
+  'stable.yml'
+]
+
+function macAssets(tag) {
+  if (!/^v\d+\.\d+\.\d+-nipcat\.\d+$/.test(tag)) {
+    throw new Error('Expected a versioned Nipcat release tag.')
+  }
+  const zip = `Orca-${tag.slice(1)}-arm64-mac.zip`
+  return [
+    'orca-macos-arm64.dmg',
+    'orca-macos-arm64.dmg.blockmap',
+    'latest-mac.yml',
+    zip,
+    `${zip}.blockmap`
+  ]
+}
+
+export function macReady(files, tag) {
+  return macAssets(tag).every((name) => files.includes(name))
+}
+
+export function validateUpload(files, tag, platform) {
+  const expected =
+    platform === 'macos' ? macAssets(tag) : platform === 'windows' ? windowsAssets : []
+  if (
+    !expected.length ||
+    files.length !== expected.length ||
+    !expected.every((name) => files.includes(name))
+  ) {
+    throw new Error(`Invalid ${platform} asset set for ${tag}.`)
+  }
+}
+
+function downloadBlock(files, tag) {
+  const windows = windowsAssets.every((file) => files.includes(file))
+  const mac = macReady(files, tag)
   return [
     start,
     `- **Windows x64**：${
       windows ? '下载 `orca-windows-setup.exe`，安装后支持自动静默更新。' : '待补跑'
     }`,
     `- **macOS (Apple Silicon)**：${
-      mac ? '下载 `orca-macos-arm64.dmg`，首次运行请右键点击 Orca，选择“打开”。' : '待补跑'
+      mac ? '下载 `orca-macos-arm64.dmg`，首次运行请右键点击 Orca，选择“打开”。' : '构建补齐中'
     }`,
     end
   ].join('\n')
@@ -104,7 +130,7 @@ export function buildNotes({
   previous,
   subjects
 }) {
-  const block = downloadBlock(files)
+  const block = downloadBlock(files, tag)
   let body = input.trim() || (hasChanges(existing) ? existing : '')
   if (body.includes(start) || body.includes(end)) {
     const rest = body.replace(downloads, '')
@@ -114,14 +140,15 @@ export function buildNotes({
     body = body.replace(downloads, body.includes('\r\n') ? block.replaceAll('\n', '\r\n') : block)
   } else {
     const prev = previous()
+    const baseline = tag.split('-')[0]
     const content = body
       ? body
           .split(/\r?\n/)
           .filter((line) => !boilerplate.test(line.trim()))
           .join('\n')
           .trim()
-      : fromCommits(subjects(prev))
-    const baseline = tag.split('-')[0]
+      : fromCommits(subjects(prev)) ||
+        `同步 stablyai/orca ${baseline} 稳定版，保留 Nipcat 的频道连接和自动更新功能。`
     const compare = `https://github.com/${repo}/compare/${prev.tag}...${tag}`
     body = [
       content,
@@ -131,10 +158,6 @@ export function buildNotes({
   }
   validate(body)
   return body
-}
-
-function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8', windowsHide: true }).trim()
 }
 
 export function previousRelease(refs, tag) {
@@ -151,45 +174,40 @@ export function previousRelease(refs, tag) {
     .sort(compare)
     .at(-1)
   if (!prev) {
-    throw new Error('No previous Nipcat release tag found.')
+    return { tag: tag.split('-')[0] }
   }
   return { tag: prev, sha: versions.get(prev) }
 }
 
-function history(remote, prev, commit) {
-  if (git('rev-parse', '--is-shallow-repository') === 'true') {
-    for (const depth of [128, 1024, 4096]) {
-      git('fetch', '--no-tags', '--filter=tree:0', `--depth=${depth}`, remote, prev.sha, commit)
-      if (git('rev-parse', '--is-shallow-repository') === 'false') {
-        break
-      }
-      const shallow = readFileSync(git('rev-parse', '--git-path', 'shallow'), 'utf8')
-        .trim()
-        .split('\n')
-      const range = git('rev-list', '--first-parent', `${prev.sha}..${commit}`).split('\n')
-      if (!range.some((sha) => shallow.includes(sha))) {
-        break
-      }
-      if (depth === 4096) {
-        throw new Error('Incomplete history. Supply release_notes.')
-      }
-    }
-  }
-  return git('log', '--first-parent', '--no-merges', '--format=%s', `${prev.sha}..${commit}`).split(
-    '\n'
-  )
+export function history(prev, tag, commit = 'HEAD') {
+  const base =
+    prev.tag.split('-')[0] === tag.split('-')[0] && prev.sha
+      ? prev.sha
+      : upstreamBaseline(commit).sha
+  return customCommits(base, commit)
+    .map(({ subject }) => subject)
+    .toReversed()
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [mode, file] = process.argv.slice(2)
+  const [mode, file, ...names] = process.argv.slice(2)
   if (mode === '--validate') {
+    if (!file) {
+      throw new Error('Expected --validate <notes-file>.')
+    }
     validate(readFileSync(file, 'utf8'))
+  } else if (mode === '--validate-assets') {
+    validateUpload(names, process.env.TAG, file)
+    process.stdout.write(`${names.join('\n')}\n`)
+  } else if (mode === '--mac-ready') {
+    process.stdout.write(
+      String(macReady(readFileSync(file, 'utf8').split(/\r?\n/), process.env.TAG))
+    )
   } else {
     const {
       TAG: tag,
       RELEASE_NOTES: input,
       GH_REPO: repo,
-      RELEASE_REMOTE: remote = 'origin',
       COMMIT_SHA: commit = 'HEAD'
     } = process.env
     const body = buildNotes({
@@ -198,8 +216,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       input: mode === '--refresh' ? '' : input,
       existing: readFileSync(0, 'utf8'),
       files: file ? readFileSync(file, 'utf8').trim().split(/\r?\n/) : [],
-      previous: () => previousRelease(git('ls-remote', '--tags', remote, 'v*-nipcat.*'), tag),
-      subjects: (prev) => history(remote, prev, commit)
+      previous: () => previousRelease(git('show-ref', '--tags', '--dereference'), tag),
+      subjects: (prev) => history(prev, tag, commit)
     })
     process.stdout.write(body)
   }

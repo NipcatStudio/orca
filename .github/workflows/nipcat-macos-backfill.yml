@@ -1,0 +1,152 @@
+name: Nipcat macOS Backfill
+run-name: Nipcat macOS Backfill ${{ inputs.tag }}${{ inputs.request_id && format(' #{0}', inputs.request_id) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+      force_cloud:
+        type: boolean
+        default: false
+      request_id:
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nipcat-macos-backfill-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  verify-and-route:
+    if: github.repository == 'NipcatStudio/orca' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.verify.outputs.skip }}
+      commit_sha: ${{ steps.verify.outputs.commit_sha }}
+      version: ${{ steps.verify.outputs.version }}
+      route: ${{ steps.route.outputs.route }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release assets and audit the tagged source
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nipcat\.[0-9]+$ ]]
+          gh release view "$TAG" --json isDraft,assets >"$RUNNER_TEMP/release.json"
+          node -e '
+            const release = require(process.argv[1])
+            if (release.isDraft) throw new Error("Expected a published release")
+            for (const asset of release.assets) {
+              if (asset.state === "uploaded" && asset.size > 0) console.log(asset.name)
+            }
+          ' "$RUNNER_TEMP/release.json" >"$RUNNER_TEMP/assets.txt"
+          if [[ "$(node config/scripts/release/nipcat-release-notes.mjs --mac-ready "$RUNNER_TEMP/assets.txt")" == true ]]; then
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            echo "All five macOS assets are already available." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sha="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          echo "commit_sha=$sha" >>"$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+          baseline="${TAG%%-*}"
+          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
+          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$sha"
+          node config/scripts/release/nipcat-privacy-gate.mjs --base "refs/tags/$baseline" --ref "$sha"
+      - name: Dispatch private build or choose cloud
+        if: steps.verify.outputs.skip != 'true'
+        id: route
+        env:
+          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
+          NIPCAT_MAC_BUILDER_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
+          NIPCAT_MAC_BUILDER_LABELS: ${{ vars.NIPCAT_MAC_BUILDER_LABELS }}
+          FORCE_CLOUD: ${{ inputs.force_cloud }}
+          COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
+          REQUEST_ID: ${{ inputs.request_id || github.run_id }}
+        run: node config/scripts/release/nipcat-mac-runner-route.mjs --dispatch
+
+  build-macos:
+    needs: verify-and-route
+    if: needs.verify-and-route.outputs.skip != 'true' && needs.verify-and-route.outputs.route == 'cloud'
+    runs-on: macos-15
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_PUBLISH_OWNER: ${{ github.repository_owner }}
+      ORCA_BUILD_COMMIT: ${{ needs.verify-and-route.outputs.commit_sha }}
+      ORCA_NIPCAT_BUILD_VERSION: ${{ needs.verify-and-route.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.verify-and-route.outputs.commit_sha }}
+          persist-credentials: false
+      - name: Check out packaging action
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .pipeline
+          sparse-checkout: .github/actions/nipcat-build-macos
+          persist-credentials: false
+      - uses: ./.pipeline/.github/actions/nipcat-build-macos
+        with:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  upload-macos:
+    needs: [verify-and-route, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: nipcat-macos-arm64-${{ inputs.tag }}
+          path: release-assets
+      - name: Upload and refresh downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ needs.verify-and-route.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$COMMIT_SHA" ]]
+          baseline="${TAG%%-*}"
+          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
+          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$COMMIT_SHA"
+          notes=config/scripts/release/nipcat-release-notes.mjs
+          shopt -s nullglob dotglob
+          assets=(release-assets/*)
+          for file in "${assets[@]}"; do
+            [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+          done
+          node "$notes" --validate-assets macos "${assets[@]##*/}" >local-assets.txt
+          [[ "$(node "$notes" --mac-ready local-assets.txt)" == true ]]
+          gh release upload "$TAG" --clobber -- "${assets[@]}"
+          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
+          for file in "${assets[@]}"; do grep -Fxq "${file##*/}" release-files.txt; done
+          [[ "$(node "$notes" --mac-ready release-files.txt)" == true ]]
+          gh release view "$TAG" --json body --template '{{.body}}' >existing.md
+          node "$notes" --refresh release-files.txt <existing.md >release-notes.md
+          gh release edit "$TAG" --notes-file release-notes.md
