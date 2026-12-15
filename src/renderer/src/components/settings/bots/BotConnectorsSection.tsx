@@ -29,11 +29,11 @@ import {
   BotConnectorPageShown,
   BotConnectorRowKey,
   botConnectorRowKey,
-  openBotConnectorPage,
   useBotConnectorPage
 } from '@/components/bots/bot-connector-page'
 import { BotPluginChannelCard } from '@/components/bots/plugin-channel/BotPluginChannelCard'
 import { useBotChannelCatalog } from '@/lib/bot-channel-state'
+import { BotConnectorPageSection } from './BotConnectorPageSection'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 
@@ -225,19 +225,6 @@ export function BotConnectorsSection({
       </BotConnectorRowKey.Provider>
     )
   })
-  const onKeyDown = (event: React.KeyboardEvent): void => {
-    // Esc from within the page (not a menu or dialog it opened, which take their own) goes back.
-    if (
-      event.key === 'Escape' &&
-      page !== null &&
-      !event.defaultPrevented &&
-      event.target instanceof Node &&
-      event.currentTarget.contains(event.target)
-    ) {
-      event.preventDefault()
-      openBotConnectorPage(null)
-    }
-  }
   return (
     <AddConnectorButton
       bot={bot}
@@ -248,7 +235,7 @@ export function BotConnectorsSection({
             <NoConnectors bot={bot} onAdd={readOnly ? null : open} />
           </section>
         ) : (
-          <section className="flex flex-col gap-0.5" onKeyDown={onKeyDown}>
+          <BotConnectorPageSection page={page}>
             <BotConnectorList
               title={t('settings.bots.connectors', 'Connectors')}
               onAdd={readOnly ? null : open}
@@ -265,7 +252,7 @@ export function BotConnectorsSection({
                 {channelRows}
               </BotConnectorPageShown.Provider>
             </BotConnectorList>
-          </section>
+          </BotConnectorPageSection>
         )
       }
     />
