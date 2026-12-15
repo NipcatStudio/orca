@@ -26,6 +26,27 @@ export function pluginTrustLabel(trust: PluginTrust, t: Translate = translate): 
   return t('auto.components.settings.pluginConsentCopy.contentOnly', 'Content only')
 }
 
+export function pluginDeclarativeWarnings(trust: PluginTrust, t: Translate): string[] {
+  const warnings: string[] = []
+  if (trust.declarative && !trust.serversOnly) {
+    warnings.push(
+      t(
+        'auto.components.settings.PluginConsentDialog.instructionalWarning',
+        'Its commands can act for you or your agents'
+      )
+    )
+  }
+  if (trust.serversOnly || trust.bundledMcp) {
+    warnings.push(
+      t(
+        'auto.components.settings.PluginConsentDialog.mcpServersWarning',
+        'Agents can use its MCP servers. Local servers can run bundled code, access files and start programs with your account’s permissions.'
+      )
+    )
+  }
+  return warnings
+}
+
 /** Every warning that applies. Panels and editors are the publisher's code, not a sandbox. */
 export function pluginTrustWarnings(trust: PluginTrust, t: Translate = translate): string[] {
   const warnings: string[] = []
@@ -37,19 +58,7 @@ export function pluginTrustWarnings(trust: PluginTrust, t: Translate = translate
       )
     )
   }
-  if (trust.declarative) {
-    warnings.push(
-      trust.serversOnly
-        ? t(
-            'auto.components.settings.PluginConsentDialog.mcpServersWarning',
-            'Agents can use its MCP servers. Local servers can run bundled code, access files and start programs with your account’s permissions.'
-          )
-        : t(
-            'auto.components.settings.PluginConsentDialog.instructionalWarning',
-            'Its commands can act for you or your agents'
-          )
-    )
-  }
+  warnings.push(...pluginDeclarativeWarnings(trust, t))
   if (trust.panel && !trust.worker) {
     warnings.push(
       t(
