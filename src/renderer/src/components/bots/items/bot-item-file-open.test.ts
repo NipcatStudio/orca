@@ -17,6 +17,7 @@ import type { LinkActionRequest } from '@/components/link-actions/link-action-re
 import { PATH_OUTSIDE_ALLOWED_DIRECTORIES } from '../../../../../shared/file-access/local-file-access'
 import {
   handleBotItemFileLinkClick,
+  openBotItemPinnedFile,
   type BotItemFileContext,
   type BotItemFileLinkClickEvent
 } from './bot-item-file-open'
@@ -202,6 +203,8 @@ describe('handleBotItemFileLinkClick invariants', () => {
         rootRef: { current: null }
       }
 
+      openBotItemPinnedFile('escape.html', LOCAL_CTX, 'system')
+      await flush()
       handleBotItemFileLinkClick('escape.html', LOCAL_CTX, makeClickEvent(), host)
       const htmlReq = requests[0]
       await htmlReq.primary.run()
@@ -241,6 +244,8 @@ describe('handleBotItemFileLinkClick invariants', () => {
       rootRef: { current: null }
     }
 
+    openBotItemPinnedFile('escape.html', REMOTE_CTX, 'system')
+    await flush()
     handleBotItemFileLinkClick('escape.html', REMOTE_CTX, makeClickEvent(), host)
     const remoteReq = requests[0]
     await remoteReq.primary.run()
@@ -259,20 +264,35 @@ describe('handleBotItemFileLinkClick invariants', () => {
 
   it('opens a pinned page directly in Orca browser whatever the link setting says', async () => {
     vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: false, escapesWorktree: false })
-    const request = vi.fn()
-    const host = { request, rootRef: { current: null } }
-
-    const opened = handleBotItemFileLinkClick('report.html', LOCAL_CTX, makeClickEvent(), host, {
-      explicitDestination: 'orca-browser'
-    })
+    const opened = openBotItemPinnedFile('report.html', LOCAL_CTX, 'orca')
     await flush()
 
     expect(opened).toBe(true)
-    expect(request).not.toHaveBeenCalled()
     expect(openFilePathMock).not.toHaveBeenCalled()
     expect(openTerminalHtmlFileInBrowser).toHaveBeenCalledWith(
       expect.objectContaining({ filePath: '/bots/cos/report.html' })
     )
+  })
+
+  it('uses only the confined local path for a system open and downloads from the owning host for remote files', async () => {
+    vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: false, escapesWorktree: false })
+    expect(openBotItemPinnedFile('../escape.html', LOCAL_CTX, 'system')).toBe(false)
+    openBotItemPinnedFile('report.html', LOCAL_CTX, 'system')
+    await flush()
+    openBotItemPinnedFile('report.html', REMOTE_CTX, 'system')
+    await flush()
+
+    expect(openFilePathMock).toHaveBeenCalledExactlyOnceWith(
+      '/bots/cos/report.html',
+      'local',
+      undefined
+    )
+    expect(downloadAndOpenRemoteTerminalFile).toHaveBeenCalledWith(
+      expect.objectContaining({ worktreeId: 'folder:fw-remote' }),
+      '/srv/bots/cos/report.html',
+      expect.anything()
+    )
+    expect(openTerminalHtmlFileInBrowser).not.toHaveBeenCalled()
   })
 
   it('resolves reassigned same-host bot-folder absolute paths to the owning bot workspace', async () => {

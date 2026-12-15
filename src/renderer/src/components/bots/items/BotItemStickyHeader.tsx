@@ -64,7 +64,7 @@ export function BotItemStickyHeader({
           <span className="shrink-0 font-normal tabular-nums text-muted-foreground">
             {formatBotItemNumber(item.number)}
           </span>
-          <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+          <span className="min-w-0 flex-1 truncate text-left font-medium">{item.title}</span>
           {workers > 0 ? (
             <span className="shrink-0 tabular-nums text-muted-foreground">
               {t('bots.items.view.workersRunning', '{{count}} running', { count: workers })}
