@@ -207,6 +207,7 @@ export async function openCodexStructuredSession(
   current()
   const catalogAccess = codexAcquireCatalogAccess(deps, launch, sessionId)
   const session: CodexSession = {
+    threadDisposition: attempt.threadDisposition,
     ...(launch.readOnly ? { readOnly: launch.readOnly } : {}),
     ...(opened.ephemeral ? { ephemeral: true as const } : {}),
     ...(prepared.backgroundCompactionApplied !== undefined

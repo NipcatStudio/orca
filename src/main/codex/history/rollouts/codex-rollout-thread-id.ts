@@ -16,6 +16,10 @@ export function parseCodexRolloutThreadId(
     : null
 }
 
+export function codexRolloutKey(filePath: string): string | null {
+  return parseCodexRolloutThreadId(filePath)?.segmentId ?? null
+}
+
 function lastPathSegment(filePath: string): string {
   return filePath.split(/[\\/]/).at(-1) ?? ''
 }

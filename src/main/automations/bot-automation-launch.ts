@@ -194,6 +194,7 @@ export function createBotAutomationDispatcher(
     const saved = automation.bot?.resultsTo ?? 'chat'
     const route: ThreadRoute =
       saved === 'thread' ? await threadRoute(threads, run, runsIn) : { kind: 'take' }
+    const ownsChat = route.kind === 'take' && runsIn === 'new'
     // Built once: the chat's admission may hand it to the run before the send returns.
     let launch: AutomationLaunch | undefined
     // The run took the launch's completion, so its turn watch alone reports how the run ends.
@@ -217,6 +218,7 @@ export function createBotAutomationDispatcher(
         workspaceDisplayName: target.bot.name,
         terminalSessionId: null,
         chatSessionId: send.sessionId,
+        ...(ownsChat ? { startedChatSessionId: send.sessionId } : {}),
         // Started once the run takes it, so a send refused after admission ends the run one way.
         get completion() {
           handedOff = true
@@ -224,21 +226,54 @@ export function createBotAutomationDispatcher(
           return completion
         }
       }
-      const watch = () =>
-        watchAndDeliverBotRun({
-          turns,
-          send,
-          results,
-          sessions,
-          automation,
-          run,
-          bot: target.bot,
-          runsIn,
-          resultsTo,
-          ...(route.kind === 'take' ? {} : { threadPost: route.conversation }),
-          ownsConversation: route.kind === 'take' && runsIn === 'new',
-          isOpen: gate.open
-        })
+      const watch = () => {
+        let endedSucceeded: boolean | undefined
+        return turns
+          .next(send)
+          .then((ended) => {
+            // A run that timed out before its prompt landed has already failed; nothing posts for it.
+            if (!gate.open()) {
+              return {
+                status: 'dispatch_failed' as const,
+                error: new AutomationLaunchWithdrawnError().message
+              }
+            }
+            if ('outcome' in ended) {
+              endedSucceeded = ended.outcome === 'success'
+            }
+            return results.deliver({
+              automation,
+              run,
+              bot: target.bot,
+              target: {
+                runsIn,
+                resultsTo,
+                letBotReact: automation.bot?.letBotReact === true,
+                ...(route.kind === 'take' ? {} : { threadPost: route.conversation })
+              },
+              sessionId: send.sessionId,
+              ended
+            })
+          })
+          .finally(() => {
+            // Only a conversation the run started is its own to release.
+            if (ownsChat) {
+              const reconcile =
+                resultsTo !== 'thread' &&
+                run.trigger !== 'event' &&
+                !automation.on?.length &&
+                endedSucceeded !== undefined
+                  ? {
+                      automationId: automation.id,
+                      bot: target.bot,
+                      scheduledFor: run.scheduledFor,
+                      succeeded: endedSucceeded
+                    }
+                  : undefined
+              void sessions.release(send.sessionId, reconcile)
+            }
+          })
+      }
       return launch
     }
     const fields: BotRunFields = {

@@ -105,6 +105,9 @@ export type RuntimeStructuredAgentSessionHostBootstrapContext = {
   reconcileStructuredPromptAttention: StructuredAttentionDeps['reconcile']
   workerTurnStopReportDeps: Omit<TurnStopReporterDeps, 'openExistingDb'>
   backfillBotBackgroundChats: () => Promise<void>
+  isExclusiveAutomationChat?: (
+    ...args: [...Parameters<NonNullable<StructuredHostDeps['isAutomationSession']>>, boolean]
+  ) => boolean
   /** One bounded pass at host start to close finished task and quiet side chats, then the
    *  detached wake of bot chats a restart held. */
   closeFinishedBotChatsOnStart?: () => void
@@ -195,14 +198,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       onRequestFailure: (failure) => context.onStructuredRequestFailureForErrorMail(failure),
       onIdleProviderDeath: (death) => context.onStructuredIdleProviderDeathForMail(death),
       onUserClosedProvider: (closed) => context.onStructuredUserClosedProviderForMail(closed),
-      isAutomationSession: (record, backgroundBot) =>
-        isWorkerChat(record) ||
-        (backgroundBot &&
-          context
-            .requireStore()
-            .getAutomationRunsSnapshot?.()
-            .some((run) => run.sessionKind === 'chat' && run.chatSessionId === record.sessionId) ===
-            true),
+      isAutomationSession: (record, store) =>
+        context.isExclusiveAutomationChat?.(record, store, isWorkerChat(record)) === true,
       bindWorkerRuntime: (sessionId) =>
         bindWorkerRuntime(sessionId, context.getExistingOrchestrationDb),
       readWorkerDockPresence: (sessionId) =>
