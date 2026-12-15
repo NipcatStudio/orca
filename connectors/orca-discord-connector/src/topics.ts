@@ -1,18 +1,13 @@
 import { MessageFlags } from 'discord.js'
-import { laneNameOf, source, Problem, type Host, type Item, type ItemEvent } from './config.ts'
+import { laneNameOf, Problem, type Host, type Item, type ItemEvent } from './config.ts'
 import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
-import type { Discord } from './discord.ts'
+import { syncBinding, missingTopic, type Forum } from './topic-binding.ts'
 import { filename, hash } from './media.ts'
 import { clipText, outgoing, safeText, type FilePart } from './markdown.ts'
 import { record, text } from './messages.ts'
 import { rootContent, type Root } from './root.ts'
 import type { State, Topic } from './state.ts'
 
-type Forum = Pick<
-  Discord,
-  'create' | 'update' | 'archive' | 'send' | 'edit' | 'editCard' | 'react'
-> &
-  Partial<Pick<Discord, 'config' | 'onWarn' | 'channelsFor'>>
 export function echo(event: ItemEvent) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
@@ -50,7 +45,7 @@ export function overview(item: Item, lane?: string | readonly Record<string, unk
 }
 export async function syncRoot(
   state: State,
-  api: Pick<Forum, 'create' | 'update' | 'react'>,
+  api: Pick<Forum, 'create' | 'update' | 'react' | 'config'>,
   item: Item,
   account: string,
   lane?: string | readonly Record<string, unknown>[] | null
@@ -62,7 +57,15 @@ export async function syncRoot(
       return null
     }
     const thread = await api.create(root, status)
-    topic = { thread, root: thread, uid: item.uid, cursor: 0, closed: 0, digest }
+    topic = {
+      thread,
+      root: thread,
+      uid: item.uid,
+      forumId: api.config?.forumId,
+      cursor: 0,
+      closed: 0,
+      digest
+    }
     state.save(topic)
     state.accept(thread, thread)
     state.bind({ channel: thread, external: `${account}:${thread}`, message: thread, thread: 1 })
@@ -81,8 +84,10 @@ export async function syncRoot(
     if (reopened) {
       try {
         await api.react(topic.thread, topic.root, '✅', true)
-      } catch {
-        // Best effort: the reaction may already be gone or Add Reactions may be missing.
+      } catch (e) {
+        if (missingTopic(e)) {
+          throw e
+        }
       }
     }
   }
@@ -99,8 +104,10 @@ export async function finishTopic(
     if (status === 'done') {
       try {
         await api.react(topic.thread, topic.root, '✅')
-      } catch {
-        // Missing Add Reactions must never block archiving or syncing.
+      } catch (e) {
+        if (missingTopic(e)) {
+          throw e
+        }
       }
     }
     await api.archive(topic.thread)
@@ -151,27 +158,25 @@ export async function syncTopic(
   item: Item,
   clearReceipts?: (external: string) => Promise<void>
 ) {
-  if (state.botId && state.botId !== item.ownerBotId) {
-    throw new Problem('Item belongs to another Bot.')
-  }
-  const prior = state.topic(item.uid)
-  if (
-    prior &&
-    (state.get(`mute:${prior.thread}`) === '1' ||
-      (
-        await host.call('channel.seam.readMute', {
-          source,
-          externalId: `${account}:${prior.thread}`
-        })
-      ).muted)
-  ) {
-    return
-  }
-  const laneName = await laneNameFor(host, item)
-  const topic = await syncRoot(state, api, item, account, laneName)
-  if (!topic) {
-    return
-  }
+  await syncBinding(state, api, host, account, item, async () => {
+    const laneName = await laneNameFor(host, item)
+    const topic = await syncRoot(state, api, item, account, laneName)
+    if (topic) {
+      await syncEvents(state, api, host, account, owners, item, topic, clearReceipts)
+    }
+  })
+}
+
+async function syncEvents(
+  state: State,
+  api: Forum,
+  host: Host,
+  account: string,
+  owners: string[],
+  item: Item,
+  topic: Topic,
+  clearReceipts?: (external: string) => Promise<void>
+) {
   const external = `${account}:${topic.thread}`
   const route = { external, channel: topic.thread, message: topic.root, thread: 1 }
   const question = item.status === 'needs_you' ? item.questionEvent : null
