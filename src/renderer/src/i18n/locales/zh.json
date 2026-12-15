@@ -31645,7 +31645,23 @@
         "pick": "负责人：{{name}}",
         "paused": "已暂停"
       },
-      "commentTextLimit": "评论最多可包含 {{max}} 个字符。请精简后重试。"
+      "commentTextLimit": "评论最多可包含 {{max}} 个字符。请精简后重试。",
+      "sync": {
+        "on": "开启",
+        "off": "已关闭",
+        "laneOn": "跟随（开）",
+        "laneOff": "跟随（关）",
+        "noLane": "无专线",
+        "enable": "开启同步",
+        "send": "同步到 {{channels}}",
+        "follow": "跟随专线默认",
+        "defaultOn": "{{name}} · 默认开启",
+        "defaultOff": "{{name}} · 默认关闭",
+        "disable": "关闭同步",
+        "stop": "停止后续推送，保留已有帖子。",
+        "title": "外部同步",
+        "pill": "同步: {{status}}"
+      }
     },
     "usageLimit": {
       "continuesAt": "将于 {{time}} 继续",
@@ -34184,7 +34200,36 @@
       "tempHeading": "临时会话",
       "viewCurrentSession": "已退役的 Lane 会话。打开 {{name}} 的当前会话。",
       "workerCount_one": "{{count}} 个工作者",
-      "workerCount_other": "{{count}} 个工作者"
+      "workerCount_other": "{{count}} 个工作者",
+      "dialog": {
+        "sync": "默认同步新工单到外部通道",
+        "syncNamed": "默认同步新工单到 {{channels}}",
+        "promoteTitle": "将会话升级为专线",
+        "promoteDescription": "将当前会话设为置顶专线，并保留长期指令。",
+        "namePlaceholder": "Orca 工具",
+        "slugPlaceholder": "orca-tools",
+        "slugHint": "请用小写字母、数字和连字符，不能使用保留标识 home。",
+        "agent": "默认智能体",
+        "inheritAgent": "沿用 Bot 默认设置",
+        "model": "默认模型",
+        "modelPlaceholder": "沿用 Bot 默认设置",
+        "worktree": "默认工作区",
+        "worktreePlaceholder": "可选的分支或工作树标识",
+        "migrateItems": "将此会话中未关闭的工单移至专线",
+        "promote": "升级为专线",
+        "editTitle": "编辑专线",
+        "editDescription": "更新这条专线的长期指令和默认设置。",
+        "createTitle": "新建专线",
+        "createDescription": "为持续推进的工作创建置顶专线。",
+        "name": "名称",
+        "slug": "标识",
+        "purpose": "用途",
+        "charter": "长期指令（可选）",
+        "defaults": "会话默认设置",
+        "create": "创建专线",
+        "charterPlaceholder": "启动或重置会话时加入的长期指令",
+        "purposePlaceholder": "用一句话描述专线的工作范围"
+      }
     },
     "channels": {
       "status": {

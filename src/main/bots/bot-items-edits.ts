@@ -21,7 +21,11 @@ import {
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
-import { BotItemsReads } from './bot-items-reads'
+import {
+  assertBotItemVersion,
+  BotItemsExternalSync,
+  storedExternalSync
+} from './bot-items-external-sync'
 import type { BotItemRecord } from './bot-items-schema'
 
 type TextField = 'title' | 'description' | 'doneMeans'
@@ -31,7 +35,7 @@ const WAIT_WORDS = {
   tooLong: `Keep the wait to one line (up to ${BOT_ITEM_LIMITS.wait} characters); put details in --comment.`
 }
 
-export class BotItemsEdits extends BotItemsReads {
+export class BotItemsEdits extends BotItemsExternalSync {
   add(input: BotItemAddInput, actor: BotItemBotActor, now = Date.now()): BotItemWriteOutcome {
     const links = uniqueBotItemLinks(input.links)
     assertBotItemAddable({ ...input, links })
@@ -47,10 +51,10 @@ export class BotItemsEdits extends BotItemsReads {
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
     this.db
       .prepare(
-        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, source, made_by, acts_for_accounts,
+        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, external_sync, source, made_by, acts_for_accounts,
            title, description, done_means, status, version, last_event_id, last_activity_at,
            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
       )
       .run(
         uid,
@@ -58,6 +62,7 @@ export class BotItemsEdits extends BotItemsReads {
         input.ownerBotId,
         input.chatId,
         input.laneId ?? null,
+        storedExternalSync(input.externalSync),
         JSON.stringify(input.source),
         input.madeBy ? JSON.stringify(input.madeBy) : null,
         input.actsForAccounts
@@ -78,6 +83,7 @@ export class BotItemsEdits extends BotItemsReads {
       {
         title: input.title,
         status: input.status,
+        ...(input.externalSync ? { externalSync: input.externalSync } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.doneMeans !== undefined ? { doneMeans: input.doneMeans } : {}),
         ...(input.links.length > 0 ? { links: input.links.map(linkWords) } : {}),
@@ -161,7 +167,9 @@ export class BotItemsEdits extends BotItemsReads {
       )
     }
     const mail = mailsItemChat(item, actor)
-    const fields: Partial<Record<TextField, { from: string | null; to: string | null }>> = {}
+    const fields: Partial<
+      Record<TextField | 'externalSync', { from: string | null; to: string | null }>
+    > = {}
     for (const field of ['title', 'description', 'doneMeans'] as const) {
       const value = changes[field]
       // An empty description or done-means clears it; a title is never empty.
@@ -169,6 +177,12 @@ export class BotItemsEdits extends BotItemsReads {
       if (to !== undefined && to !== item[field]) {
         fields[field] = { from: item[field], to }
       }
+    }
+    if (changes.externalSync !== undefined && changes.externalSync !== item.externalSync) {
+      fields.externalSync = { from: item.externalSync ?? 'inherit', to: changes.externalSync }
+      this.db
+        .prepare('UPDATE items SET external_sync = ? WHERE uid = ?')
+        .run(storedExternalSync(changes.externalSync), uid)
     }
     const edited = Object.keys(fields).length > 0
     const commentText = changes.comment?.trim() ? changes.comment : undefined
@@ -259,17 +273,7 @@ export class BotItemsEdits extends BotItemsReads {
   }
 }
 
-export function assertBotItemVersion(
-  item: BotItemRecord,
-  expectedVersion: number | undefined
-): void {
-  if (expectedVersion !== undefined && item.version !== expectedVersion) {
-    throw new BotItemError(
-      'item_changed',
-      `Item ${item.number} changed since you looked. Read it with \`orca bot item show ${item.number}\` and decide whether your update still applies.`
-    )
-  }
-}
+export { assertBotItemVersion }
 
 /** What `set` refuses from its input alone, before reading the item. */
 export function assertBotItemSetInput(changes: BotItemSetInput): void {

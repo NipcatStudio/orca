@@ -53,6 +53,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   waitingCheckBacks: 'write',
   orcaComment: 'write',
   ownerComment: 'write',
+  ownerExternalSync: 'write',
   ownerMoveLane: 'write',
   ownerStatus: 'write',
   ownerSnooze: 'write',

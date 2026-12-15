@@ -125,6 +125,7 @@ const SET = defineMethod({
       title,
       description,
       doneMeans,
+      externalSync: params.externalSync,
       status,
       note,
       reason,

@@ -183,11 +183,18 @@ export function installPluginLocalChannels(
   })
   runtime.onClientEvent(
     (event) => {
-      if (event.type !== 'botsChanged' || !event.itemUids) {
+      if (event.type !== 'botsChanged') {
         return
       }
       for (const [source, entry] of installed) {
         if (!entry.provider.descriptor.capabilities.itemTopics) {
+          continue
+        }
+        // Lane edits change inherited policies without writing bot or item rows.
+        if (event.kinds?.includes('bot') && event.kinds.includes('items')) {
+          calls.notify(entry.pluginKey, 'botsChanged', source, {})
+        }
+        if (!event.itemUids) {
           continue
         }
         const items = bots()

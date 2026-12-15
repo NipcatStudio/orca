@@ -12,6 +12,7 @@ import type {
 import type { BotItemsRemote } from '../bots/bot-items-ops'
 import type { BotItemRecord } from '../bots/bot-items-schema'
 import { runtimeBotChats } from '../bots/bot-chat-session'
+import { laneOfChat } from '../bots/bot-lanes'
 import { laneMailTarget } from '../bots/bot-lane-mail'
 import { parseAgentSessionAttachmentStorePath } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
 import type { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
@@ -35,6 +36,7 @@ function rowOf(item: BotItemRecord): PluginChannelBotItemRow {
     ownerBotId: item.ownerBotId,
     chatId: item.chatId,
     laneId: item.laneId,
+    externalSync: item.externalSync ?? 'inherit',
     source: item.source,
     title: item.title,
     description: item.description,
@@ -144,6 +146,7 @@ export function pluginChannelBotItems(
   | 'itemViews'
   | 'botLanes'
   | 'addItem'
+  | 'setItemExternalSync'
   | 'commentItem'
   | 'storeAttachments'
   | 'readAttachment'
@@ -201,7 +204,17 @@ export function pluginChannelBotItems(
       requireBot(deps, pluginKey, botId)
       return { lanes: [...deps.lanes(botId)] }
     },
-    async addItem({ pluginKey, botId, laneId, title, text, imagePaths: paths, images, requestId }) {
+    async addItem({
+      pluginKey,
+      botId,
+      laneId,
+      externalSync,
+      title,
+      text,
+      imagePaths: paths,
+      images,
+      requestId
+    }) {
       const bot = requireBot(deps, pluginKey, botId)
       const sessionId = laneId
         ? (await laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)).sessionId
@@ -213,7 +226,8 @@ export function pluginChannelBotItems(
         {
           ownerBotId: bot.id,
           chatId,
-          laneId: laneId ?? undefined,
+          laneId: laneId ?? laneOfChat(deps.runtime, chatId)?.id,
+          externalSync,
           source: { kind: 'thread', title },
           title,
           status: 'working',
@@ -234,6 +248,16 @@ export function pluginChannelBotItems(
         false
       )
       return { itemUid: created.uid, eventId: comment.eventId }
+    },
+    async setItemExternalSync({ pluginKey, itemUid, externalSync }) {
+      const owned = await ownedItem(pluginKey, itemUid)
+      const item = await deps
+        .items()
+        .ownerExternalSync(owned.uid, owned.ownerBotId, owned.version, externalSync, {
+          kind: 'owner'
+        })
+      deps.runtime.botItems.changed([item])
+      return { item: rowOf(item) }
     },
     async commentItem({
       pluginKey,

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   BOT_ITEM_LIMITS,
   type BotItemActor,
+  type BotItemExternalSync,
   type BotItemCommentImage,
   type BotItemLinkKind,
   type BotItemStatus
@@ -104,6 +105,7 @@ export type BotItemAddInput = {
   title: string
   description?: string
   doneMeans?: string
+  externalSync?: BotItemExternalSync
   status: 'planned' | 'working'
   links: BotItemLinkInput[]
   /** The thread, issue or pull request the adding turn's work started in, kept on its `made` event. */
@@ -132,6 +134,7 @@ export type BotItemSetInput = {
   title?: string
   description?: string
   doneMeans?: string
+  externalSync?: BotItemExternalSync
   status?: BotItemStatus
   note?: string
   /** With Canceled, or Done with `--force`: the reason. */

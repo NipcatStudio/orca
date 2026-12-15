@@ -50,6 +50,7 @@
 - `settings` (SettingContribution[], since 1.4.246): Settings Orca shows under the plugin in Settings; code reads them with `settings.get` (`settings:own`). At most 64.
 - `statusBarItems` (StatusBarItemContribution[], since 1.4.248): Items in the status bar; pressing one runs its `command`, and a worker changes them with `statusBar.update`. With `main`, the worker runs for as long as the plugin is enabled. At most 8.
 - `mcpServers` (McpServerContribution[], since 1.4.276): MCP servers Orca offers to the agents it launches on this host, listed under From plugins in Settings → MCP servers. At most 16.
+- `localChannels` (LocalChannelContribution[], since 1.4.309): Channels hosted on this machine, shown in a Bot’s Connectors and served by this plugin’s worker through the `channel.*` host API. At most 4.
 
 Reserved (must stay empty arrays): `agentHarnesses`, `skills`, `taskSources`, `connections`, `sidebarCards`.
 
@@ -208,11 +209,34 @@ An MCP server Orca offers to the agents it launches, beside the user’s own.
 - `args` (string[], since 1.4.276): Arguments for `command` or `entry`.
 - `env` (object, since 1.4.276): Public environment variables for `command` or `entry`.
 
+## LocalChannelContribution
+
+A channel hosted on this machine through the plugin’s worker. Requires `trusted-worker` and the `bots:channel` capability.
+
+- `source` (string, required, since 1.4.309): The channel id its refs and conversations use (`testchan`). Unique among the channels installed on a computer; only the first approved provider is mounted.
+- `displayName` (string, required, since 1.4.309): Name the Bot connector list shows.
+- `linkHosts` (string[], since 1.4.309): Hosts this channel’s links may open in the tag a message carries, such as `applink.example.com`. Anything else is dropped, never opened.
+- `settingsPanelId` (string, since 1.4.309): The `contributes.panels` id that renders this channel’s settings inside the Bot’s connector row. Without one the row shows only status.
+- `preambleToolLine` (string, since 1.4.309): One short line a bot’s instructions add about this channel’s read-only tools.
+- `preambleRuleLine` (string, since 1.4.309): One short line a bot’s instructions add about this channel’s writing rules.
+- `capabilities` (LocalChannelCapabilities, required, since 1.4.309): What the channel can do. Each capability off means the host never asks for it.
+
+## LocalChannelCapabilities
+
+What a contributed local channel can do.
+
+- `outbox` (boolean): Send answers through the durable reply outbox.
+- `leaveThread` (boolean): Allow a bot to mute a thread.
+- `askerImages` (boolean): Download images attached by the asker.
+- `itemTopics` (boolean): Sync item topics through `channel.botItems.*`. Inherited items use their lane’s `externalSyncDefault`. Without a lane, the default is off.
+- `nativeCardFormats` (string[]): Card formats accepted by `connector.act` as `nativeCard.format`.
+- `readOnlyVerbs` (string[]): Read-only verbs a bot can include in its instructions.
+
 ## Capability
 
 A host API the plugin may call once the user consents.
 
-- `kind` (one of workspace:read, workspace:write, agent:read, agent:launch, terminal:send, terminal:read, notifications:show, storage:own, secrets:own, settings:own, appearance:write, workspace:create, automation:read, automation:write, history:read, required, since 1.4.160): Capability granted on user consent.
+- `kind` (one of workspace:read, workspace:write, agent:read, agent:launch, terminal:send, terminal:read, notifications:show, storage:own, secrets:own, settings:own, appearance:write, workspace:create, automation:read, automation:write, history:read, bots:channel, required, since 1.4.160): Capability granted on user consent.
 
 ## Screenshot
 

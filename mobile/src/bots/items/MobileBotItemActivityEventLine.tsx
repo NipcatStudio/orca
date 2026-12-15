@@ -154,6 +154,7 @@ export function MobileBotItemEventLine({
           {t('bots.items.activity.unsnoozed', 'unsnoozed this')}
         </Text>
       )
+    case 'reassigned_lane':
     case 'reassigned':
       return null
   }

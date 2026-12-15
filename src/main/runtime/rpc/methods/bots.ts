@@ -1,3 +1,4 @@
+import { itemTopicChannels } from '../../../../shared/bots/bot-item-topic-channels'
 import { SHARE_BY_BOT, SHARE_SCOPED } from '../../../../shared/bots/bot-share-rpc-methods'
 import type { BotRosterEntry } from '../../../../shared/bot-roster'
 import { yieldToEventLoop } from '../../../../shared/concurrency/event-loop-yield'
@@ -105,6 +106,7 @@ export const BOT_METHODS = [
         }
       }
       const viewer = itemsViewerOf(context)
+      const catalog = runtime.getLocalChannelRegistry?.()?.catalog() ?? []
       const webhooks = runtime.getWebhooks()
       const signInServer = orcaSignInServer(runtime)
       return {
@@ -112,6 +114,7 @@ export const BOT_METHODS = [
         // An empty map, not an absent one, says this host keeps item marks: clients tell it from an older host.
         bots: listing.bots.map((bot) => ({
           ...bot,
+          itemTopicChannels: itemTopicChannels(bot, catalog),
           itemsSeen: itemsSeenForViewer(viewer, bot),
           itemActivityMarks: bot.itemActivityMarks ?? {}
         })),

@@ -8,6 +8,7 @@ import { House, MessageSquare } from 'lucide-react-native'
 import type { Bot } from '../../../../src/shared/bot-types'
 import {
   BOTS_ITEM_ATTACHMENT_STAGING_RUNTIME_CAPABILITY,
+  BOTS_ITEM_EXTERNAL_SYNC_CAPABILITY,
   BOTS_ITEM_COMMENT_ATTACHMENTS_RUNTIME_CAPABILITY
 } from '../../../../src/shared/bot-runtime-capabilities'
 import { botItemAttachmentTarget } from '../../../../src/shared/agent-session/agent-session-attachments'
@@ -20,14 +21,14 @@ import { botItemStatusName } from '../../../../src/shared/bots/bot-item-status-n
 import { isBotItemReplyingTo } from '../../../../src/shared/bots/bot-item-replying'
 import type { BotChatTreeWorker } from '../../../../src/shared/bots/bot-chat-tree'
 import { ListGroup, SectionHeader } from '../../components/list/ListGroup'
-import { LIST_ROW_PADDING, ListRow } from '../../components/list/ListRow'
+import { ListRow } from '../../components/list/ListRow'
 import { MobileEdgeFade } from '../../components/list/MobileEdgeFade'
 import { useRouteCapability } from '../../worktree/execution-hosts/use-route-capability'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import { radii, spacing, type } from '../../theme/mobile-theme'
-import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { stylesSheet } from './mobile-bot-item-page-styles'
+import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { MobileNativeChatFloatingControls } from '../../session/native-chat/lower-region/MobileNativeChatFloatingControls'
 import { MobileBotTextButton } from '../MobileBotTextButton'
@@ -46,6 +47,7 @@ import { botItemAskCardKey } from './bot-item-ask-card-drafts'
 import { MobileNativeChatOpenFileContext } from '../../session/native-chat/links/mobile-native-chat-open-file-context'
 import { useMobileBotItemLinks } from './MobileBotItemLinks'
 import { botItemChatName, type BotItemSheet } from './MobileBotItemSheets'
+import { MobileBotItemSync } from './MobileBotItemSync'
 import { MobileBotItemStatusIcon } from './MobileBotItemStatusIcon'
 import { formatPhoneSnoozeTime } from './bot-item-snooze-time'
 import { useNow } from '../../hooks/use-now'
@@ -92,7 +94,14 @@ export function MobileBotItemPage({
   hostId: string
   bot: Pick<
     PhoneBot,
-    'id' | 'name' | 'folderWorkspaceId' | 'agent' | 'avatar' | 'avatarColor' | 'avatarOutfit'
+    | 'id'
+    | 'name'
+    | 'folderWorkspaceId'
+    | 'agent'
+    | 'avatar'
+    | 'avatarColor'
+    | 'avatarOutfit'
+    | 'itemTopicChannels'
   > &
     Pick<Bot, 'shareViewer'>
   uid: string
@@ -119,6 +128,7 @@ export function MobileBotItemPage({
   const view = usePhoneBotItemView({ client, itemKey, uid, reads })
   const now = useNow(60_000)
   const lastEventId = view.events.at(-1)?.id ?? ''
+  const takesSync = useRouteCapability(BOTS_ITEM_EXTERNAL_SYNC_CAPABILITY)
   const takesImages = useRouteCapability(BOTS_ITEM_COMMENT_ATTACHMENTS_RUNTIME_CAPABILITY)
   const stagesImages = useRouteCapability(BOTS_ITEM_ATTACHMENT_STAGING_RUNTIME_CAPABILITY)
   const pending = usePhoneBotItemPendingComments({
@@ -276,6 +286,22 @@ export function MobileBotItemPage({
                   disabled={!online || view.failed}
                   onPress={() => setSheet({ kind: 'status', item })}
                 />
+                {takesSync &&
+                !closed &&
+                item.owner.botId === bot.id &&
+                bot.itemTopicChannels?.length ? (
+                  <MobileBotItemSync
+                    key={itemKey}
+                    client={client}
+                    item={item}
+                    channels={bot.itemTopicChannels
+                      .map((channel) => channel.displayName)
+                      .join(', ')}
+                    disabled={!online || view.failed}
+                    refresh={view.retry}
+                    showToast={showToast}
+                  />
+                ) : null}
                 {item.snoozedUntil !== null && isBotItemSnoozed(item, now) ? (
                   <ListRow
                     title={t('bots.items.field.snoozed', 'Snoozed')}
@@ -382,38 +408,3 @@ export function MobileBotItemPage({
     </MobileNativeChatOpenFileContext>
   )
 }
-const stylesSheet = themedStyleSheet((colors) => ({
-  page: { flex: 1, backgroundColor: colors.sheetSurface },
-  hidden: { display: 'none' },
-  // As chat caps its card: the activity stays in view and a tall card scrolls inside.
-  askDock: { flexShrink: 1, minHeight: 0, maxHeight: '60%' },
-  // The card's own inset is the chat's screen edge; here the page already has one, so its edge meets the groups'.
-  askSlot: { flexShrink: 1, minHeight: 0, marginHorizontal: -spacing.sm },
-  scroll: { flex: 1 },
-  content: { gap: spacing.sm, paddingBottom: spacing.lg },
-  // Two edges: the groups' at the page inset, every text line at the rows' text. 16 below the header and,
-  // with the content gap, 16 above the first group; a description brings its own bottom pad (or its Show
-  // more row, whose height is that space).
-  head: { paddingHorizontal: LIST_ROW_PADDING, paddingTop: spacing.lg, gap: spacing.xs },
-  titleOnly: { paddingBottom: spacing.sm },
-  title: { ...type.detailTitle, color: colors.textPrimary },
-  note: {
-    paddingHorizontal: LIST_ROW_PADDING,
-    paddingVertical: spacing.md,
-    borderRadius: radii.surface,
-    backgroundColor: colors.sheetGroup
-  },
-  noteText: { ...type.footnote, color: colors.textMuted },
-  noteBody: { color: colors.textPrimary },
-  value: { flexDirection: 'row', alignItems: 'center', gap: spacing.xsm, maxWidth: 180 },
-  valueText: { ...type.rowValue, color: colors.textSecondary, flexShrink: 1 },
-  doneMeans: {
-    paddingHorizontal: LIST_ROW_PADDING,
-    paddingVertical: spacing.md,
-    borderRadius: radii.surface,
-    backgroundColor: colors.sheetGroup,
-    gap: 2
-  },
-  doneMeansLabel: { ...type.footnote, color: colors.textMuted },
-  doneMeansText: { ...type.body, color: colors.textPrimary }
-}))
