@@ -67,7 +67,9 @@ export function BotItemChatLink({
     >
       <ChatIcon className="size-3 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">{title}</span>
-      {!disabled ? <ExternalLink className="size-3 shrink-0 text-muted-foreground" /> : null}
+      {!disabled ? (
+        <ExternalLink className="size-3 shrink-0 text-muted-foreground @max-xs/pins:hidden" />
+      ) : null}
     </button>
   )
   if (!chat.originalChat || chat.originalChat.gone) {
@@ -113,7 +115,7 @@ export function BotItemOriginalChatLink({
       className={cn(
         'inline-flex shrink-0 items-center gap-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
         appearance === 'pill'
-          ? 'h-6 rounded-full border border-border/70 bg-muted/20 px-2 text-xs whitespace-nowrap hover:bg-accent @max-[340px]/item-pane:px-1.5'
+          ? 'h-6 rounded-full border border-border/70 bg-muted/20 px-2 text-xs whitespace-nowrap hover:bg-accent @max-md/pins:px-1.5'
           : 'text-xs hover:underline'
       )}
       onClick={() => {
@@ -122,7 +124,7 @@ export function BotItemOriginalChatLink({
       }}
     >
       <History className="size-3 shrink-0" />
-      <span className={appearance === 'pill' ? '@max-[340px]/item-pane:hidden' : undefined}>
+      <span className={appearance === 'pill' ? '@max-md/pins:hidden' : undefined}>
         {t('bots.items.originalChat', 'Original chat')}
       </span>
     </button>
