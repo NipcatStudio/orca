@@ -21,7 +21,7 @@
       }
       body {
         margin: 0;
-        padding: 1rem;
+        padding: 0.75rem;
         background: var(--orca-background, #0f1115);
         color: var(--orca-foreground, #e5e7eb);
         font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
@@ -30,13 +30,13 @@
       }
       form {
         display: grid;
-        gap: 0.9rem;
+        gap: 0.75rem;
         max-width: 42rem;
       }
       .card {
         display: grid;
-        gap: 0.65rem;
-        padding: 0.85rem 0.95rem;
+        gap: 0.5rem;
+        padding: 0.75rem;
         background: var(--orca-card, var(--orca-background));
         color: var(--orca-card-foreground, inherit);
         border: 1px solid var(--orca-border, #2a2f3a);
@@ -57,9 +57,9 @@
       }
       .binding-row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
         gap: 0.45rem;
-        align-items: center;
+        align-items: end;
       }
       .bindings {
         display: grid;
@@ -76,15 +76,34 @@
       .binding-row {
         min-width: 0;
       }
-      @media (max-width: 420px) {
+      .display-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+        gap: 0.5rem;
+      }
+      .binding-row + .binding-row,
+      .bindings p + .binding-row {
+        border-top: 1px solid var(--orca-border);
+        padding-top: 0.5rem;
+      }
+      .binding-row select,
+      .field select {
+        width: 100%;
+      }
+      .binding-row button,
+      .field select {
+        height: 28px;
+        padding-block: 0;
+      }
+      @media (max-width: 550px) {
         .binding-row {
-          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
         }
-        .binding-row span {
-          display: none;
+        .binding-row label:nth-child(2) {
+          grid-column: 2 / -1;
         }
-        .binding-row select:first-child {
-          grid-column: 1 / -1;
+        .binding-row label:nth-child(3) {
+          grid-column: 1 / 3;
         }
       }
       .inline-control {
@@ -421,6 +440,13 @@
             <button id="refreshForums" type="button">Refresh</button>
           </div>
         </label>
+        <label class="field" id="laneSelectField">
+          Default inbound Lane
+          <select id="laneSelect"></select>
+        </label>
+        <p class="muted">
+          Model and reasoning effort are managed per Bot / Lane in Orca native settings.
+        </p>
         <div id="forumChecklist" class="checklist" hidden>
           <p id="privacyNote" class="muted"></p>
           <p id="tagSummary" class="muted"></p>
@@ -472,20 +498,39 @@
         </label>
       </section>
 
-      <details id="advanced">
-        <summary>Advanced (manual IDs &amp; default Lane)</summary>
-        <div class="advanced-body">
-          <label class="field" id="laneSelectField" hidden>
-            Default inbound Lane
-            <select id="laneSelect"></select>
+      <section class="card">
+        <h2 class="card-title">5. Discord display</h2>
+        <div class="display-fields">
+          <label class="field">
+            Live progress in Discord
+            <select id="streamProgress">
+              <option value="status">
+                Status — live tool and step progress while a turn runs (recommended)
+              </option>
+              <option value="thinking">
+                Thinking — thinking tail once Orca supports it (shows status meanwhile)
+              </option>
+              <option value="off">Off — never post a temporary progress message</option>
+            </select>
           </label>
+          <label class="field">
+            Decision card style
+            <select id="cardStyle">
+              <option value="classic">Classic — compact embed card (recommended)</option>
+              <option value="v2">Components V2 — modern native container (preview)</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <details id="advanced">
+        <summary>Advanced (manual IDs)</summary>
+        <div class="advanced-body">
           <label class="field" id="laneManualField">
             Default inbound Lane ID or slug
             <input id="laneManual" placeholder="Use the Bot’s home chat" maxlength="128" />
           </label>
-          <p class="muted">
-            Model and reasoning effort are managed per Bot / Lane in Orca native settings.
-          </p>
+
           <label class="field">
             Manual Server (Guild) ID
             <input
@@ -523,25 +568,6 @@
         <label class="row">
           <input id="writes" type="checkbox" />
           Allow proactive writes to known conversations
-        </label>
-        <label class="field">
-          Live progress in Discord
-          <select id="streamProgress">
-            <option value="status">
-              Status — live tool and step progress while a turn runs (recommended)
-            </option>
-            <option value="thinking">
-              Thinking — thinking tail once Orca supports it (shows status meanwhile)
-            </option>
-            <option value="off">Off — never post a temporary progress message</option>
-          </select>
-        </label>
-        <label class="field">
-          Decision card style
-          <select id="cardStyle">
-            <option value="classic">Classic — compact embed card (recommended)</option>
-            <option value="v2">Components V2 — modern native container (preview)</option>
-          </select>
         </label>
         <div class="row">
           <button type="submit">Save settings</button>
@@ -582,7 +608,7 @@
         Refresh: '刷新',
         'Private Forum Channel': '工单论坛频道',
         'Show details': '查看明细',
-        '3. Authorized Owners': '3. 授权主人与入站设置',
+        '3. Authorized Owners': '3. 授权主人',
         'Owners are detected from your Discord application or team. Only checked owners can trigger this Bot from Discord.':
           '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
         'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
@@ -594,7 +620,8 @@
           '先在上方选择服务器以加载文字和公告频道。',
         'Include bot & webhook notifications (excludes this Bot)':
           '包含 Webhook / 机器人通知（不含本机器人）',
-        'Advanced (manual IDs & default Lane)': '高级设置（手动填写 ID）',
+        'Advanced (manual IDs)': '高级设置（手动填写 ID）',
+        '5. Discord display': '5. 消息显示',
         'Default inbound Lane': '默认入站专线',
         'Default inbound Lane ID or slug': '默认入站专线 ID 或 slug',
         'Model and reasoning effort are managed per Bot / Lane in Orca native settings.':
@@ -770,9 +797,7 @@
       }
 
       function currentLaneValue() {
-        return !el('laneSelectField').hidden
-          ? el('laneSelect').value.trim()
-          : el('laneManual').value.trim()
+        return el('laneManual').value.trim() || el('laneSelect').value.trim()
       }
 
       function collectOwnerIds() {
@@ -826,36 +851,28 @@
         draftTimer = setTimeout(() => flushDraftSave(false), 250)
       }
 
-      function renderLanes(bot, savedLane) {
-        const lanes = Array.isArray(bot?.lanes) ? bot.lanes : []
-        const saved = savedLane ?? ''
-        const select = el('laneSelect')
-        const manual = el('laneManual')
-        if (lanes.length > 0) {
-          el('laneSelectField').hidden = false
-          el('laneManualField').hidden = true
-          const options = [
-            new Option(L('Use the Bot’s home chat', '使用机器人主聊天'), '', false, saved === '')
-          ]
-          let matched = saved === ''
-          for (const lane of lanes) {
-            const label =
-              lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
-            const isMatch = saved === lane.id || (lane.slug && saved === lane.slug)
-            if (isMatch) matched = true
-            options.push(new Option(label, lane.id, false, isMatch))
-          }
-          if (saved && !matched) {
-            options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
-          }
-          select.replaceChildren(...options)
-          manual.value = ''
-        } else {
-          el('laneSelectField').hidden = true
-          el('laneManualField').hidden = false
-          select.replaceChildren()
-          manual.value = saved
+      function laneOptions(bot, saved = '') {
+        const lanes = bot?.lanes ?? []
+        const options = [
+          new Option(L('Use this Bot’s home chat', '跟随该 Bot 主页（自动）'), '', false, !saved)
+        ]
+        const selected =
+          lanes.find((lane) => lane.id === saved) ??
+          lanes.find((lane) => lane.slug && lane.slug === saved)
+        for (const lane of lanes) {
+          const label =
+            lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+          options.push(new Option(label, lane.id, false, lane === selected))
         }
+        if (saved && !selected) {
+          options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
+        }
+        return options
+      }
+
+      function renderLanes(bot, savedLane) {
+        el('laneSelect').replaceChildren(...laneOptions(bot, savedLane))
+        el('laneManual').value = ''
       }
 
       function renderGuildOptions(selectedGuildId) {
@@ -1131,11 +1148,11 @@
               if (bindings.some((b) => b !== binding && b.botId === id))
                 return L('Selected in another row', '其他行已选')
             },
-            (id) => (binding.botId = id)
+            (id) => {
+              binding.botId = id
+              delete binding.defaultInboundLaneId
+            }
           )
-          const arrow = document.createElement('span')
-          arrow.className = 'muted'
-          arrow.textContent = '→'
           const forum = select(
             L('Select forum', '选择论坛'),
             forums.map((f) => ({ id: f.id, name: '#' + f.name })),
@@ -1157,12 +1174,30 @@
             renderBindings()
             scheduleDraftSave()
           }
-          row.append(bot, arrow, forum, remove)
+          const target = bots.find((b) => b.id === binding.botId)
+          const lane = document.createElement('select')
+          lane.replaceChildren(...laneOptions(target, binding.defaultInboundLaneId))
+          lane.disabled = busy
+          lane.onchange = () => {
+            if (lane.value) binding.defaultInboundLaneId = lane.value
+            else delete binding.defaultInboundLaneId
+            scheduleDraftSave()
+          }
+          for (const [name, input] of [
+            ['Bot', bot],
+            [L('Forum', '论坛'), forum],
+            [T('Default inbound Lane'), lane]
+          ]) {
+            const field = document.createElement('label')
+            field.className = 'field'
+            field.append(name, input)
+            row.append(field)
+          }
+          row.append(remove)
           box.append(row)
           const f = forums.find((f) => f.id === binding.forumChannelId)
           const conflict = [bot, forum].some((node) => node.selectedOptions[0]?.disabled)
           const note = document.createElement('p')
-          const target = bots.find((b) => b.id === binding.botId)
           const problem = conflict
             ? L('Already linked', '绑定重复')
             : binding.botId && !target
@@ -1170,7 +1205,11 @@
               : target?.paused
                 ? L('Bot paused', 'Bot 已暂停')
                 : (target?.status?.lastError ?? '')
-          note.textContent = [problem, bindingSummary(f, binding.forumChannelId)]
+          const hint =
+            target && !target.status?.configured && !target.lanes?.length
+              ? L('Save this mapping to load this Bot’s Lanes.', '保存映射后可加载该 Bot 的专线。')
+              : ''
+          note.textContent = [problem, hint, bindingSummary(f, binding.forumChannelId)]
             .filter(Boolean)
             .join(' · ')
           note.className =
@@ -1715,8 +1754,16 @@
       }
 
       el('extraOwners').oninput = scheduleDraftSave
-      el('laneSelect').onchange = scheduleDraftSave
-      el('laneManual').oninput = scheduleDraftSave
+      el('laneSelect').onchange = () => {
+        el('laneManual').value = ''
+        scheduleDraftSave()
+      }
+      el('laneManual').oninput = () => {
+        el('laneSelect').replaceChildren(
+          ...laneOptions(selectedBot(), el('laneManual').value.trim())
+        )
+        scheduleDraftSave()
+      }
       el('watchedIncludeBots').onchange = scheduleDraftSave
       el('enabled').onchange = scheduleDraftSave
       el('writes').onchange = scheduleDraftSave

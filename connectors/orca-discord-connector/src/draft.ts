@@ -1,9 +1,11 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  activeOwnerLane,
   cardStyleOf,
   keyFor,
   snowflake,
   streamProgressOf,
+  validLane,
   type CardStyle,
   type ForumBinding,
   type StreamProgress
@@ -132,10 +134,16 @@ export function sanitizeDraft(value: unknown): Draft | null {
           forumBindings: c.forumBindings
             .slice(0, 255)
             .map(record)
-            .map((row) => ({
-              botId: text(row.botId).trim().slice(0, 128),
-              forumChannelId: snowflake(text(row.forumChannelId)) ? text(row.forumChannelId) : ''
-            }))
+            .map((row) => {
+              const defaultInboundLaneId = text(row.defaultInboundLaneId).trim()
+              return {
+                botId: text(row.botId).trim().slice(0, 128),
+                ...(defaultInboundLaneId && validLane(defaultInboundLaneId)
+                  ? { defaultInboundLaneId }
+                  : {}),
+                forumChannelId: snowflake(text(row.forumChannelId)) ? text(row.forumChannelId) : ''
+              }
+            })
         }
       : {}),
     guildId: snowflake(guildId) ? guildId : '',
@@ -144,7 +152,7 @@ export function sanitizeDraft(value: unknown): Draft | null {
     watchedIncludeBots: c.watchedIncludeBots !== false,
     ownerIds: snowflakeList(c.ownerIds, 20),
     extraOwners: extraList.join(', '),
-    defaultInboundLaneId: /^[\p{L}\p{N}_-]{0,128}$/u.test(lane) ? lane : '',
+    defaultInboundLaneId: validLane(lane) ? lane : '',
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
     streamProgress: streamProgressOf(c.streamProgress),
@@ -164,7 +172,7 @@ export async function readBotExtras(orca: OrcaWorkerApi, botId: string) {
       Array.isArray(res?.lanes)
         ? res.lanes
             .map(record)
-            .filter((l) => l.state === 'active' && text(l.id))
+            .filter(activeOwnerLane)
             .map((l) => ({
               id: text(l.id),
               slug: text(l.slug),
