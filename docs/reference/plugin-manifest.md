@@ -241,10 +241,11 @@ An MCP server Orca offers to the agents it launches, beside the user’s own.
 | Field | Type | Required | Since | Description |
 | --- | --- | --- | --- | --- |
 | `name` | string | yes | 1.4.276 | Server name agents see, unique in this plugin: letters, digits, `-` and `_`, at most 64. Example: `"datadog"` |
-| `url` | string | no | 1.4.276 | Streamable HTTP address of a remote server. Give either `url` or `command`. Example: `"https://mcp.datadoghq.com/mcp"` |
+| `url` | string | no | 1.4.276 | Streamable HTTP address of a remote server. Give exactly one of `url`, `command` and `entry`. Example: `"https://mcp.datadoghq.com/mcp"` |
 | `command` | string | no | 1.4.276 | Executable that starts a local (stdio) server. Example: `"npx"` |
-| `args` | string[] | no | 1.4.276 | Arguments for `command`. Example: `["-y","@acme/mcp-server"]` |
-| `env` | object | no | 1.4.276 | Environment variables for `command`; nothing secret. |
+| `entry` | string | no | 1.4.310 | JavaScript stdio server run with your account’s permissions by the host runtime. Use a POSIX path ending in .mjs, .cjs or .js. Relative to the plugin root; `..` segments and Windows device names such as `CON` are refused. Example: `"mcp/server.mjs"` |
+| `args` | string[] | no | 1.4.276 | Arguments for `command` or `entry`. Example: `["-y","@acme/mcp-server"]` |
+| `env` | object | no | 1.4.276 | Public environment variables for `command` or `entry`. |
 
 ## LocalChannelContribution
 

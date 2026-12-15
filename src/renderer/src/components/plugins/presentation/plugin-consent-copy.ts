@@ -42,7 +42,7 @@ export function pluginTrustWarnings(trust: PluginTrust, t: Translate = translate
       trust.serversOnly
         ? t(
             'auto.components.settings.PluginConsentDialog.mcpServersWarning',
-            'Gives your agents its MCP servers, which can start programs and act for them'
+            'Agents can use its MCP servers. Local servers can run bundled code, access files and start programs with your account’s permissions.'
           )
         : t(
             'auto.components.settings.PluginConsentDialog.instructionalWarning',

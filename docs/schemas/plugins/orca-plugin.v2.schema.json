@@ -1649,7 +1649,7 @@
           ]
         },
         "url": {
-          "description": "Streamable HTTP address of a remote server. Give either `url` or `command`.",
+          "description": "Streamable HTTP address of a remote server. Give exactly one of `url`, `command` and `entry`.",
           "x-orca-since": "1.4.276",
           "examples": [
             "https://mcp.datadoghq.com/mcp"
@@ -1666,8 +1666,18 @@
           "type": "string",
           "maxLength": 1024
         },
+        "entry": {
+          "description": "JavaScript stdio server run with your account’s permissions by the host runtime. Use a POSIX path ending in .mjs, .cjs or .js. Relative to the plugin root; `..` segments and Windows device names such as `CON` are refused.",
+          "x-orca-since": "1.4.310",
+          "examples": [
+            "mcp/server.mjs"
+          ],
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "\\.(?:mjs|cjs|js)$"
+        },
         "args": {
-          "description": "Arguments for `command`.",
+          "description": "Arguments for `command` or `entry`.",
           "x-orca-since": "1.4.276",
           "examples": [
             [
@@ -1683,7 +1693,7 @@
           }
         },
         "env": {
-          "description": "Environment variables for `command`; nothing secret.",
+          "description": "Public environment variables for `command` or `entry`.",
           "x-orca-since": "1.4.276",
           "type": "object",
           "propertyNames": {
