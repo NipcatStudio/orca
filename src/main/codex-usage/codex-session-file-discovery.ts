@@ -1,11 +1,15 @@
-import { join } from 'node:path'
-import { existsSync, lstatSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { realpath, readdir, stat } from 'node:fs/promises'
 import {
   getOrcaManagedCodexHomePath,
   getSystemCodexHomePath
 } from '../codex/configuration/homes/codex-home-paths'
-import { getCodexAccountHomeSessionDirectories } from '../codex/history/rollouts/codex-account-home-discovery'
+import { parseCodexRolloutThreadId } from '../codex/history/rollouts/codex-rollout-thread-id'
+import {
+  getCodexAccountHomeSessionDirectories,
+  ownedCodexSessionDirectories
+} from '../codex/history/rollouts/codex-account-home-discovery'
 import { listGuestCodexAccountHomes } from '../codex-accounts/managed-homes/guest-codex-account-homes'
 import { getLegacyCopiedCodexSessionBridgeScanPreference } from '../codex/history/bridges/codex-session-bridge'
 import { normalizeFsPath } from '../usage/worktree-attribution/usage-path-comparison'
@@ -68,24 +72,16 @@ export function getCodexSessionsDirectory(): string {
   return join(getOrcaManagedCodexHomePath(), 'sessions')
 }
 
-function ownedSessionsDirectory(home: string): string[] {
-  const sessionsPath = join(home, 'sessions')
-  try {
-    // Why: a redirected sessions root could make usage scan unrelated, unbounded trees.
-    return lstatSync(sessionsPath).isDirectory() ? [sessionsPath] : []
-  } catch {
-    return []
-  }
-}
-
 export function getCodexSessionDirectories(): string[] {
   // Include runtime, system and account homes to avoid undercounting multi-account usage.
   return [
     getCodexSessionsDirectory(),
+    join(getOrcaManagedCodexHomePath(), 'archived_sessions'),
     join(getSystemCodexHomePath(), 'sessions'),
+    join(getSystemCodexHomePath(), 'archived_sessions'),
     ...getCodexAccountHomeSessionDirectories(),
     // Homes a paired desktop's chosen Codex accounts run in on this host.
-    ...listGuestCodexAccountHomes().flatMap(ownedSessionsDirectory)
+    ...listGuestCodexAccountHomes().flatMap(ownedCodexSessionDirectories)
   ].filter((dirPath, index, allDirPaths) => allDirPaths.indexOf(dirPath) === index)
 }
 
@@ -95,8 +91,21 @@ function hasLegacyCopiedSessionBridgeMarkers(): boolean {
 
 export async function listCodexSessionFiles(): Promise<string[]> {
   const files: string[] = []
+  const archived: string[] = []
   for (const dirPath of getCodexSessionDirectories()) {
-    appendDiscoveredFiles(files, await walkJsonlFiles(dirPath))
+    appendDiscoveredFiles(
+      basename(dirPath) === 'archived_sessions' ? archived : files,
+      await walkJsonlFiles(dirPath)
+    )
+  }
+  // Prefer live rollouts and preserve split legacy bridge histories.
+  const seen = new Set(files.map((path) => parseCodexRolloutThreadId(path)?.threadId))
+  for (const path of archived) {
+    const id = parseCodexRolloutThreadId(path)?.threadId
+    if (!id || !seen.has(id)) {
+      files.push(path)
+      seen.add(id)
+    }
   }
   return dedupeCodexSessionFileAliases(files, hasLegacyCopiedSessionBridgeMarkers())
 }

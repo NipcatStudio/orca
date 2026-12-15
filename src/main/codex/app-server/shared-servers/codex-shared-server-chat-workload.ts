@@ -10,6 +10,7 @@ import {
   terminateCodexBackgroundTerminals
 } from '../../structured/background-work/codex-background-terminals'
 import { CODEX_SHARED_LEASE_ENV } from './codex-shared-server-lease-requests'
+import { archiveReleasedCodexThread } from '../../structured/threads/codex-structured-thread-archive'
 import type { CodexThreadClosings } from '../codex-thread-closings'
 
 /** Requests one close keeps in flight on the shared pipe. */
@@ -60,11 +61,15 @@ export async function unsubscribeCodexThreads(
   rpc: Pick<CodexAppServerConnection, 'request'>,
   threads: readonly string[],
   timeoutMs: number,
-  closings?: CodexThreadClosings
+  closings?: CodexThreadClosings,
+  archiveThreadId?: string
 ): Promise<boolean> {
   const results = await mapSettledWithConcurrency(threads, CLOSE_RPC_CONCURRENCY, (threadId) => {
     const request = () => rpc.request('thread/unsubscribe', { threadId }, { timeoutMs })
-    return closings ? closings.unsubscribe(threadId, request) : request()
+    const unsubscribed = closings ? closings.unsubscribe(threadId, request) : request()
+    return threadId === archiveThreadId
+      ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId))
+      : unsubscribed
   })
   return results.every(
     (result) => result.status === 'fulfilled' || isCodexAppServerUnsupportedError(result.reason)

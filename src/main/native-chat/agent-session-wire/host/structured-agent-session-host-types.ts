@@ -185,6 +185,7 @@ export type StructuredAgentSessionHostSession = {
 }
 
 export type StructuredAgentSessionHostDeps = {
+  isAutomationSession?: (record: AgentSessionRecord, backgroundBot: boolean) => boolean
   bindWorkerRuntime?: (id: string) => ((ran?: Record<string, string>) => void) | undefined
   readWorkerDockPresence?: (sessionId: string) => WorkerDockPresence | undefined
   /** The read gate's group membership, as a non-throwing predicate; absent means every session. */

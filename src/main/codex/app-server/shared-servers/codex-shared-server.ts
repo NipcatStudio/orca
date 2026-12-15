@@ -248,7 +248,8 @@ export class CodexSharedServer implements CodexSharedLeaseHost {
       physical,
       owned.filter((threadId) => !this.router.isClaimed(threadId)),
       RELEASE_REQUEST_TIMEOUT_MS,
-      this.threadClosings
+      this.threadClosings,
+      lease.archiveThreadId
     )
     const workloadGone = abandonedGone && commandsGone && unsubscribed
     if (!workloadGone && !this.hasExited) {

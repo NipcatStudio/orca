@@ -149,6 +149,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
   await installStructuredAgentSessionHost(() => {
     installs = true
     const logger = createStructuredAgentSessionLogger()
+    const isWorkerChat: NonNullable<NamingRuntime['isWorkerChat']> = (record) =>
+      isStructuredWorkerChat(context.getOrchestrationDbIfAvailable(), record)
     const nameChat = createStructuredChatNamingHandler(
       structuredChatNamingDeps(
         () => context.requireStore(),
@@ -165,8 +167,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
             ),
           workerTaskTitle: (record) =>
             structuredWorkerOpenTaskTitle(context.getOrchestrationDbIfAvailable(), record),
-          isWorkerChat: (record) =>
-            isStructuredWorkerChat(context.getOrchestrationDbIfAvailable(), record),
+          isWorkerChat,
           retitleOpenTab: (workspaceId, sessionId) =>
             context.refreshStructuredConversationTabTitle(workspaceId, sessionId)
         },
@@ -215,6 +216,14 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       onRequestFailure: (failure) => context.onStructuredRequestFailureForErrorMail(failure),
       onIdleProviderDeath: (death) => context.onStructuredIdleProviderDeathForMail(death),
       onUserClosedProvider: (closed) => context.onStructuredUserClosedProviderForMail(closed),
+      isAutomationSession: (record, backgroundBot) =>
+        isWorkerChat(record) ||
+        (backgroundBot &&
+          context
+            .requireStore()
+            .getAutomationRunsSnapshot?.()
+            .some((run) => run.sessionKind === 'chat' && run.chatSessionId === record.sessionId) ===
+            true),
       bindWorkerRuntime: (sessionId) =>
         bindWorkerRuntime(sessionId, context.getExistingOrchestrationDb),
       readWorkerDockPresence: (sessionId) =>
