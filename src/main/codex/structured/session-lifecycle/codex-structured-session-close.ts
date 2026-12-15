@@ -5,6 +5,9 @@ import {
   providerDiagnosticOf
 } from '../../../../shared/agent-session/failures/agent-session-failure'
 import type { CodexAppServerConnection } from '../../app-server/codex-app-server-connection-types'
+import { agentSessionProviderHandleChainHead } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
+import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import { unsubscribeCodexThreads } from '../../app-server/shared-servers/codex-shared-server-chat-workload'
 import { CodexSharedServerLease } from '../../app-server/shared-servers/codex-shared-server-lease'
 import { stopCodexDedicatedSubtree } from '../../app-server/shared-servers/codex-thread-subtree-stop'
 import { closeProcessRegistry } from '@orca/process-host/close-process-registry'
@@ -95,6 +98,22 @@ export function handleCodexSessionExit(input: {
   return true
 }
 
+export function archiveAutomationThreadOnClose(sessions: Map<string, CodexSession>) {
+  return (record: AgentSessionRecord): void => {
+    const session = sessions.get(record.sessionId)
+    if (
+      session &&
+      !session.ephemeral &&
+      session.threadDisposition !== 'delete' &&
+      session.fence === record.lease.runtimeFence &&
+      session.threadId ===
+        agentSessionProviderHandleChainHead(record.providerHandleChain)?.handle.nativeId
+    ) {
+      session.threadDisposition = 'archive'
+    }
+  }
+}
+
 export async function closeCodexPublishedSession(
   sessions: Map<string, CodexSession>,
   sessionId: string,
@@ -126,6 +145,19 @@ export async function closeCodexPublishedSession(
   session.orcaClose ??= {
     requested: options?.requestedClose ?? true,
     reason: options?.unexpectedReason ?? new Error('codex session closed')
+  }
+  if (session.orcaClose.requested && session.threadDisposition === 'archive' && !session.ended) {
+    if (session.connection instanceof CodexSharedServerLease) {
+      session.connection.archiveThreadId = session.threadId
+    } else if (!session.activeTurnIds?.size && !session.dispatchPending) {
+      await unsubscribeCodexThreads(
+        session.connection,
+        [session.threadId],
+        350,
+        undefined,
+        session.threadId
+      )
+    }
   }
   // Keep unproven closes indexed for a safe retry.
   const exited = await session.connection.close()
@@ -191,6 +223,7 @@ export async function prepareCodexSessionDelete(
   if (!session || session.ended || session.connection.closed) {
     return
   }
+  session.threadDisposition = 'delete'
   const roots = [
     ...new Set([session.threadId, ...(rootThreadIds ?? [])].filter((id) => id.length > 0))
   ]

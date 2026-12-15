@@ -29,8 +29,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     private readonly closeAdapters: () => Promise<void>
   ) {}
 
-  supportsCreate = (location: AgentSessionExecutionLocation, agent: string): boolean =>
-    this.agents.registration(agent)?.adapter.supportsLocation?.(location) ?? false
+  supportsCreate = (location: AgentSessionExecutionLocation, agent: string): boolean => {
+    return this.agents.registration(agent)?.adapter.supportsLocation?.(location) ?? false
+  }
 
   supportsLocation = (location: AgentSessionExecutionLocation): boolean =>
     this.adapters().some((adapter) => adapter.supportsLocation?.(location) ?? false)
@@ -261,6 +262,9 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return adapter.copyConversation(input)
   }
 
+  archiveAutomationThreadOnClose: NonNullable<Adapter['archiveAutomationThreadOnClose']> = (r) =>
+    this.liveOwnerOrNull(r.sessionId)?.archiveAutomationThreadOnClose?.(r)
+
   prepareChatDelete: NonNullable<Adapter['prepareChatDelete']> = async (id, roots) =>
     this.liveOwnerOrNull(id)?.prepareChatDelete?.(id, roots)
 
@@ -351,8 +355,7 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   }
 
   private liveOwnerOrNull(sessionId: string): Adapter | null {
-    const route = this.routes.get(sessionId)
-    return route?.state === 'live' ? route.registration.adapter : null
+    return this.capabilityOwner(sessionId)?.adapter ?? null
   }
 
   private requireAgent(
