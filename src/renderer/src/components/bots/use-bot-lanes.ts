@@ -31,7 +31,12 @@ export type BotLaneCreateInput = {
   defaults?: BotLaneDefaults
   externalSyncDefault?: boolean
   fromChat?: string
+  keepChatAgent?: boolean
   migrateOpenItems?: boolean
+}
+
+export type BotLaneUpdateInput = BotLaneEdit & {
+  resetIfChanged?: boolean
 }
 
 function isMethodNotFound(error: unknown): boolean {
@@ -112,7 +117,7 @@ export async function createBotLaneRpc(bot: BotRef, input: BotLaneCreateInput): 
 export async function updateBotLaneRpc(
   bot: BotRef,
   slug: string,
-  input: BotLaneEdit
+  input: BotLaneUpdateInput
 ): Promise<BotLane> {
   const lane = await callBotRpc<BotLane>(bot, 'bots.lane.update', {
     botId: bot.id,

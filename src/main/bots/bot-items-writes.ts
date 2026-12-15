@@ -42,7 +42,8 @@ export class BotItemsWrites extends BotItemsEdits {
     commentText: string,
     actor: BotItemBotActor,
     images: readonly BotItemCommentImage[] = [],
-    now = Date.now()
+    now = Date.now(),
+    targetChatId?: string | null
   ): BotItemWriteOutcome {
     assertBotItemText('text', commentText)
     if (!commentText.trim() && images.length === 0) {
@@ -59,7 +60,7 @@ export class BotItemsWrites extends BotItemsEdits {
           `Item ${item.number} belongs to another bot. Read it, or ask its bot.`
         )
       }
-      const mail = !maker && mailsItemChat(item, actor)
+      const mail = !maker && mailsItemChat(item, actor, targetChatId)
       const data = { text: commentText, ...(images.length > 0 ? { images } : {}) }
       const eventId = this.appendEvent(uid, 'commented', actor, data, mail, now)
       return { uid, eventId }
@@ -91,7 +92,7 @@ export class BotItemsWrites extends BotItemsEdits {
         ...(forceReason ? { forceReason } : {}),
         ...(actsFor ? { actsFor } : {})
       }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, options?.targetChatId)
       return { uid, eventId: this.appendEvent(uid, 'status', actor, data, mail, now) }
     })
   }
@@ -104,7 +105,8 @@ export class BotItemsWrites extends BotItemsEdits {
     startedBy: Readonly<Record<string, string | null>> = {},
     now = Date.now(),
     /** Linked automations' names and triggers, kept for the Activity once they are gone. */
-    automations: readonly ItemWaitFacts[] = []
+    automations: readonly ItemWaitFacts[] = [],
+    targetChatId?: string | null
   ): BotItemWriteOutcome {
     return this.transaction(() => {
       const item = this.requireItem(uid)
@@ -116,7 +118,7 @@ export class BotItemsWrites extends BotItemsEdits {
       if (fresh.length === 0) {
         return { uid, eventId: null, unchanged: true }
       }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, targetChatId)
       const kept = automations.filter((facts) =>
         fresh.some((link) => link.kind === 'automation' && link.ref === facts.id)
       )
@@ -145,7 +147,8 @@ export class BotItemsWrites extends BotItemsEdits {
     uid: string,
     dispatchId: string,
     starter: { botId: string | null; chatId: string | null },
-    now = Date.now()
+    now = Date.now(),
+    targetChatId?: string | null
   ): number | null {
     return this.transaction(() => {
       const item = this.get(uid)
@@ -159,7 +162,7 @@ export class BotItemsWrites extends BotItemsEdits {
       const { botId, chatId } = starter
       const actor: BotItemActor =
         botId && chatId ? { kind: 'bot', botId, chatId } : { kind: 'orca', why: 'worker-start' }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, targetChatId)
       const links = { links: [`dispatch:${dispatchId}`] }
       let eventId = this.appendEvent(uid, 'linked', actor, links, mail, now)
       this.insertLinks(uid, [{ kind: 'dispatch', ref: dispatchId }], eventId)
@@ -323,15 +326,8 @@ export class BotItemsWrites extends BotItemsEdits {
     assertBotItemText('text', text)
     return this.transaction(() => {
       this.requireItem(uid)
-      const eventId = this.appendEvent(
-        uid,
-        'commented',
-        { kind: 'orca', why },
-        { text },
-        false,
-        now
-      )
-      return { uid, eventId }
+      const actor = { kind: 'orca' as const, why }
+      return { uid, eventId: this.appendEvent(uid, 'commented', actor, { text }, false, now) }
     })
   }
 }

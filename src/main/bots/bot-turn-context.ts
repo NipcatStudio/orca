@@ -112,7 +112,9 @@ export function createBotTurnContext(
   const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) => {
     const known = {
       ...entry.orcaRules,
-      ...(entry.orcaRules.agent ? { block: botRulesBlock(entry.orcaRules.agent) } : {}),
+      ...(entry.orcaRules.agent
+        ? { block: botRulesBlock(entry.orcaRules.agent, entry.orcaRules.connectors) }
+        : {}),
       lane: currentLane(sessionId),
       name: currentBotName(entry.botId) ?? entry.orcaRules.name
     }

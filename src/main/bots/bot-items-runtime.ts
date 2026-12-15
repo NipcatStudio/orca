@@ -36,6 +36,7 @@ import { BotItemWriteRevisions } from './bot-item-write-revisions'
 
 export type BotItemsHostDeps = {
   lane?: BotItemViewDeps['lane']
+  targetChatOf?: (item: Pick<BotItemRecord, 'chatId' | 'laneId'>) => string | null | undefined
   workRuntime: BotWorkRuntime
   /** The bots DB worker the store's SQL runs in. */
   db: Pick<BotsDbWorkerClient, 'items' | 'dispose'>
@@ -57,14 +58,11 @@ export type BotItemsHostDeps = {
   sendMail: SendBotItemMail
 }
 
-function isHomeChat(
+const isHomeChat = (
   bot: Pick<Bot, 'chatSessionId'> | undefined,
   chatId: string,
   root: (id: string) => string
-): boolean {
-  const home = bot?.chatSessionId
-  return home ? root(home) === chatId : false
-}
+): boolean => (bot?.chatSessionId ? root(bot.chatSessionId) === chatId : false)
 
 export class BotItemsHost {
   private readonly stores = new Map<string, TrackedBotItems>()
@@ -86,6 +84,7 @@ export class BotItemsHost {
       starter: (dispatchId) => dispatchStarter(db(), dispatchId, deps.chatRoot),
       starterBotId: (dispatchId) => dispatchStarterBotId(db(), dispatchId, deps.bots()),
       linksOf: async (item) => (await this.views([item]))[0]?.links,
+      targetChatOf: deps.targetChatOf,
       sendOwedMail: () => this.sendOwedMail(),
       changed: (store, uids) => this.changedItems(store, uids),
       warn
@@ -288,9 +287,9 @@ export class BotItemsHost {
     now: number,
     options: BotNeedsYouCountOptions = {}
   ): Promise<BotNeedsYouCounts | null> {
-    const bots = this.deps.bots()
-    const read = (store: BotItemsRemote | null) => readBotNeedsYouCounts(store, bots, now, options)
-    return bots.length ? this.existingStore().then(read).catch(warn) : read(null)
+    const read = (store: BotItemsRemote | null) =>
+      readBotNeedsYouCounts(store, this.deps.bots(), now, options)
+    return this.deps.bots().length ? this.existingStore().then(read).catch(warn) : read(null)
   }
 
   /** Items as the wire shows them, links joined in one batch; `summary` leaves out the long texts a
@@ -308,7 +307,7 @@ export class BotItemsHost {
       return []
     }
     const uids = items.map((item) => item.uid)
-    const rows = await this.store().viewRows(uids, withWaitingAsks, viewer)
+    const rows = await this.store().viewRows(uids, withWaitingAsks, viewer, includeLinks)
     return botItemViewsFromRows(this.viewDeps(), items, rows, summary)
   }
 
@@ -326,7 +325,7 @@ export class BotItemsHost {
     return {
       lane: this.deps.lane,
       join: this.join,
-      bots: () => this.deps.bots(),
+      bots: this.deps.bots,
       owningChat: (item) => this.owningChat(item)
     }
   }
