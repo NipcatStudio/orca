@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -13,20 +13,19 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
-import { BOT_AGENTS, type Bot } from '../../../../shared/bot-types'
+import type { Bot } from '../../../../shared/bot-types'
 import type { BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
 import { suggestBotLaneSlug } from '../../../../shared/bots/bot-lane-chat-membership'
-import type { BotLane, BotLaneView } from '../../../../shared/bots/bot-lanes'
-import { botAgentLabel, botErrorMessage } from './bot-presentation'
+import {
+  botLaneEffectiveDefaults,
+  botLaneMatchesDefaults,
+  type BotLane,
+  type BotLaneView
+} from '../../../../shared/bots/bot-lanes'
+import { BotLaneDefaultsSection, formatLaneEngineSummary } from './BotLaneDefaultsSection'
+import { botErrorMessage } from './bot-presentation'
 import { useItemTopicChannels } from './use-item-topic-channels'
 import { createBotLaneRpc, updateBotLaneRpc } from './use-bot-lanes'
 
@@ -54,29 +53,30 @@ export function BotLaneDialog({
     mode.kind === 'edit' && mode.lane.externalSyncDefault === true
   )
 
-  const initialName =
-    mode.kind === 'edit' ? mode.lane.name : mode.kind === 'promote' ? mode.chat.title : ''
-  const initialSlug =
-    mode.kind === 'edit'
-      ? mode.lane.slug
-      : mode.kind === 'promote'
-        ? suggestBotLaneSlug(mode.chat.title, mode.chat.chatId)
-        : ''
-  const initialPurpose = mode.kind === 'edit' ? mode.lane.purpose : ''
-  const initialCharter = mode.kind === 'edit' ? (mode.lane.charter ?? '') : ''
-  const initialDefaults = mode.kind === 'edit' ? mode.lane.defaults : undefined
+  const editLane = mode.kind === 'edit' ? mode.lane : null
+  const initialName = editLane ? editLane.name : mode.kind === 'promote' ? mode.chat.title : ''
+  const initialSlug = editLane
+    ? editLane.slug
+    : mode.kind === 'promote'
+      ? suggestBotLaneSlug(mode.chat.title, mode.chat.chatId)
+      : ''
+  const initialDefaults = editLane?.defaults
+  const hadInitialDefaults = Boolean(
+    initialDefaults?.agent || initialDefaults?.model || initialDefaults?.worktreeSelector
+  )
 
   const [name, setName] = useState(initialName)
   const [slug, setSlug] = useState(initialSlug)
   const [slugEdited, setSlugEdited] = useState(mode.kind === 'edit')
-  const [purpose, setPurpose] = useState(initialPurpose)
-  const [charter, setCharter] = useState(initialCharter)
+  const [purpose, setPurpose] = useState(editLane?.purpose ?? '')
+  const [charter, setCharter] = useState(editLane?.charter ?? '')
   const [defaultsOpen, setDefaultsOpen] = useState(
-    Boolean(initialDefaults?.agent || initialDefaults?.model || initialDefaults?.worktreeSelector)
+    Boolean(hadInitialDefaults || editLane?.matchesDefaults === false)
   )
   const [agent, setAgent] = useState(initialDefaults?.agent ?? '')
   const [model, setModel] = useState(initialDefaults?.model ?? '')
   const [worktreeSelector, setWorktreeSelector] = useState(initialDefaults?.worktreeSelector ?? '')
+  const [resetIfChanged, setResetIfChanged] = useState(false)
   const [migrateOpenItems, setMigrateOpenItems] = useState(mode.kind === 'promote')
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -97,6 +97,29 @@ export function BotLaneDialog({
     (!trimmedSlug || trimmedSlug === 'home' || !SLUG_RE.test(trimmedSlug))
   const purposeInvalid = submitted && !trimmedPurpose
 
+  const draftDefaults = {
+    ...(agent.trim() ? { agent: agent.trim() } : {}),
+    ...(model.trim() ? { model: model.trim() } : {}),
+    ...(worktreeSelector.trim() ? { worktreeSelector: worktreeSelector.trim() } : {})
+  }
+  const hasDefaults = Object.keys(draftDefaults).length > 0
+  const effectiveDefaults = botLaneEffectiveDefaults(bot, draftDefaults)
+  const hasEngineDrift = Boolean(
+    editLane?.currentSessionId &&
+    editLane.activeAgent &&
+    !botLaneMatchesDefaults(bot, draftDefaults, {
+      agent: editLane.activeAgent,
+      model: editLane.activeModel
+    })
+  )
+  const activeEngineLabel = editLane?.activeAgent
+    ? formatLaneEngineSummary(editLane.activeAgent, editLane.activeModel)
+    : null
+  const configuredEngineLabel = formatLaneEngineSummary(
+    effectiveDefaults.agent,
+    effectiveDefaults.model
+  )
+
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault()
     setSubmitted(true)
@@ -109,21 +132,24 @@ export function BotLaneDialog({
     ) {
       return
     }
-    const defaults = {
-      ...(agent.trim() ? { agent: agent.trim() } : {}),
-      ...(model.trim() ? { model: model.trim() } : {}),
-      ...(worktreeSelector.trim() ? { worktreeSelector: worktreeSelector.trim() } : {})
-    }
-    const hasDefaults = Object.keys(defaults).length > 0
     setSaving(true)
     try {
       if (mode.kind === 'edit') {
+        const editDefaults =
+          hasDefaults || hadInitialDefaults
+            ? {
+                agent: agent.trim(),
+                model: model.trim(),
+                worktreeSelector: worktreeSelector.trim()
+              }
+            : undefined
         await updateBotLaneRpc(bot, mode.lane.slug, {
           name: trimmedName,
           purpose: trimmedPurpose,
           ...(supported ? { externalSyncDefault } : {}),
           charter: charter.trim() || undefined,
-          ...(hasDefaults ? { defaults } : {})
+          ...(editDefaults ? { defaults: editDefaults } : {}),
+          ...(hasEngineDrift && resetIfChanged ? { resetIfChanged: true } : {})
         })
       } else {
         const created = await createBotLaneRpc(bot, {
@@ -132,7 +158,7 @@ export function BotLaneDialog({
           purpose: trimmedPurpose,
           ...(supported ? { externalSyncDefault } : {}),
           ...(charter.trim() ? { charter: charter.trim() } : {}),
-          ...(hasDefaults ? { defaults } : {}),
+          ...(hasDefaults ? { defaults: draftDefaults } : {}),
           ...(mode.kind === 'promote' ? { fromChat: mode.chat.chatId, migrateOpenItems } : {})
         })
         onCreated?.(created)
@@ -243,75 +269,22 @@ export function BotLaneDialog({
                 onChange={(event) => setCharter(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                aria-expanded={defaultsOpen}
-                onClick={() => setDefaultsOpen((open) => !open)}
-                className="flex items-center gap-1 self-start text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {defaultsOpen ? (
-                  <ChevronDown className="size-3.5" />
-                ) : (
-                  <ChevronRight className="size-3.5" />
-                )}
-                <span>{t('bots.lanes.dialog.defaults', 'Session defaults')}</span>
-              </button>
-              {defaultsOpen ? (
-                <div className="grid grid-cols-1 gap-2 rounded-md border border-border p-2.5">
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="lane-agent" variant="settings">
-                      {t('bots.lanes.dialog.agent', 'Default agent')}
-                    </Label>
-                    <Select
-                      value={agent || '__inherit__'}
-                      onValueChange={(v) => setAgent(v === '__inherit__' ? '' : v)}
-                    >
-                      <SelectTrigger id="lane-agent" size="sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__inherit__">
-                          {t('bots.lanes.dialog.inheritAgent', 'Inherit bot default')}
-                        </SelectItem>
-                        {BOT_AGENTS.map((entry) => (
-                          <SelectItem key={entry} value={entry}>
-                            {botAgentLabel(entry)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="lane-model" variant="settings">
-                      {t('bots.lanes.dialog.model', 'Default model')}
-                    </Label>
-                    <Input
-                      id="lane-model"
-                      density="compact"
-                      value={model}
-                      placeholder={t('bots.lanes.dialog.modelPlaceholder', 'Inherit bot default')}
-                      onChange={(event) => setModel(event.target.value)}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="lane-worktree" variant="settings">
-                      {t('bots.lanes.dialog.worktree', 'Default workspace')}
-                    </Label>
-                    <Input
-                      id="lane-worktree"
-                      density="compact"
-                      value={worktreeSelector}
-                      placeholder={t(
-                        'bots.lanes.dialog.worktreePlaceholder',
-                        'Optional branch or worktree selector'
-                      )}
-                      onChange={(event) => setWorktreeSelector(event.target.value)}
-                    />
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            <BotLaneDefaultsSection
+              defaultsOpen={defaultsOpen}
+              onToggleOpen={() => setDefaultsOpen((open) => !open)}
+              agent={agent}
+              onAgentChange={setAgent}
+              model={model}
+              onModelChange={setModel}
+              worktreeSelector={worktreeSelector}
+              onWorktreeSelectorChange={setWorktreeSelector}
+              hasEngineDrift={hasEngineDrift}
+              activeEngineLabel={activeEngineLabel}
+              configuredEngineLabel={configuredEngineLabel}
+              resetIfChanged={resetIfChanged}
+              onResetIfChangedChange={setResetIfChanged}
+              saving={saving}
+            />
             {supported && (
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox

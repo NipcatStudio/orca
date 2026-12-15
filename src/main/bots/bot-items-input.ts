@@ -26,6 +26,7 @@ export type BotItemCloseOptions = {
   force?: boolean
   reason?: string
   checkedLinks?: readonly string[]
+  targetChatId?: string | null
 }
 
 type CloseForceArgs = { to: 'done' | 'canceled'; note?: string; reason?: string; force?: boolean }
@@ -163,6 +164,10 @@ export type BotItemSetInput = {
   /** Set by the host, never a client: whom the chat that closes the item acts for, kept on the
    *  close so the journal says whose work it was. */
   closedFor?: readonly BotRequestAsker[]
+  /** Set by the host, never a client: resolved recipient chat root for the item's current lane. */
+  targetChatId?: string | null
+  /** Set by the host, never a client: resolved recipient chat root for `laneId` when moving lanes. */
+  laneTargetChatId?: string | null
 }
 
 /** What a write did. */
@@ -284,9 +289,75 @@ export async function botItemsFileExists(path: string): Promise<boolean> {
   }
 }
 
-/** Any change the item's own chat didn't make mails that chat. */
-export function mailsItemChat(item: BotItemRecord, actor: BotItemActor): boolean {
-  return actor.kind === 'owner' || (actor.kind === 'bot' && actor.chatId !== item.chatId)
+/** Any change the item's active recipient chat didn't make mails that chat. */
+export function mailsItemChat(
+  item: Pick<BotItemRecord, 'chatId'>,
+  actor: BotItemActor,
+  targetChatId?: string | null
+): boolean {
+  const recipient = targetChatId === undefined ? item.chatId : targetChatId
+  return actor.kind === 'owner' || (actor.kind === 'bot' && actor.chatId !== recipient)
+}
+
+/** A bot assigning an item to a lane wakes that lane only when the writer is not already its chat. */
+export function shouldMailLaneAssign(
+  actor: BotItemActor,
+  targetLaneChatId?: string | null
+): boolean {
+  return (
+    actor.kind === 'bot' && (targetLaneChatId === undefined || actor.chatId !== targetLaneChatId)
+  )
+}
+
+const WAIT_WORDS = {
+  missing: "--status waiting needs --note '<what it waits on>'.",
+  tooLong: `Keep the wait to one line (up to ${BOT_ITEM_LIMITS.wait} characters); put details in --comment.`
+}
+
+export { WAIT_WORDS as BOT_ITEM_WAIT_WORDS }
+
+/** What `set` refuses from its input alone, before reading the item. */
+export function assertBotItemSetInput(changes: BotItemSetInput): void {
+  for (const key of ['title', 'description', 'doneMeans'] as const) {
+    assertBotItemText(key, changes[key])
+  }
+  assertBotItemText('note', changes.note)
+  assertBotItemText('note', changes.reason)
+  assertBotItemText('text', changes.comment)
+  if (changes.force && changes.status !== 'done' && changes.status !== 'canceled') {
+    throw new BotItemError(
+      'invalid_argument',
+      '--force goes with --status done or --status canceled.'
+    )
+  }
+  if (changes.status === 'done' || changes.status === 'canceled') {
+    assertBotItemCloseForceArgs({
+      to: changes.status,
+      note: changes.note,
+      reason: changes.reason,
+      force: changes.force
+    })
+  } else if (changes.reason !== undefined) {
+    throw new BotItemError(
+      'invalid_argument',
+      '--reason goes with --status canceled, or with --status done --force.'
+    )
+  }
+  if (changes.status === 'waiting') {
+    botItemWaitText(changes.note, WAIT_WORDS)
+  }
+  if (changes.ask !== undefined && changes.status !== 'needs_you') {
+    throw new BotItemError('invalid_argument', '--ask goes with --status needs-you.')
+  }
+  if (changes.comment !== undefined && changes.status === undefined) {
+    throw new BotItemError(
+      'invalid_argument',
+      '--comment goes with --status; otherwise use `orca bot item comment`.'
+    )
+  }
+  if (changes.title !== undefined && !changes.title.trim()) {
+    throw new BotItemError('invalid_argument', 'An item needs a title.')
+  }
 }
 
 export function linkWords(link: BotItemLinkInput): string {

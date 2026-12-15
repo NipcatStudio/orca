@@ -28,10 +28,13 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
       json,
       ({ lanes }) =>
         lanes
-          .map(
-            (lane) =>
-              `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}`
-          )
+          .map((lane) => {
+            const drift =
+              lane.matchesDefaults === false && lane.activeAgent
+                ? `\tEngine drift: live ${lane.activeAgent}${lane.activeModel ? ` (${lane.activeModel})` : ''} != default ${lane.defaults?.agent ?? 'bot'}`
+                : ''
+            return `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}${drift}`
+          })
           .join('\n')
     )
   },
@@ -64,7 +67,9 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
           charter: await readTextOrFileFlag(flags, cwd, 'charter', false),
           ...(Object.keys(defaults).length ? { defaults } : {}),
           fromChat: getOptionalStringFlag(flags, 'from-chat'),
+          ...(flags.has('keep-chat-agent') ? { keepChatAgent: true } : {}),
           migrateOpenItems: flags.has('migrate-open-items'),
+          ...(flags.has('reset-if-changed') ? { resetIfChanged: true } : {}),
           ...(flags.has('handover')
             ? { handover: true }
             : flags.has('no-handover')

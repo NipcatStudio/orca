@@ -45,6 +45,9 @@ export type BotLaneItemCounts = Partial<
 export type BotLaneView = {
   readonly canMoveItems?: boolean
   readonly currentSessionId: string | null
+  readonly activeAgent?: string | null
+  readonly activeModel?: string | null
+  readonly matchesDefaults?: boolean
   readonly activeWorkerCount?: number
   readonly openItemCount?: number
   readonly itemCounts?: BotLaneItemCounts
@@ -59,6 +62,57 @@ export type BotLaneStore = {
 export type BotLaneEdit = Partial<
   Pick<BotLane, 'name' | 'purpose' | 'charter' | 'defaults' | 'externalSyncDefault'>
 >
+
+export function botLaneEffectiveDefaults(
+  bot: { agent: string; launch?: { model?: string } | null },
+  defaults?: BotLaneDefaults
+): { agent: string; model: string | null } {
+  const ownAgent = defaults?.agent?.trim()
+  const agent = ownAgent || bot.agent
+  const ownModel = defaults?.model?.trim()
+  const inheritedModel = !ownAgent || ownAgent === bot.agent ? bot.launch?.model?.trim() : undefined
+  return {
+    agent,
+    model: ownModel || inheritedModel || null
+  }
+}
+
+export function botLaneMatchesDefaults(
+  bot: { agent: string; launch?: { model?: string } | null },
+  defaults: BotLaneDefaults | undefined,
+  active: { agent?: string | null; model?: string | null }
+): boolean {
+  if (!active.agent) {
+    return true
+  }
+  const expected = botLaneEffectiveDefaults(bot, defaults)
+  if (active.agent !== expected.agent) {
+    return false
+  }
+  const pinnedModel = defaults?.model?.trim()
+  if (pinnedModel && (active.model?.trim() || null) !== pinnedModel) {
+    return false
+  }
+  return true
+}
+
+export function mergeBotLaneDefaults(
+  prior: BotLaneDefaults | undefined,
+  patch: BotLaneDefaults | undefined
+): BotLaneDefaults | undefined {
+  if (!patch) {
+    return prior
+  }
+  const next: BotLaneDefaults = {}
+  for (const key of ['agent', 'model', 'effort', 'repoId', 'worktreeSelector'] as const) {
+    const raw = patch[key] !== undefined ? patch[key] : prior?.[key]
+    const trimmed = raw?.trim()
+    if (trimmed) {
+      next[key] = trimmed
+    }
+  }
+  return Object.keys(next).length > 0 ? next : undefined
+}
 
 export function botLaneCharter(lane: BotLane): string {
   return [

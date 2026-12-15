@@ -1,9 +1,64 @@
 import type { Bot } from '../../shared/bot-types'
+import type { BotItemActor } from '../../shared/bots/bot-items'
 import type { BotLane } from '../../shared/bots/bot-lanes'
 import { botHomeOpenable, sameBotHome, type BotHomeOf } from '../../shared/bots/bot-home-of'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { shouldMailLaneAssign } from './bot-items-input'
+import type { BotItemRecord } from './bot-items-schema'
 import { botLaneState, botLaneView, requireBotLane, resetBotLane } from './bot-lanes'
 import { botHomeMailSession } from './bot-mail-chat'
+
+export { shouldMailLaneAssign }
+
+type LaneMailLookupRuntime = {
+  requireStore?: () => { getBotLanes?: () => { lanes: readonly BotLane[] } | undefined }
+  botItems: { chatRootOf: (sessionId: string) => string }
+}
+
+export function laneRecipientChatId(runtime: LaneMailLookupRuntime, lane: BotLane): string | null {
+  const lanes = runtime.requireStore?.()?.getBotLanes?.()?.lanes
+  const active =
+    lane.state === 'archived'
+      ? lanes?.find(
+          (entry) =>
+            entry.botId === lane.botId &&
+            sameBotHome(entry.homeOf, lane.homeOf) &&
+            entry.slug === 'home' &&
+            entry.state === 'active'
+        )
+      : lane
+  return active?.currentChatId ? runtime.botItems.chatRootOf(active.currentChatId) : null
+}
+
+export function itemRecipientChatId(
+  runtime: LaneMailLookupRuntime,
+  item: Pick<BotItemRecord, 'chatId' | 'laneId'>
+): string | null | undefined {
+  if (!item.laneId) {
+    return undefined
+  }
+  const lane = runtime
+    .requireStore?.()
+    ?.getBotLanes?.()
+    ?.lanes.find((entry) => entry.id === item.laneId)
+  return lane ? laneRecipientChatId(runtime, lane) : undefined
+}
+
+export function shouldMailRuntimeLaneAssign(
+  runtime: LaneMailLookupRuntime,
+  item: Pick<BotItemRecord, 'chatId' | 'laneId'>,
+  actor: BotItemActor,
+  toLaneId: string | null | undefined = item.laneId
+): boolean {
+  if (!toLaneId) {
+    return shouldMailLaneAssign(actor, item.chatId)
+  }
+  const lane = runtime
+    .requireStore?.()
+    ?.getBotLanes?.()
+    ?.lanes.find((entry) => entry.id === toLaneId)
+  return shouldMailLaneAssign(actor, lane ? laneRecipientChatId(runtime, lane) : undefined)
+}
 
 export function assertLanePeople(
   lane: BotLane,

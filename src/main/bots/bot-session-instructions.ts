@@ -1,12 +1,7 @@
 // A bot session's launch instructions, recorded in its turn context as what its agent was given.
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Bot } from '../../shared/bot-types'
-import {
-  botConnectedChatApps,
-  type BotChatAppLinks,
-  type ChatAppSource
-} from '../../shared/connectors/chat-app-registry'
-import { botSessionPreamble, type BotRulesOwner } from './bot-preamble'
+import { botPreambleConnectors, botRulesBlock, botSessionPreamble } from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
 import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
@@ -95,9 +90,10 @@ export function botTurnChatApps(
 /** A bot session's preamble, read from the folder it runs in, recorded as what its agent has. */
 export async function botSessionInstructions(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
-  bots: readonly (BotRulesOwner &
-    Pick<Bot, 'id' | 'agent' | 'folderWorkspaceId'> &
-    Partial<Pick<Bot, 'skillProjects'>>)[],
+  bots: readonly (Pick<Bot, 'id' | 'name' | 'agent' | 'folderWorkspaceId'> &
+    Partial<
+      Pick<Bot, 'skillProjects' | 'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'github'>
+    >)[],
   record: BotSessionLaunch,
   launchDirectory: string,
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
@@ -119,6 +115,7 @@ export async function botSessionInstructions(
     (bot, files, agent, block) => {
       // Unlinking leaves an empty list, so a bot without one never had linked skills to replace.
       neverLinked = bot.skillProjects === undefined
+      const connectors = botPreambleConnectors(bot)
       context.launched(
         record.sessionId,
         bot.id,
@@ -126,8 +123,9 @@ export async function botSessionInstructions(
         files,
         startsFresh(record),
         {
-          block,
+          block: botRulesBlock(agent, connectors),
           agent,
+          connectors,
           lane,
           name: bot.name,
           delivered: rulesDelivered(record),

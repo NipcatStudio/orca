@@ -29,13 +29,10 @@ const STATUS_WORDS: Record<BotItemStatus, string> = {
   canceled: 'Canceled'
 }
 
-function itemName(item: Pick<BotItemRecord, 'number' | 'title'>): string {
-  return `item ${item.number} "${inlineUntrusted(item.title)}"`
-}
+const itemName = (item: Pick<BotItemRecord, 'number' | 'title'>): string =>
+  `item ${item.number} "${inlineUntrusted(item.title)}"`
 
-function isClosed(status: BotItemStatus): boolean {
-  return status === 'done' || status === 'canceled'
-}
+const isClosed = (status: BotItemStatus): boolean => status === 'done' || status === 'canceled'
 
 function statusWords(from: BotItemStatus, to: BotItemStatus): string {
   if (to === 'done') {
@@ -49,8 +46,6 @@ function statusWords(from: BotItemStatus, to: BotItemStatus): string {
 
 type Change = { event: BotItemEventRecord; item: BotItemRecord }
 
-/** The one mail a write sends the chat whose items it changed, when that chat didn't make it; null when
- *  nothing in it is worth a mail. */
 export function botItemChangeMail(
   changes: readonly Change[]
 ): { subject: string; body: string } | null {
@@ -84,7 +79,6 @@ export function botItemChangeMail(
   }
   const items = new Map(lines.map(({ item }) => [item.uid, item]))
   const named = items.size === 1 ? itemName(first.item) : `${items.size} items`
-  // The mail carries every comment's images in order, so each comment's [Image #N] counts past the last's.
   let imagesBefore = 0
   const body = lines.map(({ event, item, what }) => {
     if (isWaitingCheckBack(event)) {
@@ -106,7 +100,6 @@ export function botItemChangeMail(
     )
   const repliedOn = commentedOn(false)
   const answeredOn = commentedOn(true)
-  // The owner's answer or other comment on a Needs you item moves it to In progress with it.
   const movedWith = (on: Set<string>, event: BotItemEventRecord, item: BotItemRecord) =>
     event.actor.kind === 'owner' &&
     on.has(item.uid) &&
@@ -151,13 +144,11 @@ export function botItemChangeMail(
       ...body,
       '',
       ...(next.length > 0 ? [next.join(' '), ''] : []),
-      `Check with \`orca bot item show <n>\` before acting: items may have changed since, and mail can repeat after a crash. If nothing needs doing, stay silent with ${BOT_QUIET_MARKER}.`
+      `Summary above includes the full change; run \`orca bot item show <n>\` only when you need earlier history or before acting on the item. If nothing needs doing, stay silent with ${BOT_QUIET_MARKER}.`
     ].join('\n')
   }
 }
 
-/** The comment fenced, then its images by number and host path: the chat shows them with this mail,
- *  and the paths stay for a mail that arrives as a pointer or to an agent without image input. */
 function commentWords(event: BotItemEventRecord, imagesBefore: number): string {
   const images = botItemCommentImages(event.data)
   const text = offsetSentImagePromptMarkers(str(event.data.text) ?? '', images.length, imagesBefore)
@@ -165,7 +156,6 @@ function commentWords(event: BotItemEventRecord, imagesBefore: number): string {
   return `${said}${skippedNote(event.data.skipped)}${imagesNote(images, imagesBefore)}${skillsNote(botItemCommentSkills(event.data))}`
 }
 
-/** The questions of the answered set the owner skipped: they are closed, unanswered. */
 function skippedNote(skipped: unknown): string {
   const questions = Array.isArray(skipped)
     ? skipped.filter((question): question is string => typeof question === 'string')
@@ -183,28 +173,23 @@ function skippedNote(skipped: unknown): string {
 
 const quoted = (text: string): string => text.replaceAll('"', '\\"')
 
-/** Skills picked in the comment, as chat sends a picked skill: by the file its agent loads. */
 function skillsNote(skills: readonly BotItemCommentSkill[]): string {
   if (skills.length === 0) {
     return ''
   }
   const named = skills
-    // By name alone: the comment's token is `/name` or `$name` by the bot's agent.
     .map(({ name, path }) => `${inlineUntrusted(name)} "${quoted(inlineUntrusted(path, 4096))}"`)
     .join(', ')
   const which = skills.length === 1 ? 'a skill' : `${skills.length} skills`
   return `\n  [Orca: they picked ${which} for this; load each from its file and follow it: ${named}]`
 }
 
-/** `sent`: the images go with the mail as image-refs; otherwise only their paths do. */
 function imagesNote(images: readonly BotItemCommentImage[], imagesBefore = 0, sent = true): string {
   if (images.length === 0) {
     return ''
   }
   const paths = images
-    .map(
-      ({ path }, index) => `[Image #${imagesBefore + index + 1}] "${inlineUntrusted(path, 4096)}"`
-    )
+    .map(({ path }, idx) => `[Image #${imagesBefore + idx + 1}] "${inlineUntrusted(path, 4096)}"`)
     .join(', ')
   const count = images.length === 1 ? 'an image' : `${images.length} images`
   const them = images.length === 1 ? 'it' : 'them'
@@ -212,7 +197,6 @@ function imagesNote(images: readonly BotItemCommentImage[], imagesBefore = 0, se
   return `\n  [Orca: they attached ${count}${see} with your image tool: ${paths}]`
 }
 
-/** Every image the owner's comments in this mail attached, oldest first. */
 export function botItemMailImages(changes: readonly { event: BotItemEventRecord }[]): string[] {
   return changes.flatMap(({ event }) =>
     event.kind === 'commented' ? botItemCommentImages(event.data).map(({ path }) => path) : []
@@ -281,8 +265,6 @@ function reassignedFromName(e: BotItemEventRecord | undefined, botId: string) {
   return f?.kind === 'bot' && f.botId === botId && f.name ? inlineUntrusted(f.name, 120) : null
 }
 
-/** The request mail an item made for another bot, or another chat, carries; the item is made once
- *  it lands, under this uid. */
 export function botItemRequestMail(item: {
   uid: string
   title: string
@@ -295,26 +277,16 @@ export function botItemRequestMail(item: {
   }
 }
 
-/** The owner's comment naming the question it replies to: written while the bot asked. */
-function isAnswer(event: BotItemEventRecord): boolean {
-  return event.kind === 'commented' && typeof event.data.answers === 'string'
-}
+const isAnswer = (event: BotItemEventRecord): boolean =>
+  event.kind === 'commented' && typeof event.data.answers === 'string'
 
-/** Orca's 3-day check-back on a note-only Waiting item. */
-function isWaitingCheckBack(event: BotItemEventRecord): boolean {
-  return (
-    event.kind === 'commented' &&
-    event.actor.kind === 'orca' &&
-    event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY
-  )
-}
+const isWaitingCheckBack = (event: BotItemEventRecord): boolean =>
+  event.kind === 'commented' &&
+  event.actor.kind === 'orca' &&
+  event.actor.why === BOT_ITEM_WAITING_CHECK_BACK_WHY
 
-function str(value: unknown): string | null {
-  return typeof value === 'string' ? value : null
-}
+const str = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 
-/** The bot request a comment from the bot that made an item for another bot travels as, to the
- *  item's chat. */
 export function botItemMakerCommentMail(
   item: Pick<BotItemRecord, 'number' | 'title'>,
   makerName: string,
@@ -323,6 +295,6 @@ export function botItemMakerCommentMail(
 ): { subject: string; body: string } {
   return {
     subject: `${makerName} commented (${itemName(item)})`,
-    body: `${makerName}, which added ${itemName(item)} for you, commented on it:\n${fenceQuotedText(commentText)}${imagesNote(images, 0, false)}\n\nCheck with \`orca bot item show ${item.number}\` before acting. If nothing needs doing, stay silent with ${BOT_QUIET_MARKER}.`
+    body: `${makerName}, which added ${itemName(item)} for you, commented on it:\n${fenceQuotedText(commentText)}${imagesNote(images, 0, false)}\n\nSummary above includes the full comment; run \`orca bot item show ${item.number}\` only when you need earlier history or before acting on the item. If nothing needs doing, stay silent with ${BOT_QUIET_MARKER}.`
   }
 }

@@ -11,6 +11,7 @@ import {
   type BotItemDelivery,
   type BotItemMailResult
 } from '../../../bots/bot-item-owed-mail'
+import { shouldMailRuntimeLaneAssign } from '../../../bots/bot-lane-mail'
 
 export type LaneHandoff = {
   cursor: { itemVersion: number; lastEventId: string }
@@ -77,16 +78,27 @@ function receiptResult(db: OrchestrationDb, mail: BotItemDelivery): BotItemMailR
   return count === mail.changes.length || (count > 0 && covered)
 }
 
-function isSameBotSelfEcho(botId: string, changes: BotItemMail['changes']): boolean {
+function isSameBotSelfEcho(
+  runtime: OrcaRuntimeService,
+  botId: string,
+  changes: BotItemMail['changes']
+): boolean {
   return (
     changes.length > 0 &&
-    changes.every(
-      ({ event }) =>
-        event.kind !== 'reassigned' &&
-        event.kind !== 'reassigned_lane' &&
-        event.actor.kind === 'bot' &&
-        event.actor.botId === botId
-    )
+    changes.every(({ event, item }) => {
+      if (
+        event.kind === 'reassigned' ||
+        event.actor.kind !== 'bot' ||
+        event.actor.botId !== botId
+      ) {
+        return false
+      }
+      if (event.kind === 'reassigned_lane') {
+        const toLaneId = typeof event.data.to === 'string' ? event.data.to : item.laneId
+        return !shouldMailRuntimeLaneAssign(runtime, item, event.actor, toLaneId)
+      }
+      return true
+    })
   )
 }
 
@@ -99,7 +111,7 @@ export async function attemptBotItemMail(
 ): Promise<BotItemMailResult> {
   const db = runtime.getOrchestrationDb()
   const id = botItemMailId(owed.id)
-  const selfEcho = isSameBotSelfEcho(owed.ownerBotId, owed.changes)
+  const selfEcho = isSameBotSelfEcho(runtime, owed.ownerBotId, owed.changes)
   const noteKey = selfEcho
     ? JSON.stringify(owed.changes.map(({ event }) => [event.itemUid, event.id]))
     : null
