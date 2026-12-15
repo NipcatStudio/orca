@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ChannelType } from 'discord.js'
 import { setup } from './inbox-fixture.ts'
 
 const unknown = () => Object.assign(new Error('Unknown Channel'), { status: 404, code: 10003 })
@@ -75,4 +76,88 @@ test('permission, network and unrelated message failures keep their backfill cur
   assert.match(logs.join('\n'), /403 50013/)
   assert.match(logs.join('\n'), /retryable/)
   assert.match(logs.join('\n'), /404 10003/)
+})
+
+test('a watched feed skips pre-watch history, resumes once and resets after deselection', async (t) => {
+  const { a, message, deliveries, logs } = await setup(t, {
+    config: { watchedChannelIds: ['100'] }
+  })
+  const channel = {
+    type: ChannelType.GuildAnnouncement,
+    isThread: () => false,
+    messages: message().channel.messages
+  }
+  const notice = (id: string) =>
+    message({
+      id,
+      channel,
+      guildId: 'guild',
+      channelId: '100',
+      author: { id: 'ci', bot: true },
+      webhookId: 'hook',
+      content: `Build ${id}`
+    })
+  const feed = Array.from({ length: 50 }, (_, i) => notice(String(i + 101)))
+  t.mock.method(a.api, 'channel', async () => ({
+    ...channel,
+    messages: {
+      async fetch({ after, limit }: { after?: string; limit: number }) {
+        const page = after ? feed.filter((m) => m.id > after).slice(0, limit) : feed.slice(-limit)
+        return new Map(page.toReversed().map((m) => [m.id, m]))
+      }
+    }
+  }))
+  const { state, config } = a.api
+  await a.inbox.backfill()
+  assert.deepEqual(state.cursors(), [{ channel: '100', message: '150' }])
+  assert.equal(state.received('150'), false)
+  assert.equal(deliveries.length, 0)
+  feed.push(notice('151'))
+  await a.inbox.backfill()
+  await a.inbox.receive(notice('151'))
+  config.watchedChannelIds = []
+  await a.inbox.backfill()
+  feed.push(notice('152'))
+  config.watchedChannelIds = ['100']
+  await a.inbox.backfill()
+  assert.equal(state.received('152'), false)
+  assert.equal(state.cursors()[0].message, '152')
+  await a.inbox.receive(notice('153'))
+  assert.deepEqual(
+    deliveries.map((d) => d.deliveryId),
+    ['discord:msg:151', 'discord:msg:153']
+  )
+  assert.deepEqual(logs, [])
+})
+
+test('an empty watched text channel can recover its first direct bot post after a disconnect', async (t) => {
+  const { a, message, deliveries } = await setup(t, { config: { watchedChannelIds: ['100'] } })
+  const channel = {
+    type: ChannelType.GuildText,
+    isThread: () => false,
+    messages: message().channel.messages
+  }
+  const post = message({
+    id: '101',
+    guildId: 'guild',
+    channelId: '100',
+    channel,
+    author: { id: 'ci', bot: true },
+    content: 'Build'
+  })
+  t.mock.method(a.api, 'channel', async () => ({
+    ...channel,
+    messages: {
+      async fetch({ after }: { after?: string }) {
+        return after === '100' ? new Map([[post.id, post]]) : new Map()
+      }
+    }
+  }))
+  await a.inbox.backfill()
+  assert.equal(deliveries.length, 0)
+  await a.inbox.backfill()
+  assert.deepEqual(
+    deliveries.map((d) => d.deliveryId),
+    ['discord:msg:101']
+  )
 })

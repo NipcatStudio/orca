@@ -174,9 +174,11 @@ export class State {
     return row && readRoute(row)
   }
   threadRoute(channel: string) {
-    const row = this.db
-      .prepare('SELECT * FROM routes WHERE channel=? AND thread=1 ORDER BY rowid DESC LIMIT 1')
-      .get(channel)
+    // Legacy watched-thread notifications never enrolled the owner in a conversation.
+    const sql = `SELECT * FROM routes WHERE channel=? AND thread=1
+        AND NOT EXISTS (SELECT 1 FROM meta WHERE key='extnotice:'||routes.external AND value='1')
+        ORDER BY rowid DESC LIMIT 1`
+    const row = this.db.prepare(sql).get(channel)
     return row && readRoute(row)
   }
   lookup(value: string) {
@@ -195,19 +197,19 @@ export class State {
   }
   accept(channel: string, message: string) {
     this.db.prepare('INSERT OR IGNORE INTO delivery_receipts VALUES(?,?)').run(message, Date.now())
-    this.db
-      .prepare(
-        `INSERT INTO backfill_cursors VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET message=excluded.message WHERE length(message)<length(excluded.message) OR (length(message)=length(excluded.message) AND message<excluded.message)`
-      )
-      .run(channel, message)
+    this.advance(channel, message)
+  }
+  advance(channel: string, message: string) {
+    const sql = `INSERT INTO backfill_cursors VALUES(?,?) ON CONFLICT(channel) DO UPDATE SET message=excluded.message
+      WHERE length(message)<length(excluded.message) OR (length(message)=length(excluded.message) AND message<excluded.message)`
+    this.db.prepare(sql).run(channel, message)
   }
   cursors() {
     return this.db.prepare('SELECT * FROM backfill_cursors').all().map(readMessage)
   }
   dropCursor(channel: string, message: string) {
-    this.db
-      .prepare('DELETE FROM backfill_cursors WHERE channel=? AND message=?')
-      .run(channel, message)
+    const sql = 'DELETE FROM backfill_cursors WHERE channel=? AND message=?'
+    this.db.prepare(sql).run(channel, message)
   }
   sent(id: string) {
     const value = this.db.prepare('SELECT message FROM sent_messages WHERE id=?').get(id)?.message
