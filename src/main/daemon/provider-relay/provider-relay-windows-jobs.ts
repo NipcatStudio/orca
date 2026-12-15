@@ -75,12 +75,16 @@ export class ProviderRelayWindowsJobs {
   }
 
   /** A fresh job for the next spawn; null off Windows, and 'unavailable' when one can't be made. */
-  create(): WindowsKillOnCloseJob | null | 'unavailable' {
+  create(affinityMask?: string | null): WindowsKillOnCloseJob | null | 'unavailable' {
     if (this.platform !== 'win32') {
       return null
     }
     return (
-      (!this.jobsRefused && WindowsKillOnCloseJob.create(undefined, { outsideCallerJob: true })) ||
+      (!this.jobsRefused &&
+        WindowsKillOnCloseJob.create(undefined, {
+          outsideCallerJob: true,
+          ...(affinityMask !== undefined ? { affinityMask } : {})
+        })) ||
       'unavailable'
     )
   }

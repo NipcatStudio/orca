@@ -990,11 +990,12 @@ mod win32 {
 
         let proc_handle = OwnedHandle(pi.h_process);
         let thread_handle = OwnedHandle(pi.h_thread);
-        let allow_breakaway = cfg.allow_breakaway.unwrap_or_else(|| {
-            cfg.affinity_mask.is_none()
-                && !cfg.kill_on_job_close
-                && !is_msys_or_cygwin_shell(&resolved_file)
-        });
+        // Keep breakaway policy independent of CCD topology: interactive non-MSYS shells preserve
+        // breakaway so MSIX/Store aliases and CLI-spawned daemons can break away cleanly, while
+        // MSYS/Cygwin shells and explicit kill-on-close sessions disallow breakaway by default.
+        let allow_breakaway = cfg
+            .allow_breakaway
+            .unwrap_or_else(|| !cfg.kill_on_job_close && !is_msys_or_cygwin_shell(&resolved_file));
         let job = crate::process_inspect::OwnedWinJobHandle::create_and_assign_handle(
             proc_handle.0,
             crate::process_inspect::WinJobCreateOptions {

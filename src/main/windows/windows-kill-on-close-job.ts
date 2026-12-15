@@ -80,7 +80,11 @@ export class WindowsKillOnCloseJob {
 
   /** Puts one more process in the job; false when it couldn't (or it already ended). */
   assign(pid: number): boolean {
-    return this.api.assignProcessToJob(this.job, pid)
+    const assigned = this.api.assignProcessToJob(this.job, pid)
+    if (assigned && this.affinityMask) {
+      applyWindowsProcessAffinityMask(pid, this.affinityMask)
+    }
+    return assigned
   }
 
   /** null when the process could not be opened. */

@@ -8,7 +8,9 @@ export type WindowsProcessIsolationHandle = {
   readonly affinityApplied: boolean
   /** Terminates the entire job tree (including orphans) and closes the job handle. */
   terminate(): boolean
-  /** Closes the job handle; with KILL_ON_JOB_CLOSE, any surviving orphans are reaped by the kernel. */
+  /** Clears KILL_ON_JOB_CLOSE and closes the handle, preserving background daemons on normal exit. */
+  release(): boolean
+  /** Closes the job handle directly; with KILL_ON_JOB_CLOSE, any surviving orphans are reaped. */
   close(): void
 }
 
@@ -52,19 +54,62 @@ export function createWindowsIsolationGroup(
   spec: ProcessSpec,
   onTerminated: () => void
 ): { stop: () => Promise<boolean>; close: () => void } | undefined {
-  const handle = isolateWindowsChildProcess(child, spec)
-  if (!handle?.assigned) {
+  let handle: WindowsProcessIsolationHandle | null =
+    child.pid !== undefined ? isolateWindowsChildProcess(child, spec) : null
+  if (child.pid !== undefined && !handle?.assigned) {
     handle?.close()
     return undefined
   }
+  if (child.pid === undefined && (!windowsProcessIsolator || spec.windowsIsolation === false)) {
+    return undefined
+  }
+  let stopped = false
+  let closed = false
+  let reported = false
+  const reportOnce = (): void => {
+    if (!reported) {
+      reported = true
+      onTerminated()
+    }
+  }
+  const killOnNormalClose =
+    typeof spec.windowsIsolation === 'object' && spec.windowsIsolation.killOnClose === true
+
+  if (child.pid === undefined) {
+    child.once('spawn', () => {
+      if (closed) {
+        return
+      }
+      const late = isolateWindowsChildProcess(child, spec)
+      if (!late?.assigned) {
+        late?.close()
+        return
+      }
+      handle = late
+      if (stopped) {
+        handle.terminate()
+        reportOnce()
+      }
+    })
+  }
+
   return {
     stop: async () => {
-      const ok = handle.terminate()
-      if (ok) {
-        onTerminated()
-      }
+      stopped = true
+      const ok = handle ? handle.terminate() : false
+      reportOnce()
       return ok
     },
-    close: () => handle.close()
+    close: () => {
+      closed = true
+      if (!stopped && handle) {
+        if (killOnNormalClose) {
+          handle.close()
+        } else if (!handle.release()) {
+          handle.close()
+        }
+      }
+      reportOnce()
+    }
   }
 }

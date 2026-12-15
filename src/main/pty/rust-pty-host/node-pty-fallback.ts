@@ -3,6 +3,11 @@ import type * as pty from 'node-pty'
 import { usesNodePtySpawnHelper } from '../../orcad/native-runtime/node-pty-spawn-helper'
 import { getNodePtySpawnHelperCandidates } from '../../providers/local-pty/local-pty-executable-spawn'
 import { spawnWithSystemConptyFallback } from '../../windows/bundled-conpty-fallback'
+import {
+  getActiveWindowsAgentAffinityMask,
+  mergeWindowsCpuAffinityEnv
+} from '../../windows/windows-cpu-affinity'
+import { applyWindowsProcessAffinityMask } from '../../windows/windows-process-job'
 import { RustPtyHostClient, type RustPtySpawnOptions } from './rust-pty-host-client'
 import {
   ensureDetachedRustPtyHostServer,
@@ -44,7 +49,7 @@ export async function spawnNodePtyFallback(
 ): Promise<pty.IPty> {
   await ensureNodePtySpawnHelperExecutableAsync()
   const nodePty = await import('node-pty')
-  return spawnWithSystemConptyFallback(
+  const ptyProcess = spawnWithSystemConptyFallback(
     (useConptyDll) =>
       nodePty.spawn(file, args, {
         name: options.name ?? options.env?.TERM ?? 'xterm-256color',
@@ -56,6 +61,13 @@ export async function spawnNodePtyFallback(
       }),
     file
   )
+  if (process.platform === 'win32' && ptyProcess.pid) {
+    applyWindowsProcessAffinityMask(
+      ptyProcess.pid,
+      getActiveWindowsAgentAffinityMask(mergeWindowsCpuAffinityEnv(options.env))
+    )
+  }
+  return ptyProcess
 }
 
 export async function connectCandidateRustPtyHost(params: {

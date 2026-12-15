@@ -62,6 +62,10 @@ export function installProviderProcessHost(
   hostRoute = { getClient, reportCwd }
 }
 
+export function hasProviderProcessHost(): boolean {
+  return hostRoute !== null
+}
+
 /** Shared launch seam; native owners may start under the host, but this runtime owns them. */
 export function spawnProviderProcess(
   spec: ProviderSpawnSpec,

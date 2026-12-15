@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import type { WindowsCpuTopology } from '@orca/windows-security'
 import {
   affinityMaskToCpuIndices,
+  buildWindowsCpuAffinityEnvOverrides,
   detectWindowsCpuTopology,
+  mergeWindowsCpuAffinityEnv,
   parseCpuMaskOrList,
   readWindowsCpuAffinityConfig,
   resolveActiveWindowsCpuAffinity,
   resolveWindowsCpuAffinity,
+  setConfiguredWindowsCpuAffinity,
+  resetWindowsCpuAffinityCacheForTests,
   WINDOWS_CPU_AFFINITY_MASK_ENV,
   WINDOWS_CPU_AFFINITY_MODE_ENV
 } from './windows-cpu-affinity'
@@ -159,6 +163,63 @@ describe('resolveWindowsCpuAffinity', () => {
       reason: 'disabled',
       cpuIndices: []
     })
+  })
+
+  it('degrades safely when non-CCD0 L3 island has too few logical cores (P2-1)', () => {
+    const asymmetricTopology: WindowsCpuTopology = {
+      groupCount: 1,
+      totalLogicalProcessors: 16,
+      processAffinityMask: '0xffff',
+      systemAffinityMask: '0xffff',
+      groups: [{ groupIndex: 0, activeProcessorCount: 16, activeProcessorMask: '0xffff' }],
+      l3Domains: [
+        { group: 0, mask: '0x3fff', processorCount: 14 },
+        { group: 0, mask: '0xc000', processorCount: 2 }
+      ]
+    }
+    const resolved = resolveWindowsCpuAffinity(asymmetricTopology, { mode: 'auto-non-ccd0' })
+    expect(resolved).toEqual({
+      mode: 'auto-non-ccd0',
+      mask: null,
+      reason: 'insufficient-non-ccd0-cores',
+      cpuIndices: []
+    })
+  })
+})
+
+describe('GlobalSettings & daemon env propagation (P0-3)', () => {
+  it('propagates GlobalSettings via env overrides while keeping host env higher priority', () => {
+    expect(
+      buildWindowsCpuAffinityEnvOverrides(
+        { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' },
+        {}
+      )
+    ).toEqual({
+      [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'custom-mask',
+      [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23'
+    })
+
+    // Host env takes precedence over settings overrides.
+    expect(
+      buildWindowsCpuAffinityEnvOverrides(
+        { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' },
+        { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'disabled' }
+      )
+    ).toEqual({
+      [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23'
+    })
+
+    const merged = mergeWindowsCpuAffinityEnv(
+      { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'custom-mask', [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23' },
+      { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'disabled' }
+    )
+    expect(merged[WINDOWS_CPU_AFFINITY_MODE_ENV]).toBe('disabled')
+    expect(merged[WINDOWS_CPU_AFFINITY_MASK_ENV]).toBe('12-23')
+
+    resetWindowsCpuAffinityCacheForTests()
+    setConfiguredWindowsCpuAffinity({ windowsAgentCpuAffinityMode: 'disabled' })
+    expect(resolveActiveWindowsCpuAffinity({}, 'win32').reason).toBe('disabled')
+    resetWindowsCpuAffinityCacheForTests()
   })
 })
 

@@ -41,7 +41,9 @@ export type ProcessSpec = {
   /** Starts the child off this thread; null spawns it here. */
   launch?: (spec: ProcessSpec, outputCapture?: 'head' | 'tail') => LaunchedProcess | null
   /** Controls Windows Job Object + CPU affinity isolation when an isolator hook is registered. */
-  windowsIsolation?: boolean | { affinity?: boolean; allowBreakaway?: boolean }
+  windowsIsolation?:
+    | boolean
+    | { affinity?: boolean; allowBreakaway?: boolean; killOnClose?: boolean }
 }
 
 /** A child started elsewhere: its pid arrives with 'spawn', and a launch not yet started can be withdrawn. */

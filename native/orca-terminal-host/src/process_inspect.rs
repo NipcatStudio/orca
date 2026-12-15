@@ -355,38 +355,9 @@ impl OwnedWinJobHandle {
             if opts.kill_on_close {
                 base_flags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             }
-            let requested_affinity = opts.affinity_mask.filter(|&m| m != 0);
-            let mut job_affinity_applied = false;
-            if let Some(mask) = requested_affinity {
-                let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
-                info.basic_limit_information.limit_flags = base_flags | JOB_OBJECT_LIMIT_AFFINITY;
-                info.basic_limit_information.active_process_limit = active_limit;
-                info.basic_limit_information.affinity = mask;
-                if SetInformationJobObject(
-                    job,
-                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
-                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
-                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
-                ) != 0
-                {
-                    job_affinity_applied = true;
-                } else if base_flags != 0 {
-                    // Never drop active_process_limit or kill_on_close if affinity conflicts with an outer job.
-                    let mut fallback: JobObjectExtendedLimitInformation = std::mem::zeroed();
-                    fallback.basic_limit_information.limit_flags = base_flags;
-                    fallback.basic_limit_information.active_process_limit = active_limit;
-                    if SetInformationJobObject(
-                        job,
-                        JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
-                        (&fallback as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
-                        std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
-                    ) == 0
-                    {
-                        let _ = CloseHandle(job);
-                        return None;
-                    }
-                }
-            } else if base_flags != 0 {
+            // Apply ONLY base limits before AssignProcessToJobObject so an outer job with a
+            // conflicting affinity limit cannot reject assignment and lose KILL_ON_JOB_CLOSE / ACTIVE_PROCESS.
+            if base_flags != 0 {
                 let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
                 info.basic_limit_information.limit_flags = base_flags;
                 info.basic_limit_information.active_process_limit = active_limit;
@@ -405,8 +376,19 @@ impl OwnedWinJobHandle {
                 let _ = CloseHandle(job);
                 return None;
             }
-            if let Some(mask) = requested_affinity {
-                if !job_affinity_applied {
+            if let Some(mask) = opts.affinity_mask.filter(|&m| m != 0) {
+                let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
+                info.basic_limit_information.limit_flags = base_flags | JOB_OBJECT_LIMIT_AFFINITY;
+                info.basic_limit_information.active_process_limit = active_limit;
+                info.basic_limit_information.affinity = mask;
+                if SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                ) == 0
+                {
+                    // Outer job rejected affinity; base_flags remain intact, try per-process affinity fallback.
                     let _ = set_process_affinity_mask_handle(proc_handle, mask);
                 }
             }
@@ -474,7 +456,7 @@ impl OwnedWinJobHandle {
             // SAFETY: GetLastError returns the calling thread's Win32 error code.
             let err = unsafe { GetLastError() };
             if err == ERROR_MORE_DATA {
-                capacity = assigned.max(capacity * 2).min(4096);
+                capacity = assigned.max(capacity * 2).min(65536);
                 continue;
             }
             return None;
@@ -694,5 +676,50 @@ mod windows_tests {
 
         assert!(job.terminate());
         let _ = child.wait();
+    }
+
+    #[test]
+    fn nested_job_keeps_kill_on_close_when_outer_job_has_conflicting_affinity() {
+        let mut child = Command::new("cmd.exe")
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn cmd child");
+        let handle = child.as_raw_handle();
+
+        let _outer = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: Some(0x1),
+            },
+        )
+        .expect("create outer job on CPU 0");
+
+        let inner = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: Some(0x2),
+            },
+        )
+        .expect("inner nested job must succeed even when affinity conflicts with outer job");
+
+        drop(inner);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if child.try_wait().expect("try_wait").is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "child did not exit after inner kill-on-close job drop"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 }

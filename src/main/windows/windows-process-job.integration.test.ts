@@ -9,7 +9,11 @@ import {
   resolveActiveWindowsCpuAffinity,
   resolveWindowsCpuAffinity
 } from './windows-cpu-affinity'
-import { readWindowsProcessAffinityMask, WindowsProcessJob } from './windows-process-job'
+import {
+  applyWindowsProcessAffinityMask,
+  readWindowsProcessAffinityMask,
+  WindowsProcessJob
+} from './windows-process-job'
 
 const describeWindows = process.platform === 'win32' ? describe : describe.skip
 
@@ -321,5 +325,74 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
     } finally {
       job?.terminate()
     }
+  })
+
+  it('keeps KILL_ON_JOB_CLOSE intact when nested inside an outer job with conflicting affinity (P0-2)', async () => {
+    const outerJob = WindowsProcessJob.create({
+      killOnClose: true,
+      allowBreakaway: false,
+      affinityMask: '0x1'
+    })
+    const innerJob = WindowsProcessJob.create({
+      killOnClose: true,
+      allowBreakaway: false,
+      affinityMask: '0x2'
+    })
+    expect(outerJob).not.toBeNull()
+    expect(innerJob).not.toBeNull()
+
+    const child = spawn(process.execPath, ['-e', SLEEP_SCRIPT], {
+      stdio: ['ignore', 'ignore', 'ignore']
+    })
+
+    try {
+      expect(child.pid).toBeDefined()
+      const outerRes = outerJob!.assign(child.pid!)
+      expect(outerRes.assigned).toBe(true)
+      expect(outerRes.affinityApplied).toBe(true)
+
+      // Inner job requests conflicting affinity (CPU 1 while outer locks CPU 0).
+      // Because affinity is applied AFTER AssignProcessToJobObject, nested assignment MUST succeed,
+      // the outer job's CPU 0 constraint remains respected, and KILL_ON_JOB_CLOSE must remain intact.
+      const innerRes = innerJob!.assign(child.pid!)
+      expect(innerRes.assigned).toBe(true)
+      expect(innerJob!.holds(child.pid!)).toBe(true)
+      expect(readWindowsProcessAffinityMask(child.pid!)?.processMask).toBe('0x1')
+
+      // Closing the inner job handle directly kills the child via KILL_ON_JOB_CLOSE.
+      expect(innerJob!.close()).toBe(true)
+      expect(await waitForPidExit(child.pid!)).toBe(true)
+    } finally {
+      innerJob?.terminate()
+      outerJob?.terminate()
+    }
+  })
+
+  it('fires onChildTerminated and onTreeTerminationVerified on normal runProcess exit (P0-1)', async () => {
+    setWindowsProcessIsolator(createWindowsProcessIsolator({ resolveAffinityMask: () => null }))
+
+    let childTerminatedCount = 0
+    let treeVerifiedCount = 0
+    const result = await runProcess({
+      program: process.execPath,
+      args: ['-e', 'process.stdout.write("ok")'],
+      onChildTerminated: () => {
+        childTerminatedCount += 1
+      },
+      onTreeTerminationVerified: () => {
+        treeVerifiedCount += 1
+      }
+    })
+
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe('ok')
+    expect(childTerminatedCount).toBe(1)
+    expect(treeVerifiedCount).toBe(1)
+  })
+
+  it('rejects negative or whitespace affinity strings at the native boundary (P2-2)', () => {
+    expect(applyWindowsProcessAffinityMask(process.pid, '-1')).toBe(false)
+    expect(applyWindowsProcessAffinityMask(process.pid, ' 0x1')).toBe(false)
+    expect(applyWindowsProcessAffinityMask(process.pid, '+1')).toBe(false)
   })
 })

@@ -8,7 +8,11 @@ import { ProviderStderrTail, STDERR_TAIL_MAX_CHARS } from './provider-stderr-tai
 import { DirectProviderChild } from './direct-provider-child'
 import { registerAgentProcess } from '../memory/agent-process-registry'
 import { noteRuntimeReleaseUser } from '../node-runtime/managed-runtime-release-users'
-import { spawnProviderProcess, type ProviderProcessSpawner } from './provider-process-spawn'
+import {
+  hasProviderProcessHost,
+  spawnProviderProcess,
+  type ProviderProcessSpawner
+} from './provider-process-spawn'
 import { RetryableProcessExitProof } from '@orca/process-host/retryable-process-exit-proof'
 import type { ProviderProcessLaunch } from './provider-process-launch'
 import { processEnvWithoutAgentSession } from '../../shared/agent-launch/startup/parent-agent-session-env'
@@ -34,7 +38,7 @@ import {
   type ProviderProcessTree
 } from './provider-process-close'
 import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
-import { WindowsProcessJob } from '../windows/windows-process-job'
+import { attachDirectWindowsProviderJob } from './direct-windows-provider-job'
 
 export { STDERR_TAIL_MAX_CHARS }
 
@@ -129,23 +133,13 @@ export function spawnManagedProviderProcess(
       `Supervised provider graceful exit must wait at least ${PROVIDER_SUPERVISOR_MAX_STOP_MS} ms; received ${policy.gracefulExitMs} ms`
     )
   }
-  // Direct Windows agent sessions (not already wrapped by a relay/shared-server job spawner)
-  // get a strict per-session KILL_ON_JOB_CLOSE job + CCD affinity mask.
-  const windowsJob =
-    platform === 'win32' && !options.spawnImpl
-      ? WindowsProcessJob.create(
-          {
-            killOnClose: true,
-            allowBreakaway: false,
-            affinityMask: getActiveWindowsAgentAffinityMask()
-          },
-          platform
-        )
-      : null
   const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
-  if (windowsJob && child.pid !== undefined) {
-    windowsJob.assign(child.pid)
-  }
+  const windowsJob = attachDirectWindowsProviderJob(
+    platform,
+    !options.spawnImpl && !(options.allowHost !== false && hasProviderProcessHost()),
+    child.pid,
+    getActiveWindowsAgentAffinityMask(undefined, platform)
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -198,7 +192,7 @@ export function spawnManagedProviderProcess(
       releaseChildErrorListener()
     }
     retireAgentMemory()
-    windowsJob?.close()
+    windowsJob?.onNaturalExit()
     resolveExit()
     listeners.forEach((listener) => listener(exit))
     listeners.clear()
@@ -250,7 +244,7 @@ export function spawnManagedProviderProcess(
       site: options.site,
       platform,
       supervised: spec.supervised,
-      ...(windowsJob?.assigned ? { terminateWindowsJob: () => windowsJob.terminate() } : {})
+      ...windowsJob?.terminateOption()
     })
 
   const knownWriterClose = (tree?: ProviderProcessTree): ProviderProcessCloseResult | null => {
@@ -274,6 +268,7 @@ export function spawnManagedProviderProcess(
         lastCloseResult ??= result
         return result
       }
+      windowsJob?.onBeginClose()
       const result = await closeProviderProcess({
         child,
         exitPromise,
@@ -286,6 +281,7 @@ export function spawnManagedProviderProcess(
           ? { briefGraceMs: PROVIDER_BRIEF_SIGTERM_GRACE_MS }
           : {})
       })
+      windowsJob?.finalizeClose()
       lastCloseResult = {
         ...result,
         ...(lastCloseResult?.killDelivered || tree?.killDelivered ? { killDelivered: true } : {})

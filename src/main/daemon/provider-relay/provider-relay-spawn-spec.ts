@@ -44,6 +44,9 @@ export function validProviderRelaySpawnSpec(
         spec.spawnFence.instance.length > 0 &&
         Number.isSafeInteger(spec.spawnFence.deadlineAtMs))) &&
     (spec.entryPath === undefined || typeof spec.entryPath === 'string') &&
+    (spec.windowsAffinityMask === undefined ||
+      spec.windowsAffinityMask === null ||
+      launchString(spec.windowsAffinityMask)) &&
     (spec.exclusive === undefined || spec.exclusive === true)
   )
 }

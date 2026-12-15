@@ -21,7 +21,9 @@ export function createWindowsProcessIsolator(options?: {
     const affinityMask = wantAffinity ? resolveAffinityMask() : null
     const job = WindowsProcessJob.create({
       killOnClose: true,
-      allowBreakaway: isoOpts?.allowBreakaway ?? false,
+      // Generic runProcess defaults to allowBreakaway: true so MSIX/Store execution aliases
+      // (python.exe, winget.exe, wt.exe) keep working; controlled callers opt into allowBreakaway: false.
+      allowBreakaway: isoOpts?.allowBreakaway ?? true,
       affinityMask,
       log: options?.log
     })
@@ -42,6 +44,7 @@ export function createWindowsProcessIsolator(options?: {
         return job.affinityApplied
       },
       terminate: () => job.terminate(),
+      release: () => job.release(),
       close: () => {
         job.close()
       }

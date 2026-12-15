@@ -274,3 +274,29 @@ export function readWindowsProcessAffinityMask(
     return null
   }
 }
+
+/** Attaches a KILL_ON_JOB_CLOSE + affinity job to a direct child process and closes it on exit/close. */
+export function attachWindowsProcessJobToChild(
+  child: { pid?: number; once: (event: 'close', listener: () => void) => unknown },
+  options?: { affinityMask?: string | null; allowBreakaway?: boolean }
+): WindowsProcessJob | null {
+  if (process.platform !== 'win32' || child.pid === undefined || child.pid <= 0) {
+    return null
+  }
+  const job = WindowsProcessJob.create({
+    killOnClose: true,
+    allowBreakaway: options?.allowBreakaway ?? false,
+    affinityMask: options?.affinityMask ?? null
+  })
+  if (!job) {
+    return null
+  }
+  if (!job.assign(child.pid).assigned) {
+    job.close()
+    return null
+  }
+  child.once('close', () => {
+    job.close()
+  })
+  return job
+}

@@ -17,6 +17,10 @@ constexpr uint32_t kJobHandleMagic = 0x4F52434A;  // 'ORCJ'
 struct ProcessJobBox {
   uint32_t magic = kJobHandleMagic;
   HANDLE handle = nullptr;
+  DWORD baseFlags = 0;
+  DWORD activeProcessLimit = 0;
+  bool hasPendingAffinity = false;
+  ULONG_PTR pendingAffinityMask = 0;
 };
 
 void FinalizeProcessJobBox(Napi::Env /*env*/, ProcessJobBox* box) {
@@ -74,16 +78,28 @@ bool ParseAffinityMask(const Napi::Value& value, ULONG_PTR* outMask) {
     if (text.empty()) {
       return false;
     }
-    char* end = nullptr;
     int base = 10;
-    const char* ptr = text.c_str();
+    size_t start = 0;
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
       base = 16;
-      ptr += 2;
-      if (*ptr == '\0') {
+      start = 2;
+    }
+    if (start >= text.size()) {
+      return false;
+    }
+    // Reject leading whitespace, signs ('-' wraps to ULLONG_MAX in strtoull), and non-digits.
+    for (size_t i = start; i < text.size(); ++i) {
+      unsigned char ch = static_cast<unsigned char>(text[i]);
+      bool valid = base == 16
+                       ? ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                          (ch >= 'A' && ch <= 'F'))
+                       : (ch >= '0' && ch <= '9');
+      if (!valid) {
         return false;
       }
     }
+    char* end = nullptr;
+    const char* ptr = text.c_str() + start;
     errno = 0;
     unsigned long long raw = std::strtoull(ptr, &end, base);
     if (errno != 0 || end == ptr || *end != '\0') {
@@ -179,15 +195,15 @@ Napi::Value DetectCpuTopology(const Napi::CallbackInfo& info) {
         break;
       }
       if (entry->Relationship == RelationGroup) {
-        groupCount = entry->Group.ActiveGroupCount;
+        groupCount += entry->Group.ActiveGroupCount;
         for (WORD i = 0; i < entry->Group.ActiveGroupCount; ++i) {
           const auto& g = entry->Group.GroupInfo[i];
           auto obj = Napi::Object::New(env);
-          obj.Set("groupIndex", Napi::Number::New(env, i));
+          obj.Set("groupIndex", Napi::Number::New(env, groupsArray.Length()));
           obj.Set("activeProcessorCount", Napi::Number::New(env, g.ActiveProcessorCount));
           obj.Set("activeProcessorMask",
                   Napi::String::New(env, FormatMaskHex(static_cast<ULONG_PTR>(g.ActiveProcessorMask))));
-          groupsArray.Set(i, obj);
+          groupsArray.Set(groupsArray.Length(), obj);
         }
       }
       offset += entry->Size;
@@ -292,32 +308,10 @@ Napi::Value CreateProcessJob(const Napi::CallbackInfo& info) {
     baseFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
   }
 
-  bool affinityApplied = false;
-  DWORD affinityErrorCode = ERROR_SUCCESS;
-
-  if (hasAffinity) {
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION ext{};
-    ext.BasicLimitInformation.LimitFlags = baseFlags | JOB_OBJECT_LIMIT_AFFINITY;
-    ext.BasicLimitInformation.Affinity = affinityMask;
-    ext.BasicLimitInformation.ActiveProcessLimit = activeProcessLimit;
-    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &ext, sizeof(ext))) {
-      affinityApplied = true;
-    } else {
-      // Never lose KILL_ON_JOB_CLOSE or activeProcessLimit when affinity is rejected (e.g. outer job conflict).
-      affinityErrorCode = GetLastError();
-      if (baseFlags != 0) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION fallback{};
-        fallback.BasicLimitInformation.LimitFlags = baseFlags;
-        fallback.BasicLimitInformation.ActiveProcessLimit = activeProcessLimit;
-        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &fallback,
-                                     sizeof(fallback))) {
-          DWORD err = GetLastError();
-          CloseHandle(job);
-          return ThrowWin32(env, "SetInformationJobObject", err);
-        }
-      }
-    }
-  } else if (baseFlags != 0) {
+  // Apply ONLY base limits before AssignProcessToJobObject. Applying JOB_OBJECT_LIMIT_AFFINITY
+  // on an empty job would succeed before nesting is established, then cause AssignProcessToJobObject
+  // to fail under a constrained outer job and lose KILL_ON_JOB_CLOSE.
+  if (baseFlags != 0) {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION ext{};
     ext.BasicLimitInformation.LimitFlags = baseFlags;
     ext.BasicLimitInformation.ActiveProcessLimit = activeProcessLimit;
@@ -328,14 +322,13 @@ Napi::Value CreateProcessJob(const Napi::CallbackInfo& info) {
     }
   }
 
-  auto* box = new ProcessJobBox{kJobHandleMagic, job};
+  auto* box = new ProcessJobBox{
+      kJobHandleMagic, job, baseFlags, activeProcessLimit, hasAffinity, affinityMask};
   auto external = Napi::External<ProcessJobBox>::New(env, box, FinalizeProcessJobBox);
   auto result = Napi::Object::New(env);
   result.Set("handle", external);
-  result.Set("affinityApplied", Napi::Boolean::New(env, affinityApplied));
-  result.Set("affinityErrorCode",
-             affinityErrorCode == ERROR_SUCCESS ? env.Null()
-                                                : Napi::Number::New(env, affinityErrorCode));
+  result.Set("affinityApplied", Napi::Boolean::New(env, false));
+  result.Set("affinityErrorCode", env.Null());
   return result;
 }
 
@@ -368,13 +361,16 @@ Napi::Value AssignProcessToJob(const Napi::CallbackInfo& info) {
     return result;
   }
 
+  bool wantAffinity = hasAffinity || box->hasPendingAffinity;
+  ULONG_PTR targetAffinity = hasAffinity ? affinityMask : box->pendingAffinityMask;
+
   DWORD desiredAccess = PROCESS_SET_QUOTA | PROCESS_TERMINATE;
-  if (hasAffinity) {
+  if (wantAffinity) {
     desiredAccess |= PROCESS_SET_INFORMATION;
   }
   HANDLE proc = OpenProcess(desiredAccess, FALSE, pid);
-  bool canSetInfo = hasAffinity && proc != nullptr;
-  if (proc == nullptr && hasAffinity) {
+  bool canSetInfo = wantAffinity && proc != nullptr;
+  if (proc == nullptr && wantAffinity) {
     proc = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid);
   }
   if (proc == nullptr) {
@@ -391,15 +387,30 @@ Napi::Value AssignProcessToJob(const Napi::CallbackInfo& info) {
 
   bool affinityApplied = false;
   DWORD affinityErr = ERROR_SUCCESS;
-  if (hasAffinity) {
-    if (canSetInfo) {
-      if (SetProcessAffinityMask(proc, affinityMask)) {
-        affinityApplied = true;
-      } else {
-        affinityErr = GetLastError();
-      }
+  if (assigned && wantAffinity && targetAffinity != 0) {
+    // Now that nested job hierarchy is established, apply JOB_OBJECT_LIMIT_AFFINITY to the job.
+    // If an outer job forbids this affinity, KILL_ON_JOB_CLOSE remains intact and we fall back to
+    // per-process SetProcessAffinityMask.
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION ext{};
+    ext.BasicLimitInformation.LimitFlags = box->baseFlags | JOB_OBJECT_LIMIT_AFFINITY;
+    ext.BasicLimitInformation.ActiveProcessLimit = box->activeProcessLimit;
+    ext.BasicLimitInformation.Affinity = targetAffinity;
+    if (SetInformationJobObject(box->handle, JobObjectExtendedLimitInformation, &ext,
+                                sizeof(ext))) {
+      affinityApplied = true;
+      box->hasPendingAffinity = false;
     } else {
-      affinityErr = ERROR_ACCESS_DENIED;
+      affinityErr = GetLastError();
+      if (canSetInfo && SetProcessAffinityMask(proc, targetAffinity)) {
+        affinityApplied = true;
+        affinityErr = ERROR_SUCCESS;
+      }
+    }
+  } else if (!assigned && wantAffinity && targetAffinity != 0 && canSetInfo) {
+    if (SetProcessAffinityMask(proc, targetAffinity)) {
+      affinityApplied = true;
+    } else {
+      affinityErr = GetLastError();
     }
   }
 
@@ -532,8 +543,8 @@ Napi::Value ListProcessJobPids(const Napi::CallbackInfo& info) {
     if (GetLastError() == ERROR_MORE_DATA) {
       size_t needed = list->NumberOfAssignedProcesses;
       capacity = needed > capacity * 2 ? needed : capacity * 2;
-      if (capacity > 4096) {
-        capacity = 4096;
+      if (capacity > 65536) {
+        capacity = 65536;
       }
       continue;
     }
