@@ -1,18 +1,17 @@
-import { MessageFlags } from 'discord.js'
+import { commentOf, commentText, sendComment } from './comment-files.ts'
 import { laneNameOf, Problem, type Host, type Item, type ItemEvent } from './config.ts'
 import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
 import { syncBinding, missingTopic, type Forum } from './topic-binding.ts'
-import { filename, hash } from './media.ts'
-import { clipText, outgoing, safeText, type FilePart } from './markdown.ts'
+import { hash } from './media.ts'
+import { clipText, safeText } from './markdown.ts'
 import { record, text } from './messages.ts'
 import { rootContent, type Root } from './root.ts'
 import type { State, Topic } from './state.ts'
 
-export function echo(event: ItemEvent) {
+export function echo(event: ItemEvent, body = commentText(text(event.data.text))) {
   if (event.kind !== 'commented' || text(event.data.requestId).startsWith('discord:msg:')) {
     return null
   }
-  const body = text(event.data.text)
   if (event.actor.kind !== 'owner') {
     return body
   }
@@ -115,24 +114,6 @@ export async function finishTopic(
     state.save(topic)
   }
 }
-export async function fileFromHost(host: Host, path: string) {
-  const file = await host.call('channel.attachments.read', { path })
-  return { name: filename(file.name), attachment: Buffer.from(file.bytes, 'base64') }
-}
-async function eventFiles(host: Host, event: ItemEvent) {
-  const files: FilePart[] = []
-  for (const field of [event.data.images, event.data.files]) {
-    if (Array.isArray(field)) {
-      for (const file of field) {
-        const path = text(record(file).path)
-        if (path) {
-          files.push(await fileFromHost(host, path))
-        }
-      }
-    }
-  }
-  return files
-}
 async function laneNameFor(host: Host, item: Item) {
   const direct = text(record(item).laneName)
   if (direct) {
@@ -195,8 +176,16 @@ async function syncEvents(
   }
   const askItem = async (event: ItemEvent) => {
     const askData = record(event.data.ask)
-    const questions = questionsOf(askData.questions)
-    const fallback = text(event.data.text) || item.title
+    const questions = questionsOf(askData.questions).map((q) => ({
+      ...q,
+      prompt: commentText(q.prompt),
+      options: q.options.map((o) => ({
+        ...o,
+        label: commentText(o.label),
+        ...(o.detail ? { detail: commentText(o.detail) } : {})
+      }))
+    }))
+    const fallback = commentText(text(event.data.text)) || item.title
     const single = questions.length === 1 ? questions[0] : undefined
     const options = single?.options ?? []
     const prompt = single?.prompt || fallback
@@ -210,7 +199,7 @@ async function syncEvents(
       single?.multi ? [] : options,
       {
         prompt,
-        context: text(askData.context) || (questions.length ? '' : fallback),
+        context: commentText(text(askData.context)) || (questions.length ? '' : fallback),
         ...(questions.length ? { questions } : {})
       }
     )
@@ -242,23 +231,17 @@ async function syncEvents(
       if (event.id <= topic.cursor) {
         throw new Problem('Item events did not advance.')
       }
-      const body = echo(event)
+      const { body: clean, paths } = commentOf(event)
+      const body = echo(event, clean)
+      const eventKey = `event:${item.uid}:${event.id}`
       if (event.id === item.questionEvent && item.status === 'needs_you') {
         await askItem(event)
-        replied = true
-      } else if (body) {
-        const messages = outgoing(
-          body,
-          await eventFiles(host, event),
-          api.channelsFor?.(topic.thread)
-        )
-        for (const [index, part] of messages.entries()) {
-          const message = await api.send(topic.thread, `event:${item.uid}:${event.id}:${index}`, {
-            ...part,
-            flags: MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications
-          })
-          state.bind({ ...route, message })
+        if (body !== null && paths.size) {
+          await sendComment(state, api, host, route, eventKey, '', paths)
         }
+        replied = true
+      } else if (body !== null && (body || paths.size)) {
+        await sendComment(state, api, host, route, eventKey, body, paths)
         if (event.actor.kind !== 'owner') {
           replied = true
         }
@@ -267,7 +250,7 @@ async function syncEvents(
           event.actor.kind === 'owner' &&
           !text(event.data.requestId).startsWith('discord:msg:')
         ) {
-          ownerReply = text(event.data.text)
+          ownerReply = clean
           const candidate = previous || (question ? String(question) : '')
           if (candidate) {
             await settleAsk(candidate, ownerReply)
