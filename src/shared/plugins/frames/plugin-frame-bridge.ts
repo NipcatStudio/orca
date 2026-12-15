@@ -18,6 +18,8 @@ export const FRAME_EVENTS = {
   ready: 'ready',
   /** host → frame, payload {@link PluginFrameHello}. */
   hello: 'hello',
+  /** frame → host: document height in CSS pixels, only for content-sized panels. */
+  contentHeight: 'panel.contentHeight',
   /** host → frame, payload {@link PluginFrameTheme}: restyle in place so frame state survives. */
   theme: 'theme',
   ping: 'ping',
@@ -50,6 +52,7 @@ export type PluginFrameHello = {
   api: { major: number; minor: number }
   methods: string[]
   theme: PluginFrameTheme
+  autoHeight?: true
   /** Orca's UI locale (BCP-47); Chromium's `navigator.language` does not follow it. */
   locale?: string
 }

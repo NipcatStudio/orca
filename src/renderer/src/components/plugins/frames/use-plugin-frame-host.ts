@@ -34,6 +34,8 @@ export function usePluginFrameHost(options: {
   /** Must be stable: counts the panel's host calls in flight. */
   trackHostCall?: () => () => void
   onUnresponsive: () => void
+  /** Stable opt-in for a panel embedded in a scrolling page. */
+  onContentHeight?: (height: number) => void
   /** The guest's WebContents went away under an unchanged document (closed, crashed). */
   onGuestGone?: () => void
   /** False while a kept panel is hidden: no pings, and nothing it sends counts as a user press. */
@@ -48,6 +50,7 @@ export function usePluginFrameHost(options: {
     declarative,
     consumeHostActivation,
     trackHostCall,
+    onContentHeight,
     visible = true
   } = options
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null)
@@ -88,6 +91,7 @@ export function usePluginFrameHost(options: {
       getSessionToken: () => sessionTokenRef.current,
       isActive: () => active,
       onPong: (pingId: number) => watchdog.handlePong(pingId),
+      onContentHeight,
       allowsActivation: () => visibleRef.current,
       editor,
       declarative,
@@ -142,6 +146,7 @@ export function usePluginFrameHost(options: {
     frameKey,
     frameRef,
     getFrameWindow,
+    onContentHeight,
     surface,
     trackHostCall,
     watchdog

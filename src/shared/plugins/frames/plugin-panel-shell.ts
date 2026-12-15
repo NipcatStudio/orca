@@ -4,6 +4,7 @@ import { PLUGIN_DECLARATIVE_POST_GLOBAL, PLUGIN_FRAME_TRANSPORT_GLOBAL } from '.
 import { PLUGIN_HOST_API_MAJOR } from '../workers/plugin-host-api-major'
 import { PLUGIN_FRAME_FACADES_SCRIPT } from './plugin-panel-shell-facades'
 import { PLUGIN_FRAME_DOCUMENT_SCRIPT } from './plugin-panel-shell-document'
+import { PLUGIN_FRAME_HEIGHT_SCRIPT } from './plugin-panel-shell-height'
 import {
   PLUGIN_FRAME_USER_METHODS,
   pluginFrameMethodsFor,
@@ -160,7 +161,7 @@ function frameApiScript(surface: PluginFrameSurface, transport: FrameTransport):
     if (tokens && typeof theme.tokens === 'string') tokens.textContent = ':root{' + theme.tokens.replace(/[{}<>]/g, '') + '}'
     emit('theme', { colorScheme: theme.colorScheme })
   }
-  function receive(m) {
+${PLUGIN_FRAME_HEIGHT_SCRIPT}  function receive(m) {
     if (!m || m.orca !== C.protocol) return
     if (m.kind === 'res') {
       var settle = pending.get(m.id)
@@ -172,6 +173,7 @@ function frameApiScript(surface: PluginFrameSurface, transport: FrameTransport):
       if (Array.isArray(m.payload.methods)) methods = m.payload.methods.slice()
       if (typeof m.payload.locale === 'string') locale = m.payload.locale.slice(0, 64)
       applyTheme(m.payload.theme)
+      if (!helloSeen && m.payload.autoHeight === true) observeHeight()
       helloSeen = true
       start()
     } else if (m.kind === 'evt' && m.event === E.theme) {
