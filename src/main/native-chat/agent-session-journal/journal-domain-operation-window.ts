@@ -14,8 +14,9 @@ import { windowEnd } from './journal-operation-window-end'
 import {
   type Send,
   newestTurnsOnly,
+  NEWEST_TURN_LIMITS,
+  SINGLE_ANCHOR_LIMITS,
   operationSends,
-  RECENT_FAMILY_CAP,
   boundedSends,
   placedSends,
   wholeSends,
@@ -117,10 +118,13 @@ export function readJournalDomainOperationWindow(
   if (anchors.indexedOnly && !newestOnly) {
     throw new Error('an indexed-only window is anchored by its newest turns alone')
   }
+  const withoutSends = anchors.withoutSends === true
+  if (withoutSends && (anchors.operationIds?.length || bounded || anchors.sendTurnEvidence)) {
+    throw new Error('withoutSends cannot be combined with send-anchored windows')
+  }
   const placedOnly = anchors.placedOnly && !newestOnly
-  const seeded = placedOnly ? operationSends(scope, anchors) : seedSends(scope, anchors, newestOnly)
-  const recent = newestOnly && seeded !== null
-  let indexed = bounded || recent || placedOnly
+  const seeded = withoutSends ? [] : placedOnly ? operationSends(scope,anchors) : seedSends(scope, anchors, newestOnly)
+  let indexed = seeded !== null
   let sends = seeded ?? wholeSends(scope, anchors)
   const operations = withoutSends ? new Set<string>() : resolveOperations(scope, sends, anchors)
   // Where each anchored send's own turn may reach: past the first turn after it when it names its
@@ -160,17 +164,8 @@ export function readJournalDomainOperationWindow(
         ? earliest
         : marginBefore(scope, earliest, anchors.indexedOnly)
   const end = earliest !== null && bounded ? windowEnd(scope, reaches) : null
-  if (indexed && start !== null) {
-    // A newest-turns window takes the whole read once a family runs older than it, or past the cap.
-    const limit = recent ? RECENT_FAMILY_CAP + 1 : undefined
-    const placed = placedSends(scope, start, end ?? Number.MAX_SAFE_INTEGER, limit)
-    const older = (send: Send) => reachesBefore([send], null, start ?? Infinity)
-    const walked = !recent
-      ? withSends(scope, sends, placed ?? [])
-      : placed && boundedSends(scope, sends, placed, { cap: RECENT_FAMILY_CAP, older })
-    indexed = walked !== null
-    sends = walked ?? wholeSends(scope, anchors)
-  }
+  const limits = bounded ? undefined : newestOnly ? NEWEST_TURN_LIMITS : SINGLE_ANCHOR_LIMITS
+  let previousStart: number | null = null
   let kept: Send[] = []
   // A held send's own rows, and the head it was sent at, are held too: a turn may claim a send by
   // that position. No margin here, so the window never walks back a turn per held send.
