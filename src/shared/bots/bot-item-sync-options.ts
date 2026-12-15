@@ -37,7 +37,7 @@ export function botItemSyncOptions(
       {
         value: 'off',
         label: t('bots.items.sync.disable', 'Turn off sync'),
-        hint: t('bots.items.sync.stop', 'Stop future updates and keep existing posts.')
+        hint: t('bots.items.sync.stop', 'Stop syncing and remove any linked external topic.')
       }
     ] as const
   }
