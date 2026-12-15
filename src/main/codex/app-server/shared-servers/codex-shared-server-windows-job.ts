@@ -48,7 +48,10 @@ export class CodexSharedServerWindowsJob {
 
   /** Assigns the launcher the moment it exists, before it can start Codex; a launcher that wins
    *  that race is caught by holdsServer. */
-  readonly spawn: ProviderProcessSpawner = (spec) => this.job.spawn(spec)
+  readonly spawn: ProviderProcessSpawner = Object.assign(
+    (spec: Parameters<ProviderProcessSpawner>[0]) => this.job.spawn(spec),
+    { windowsJobOwner: 'shared-server' as const }
+  )
 
   /** Opens the server with its launcher in this job, and ends the job after every close of it. */
   connect(connect: typeof spawnCodexAppServerConnection): typeof spawnCodexAppServerConnection {

@@ -26,6 +26,7 @@ import { planClaudeRootLaunch } from '../../../../shared/agent-launch/permission
 import { injectTerminalProjectEnv } from './terminal-project-env'
 import { withClaudeForkResumeFallback } from './claude-fork-resume-fallback'
 import type { PtySpawnIpcArgs } from '../ipc/spawn-types'
+import { getActiveWindowsAgentAffinityMask } from '../../../windows/windows-cpu-affinity'
 
 type TrustInput = Parameters<typeof applyAgentWorkspaceTrustToSpawn>[0]
 
@@ -255,6 +256,9 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
       spawnOptions.terminalWindowsPowerShellImplementation = input.getSettings
         ? (input.getSettings()?.terminalWindowsPowerShellImplementation ?? 'auto')
         : undefined
+      if (launchAgent) {
+        spawnOptions.windowsAffinityMask = getActiveWindowsAgentAffinityMask()
+      }
     }
   }
   return { spawnOptions, env, launchCommand, terminalMcp: mcp.pane }

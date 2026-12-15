@@ -220,14 +220,85 @@ unsafe impl Send for OwnedWinJobHandle {}
 unsafe impl Sync for OwnedWinJobHandle {}
 
 #[cfg(windows)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WinJobCreateOptions {
+    pub active_process_limit: Option<u32>,
+    pub allow_breakaway: bool,
+    pub kill_on_close: bool,
+    pub affinity_mask: Option<usize>,
+}
+
+#[cfg(windows)]
+/// Parses a hex (`0x...`) or decimal non-zero CPU affinity mask string.
+pub fn parse_affinity_mask(raw: &str) -> Option<usize> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        usize::from_str_radix(hex, 16).ok()?
+    } else {
+        trimmed.parse::<usize>().ok()?
+    };
+    (parsed != 0).then_some(parsed)
+}
+
+#[cfg(windows)]
+pub fn set_process_affinity_mask_handle(proc_handle: *mut std::ffi::c_void, mask: usize) -> bool {
+    if proc_handle.is_null() || mask == 0 {
+        return false;
+    }
+    extern "system" {
+        fn SetProcessAffinityMask(process: *mut std::ffi::c_void, affinity_mask: usize) -> i32;
+    }
+    // SAFETY: Caller supplies a valid process handle with PROCESS_SET_INFORMATION access.
+    unsafe { SetProcessAffinityMask(proc_handle, mask) != 0 }
+}
+
+#[cfg(windows)]
+pub fn get_process_affinity_mask_handle(
+    proc_handle: *mut std::ffi::c_void,
+) -> Option<(usize, usize)> {
+    if proc_handle.is_null() {
+        return None;
+    }
+    extern "system" {
+        fn GetProcessAffinityMask(
+            process: *mut std::ffi::c_void,
+            process_affinity_mask: *mut usize,
+            system_affinity_mask: *mut usize,
+        ) -> i32;
+    }
+    let mut proc_mask: usize = 0;
+    let mut sys_mask: usize = 0;
+    // SAFETY: Valid pointers and process handle.
+    let ok = unsafe { GetProcessAffinityMask(proc_handle, &mut proc_mask, &mut sys_mask) };
+    (ok != 0).then_some((proc_mask, sys_mask))
+}
+
+#[cfg(windows)]
+pub fn record_affinity(handle: *mut std::ffi::c_void, requested: usize, job_applied: bool) {
+    let process_applied = !job_applied && set_process_affinity_mask_handle(handle, requested);
+    let effective = get_process_affinity_mask_handle(handle).map(|(mask, _)| mask);
+    let scope = match (effective == Some(requested), job_applied, process_applied) {
+        (true, true, _) => "job",
+        (true, _, true) => "process",
+        _ => "none",
+    };
+    eprintln!("Windows affinity scope={scope} requested={requested:#x} effective={effective:?}");
+}
+
+#[cfg(windows)]
 impl OwnedWinJobHandle {
-    /// Creates a non-kill-on-close Job Object, optionally applies `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`
-    /// and `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, and assigns an already-open child process handle while
-    /// CREATE_SUSPENDED so no fast descendant can escape the per-PTY job or process ceiling.
+    /// Creates a Win32 Job Object with configured limits (`ACTIVE_PROCESS`, `BREAKAWAY_OK`,
+    /// `KILL_ON_JOB_CLOSE`, `AFFINITY`), and assigns an already-open child process handle while
+    /// CREATE_SUSPENDED so no fast descendant can escape the per-PTY job, ceiling, or affinity.
     pub fn create_and_assign_handle(
         proc_handle: *mut std::ffi::c_void,
-        active_process_limit: Option<u32>,
-        allow_breakaway: bool,
+        opts: WinJobCreateOptions,
     ) -> Option<Self> {
         use std::ffi::c_void;
         if proc_handle.is_null() {
@@ -235,7 +306,9 @@ impl OwnedWinJobHandle {
         }
         const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
         const JOB_OBJECT_LIMIT_ACTIVE_PROCESS: u32 = 0x0000_0008;
+        const JOB_OBJECT_LIMIT_AFFINITY: u32 = 0x0000_0010;
         const JOB_OBJECT_LIMIT_BREAKAWAY_OK: u32 = 0x0000_0800;
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
         #[repr(C)]
         struct IoCounters {
             read_operation_count: u64,
@@ -283,18 +356,23 @@ impl OwnedWinJobHandle {
             if job.is_null() {
                 return None;
             }
-            let mut limit_flags: u32 = 0;
+            let mut base_flags: u32 = 0;
             let mut active_limit: u32 = 0;
-            if let Some(limit) = active_process_limit.filter(|&l| l > 0) {
-                limit_flags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+            if let Some(limit) = opts.active_process_limit.filter(|&l| l > 0) {
+                base_flags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
                 active_limit = limit;
             }
-            if allow_breakaway {
-                limit_flags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            if opts.allow_breakaway {
+                base_flags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             }
-            if limit_flags != 0 {
+            if opts.kill_on_close {
+                base_flags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            }
+            // Apply ONLY base limits before AssignProcessToJobObject so an outer job with a
+            // conflicting affinity limit cannot reject assignment and lose KILL_ON_JOB_CLOSE / ACTIVE_PROCESS.
+            if base_flags != 0 {
                 let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
-                info.basic_limit_information.limit_flags = limit_flags;
+                info.basic_limit_information.limit_flags = base_flags;
                 info.basic_limit_information.active_process_limit = active_limit;
                 if SetInformationJobObject(
                     job,
@@ -310,6 +388,19 @@ impl OwnedWinJobHandle {
             if AssignProcessToJobObject(job, proc_handle) == 0 {
                 let _ = CloseHandle(job);
                 return None;
+            }
+            if let Some(mask) = opts.affinity_mask.filter(|&m| m != 0) {
+                let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
+                info.basic_limit_information.limit_flags = base_flags | JOB_OBJECT_LIMIT_AFFINITY;
+                info.basic_limit_information.active_process_limit = active_limit;
+                info.basic_limit_information.affinity = mask;
+                let applied = SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                ) != 0;
+                record_affinity(proc_handle, mask, applied);
             }
             Some(Self { handle: job })
         }
@@ -375,7 +466,7 @@ impl OwnedWinJobHandle {
             // SAFETY: GetLastError returns the calling thread's Win32 error code.
             let err = unsafe { GetLastError() };
             if err == ERROR_MORE_DATA {
-                capacity = assigned.max(capacity * 2).min(4096);
+                capacity = assigned.max(capacity * 2).min(65536);
                 continue;
             }
             return None;
@@ -505,5 +596,152 @@ mod tests {
         let start = process_start_identity(pid);
         assert!(start.is_some());
         assert_eq!(start, process_start_identity(pid));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn parses_hex_and_decimal_affinity_masks() {
+        assert_eq!(parse_affinity_mask("0xfff000"), Some(0xfff000));
+        assert_eq!(parse_affinity_mask("0XFFF000"), Some(0xfff000));
+        assert_eq!(parse_affinity_mask("16"), Some(16));
+        assert_eq!(parse_affinity_mask("0"), None);
+        assert_eq!(parse_affinity_mask("0x0"), None);
+        assert_eq!(parse_affinity_mask(""), None);
+        assert_eq!(parse_affinity_mask("0xZZZ"), None);
+    }
+
+    #[test]
+    fn kill_on_close_job_terminates_child_on_drop() {
+        let mut child = Command::new("cmd.exe")
+            .creation_flags(0x08000000)
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn cmd child");
+        let handle = child.as_raw_handle();
+        let job = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: None,
+            },
+        )
+        .expect("create and assign kill-on-close job");
+
+        let pids = job.list_process_ids().expect("list job pids");
+        assert!(pids.contains(&child.id()));
+
+        drop(job);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if child.try_wait().expect("try_wait").is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "child did not exit after kill-on-close job drop"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    #[test]
+    fn job_applies_affinity_mask_to_child() {
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        }
+        // Pick the highest available single CPU bit in the current process mask.
+        let (proc_mask, _) =
+            get_process_affinity_mask_handle(unsafe { GetCurrentProcess() }).expect("current mask");
+        let highest_bit = 1usize << (usize::BITS - 1 - proc_mask.leading_zeros());
+        assert_ne!(highest_bit, 0);
+
+        let mut child = Command::new("cmd.exe")
+            .creation_flags(0x08000000)
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn cmd child");
+        let handle = child.as_raw_handle();
+        let job = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: Some(highest_bit),
+            },
+        )
+        .expect("create and assign affinity job");
+
+        let (child_mask, _) =
+            get_process_affinity_mask_handle(handle).expect("child affinity mask");
+        assert_eq!(child_mask, highest_bit);
+
+        assert!(job.terminate());
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn nested_job_keeps_kill_on_close_when_outer_job_has_conflicting_affinity() {
+        let mut child = Command::new("cmd.exe")
+            .creation_flags(0x08000000)
+            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn cmd child");
+        let handle = child.as_raw_handle();
+
+        let (available, _) = get_process_affinity_mask_handle(handle).expect("child mask");
+        let first = available & available.wrapping_neg();
+        let rest = available ^ first;
+        if rest == 0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        let _outer = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: Some(first),
+            },
+        )
+        .expect("create outer job on first available CPU");
+
+        let inner = OwnedWinJobHandle::create_and_assign_handle(
+            handle,
+            WinJobCreateOptions {
+                active_process_limit: None,
+                allow_breakaway: false,
+                kill_on_close: true,
+                affinity_mask: Some(rest & rest.wrapping_neg()),
+            },
+        )
+        .expect("inner nested job must succeed even when affinity conflicts with outer job");
+
+        drop(inner);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if child.try_wait().expect("try_wait").is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "child did not exit after inner kill-on-close job drop"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 }

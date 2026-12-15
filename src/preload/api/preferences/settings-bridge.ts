@@ -28,6 +28,7 @@ export const settingsApi = {
   updatePRBotAuthorOverride: (args: { author: string; isBot: boolean }) =>
     ipcRenderer.invoke('settings:update-pr-bot-author-override', args),
 
+  windowsAgentCpu: () => ipcRenderer.invoke('settings:windowsAgentCpu'),
   listFonts: (): Promise<string[]> => ipcRenderer.invoke('settings:listFonts'),
 
   previewGhosttyImport: (

@@ -127,7 +127,7 @@ export class ProviderRelayHost {
     if (held() || !acceptsWork() || !this.spawnFence.admits(spec.spawnFence, this.daemonInstance)) {
       return { refused: held() ? 'chat-running' : 'unavailable' }
     }
-    const job = this.windowsJobs.create()
+    const job = this.windowsJobs.create(spec.windowsAffinityMask)
     if (job === 'unavailable') {
       return { refused: 'unavailable' }
     }

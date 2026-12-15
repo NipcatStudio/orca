@@ -88,6 +88,8 @@ export type ProviderRelaySpawnSpec = {
    */
   appVersion?: string
   entryPath?: string
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
   /**
    * The chat runs one agent at a time: the daemon answers `refused: 'chat-running'` while another
    * relay of the chat is still running or starting. Older daemons ignore it and spawn as before.

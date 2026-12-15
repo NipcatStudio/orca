@@ -37,6 +37,8 @@ export type PtySubprocessOptions = {
   terminalShellArgs?: string[]
   terminalWindowsWslDistro?: string | null
   terminalWindowsPowerShellImplementation?: 'auto' | 'powershell.exe' | 'pwsh.exe'
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
   onCreationDisposition?: (disposition: PtyCreationDisposition) => void
   assertCreateAllowed?: () => void
   isCanceled?: () => boolean
@@ -98,6 +100,10 @@ export async function createPtySubprocess(opts: PtySubprocessOptions): Promise<S
         rows: size.rows,
         cell: opts.cell,
         windowsFallbackAttempts: launch.windowsFallbackAttempts,
+        windowsAgentSession: Boolean(opts.launchAgent),
+        ...(opts.windowsAffinityMask !== undefined
+          ? { windowsAffinityMask: opts.windowsAffinityMask }
+          : {}),
         // User-configured shell args can carry a command (`pwsh -Command ...`); never respawn those.
         primaryArgsRespawnSafe:
           !launch.startupCommandDeliveredInShellArgs && !opts.terminalShellArgs?.length,

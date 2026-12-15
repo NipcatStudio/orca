@@ -1,3 +1,4 @@
+import { setWindowsProcessIsolator } from './windows-process-isolator'
 import { ChildProcess } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +36,7 @@ describe('Windows termination barrier proof in runProcess', () => {
   })
 
   afterEach(() => {
+    setWindowsProcessIsolator(null)
     _setWindowsTaskkillLauncherForTests(null)
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
     vi.useRealTimers()
@@ -104,4 +106,45 @@ describe('Windows termination barrier proof in runProcess', () => {
     expect(onChildTerminated).toHaveBeenCalledTimes(1)
     expect(onTreeTerminationVerified).toHaveBeenCalledTimes(1)
   })
+  it.each([true, false])(
+    'requires guest proof even with a host isolator (signal succeeds: %s)',
+    async (success) => {
+      const events: string[] = []
+      const child = new FakeProcess()
+      const abort = new AbortController()
+      setWindowsProcessIsolator(() => {
+        events.push('host-job')
+        return {
+          assigned: true,
+          affinityApplied: false,
+          terminate: () => true,
+          release: () => true,
+          close: () => {}
+        }
+      })
+      const pending = runProcess({
+        program: 'wsl.exe',
+        signal: abort.signal,
+        launch: () => ({ child, withdrawPendingLaunch: () => {} }),
+        terminationBarrier: {
+          signal: async () => {
+            events.push('guest-signal')
+            return success
+          },
+          force: async () => {
+            events.push('guest-force')
+            return false
+          }
+        },
+        onTreeTerminationVerified: () => events.push('verified')
+      })
+      abort.abort()
+      child.emit('close', 0, null)
+      await vi.advanceTimersByTimeAsync(15000)
+      await pending
+      expect(events).toEqual(
+        success ? ['guest-signal', 'verified'] : ['guest-signal', 'guest-force']
+      )
+    }
+  )
 })

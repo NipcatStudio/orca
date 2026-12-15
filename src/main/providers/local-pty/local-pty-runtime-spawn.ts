@@ -15,6 +15,7 @@ import {
   wrapShellSpawnForMacosTccAttributionAsync
 } from '../shell-launch/macos/tcc-login-shell'
 import { formatLocalPtyEnvironmentDiag } from '../working-directory/validation'
+import { isolateNodePty } from '../../windows/windows-pty-isolation'
 import {
   spawnShellWithFallback,
   type ShellSpawnParams,
@@ -55,16 +56,18 @@ async function spawnWithRustHost(
   const launchOne = async (file: string, args: string[], spawnCwd: string): Promise<pty.IPty> => {
     signal?.throwIfAborted()
     assertWslDistroAllowed(file, args)
-    const spawned = await rustHost
-      .spawnPty(file, args, {
-        name: params.termName ?? env.TERM ?? 'xterm-256color',
-        cols,
-        rows,
-        cwd: spawnCwd,
-        env,
-        ...(signal ? { signal } : {})
-      })
-      .catch(trackLocalPtySpawnRetirement)
+    const spawned = await rustHost.spawnPty(file, args, {
+      name: params.termName ?? env.TERM ?? 'xterm-256color',
+      cols,
+      rows,
+      cwd: spawnCwd,
+      env,
+      windowsAgentSession: params.windowsAgentSession,
+      ...(params.windowsAffinityMask !== undefined
+        ? { windowsAffinityMask: params.windowsAffinityMask }
+        : {}),
+      ...(signal ? { signal } : {})
+    }).catch(trackLocalPtySpawnRetirement)
     if (process.platform === 'linux') {
       dropInheritedNiceBoost(spawned.pid)
     }
@@ -167,14 +170,17 @@ export async function loadLocalPtyRuntimeSpawn(): Promise<LocalPtySpawn> {
     reportNodePtyLoadFailure(error)
     throw error
   })
-  const ptySpawn: typeof pty.spawn = (file, args, options) => {
-    assertWslDistroAllowed(file, args)
-    const spawned = nodePty.spawn(file, args, options)
-    // Linux-only; see native-pty-spawn.ts (#51055).
-    if (process.platform === 'linux') {
-      dropInheritedNiceBoost(spawned.pid)
+  return (params) => {
+    const ptySpawn: typeof pty.spawn = (file, args, options) => {
+      assertWslDistroAllowed(file, args)
+      const spawned = nodePty.spawn(file, args, options)
+      isolateNodePty(spawned, params)
+      // Linux-only; see native-pty-spawn.ts (#51055).
+      if (process.platform === 'linux') {
+        dropInheritedNiceBoost(spawned.pid)
+      }
+      return spawned
     }
-    return spawned
+    return spawnShellWithFallback({ ...params, ptySpawn })
   }
-  return (params) => spawnShellWithFallback({ ...params, ptySpawn })
 }
