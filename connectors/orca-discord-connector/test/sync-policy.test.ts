@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { botItemSyncOptions } from '../../../src/shared/bots/bot-item-sync-options.ts'
 import { configOf } from '../src/config.ts'
 import { sanitizeDraft } from '../src/draft.ts'
 import { ItemOverrides } from '../src/item-overrides.ts'
@@ -62,6 +63,55 @@ test('manual decisions precede topic retention, then independent Bot lane and Ho
   assert.equal(resolveItemSyncPolicy({ ...lane, ownerBotId: 'b' }, policy, false).enabled, false)
   assert.equal(resolveItemSyncPolicy({ ownerBotId: 'b' }, policy, false).reason, 'home_enabled')
   assert.equal(resolveItemSyncPolicy(home, { defaultSync: true }, false).enabled, true)
+})
+
+test('core defaults match the native item view by lane ID, including Home and unassigned items', () => {
+  const lanes = [
+    { id: 'h', name: 'Home', slug: 'home', state: 'active', externalSyncDefault: true },
+    { id: 'w', name: 'Work', slug: 'work', state: 'active', externalSyncDefault: true },
+    { id: 'p', name: 'Private', slug: 'private', state: 'active', externalSyncDefault: false }
+  ] as const
+  const byId = new Map(lanes.map((l) => [l.id, l]))
+  for (const lane of [...lanes, null]) {
+    for (const externalSync of ['on', 'off', 'inherit', undefined] as const) {
+      const item = { ownerBotId: 'a', laneId: lane?.id ?? null, externalSync }
+      const native = botItemSyncOptions(
+        externalSync ?? 'inherit',
+        lane,
+        '',
+        (_, fallback) => fallback
+      )
+      const state = resolveItemSyncPolicy(item, undefined, false, 'inherit', byId)
+      assert.equal(state.enabled, native.enabled)
+      assert.equal(
+        state.enabled,
+        externalSync === 'on' || (externalSync !== 'off' && !!lane?.externalSyncDefault)
+      )
+    }
+  }
+  const home = { ownerBotId: 'a', laneId: 'h', externalSync: 'inherit' } as const
+  assert.equal(
+    resolveItemSyncPolicy(home, undefined, false, 'inherit', byId).reason,
+    'home_enabled'
+  )
+  assert.equal(
+    resolveItemSyncPolicy({ ...home, laneId: 'home' }, undefined, false, 'inherit', byId).enabled,
+    false
+  )
+  assert.equal(resolveItemSyncPolicy(home, undefined, true, 'off', byId).reason, 'override_off')
+  assert.equal(
+    resolveItemSyncPolicy(home, undefined, true, 'inherit', byId).reason,
+    'existing_topic'
+  )
+  assert.equal(
+    resolveItemSyncPolicy({ ...home, externalSync: 'off' }, { defaultSync: true }, true, 'on', byId)
+      .enabled,
+    false
+  )
+  assert.equal(
+    resolveItemSyncPolicy({ ...home, externalSync: 'on' }, undefined, false, 'off', byId).enabled,
+    true
+  )
 })
 
 test('concurrent overrides survive restart and a failed write never discards a pause', async () => {

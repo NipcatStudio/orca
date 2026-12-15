@@ -33,6 +33,9 @@ export class Runtime {
     this.orca = orca
     this.overrides = new ItemOverrides(orca.storage)
   }
+  get coreSync() {
+    return this.orca.api?.minor >= 13
+  }
   status(bot: string) {
     const account = bot ? this.accounts.get(bot) : this.accounts.values().next().value
     const summary = account?.summary()
@@ -54,6 +57,15 @@ export class Runtime {
         .call('channel.statusChanged', { source, status: this.status('') })
         .catch(() => this.orca.log('Channel status unavailable.'))
     }
+  }
+  notifyItemsAfter(updates: Promise<unknown>[]) {
+    void Promise.allSettled(updates)
+      .then(() => {
+        if (!this.stopped && this.coreSync) {
+          this.orca.panels.post('discord.itemsChanged')
+        }
+      })
+      .catch(() => this.orca.log('Item status unavailable.'))
   }
   async refresh() {
     await refreshConnections(this)
