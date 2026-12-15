@@ -1,17 +1,7 @@
 import { ChannelType } from 'discord.js'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import {
-  admit,
-  admitWatched,
-  Limiter,
-  Problem,
-  ref,
-  routing,
-  source,
-  topicOverrides,
-  type Host
-} from './config.ts'
+import { admit, admitWatched, Limiter, Problem, ref, routing, source, type Host } from './config.ts'
 import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
 import { parseMessage, record } from './messages.ts'
@@ -29,7 +19,6 @@ export class Inbox {
   account: string
   files: Downloads
   rate = new Limiter()
-  apiMinor: number
   warn: (operation: string, error: unknown) => void
   constructor(
     api: Discord,
@@ -37,8 +26,7 @@ export class Inbox {
     botId: string,
     account: string,
     files: Downloads,
-    warn: Inbox['warn'],
-    apiMinor = 0
+    warn: Inbox['warn']
   ) {
     this.api = api
     this.host = host
@@ -46,7 +34,6 @@ export class Inbox {
     this.account = account
     this.files = files
     this.warn = warn
-    this.apiMinor = apiMinor
   }
   async bytes(file: Media) {
     const path = await this.files.load(file)
@@ -73,6 +60,9 @@ export class Inbox {
         if (paths[0]) {
           if (file.mimeType.startsWith('image/')) {
             images.push(paths[0])
+          } else if (file.mimeType.startsWith('audio/')) {
+            const path = paths[0]
+            notes.push(/[\s@"]/.test(path) ? `@"${path.replaceAll('"', '\\"')}"` : `@${path}`)
           } else {
             notes.push(`[file: ${file.name}] ${paths[0]}`)
           }
@@ -166,7 +156,10 @@ export class Inbox {
       externalNotice ? m.content : (lane?.body ?? incoming)
     )
     const { images, notes } = await this.media(parsed.media)
-    const rawBody = [parsed.text, ...notes].join('\n').trim() || '[empty message]'
+    const tail = notes.length ? `\n${notes.join('\n')}` : ''
+    const prose =
+      item || starter ? parsed.text.slice(0, Math.max(0, 8000 - tail.length)) : parsed.text
+    const rawBody = (prose + tail).trim() || '[empty message]'
     const channelLabel = m.channel.name ? `#${safeText(m.channel.name)}` : channel
     const authorLabel = safeText(m.author.displayName || m.author.username || m.author.id)
     const body = externalNotice
@@ -232,14 +225,12 @@ export class Inbox {
             url: m.url
           }
         }
-        const overrides = this.apiMinor >= 13 && !lane?.laneId ? topicOverrides(config) : {}
         const start = {
           ...common,
           agent: lane?.agent ?? 'codex',
           botId: this.botId,
           prompt,
-          laneId: lane?.laneId,
-          ...overrides
+          laneId: lane?.laneId
         }
         const result = link.linked
           ? await this.host.call('channel.seam.send', { ...common, text: prompt })

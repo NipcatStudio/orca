@@ -21,7 +21,7 @@
       }
       body {
         margin: 0;
-        padding: 1rem;
+        padding: 0.75rem;
         background: var(--orca-background, #0f1115);
         color: var(--orca-foreground, #e5e7eb);
         font-family: var(--orca-font-sans, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif);
@@ -30,13 +30,13 @@
       }
       form {
         display: grid;
-        gap: 0.9rem;
+        gap: 0.75rem;
         max-width: 42rem;
       }
       .card {
         display: grid;
-        gap: 0.65rem;
-        padding: 0.85rem 0.95rem;
+        gap: 0.5rem;
+        padding: 0.75rem;
         background: var(--orca-card, var(--orca-background));
         color: var(--orca-card-foreground, inherit);
         border: 1px solid var(--orca-border, #2a2f3a);
@@ -57,9 +57,9 @@
       }
       .binding-row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
         gap: 0.45rem;
-        align-items: center;
+        align-items: end;
       }
       .bindings {
         display: grid;
@@ -76,15 +76,34 @@
       .binding-row {
         min-width: 0;
       }
-      @media (max-width: 420px) {
+      .display-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+        gap: 0.5rem;
+      }
+      .binding-row + .binding-row,
+      .bindings p + .binding-row {
+        border-top: 1px solid var(--orca-border);
+        padding-top: 0.5rem;
+      }
+      .binding-row select,
+      .field select {
+        width: 100%;
+      }
+      .binding-row button,
+      .field select {
+        height: 28px;
+        padding-block: 0;
+      }
+      @media (max-width: 550px) {
         .binding-row {
-          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
         }
-        .binding-row span {
-          display: none;
+        .binding-row label:nth-child(2) {
+          grid-column: 2 / -1;
         }
-        .binding-row select:first-child {
-          grid-column: 1 / -1;
+        .binding-row label:nth-child(3) {
+          grid-column: 1 / 3;
         }
       }
       .inline-control {
@@ -113,6 +132,9 @@
       select optgroup {
         background-color: var(--orca-popover, var(--orca-background, #18181b));
         color: var(--orca-popover-foreground, var(--orca-foreground, #f4f4f5));
+      }
+      select option:disabled {
+        color: var(--orca-muted-foreground, #9ca3af);
       }
       input[type='checkbox'] {
         padding: 0;
@@ -418,6 +440,13 @@
             <button id="refreshForums" type="button">Refresh</button>
           </div>
         </label>
+        <label class="field" id="laneSelectField">
+          Default inbound Lane
+          <select id="laneSelect"></select>
+        </label>
+        <p class="muted">
+          Model and reasoning effort are managed per Bot / Lane in Orca native settings.
+        </p>
         <div id="forumChecklist" class="checklist" hidden>
           <p id="privacyNote" class="muted"></p>
           <p id="tagSummary" class="muted"></p>
@@ -451,68 +480,6 @@
         <p id="ownerEmpty" class="muted">
           Click Verify &amp; Load to load owners automatically, or enter IDs under Advanced.
         </p>
-        <div class="topic-defaults">
-          <label class="field">
-            New topic chat agent (optional)
-            <select id="defaultTopicAgent">
-              <option value="">Inherit Bot / Lane default</option>
-              <option value="claude">claude</option>
-              <option value="codex">codex</option>
-              <option value="antigravity">antigravity</option>
-              <option value="grok">grok</option>
-              <option value="opencode">opencode</option>
-              <option value="omp">omp</option>
-              <option value="pi">pi</option>
-              <option value="cursor">cursor</option>
-              <option value="hermes">hermes</option>
-              <option value="copilot">copilot</option>
-              <option value="opencode2">opencode2</option>
-              <option value="kimi">kimi</option>
-              <option value="kiro">kiro</option>
-              <option value="aug">aug</option>
-              <option value="goose">goose</option>
-              <option value="kilo">kilo</option>
-              <option value="mimo-code">mimo-code</option>
-              <option value="gemini">gemini</option>
-              <option value="droid">droid</option>
-              <option value="qwen-code">qwen-code</option>
-              <option value="cline">cline</option>
-              <option value="devin">devin</option>
-              <option value="codebuddy">codebuddy</option>
-              <option value="dsh">dsh</option>
-              <option value="qoder-cn">qoder-cn</option>
-            </select>
-          </label>
-          <label class="field">
-            New topic chat model (optional)
-            <input
-              id="defaultTopicModel"
-              class="mono"
-              maxlength="128"
-              placeholder="Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)"
-            />
-          </label>
-          <label class="field">
-            New topic chat effort (optional)
-            <input
-              id="defaultTopicEffort"
-              class="mono"
-              list="topicEffortOptions"
-              maxlength="32"
-              placeholder="Inherit Bot / Lane default (e.g. low / medium / high / max)"
-            />
-            <datalist id="topicEffortOptions">
-              <option value="low"></option>
-              <option value="medium"></option>
-              <option value="high"></option>
-              <option value="max"></option>
-            </datalist>
-          </label>
-        </div>
-        <p class="muted" id="topicDefaultsHint">
-          Leave blank to inherit the Bot / Lane default model. When set, these override the agent,
-          model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).
-        </p>
       </section>
 
       <section class="card">
@@ -531,17 +498,39 @@
         </label>
       </section>
 
-      <details id="advanced">
-        <summary>Advanced (manual IDs &amp; default Lane)</summary>
-        <div class="advanced-body">
-          <label class="field" id="laneSelectField" hidden>
-            Default inbound Lane
-            <select id="laneSelect"></select>
+      <section class="card">
+        <h2 class="card-title">5. Discord display</h2>
+        <div class="display-fields">
+          <label class="field">
+            Live progress in Discord
+            <select id="streamProgress">
+              <option value="status">
+                Status — live tool and step progress while a turn runs (recommended)
+              </option>
+              <option value="thinking">
+                Thinking — thinking tail once Orca supports it (shows status meanwhile)
+              </option>
+              <option value="off">Off — never post a temporary progress message</option>
+            </select>
           </label>
+          <label class="field">
+            Decision card style
+            <select id="cardStyle">
+              <option value="classic">Classic — compact embed card (recommended)</option>
+              <option value="v2">Components V2 — modern native container (preview)</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <details id="advanced">
+        <summary>Advanced (manual IDs)</summary>
+        <div class="advanced-body">
           <label class="field" id="laneManualField">
             Default inbound Lane ID or slug
             <input id="laneManual" placeholder="Use the Bot’s home chat" maxlength="128" />
           </label>
+
           <label class="field">
             Manual Server (Guild) ID
             <input
@@ -580,25 +569,6 @@
           <input id="writes" type="checkbox" />
           Allow proactive writes to known conversations
         </label>
-        <label class="field">
-          Live progress in Discord
-          <select id="streamProgress">
-            <option value="status">
-              Status — live tool and step progress while a turn runs (recommended)
-            </option>
-            <option value="thinking">
-              Thinking — thinking tail once Orca supports it (shows status meanwhile)
-            </option>
-            <option value="off">Off — never post a temporary progress message</option>
-          </select>
-        </label>
-        <label class="field">
-          Decision card style
-          <select id="cardStyle">
-            <option value="classic">Classic — compact embed card (recommended)</option>
-            <option value="v2">Components V2 — modern native container (preview)</option>
-          </select>
-        </label>
         <div class="row">
           <button type="submit">Save settings</button>
           <button id="sync" type="button">Sync Items</button>
@@ -612,19 +582,6 @@
     <script>
       const el = (id) => document.getElementById(id)
       const SNOWFLAKE = /^\d{16,20}$/
-      const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
-      const TOPIC_EFFORTS = [
-        'none',
-        'off',
-        'minimal',
-        'low',
-        'medium',
-        'high',
-        'xhigh',
-        'max',
-        'ultra',
-        'persistent'
-      ]
       const isZh =
         (navigator.language || '').toLowerCase().startsWith('zh') ||
         (document.documentElement.lang || '').toLowerCase().startsWith('zh')
@@ -651,21 +608,11 @@
         Refresh: '刷新',
         'Private Forum Channel': '工单论坛频道',
         'Show details': '查看明细',
-        '3. Authorized Owners': '3. 授权主人与入站设置',
+        '3. Authorized Owners': '3. 授权主人',
         'Owners are detected from your Discord application or team. Only checked owners can trigger this Bot from Discord.':
           '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
         'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
           '点击「验证并加载」自动获取主人，或在「高级设置」中手动填写用户 ID。',
-        'New topic chat agent (optional)': '新话题默认 Agent（可选）',
-        'New topic chat model (optional)': '新话题默认模型（可选）',
-        'New topic chat effort (optional)': '新话题默认推理强度（可选）',
-        'Inherit Bot / Lane default': '继承 Bot / 专线默认',
-        'Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)':
-          '继承 Bot / 专线默认（例如 deepseek/deepseek-flash）',
-        'Inherit Bot / Lane default (e.g. low / medium / high / max)':
-          '继承 Bot / 专线默认（例如 low / medium / high / max）',
-        'Leave blank to inherit the Bot / Lane default model. When set, these override the agent, model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).':
-          '留空则继承 Bot / 专线默认模型；非空时优先按此配置启动新的 Discord 话题主对话（需 Orca v1.4.309-nipcat.6+）',
         '4. Watched Notification Channels (Optional)': '4. 监听通知频道',
         'Listen to selected text or announcement channels without @mentioning the Bot (e.g. build, CI, or crash alerts). Unchecked channels still require an Owner @mention.':
           '无需 @机器人 即可监听所选文字或公告频道（例如构建、CI 或崩溃告警）。未勾选的频道仍需主人 @机器人。',
@@ -673,9 +620,12 @@
           '先在上方选择服务器以加载文字和公告频道。',
         'Include bot & webhook notifications (excludes this Bot)':
           '包含 Webhook / 机器人通知（不含本机器人）',
-        'Advanced (manual IDs & default Lane)': '高级设置（手动填写 ID）',
+        'Advanced (manual IDs)': '高级设置（手动填写 ID）',
+        '5. Discord display': '5. 消息显示',
         'Default inbound Lane': '默认入站专线',
         'Default inbound Lane ID or slug': '默认入站专线 ID 或 slug',
+        'Model and reasoning effort are managed per Bot / Lane in Orca native settings.':
+          '模型与推理强度由所选 Bot / 专线在 Orca 原生设置中统一管理',
         'Use the Bot’s home chat': '使用机器人主聊天',
         'Manual Server (Guild) ID': '手动填写服务器（Guild）ID',
         '16–20 digit Discord Server ID': '16–20 位 Discord 服务器 ID',
@@ -722,12 +672,6 @@
         'Verify the Bot Token first.': '请先验证 Bot 令牌。',
         'Check Guild, Forum, owner IDs, watched channels and Lane.':
           '请检查服务器、论坛频道、主人 ID、监听频道和专线设置。',
-        'Check the default topic agent, model and effort.':
-          '请检查新话题默认 Agent、模型与推理强度。',
-        'Check the default model name (max 128 characters, no spaces).':
-          '请检查默认模型名称（最多 128 个字符，不能含空格）。',
-        'Check the default effort (choose from the suggested levels).':
-          '请检查默认推理强度（请从建议选项中选择）。',
         'Enter a Bot Token first.': '请先输入 Bot 令牌。',
         'Connect this Bot first.': '请先连接此机器人。',
         'A Bot Token is required.': '需要填写 Bot 令牌。',
@@ -853,9 +797,7 @@
       }
 
       function currentLaneValue() {
-        return !el('laneSelectField').hidden
-          ? el('laneSelect').value.trim()
-          : el('laneManual').value.trim()
+        return el('laneManual').value.trim() || el('laneSelect').value.trim()
       }
 
       function collectOwnerIds() {
@@ -884,9 +826,6 @@
           allowWrites: el('writes').checked,
           streamProgress: el('streamProgress').value,
           cardStyle: el('cardStyle').value,
-          defaultTopicAgent: el('defaultTopicAgent').value.trim(),
-          defaultTopicModel: el('defaultTopicModel').value.trim(),
-          defaultTopicEffort: el('defaultTopicEffort').value.trim().toLowerCase(),
           inspection: inspection || null
         }
       }
@@ -912,36 +851,28 @@
         draftTimer = setTimeout(() => flushDraftSave(false), 250)
       }
 
-      function renderLanes(bot, savedLane) {
-        const lanes = Array.isArray(bot?.lanes) ? bot.lanes : []
-        const saved = savedLane ?? ''
-        const select = el('laneSelect')
-        const manual = el('laneManual')
-        if (lanes.length > 0) {
-          el('laneSelectField').hidden = false
-          el('laneManualField').hidden = true
-          const options = [
-            new Option(L('Use the Bot’s home chat', '使用机器人主聊天'), '', false, saved === '')
-          ]
-          let matched = saved === ''
-          for (const lane of lanes) {
-            const label =
-              lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
-            const isMatch = saved === lane.id || (lane.slug && saved === lane.slug)
-            if (isMatch) matched = true
-            options.push(new Option(label, lane.id, false, isMatch))
-          }
-          if (saved && !matched) {
-            options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
-          }
-          select.replaceChildren(...options)
-          manual.value = ''
-        } else {
-          el('laneSelectField').hidden = true
-          el('laneManualField').hidden = false
-          select.replaceChildren()
-          manual.value = saved
+      function laneOptions(bot, saved = '') {
+        const lanes = bot?.lanes ?? []
+        const options = [
+          new Option(L('Use this Bot’s home chat', '跟随该 Bot 主页（自动）'), '', false, !saved)
+        ]
+        const selected =
+          lanes.find((lane) => lane.id === saved) ??
+          lanes.find((lane) => lane.slug && lane.slug === saved)
+        for (const lane of lanes) {
+          const label =
+            lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+          options.push(new Option(label, lane.id, false, lane === selected))
         }
+        if (saved && !selected) {
+          options.push(new Option(L(`Saved: ${saved}`, `已保存：${saved}`), saved, false, true))
+        }
+        return options
+      }
+
+      function renderLanes(bot, savedLane) {
+        el('laneSelect').replaceChildren(...laneOptions(bot, savedLane))
+        el('laneManual').value = ''
       }
 
       function renderGuildOptions(selectedGuildId) {
@@ -1126,7 +1057,7 @@
       }
 
       function claimsForum(bot) {
-        return bot?.config && bot.config.enabled !== false
+        return bot.config?.enabled === true && !bot.config.forumOnly
       }
 
       function linkedBy(id) {
@@ -1158,28 +1089,42 @@
         return info.filter(Boolean).join(' · ')
       }
 
+      function otherConnections() {
+        const ids = new Set()
+        const forums = new Set()
+        for (const bot of bots) {
+          if (bot.id === activeBotId || !claimsForum(bot)) continue
+          ids.add(bot.id)
+          forums.add(bot.config.forumId)
+          for (const row of bot.config.forumBindings ?? []) {
+            ids.add(row.botId)
+            forums.add(row.forumChannelId)
+          }
+        }
+        return { ids, forums }
+      }
+
       function renderBindings() {
         const box = el('bindings')
         box.replaceChildren()
         const forums = forumData?.forums ?? []
         const currentForum = el('manualForumId').value.trim() || el('forumSelect').value
-        const otherForums = new Set(
-          bots
-            .filter((b) => b.id !== activeBotId && claimsForum(b))
-            .flatMap((b) => [
-              b.config.forumId,
-              ...(b.config.forumBindings ?? []).map((row) => row.forumChannelId)
-            ])
-        )
-        function select(label, options, selected, taken, change) {
+        const other = otherConnections()
+        function select(label, options, selected, reasonFor, change) {
           const node = document.createElement('select')
           node.setAttribute('aria-label', label)
           node.add(new Option(label, ''))
           if (selected && !options.some((o) => o.id === selected))
             options.push({ id: selected, name: selected })
           for (const { id, name } of options) {
-            const option = new Option(name, id, false, id === selected)
-            option.disabled = taken(id)
+            const reason = reasonFor(id)
+            const option = new Option(
+              reason ? name + ' · ' + reason : name,
+              id,
+              false,
+              id === selected
+            )
+            option.disabled = !!reason
             node.add(option)
           }
           node.disabled = busy
@@ -1197,24 +1142,27 @@
             L('Select Bot', '选择 Bot'),
             bots.map((b) => ({ id: b.id, name: b.name })),
             binding.botId,
-            (id) =>
-              id === activeBotId ||
-              claimsForum(bots.find((b) => b.id === id)) ||
-              !!(linkedBy(id) && linkedBy(id).id !== activeBotId) ||
-              bindings.some((b) => b !== binding && b.botId === id),
-            (id) => (binding.botId = id)
+            (id) => {
+              if (id === activeBotId) return L('Primary Bot', '主 Bot')
+              if (other.ids.has(id)) return L('In use by another connection', '其他连接占用')
+              if (bindings.some((b) => b !== binding && b.botId === id))
+                return L('Selected in another row', '其他行已选')
+            },
+            (id) => {
+              binding.botId = id
+              delete binding.defaultInboundLaneId
+            }
           )
-          const arrow = document.createElement('span')
-          arrow.className = 'muted'
-          arrow.textContent = '→'
           const forum = select(
             L('Select forum', '选择论坛'),
             forums.map((f) => ({ id: f.id, name: '#' + f.name })),
             binding.forumChannelId,
-            (id) =>
-              id === currentForum ||
-              otherForums.has(id) ||
-              bindings.some((b) => b !== binding && b.forumChannelId === id),
+            (id) => {
+              if (id === currentForum) return L('Primary forum', '主论坛')
+              if (other.forums.has(id)) return L('In use by another connection', '其他连接占用')
+              if (bindings.some((b) => b !== binding && b.forumChannelId === id))
+                return L('Selected in another row', '其他行已选')
+            },
             (id) => (binding.forumChannelId = id)
           )
           const remove = document.createElement('button')
@@ -1226,12 +1174,30 @@
             renderBindings()
             scheduleDraftSave()
           }
-          row.append(bot, arrow, forum, remove)
+          const target = bots.find((b) => b.id === binding.botId)
+          const lane = document.createElement('select')
+          lane.replaceChildren(...laneOptions(target, binding.defaultInboundLaneId))
+          lane.disabled = busy
+          lane.onchange = () => {
+            if (lane.value) binding.defaultInboundLaneId = lane.value
+            else delete binding.defaultInboundLaneId
+            scheduleDraftSave()
+          }
+          for (const [name, input] of [
+            ['Bot', bot],
+            [L('Forum', '论坛'), forum],
+            [T('Default inbound Lane'), lane]
+          ]) {
+            const field = document.createElement('label')
+            field.className = 'field'
+            field.append(name, input)
+            row.append(field)
+          }
+          row.append(remove)
           box.append(row)
           const f = forums.find((f) => f.id === binding.forumChannelId)
           const conflict = [bot, forum].some((node) => node.selectedOptions[0]?.disabled)
           const note = document.createElement('p')
-          const target = bots.find((b) => b.id === binding.botId)
           const problem = conflict
             ? L('Already linked', '绑定重复')
             : binding.botId && !target
@@ -1239,7 +1205,11 @@
               : target?.paused
                 ? L('Bot paused', 'Bot 已暂停')
                 : (target?.status?.lastError ?? '')
-          note.textContent = [problem, bindingSummary(f, binding.forumChannelId)]
+          const hint =
+            target && !target.status?.configured && !target.lanes?.length
+              ? L('Save this mapping to load this Bot’s Lanes.', '保存映射后可加载该 Bot 的专线。')
+              : ''
+          note.textContent = [problem, hint, bindingSummary(f, binding.forumChannelId)]
             .filter(Boolean)
             .join(' · ')
           note.className =
@@ -1473,9 +1443,6 @@
             ? source.streamProgress
             : 'status'
         el('cardStyle').value = source?.cardStyle === 'v2' ? 'v2' : 'classic'
-        el('defaultTopicAgent').value = source?.defaultTopicAgent ?? ''
-        el('defaultTopicModel').value = source?.defaultTopicModel ?? ''
-        el('defaultTopicEffort').value = source?.defaultTopicEffort ?? ''
 
         el('tokenState').textContent = !bot
           ? L('Create an Orca Bot first.', '请先创建 Orca Bot。')
@@ -1678,18 +1645,16 @@
       }
 
       async function loadBots(preferredId, autoInspect = true) {
-        bots = await window.orca.plugin.request('discord.list')
+        const parts = window.name.split(':')
+        const botId = preferredId ?? parts[parts.indexOf('discord-settings') + 1]
+        bots = await window.orca.plugin.request('discord.list', { botId })
+        const primary = preferredId ?? bots.find((bot) => bot.defaultPrimary)?.id ?? botId
         el('bot').replaceChildren(
           ...bots
             .filter((bot) => !linkedBy(bot.id))
             .map(
               (bot) =>
-                new Option(
-                  bot.name,
-                  bot.id,
-                  false,
-                  bot.id === (linkedBy(preferredId)?.id ?? preferredId)
-                )
+                new Option(bot.name, bot.id, false, bot.id === (linkedBy(primary)?.id ?? primary))
             )
         )
         showBot(autoInspect)
@@ -1789,16 +1754,21 @@
       }
 
       el('extraOwners').oninput = scheduleDraftSave
-      el('laneSelect').onchange = scheduleDraftSave
-      el('laneManual').oninput = scheduleDraftSave
+      el('laneSelect').onchange = () => {
+        el('laneManual').value = ''
+        scheduleDraftSave()
+      }
+      el('laneManual').oninput = () => {
+        el('laneSelect').replaceChildren(
+          ...laneOptions(selectedBot(), el('laneManual').value.trim())
+        )
+        scheduleDraftSave()
+      }
       el('watchedIncludeBots').onchange = scheduleDraftSave
       el('enabled').onchange = scheduleDraftSave
       el('writes').onchange = scheduleDraftSave
       el('streamProgress').onchange = scheduleDraftSave
       el('cardStyle').onchange = scheduleDraftSave
-      el('defaultTopicAgent').onchange = scheduleDraftSave
-      el('defaultTopicModel').oninput = scheduleDraftSave
-      el('defaultTopicEffort').oninput = scheduleDraftSave
 
       el('inviteLink').onclick = (e) => {
         const url = el('inviteLink').dataset.url || ''
@@ -1841,9 +1811,6 @@
           const ownerIds = collectOwnerIds()
           const watchedChannelIds = collectWatchedIds()
           const lane = currentLaneValue()
-          const defaultTopicAgent = el('defaultTopicAgent').value.trim()
-          const defaultTopicModel = el('defaultTopicModel').value.trim()
-          const defaultTopicEffort = el('defaultTopicEffort').value.trim().toLowerCase()
 
           if (!SNOWFLAKE.test(guildId)) {
             throw new Error(
@@ -1874,25 +1841,13 @@
             )
           }
 
-          if (defaultTopicModel && !MODEL_PATTERN.test(defaultTopicModel)) {
-            throw new Error(
-              L(
-                'Check the default model name (max 128 characters, no spaces).',
-                '请检查默认模型名称（最多 128 个字符，不能含空格）。'
-              )
-            )
-          }
-          if (defaultTopicEffort && !TOPIC_EFFORTS.includes(defaultTopicEffort)) {
-            throw new Error(
-              L(
-                'Check the default effort (choose from the suggested levels).',
-                '请检查默认推理强度（请从建议选项中选择）。'
-              )
-            )
-          }
-
-          const ids = new Set([bot.id])
-          const forumIds = new Set([forumId])
+          const other = el('enabled').checked ? otherConnections() : null
+          const ids = new Set(other?.ids)
+          const forumIds = new Set(other?.forums)
+          if (ids.has(bot.id) || forumIds.has(forumId))
+            throw new Error('Each Bot and forum can only be linked once.')
+          ids.add(bot.id)
+          forumIds.add(forumId)
           for (const row of bindings) {
             if (!bots.some((b) => b.id === row.botId) || !SNOWFLAKE.test(row.forumChannelId))
               throw new Error(T('Invalid forum bindings.'))
@@ -1917,10 +1872,7 @@
             watchedChannelIds,
             watchedIncludeBots: el('watchedIncludeBots').checked,
             streamProgress: el('streamProgress').value,
-            cardStyle: el('cardStyle').value,
-            defaultTopicAgent,
-            defaultTopicModel,
-            defaultTopicEffort
+            cardStyle: el('cardStyle').value
           }
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
           await loadBots(bot.id, true)
@@ -1976,8 +1928,7 @@
         }
         syncColorScheme()
         window.orca?.on?.('theme', (theme) => syncColorScheme(theme?.colorScheme))
-        const parts = window.name.split(':')
-        await loadBots(parts[parts.indexOf('discord-settings') + 1], true)
+        await loadBots()
       })
     </script>
   </body>

@@ -6,7 +6,13 @@ import { join } from 'node:path'
 import { ChannelType, Client, Events } from 'discord.js'
 import { configOf, type Item } from '../src/config.ts'
 import { sanitizeDraft } from '../src/draft.ts'
-import { validateBindings, type Bot } from '../src/bindings.ts'
+import {
+  initialPrimary,
+  primaryConfig,
+  saveBindings,
+  validateBindings,
+  type Bot
+} from '../src/bindings.ts'
 import { record } from '../src/messages.ts'
 import { groupFor, cardId } from '../src/buttons.ts'
 import { testHost, offlineRuntime } from './host.ts'
@@ -16,6 +22,7 @@ import { handlers } from '../src/handlers.ts'
 const first = '100000000000000000',
   second = '200000000000000000'
 const legacy = {
+  enabled: true,
   guildId: '400000000000000000',
   forumId: first,
   ownerIds: [OWNER],
@@ -24,6 +31,7 @@ const legacy = {
 }
 const binding = { botId: 'b', forumChannelId: second }
 const multi = { ...legacy, forumBindings: [binding] }
+const routed = { ...legacy, forumBindings: [{ ...binding, defaultInboundLaneId: 'design' }] }
 const bot = (id: string, config: Bot['config'] = null): Bot => ({
   id,
   name: id,
@@ -31,6 +39,16 @@ const bot = (id: string, config: Bot['config'] = null): Bot => ({
   config
 })
 test('bindings keep legacy configs implicit and reject competing claims across accounts', () => {
+  assert.equal(
+    JSON.stringify(
+      configOf({ ...multi, forumBindings: [{ ...binding, defaultInboundLaneId: '' }] })
+    ),
+    JSON.stringify(configOf(multi))
+  )
+  assert.deepEqual(sanitizeDraft(routed)?.forumBindings, routed.forumBindings)
+  assert.throws(() =>
+    configOf({ ...multi, forumBindings: [{ ...binding, defaultInboundLaneId: 'invalid lane' }] })
+  )
   assert.deepEqual(configOf(legacy), configOf({ ...legacy, forumBindings: [] }))
   assert.deepEqual(
     sanitizeDraft({ ...legacy, forumBindings: [{ ...binding, secret: 'discard' }] })?.forumBindings,
@@ -61,6 +79,43 @@ test('bindings keep legacy configs implicit and reject competing claims across a
       validateBindings([bot('a', multi), bot('b')], 'b', configOf({ ...legacy, forumId: second })),
     /only be linked once/
   )
+})
+
+test('a disabled independent connection can join the active primary without losing its settings', async (t) => {
+  const saved = { ...legacy, forumId: second, enabled: false }
+  const extra = bot('b', saved)
+  const primary = bot('a', legacy)
+  const bots = [extra, primary]
+  const host = testHost(t, {
+    async call(method, params) {
+      if (method === 'channel.bots.list') {
+        return { bots }
+      }
+      bots.find((b) => b.id === params.botId)!.config = configOf(
+        params.config,
+        String(params.botId)
+      )
+      return { ok: true }
+    }
+  })
+  assert.equal(initialPrimary(bots, 'b'), 'a')
+  assert.equal(initialPrimary(bots, ''), 'a')
+  assert.equal(primaryConfig(extra)?.enabled, false)
+  const config = configOf(multi, 'a')
+  assert.deepEqual(validateBindings(bots, 'a', config), [extra])
+  await saveBindings(host, 'a', config)
+  assert.deepEqual(primary.config?.forumBindings, [binding])
+  assert.deepEqual(extra.config, saved)
+  assert.throws(
+    () => configOf({ ...multi, forumBindings: [{ ...binding, botId: 'a' }] }, 'a'),
+    /only be linked once/
+  )
+  extra.config = { ...legacy, forumId: '300000000000000000' }
+  await assert.rejects(saveBindings(host, 'a', config), /only be linked once/)
+  extra.config = { ...saved }
+  delete extra.config.enabled
+  assert.equal(primaryConfig(extra)?.enabled, false)
+  assert.deepEqual(validateBindings(bots, 'a', config), [extra])
 })
 
 function forum(id: string) {
@@ -124,7 +179,25 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
             ]
           }
         case 'channel.botItems.lanes':
-          return { lanes: [{ id: 'front', state: 'active' }] }
+          return {
+            lanes:
+              p.botId === 'b'
+                ? [
+                    {
+                      id: 'other',
+                      slug: 'design',
+                      state: 'active',
+                      homeOf: { accountId: 'other' }
+                    },
+                    { id: 'old', state: 'archived' },
+                    { id: 'design', state: 'active', homeOf: 'owner' },
+                    { id: 'review', state: 'active', homeOf: 'owner' }
+                  ]
+                : [{ id: 'front', state: 'active' }]
+          }
+        case 'channel.botItems.add':
+          writes.push(p)
+          return { itemUid: `new-${String(p.requestId)}` }
         case 'channel.seam.start':
         case 'channel.botItems.comment':
           writes.push(p)
@@ -172,10 +245,11 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   assert.equal(bots[1].config, null)
   await runtime.settings('save', { botId: 'a', config: multi })
   assert.deepEqual(bots[1].config, { forumOnly: true, enabled: false })
+  assert.equal(runtime.accounts.get('b')?.api.config.defaultInboundLaneId, '')
   await runtime.settings('save', { botId: 'a', config: legacy })
   const disabled = { ...legacy, enabled: false }
   bots[1].config = disabled
-  await runtime.settings('save', { botId: 'a', config: multi })
+  await runtime.settings('save', { botId: 'a', config: routed })
   assert.deepEqual(bots[1].config, disabled)
   assert.throws(() => validateBindings(bots, 'b', configOf(legacy, 'b')), /only be linked once/)
   const a = ready(),
@@ -286,4 +360,35 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   assert.deepEqual(b.api.state.receipts(), [])
   assert.equal(a.api.state.topic('ua')?.closed, 0)
   assert.equal(b.api.state.topic('ub')?.closed, 1)
+  for (const [id, channelId, content] of [
+    ['5', '5', 'hello'],
+    ['6', '5', 'follow up'],
+    ['7', '7', '#review hello']
+  ]) {
+    await b.inbox.receive({
+      ...msg,
+      id,
+      channelId,
+      content,
+      channel: {
+        type: ChannelType.PublicThread,
+        parentId: second,
+        name: 'Topic',
+        isThread: () => true,
+        messages: {
+          async fetch(): Promise<never> {
+            throw new Error('No quote')
+          }
+        }
+      }
+    })
+  }
+  assert.deepEqual(
+    writes.slice(5).map((w) => [w.botId, w.itemUid, w.laneId, w.text]),
+    [
+      ['b', undefined, 'design', 'hello'],
+      ['b', 'new-discord:msg:5', undefined, 'follow up'],
+      ['b', undefined, 'review', 'hello']
+    ]
+  )
 })

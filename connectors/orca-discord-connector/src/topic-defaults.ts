@@ -1,5 +1,5 @@
 import { text } from './messages.ts'
-export const TOPIC_AGENTS = [
+const TOPIC_AGENTS = [
   'claude',
   'codex',
   'antigravity',
@@ -26,9 +26,9 @@ export const TOPIC_AGENTS = [
   'dsh',
   'qoder-cn'
 ] as const
-export type TopicAgent = (typeof TOPIC_AGENTS)[number]
+type TopicAgent = (typeof TOPIC_AGENTS)[number]
 const topicAgents: ReadonlySet<string> = new Set(TOPIC_AGENTS)
-export const TOPIC_EFFORTS = [
+const TOPIC_EFFORTS = [
   'none',
   'off',
   'minimal',
@@ -40,7 +40,7 @@ export const TOPIC_EFFORTS = [
   'ultra',
   'persistent'
 ] as const
-export type TopicEffort = (typeof TOPIC_EFFORTS)[number]
+type TopicEffort = (typeof TOPIC_EFFORTS)[number]
 const topicEfforts: ReadonlySet<string> = new Set(TOPIC_EFFORTS)
 const TOPIC_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
 export const topicAgentOf = (value: unknown): TopicAgent | '' => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Account, reconnectNeeded } from './account.ts'
-import { primaryConfig, validateBindings } from './bindings.ts'
+import { ownsConnection, primaryConfig, validateBindings } from './bindings.ts'
 import { diagnostic, keyFor, Problem, seamWatch, source, type Config } from './config.ts'
 import { hash } from './media.ts'
 import type { Runtime } from './main.ts'
@@ -25,7 +25,7 @@ async function connections(runtime: Runtime) {
   const tokens = new Set<string>()
   runtime.issues.clear()
   for (const bot of runtime.bots) {
-    if (bot.paused || !bot.config || bot.config.enabled === false) {
+    if (bot.paused || !ownsConnection(bot)) {
       continue
     }
     try {
@@ -96,15 +96,15 @@ export async function refreshConnections(runtime: Runtime) {
           revision,
           () => runtime.notify(),
           (line) => runtime.orca.log(line),
-          minor,
           owner
         )
       primary = create(id, config)
-      for (const { botId, forumChannelId } of config.forumBindings ?? []) {
+      for (const { botId, forumChannelId, defaultInboundLaneId = '' } of config.forumBindings ??
+        []) {
         if (active.has(botId)) {
           create(
             botId,
-            { ...config, forumId: forumChannelId, defaultInboundLaneId: '', watchedChannelIds: [] },
+            { ...config, forumId: forumChannelId, defaultInboundLaneId, watchedChannelIds: [] },
             primary
           )
         }

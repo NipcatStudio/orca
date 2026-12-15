@@ -1,10 +1,4 @@
-import {
-  type TopicAgent,
-  type TopicEffort,
-  topicAgentOf,
-  topicEffortOf,
-  topicModelOf
-} from './topic-defaults.ts'
+import { topicAgentOf, topicEffortOf, topicModelOf } from './topic-defaults.ts'
 import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
@@ -36,7 +30,6 @@ export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
 export type CardStyle = 'classic' | 'v2'
 export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
-export * from './topic-defaults.ts'
 export type PreviousAccount = {
   revision: string
   stopped: boolean
@@ -60,7 +53,8 @@ export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>
       : ('status' as const)
   }
 }
-export type ForumBinding = { botId: string; forumChannelId: string }
+export const validLane = (lane: string) => /^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
+export type ForumBinding = { botId: string; forumChannelId: string; defaultInboundLaneId?: string }
 export type Config = {
   forumBindings?: ForumBinding[]
   guildId: string
@@ -73,6 +67,7 @@ export type Config = {
   watchedIncludeBots: boolean
   streamProgress: StreamProgress
   cardStyle?: CardStyle
+  // Legacy topic defaults stay inert so stored configs keep their revision and do not reconnect.
   defaultTopicAgent: string
   defaultTopicModel: string
   defaultTopicEffort: string
@@ -89,9 +84,9 @@ export function configOf(value: unknown, primaryId = ''): Config {
     ? [...new Set(c.watchedChannelIds.map((x) => text(x).trim()).filter(Boolean))]
     : []
   const lane = text(c.defaultInboundLaneId).trim()
-  const defaultTopicAgent = text(c.defaultTopicAgent).trim()
-  const defaultTopicModel = text(c.defaultTopicModel).trim()
-  const defaultTopicEffort = text(c.defaultTopicEffort).trim().toLowerCase()
+  const defaultTopicAgent = topicAgentOf(c.defaultTopicAgent)
+  const defaultTopicModel = topicModelOf(c.defaultTopicModel)
+  const defaultTopicEffort = topicEffortOf(c.defaultTopicEffort)
   if (
     !snowflake(guildId) ||
     !snowflake(forumId) ||
@@ -100,16 +95,9 @@ export function configOf(value: unknown, primaryId = ''): Config {
     !ownerIds.every(snowflake) ||
     watchedChannelIds.length > 50 ||
     !watchedChannelIds.every(snowflake) ||
-    !/^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
+    !validLane(lane)
   ) {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
-  }
-  if (
-    (defaultTopicAgent && !topicAgentOf(defaultTopicAgent)) ||
-    (defaultTopicModel && !topicModelOf(defaultTopicModel)) ||
-    (defaultTopicEffort && !topicEffortOf(defaultTopicEffort))
-  ) {
-    throw new Problem('Check the default topic agent, model and effort.')
   }
   const bots = new Set([primaryId])
   const forums = new Set([forumId])
@@ -119,7 +107,15 @@ export function configOf(value: unknown, primaryId = ''): Config {
   const forumBindings = c.forumBindings?.map((entry: unknown) => {
     const botId = text(record(entry).botId).trim(),
       forumChannelId = text(record(entry).forumChannelId).trim()
-    if (!botId || botId.length > 128 || !snowflake(forumChannelId)) {
+    const rawLane = record(entry).defaultInboundLaneId
+    const defaultInboundLaneId = text(rawLane).trim()
+    if (
+      !botId ||
+      botId.length > 128 ||
+      !snowflake(forumChannelId) ||
+      (rawLane != null && typeof rawLane !== 'string') ||
+      !validLane(defaultInboundLaneId)
+    ) {
       throw new Problem('Invalid forum bindings.')
     }
     if (bots.has(botId) || forums.has(forumChannelId)) {
@@ -127,7 +123,7 @@ export function configOf(value: unknown, primaryId = ''): Config {
     }
     bots.add(botId)
     forums.add(forumChannelId)
-    return { botId, forumChannelId }
+    return { botId, forumChannelId, ...(defaultInboundLaneId ? { defaultInboundLaneId } : {}) }
   })
   return {
     ...(forumBindings?.length ? { forumBindings } : {}),
@@ -147,19 +143,12 @@ export function configOf(value: unknown, primaryId = ''): Config {
     defaultTopicEffort
   }
 }
-export function topicOverrides(config: Config): {
-  agentOverride?: TopicAgent
-  model?: string
-  effort?: TopicEffort
-} {
-  const agent = topicAgentOf(config.defaultTopicAgent)
-  const model = topicModelOf(config.defaultTopicModel)
-  const effort = topicEffortOf(config.defaultTopicEffort)
-  return {
-    ...(agent ? { agentOverride: agent } : {}),
-    ...(model ? { model } : {}),
-    ...(effort ? { effort } : {})
-  }
+export function activeOwnerLane(lane: Record<string, unknown>) {
+  return (
+    lane.state === 'active' &&
+    !!text(lane.id) &&
+    (lane.homeOf === undefined || lane.homeOf === 'owner')
+  )
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
   const match = /^\s*(?:\[([^\]\n]+)\]|#([^\s#]+))(?=\s|$)\s*/.exec(body)
@@ -167,15 +156,15 @@ export function routing(body: string, lanes: Record<string, unknown>[], fallback
   if (!name) {
     return { body, laneId: undefined, agent: 'codex' }
   }
-  const lane = lanes.find(
-    (l) =>
-      l.state === 'active' && [l.id, l.slug, l.name].some((n) => text(n).toLowerCase() === name)
-  )
+  const active = lanes.filter(activeOwnerLane)
+  const lane =
+    active.find((l) => text(l.id).toLowerCase() === name) ??
+    active.find((l) => [l.slug, l.name].some((n) => text(n).toLowerCase() === name))
   if (!lane || !text(lane.id)) {
     throw new Problem('Unknown or archived Lane.')
   }
   return {
-    body: body.slice(match?.[0].length ?? 0).trim() || '[empty message]',
+    body: body.slice(match?.[0].length ?? 0).trim(),
     laneId: text(lane.id),
     agent: text(record(lane.defaults).agent) || 'codex'
   }

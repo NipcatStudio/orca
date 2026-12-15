@@ -31,7 +31,9 @@ For a persistent installation use `orca plugin install ./resources/connectors/or
 
 ## Additional forums
 
-Under **Additional Bot forums**, select one Orca Bot and one private forum per row on the same server. Each Bot and forum can appear only once. The primary Bot keeps its original forum, DMs, text mentions, watched channels and default Lane. Additional forums share the Discord connection, owner list and card style. New posts there use that Bot’s home chat unless you specify a Lane.
+Under **Additional Bot forums**, select one Orca Bot and one private forum per row on the same server. Each Bot and forum can appear only once. The primary Bot keeps its original forum, DMs, text mentions, watched channels and default Lane. Additional forums share the Discord connection, owner list and card style. Choose an active owner Lane per row or leave new posts in that Bot’s home chat. For a Bot without a Discord channel entry, save the mapping once to load its Lanes. An explicit Lane prefix overrides the default on new posts. Replies stay with the original Item.
+
+New Item comments mirror images and documents through Orca’s attachment store. The connector replaces local attachment references with filenames, uploads up to ten files per message (8 MiB each) and posts additional batches in the same thread. If a file is missing, oversized or rejected, the comment still posts with a short notice. Previously synced comments are not replayed.
 
 **Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** checks tags and synchronizes all active forums on this connection. Existing single-Bot installations need no changes.
 
@@ -52,6 +54,10 @@ The worker accepts the verbs below. The host CLI checks a fixed list **before** 
 | topic-update  | `edit --ref REF --text TEXT` (bot-owned message)                                            |
 | topic-archive | `edit --ref REF --text archive` (bound Item thread)                                         |
 
-Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Files are limited to 8 MiB each. Replies over four parts become Markdown files.
+Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Replies over four parts become Markdown files.
+
+Item comments paginate at paragraph and sentence boundaries. Long code blocks reopen with their original language, and an indivisible link or inline span too large for a message goes in a Markdown attachment. Outside code, tables become lists and local file links keep their labels. Web links use angle brackets to avoid link previews while preserving uploaded image previews.
+
+Inbound Discord voice messages and audio files (Ogg Opus or Vorbis, .opus, MP3, M4A, WAV and audio WebM) can be up to 25 MiB each. The connector checks the file type and container signature, then supplies an Orca attachment reference to the Bot. Audio playback or transcription depends on the receiving agent. Other files retain the 8 MiB limit.
 
 The worker keeps a separate WAL database per Bot, server and forum and a content-addressed media cache under `~/.orca/discord-bot/<profile>/<account>/`. Treat those files as private. Forget the token in the panel before removal, then stop the worker before deleting local data. Deleting `state.db` loses topic mapping and deduplication, so reconnecting can create duplicate topics. Removing local data does not delete messages or attachments in Discord or Orca.
