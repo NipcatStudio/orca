@@ -6,7 +6,13 @@ import { join } from 'node:path'
 import { ChannelType, Client, Events } from 'discord.js'
 import { configOf, type Item } from '../src/config.ts'
 import { sanitizeDraft } from '../src/draft.ts'
-import { validateBindings, type Bot } from '../src/bindings.ts'
+import {
+  initialPrimary,
+  primaryConfig,
+  saveBindings,
+  validateBindings,
+  type Bot
+} from '../src/bindings.ts'
 import { record } from '../src/messages.ts'
 import { groupFor, cardId } from '../src/buttons.ts'
 import { testHost, offlineRuntime } from './host.ts'
@@ -16,6 +22,7 @@ import { handlers } from '../src/handlers.ts'
 const first = '100000000000000000',
   second = '200000000000000000'
 const legacy = {
+  enabled: true,
   guildId: '400000000000000000',
   forumId: first,
   ownerIds: [OWNER],
@@ -61,6 +68,43 @@ test('bindings keep legacy configs implicit and reject competing claims across a
       validateBindings([bot('a', multi), bot('b')], 'b', configOf({ ...legacy, forumId: second })),
     /only be linked once/
   )
+})
+
+test('a disabled independent connection can join the active primary without losing its settings', async (t) => {
+  const saved = { ...legacy, forumId: second, enabled: false }
+  const extra = bot('b', saved)
+  const primary = bot('a', legacy)
+  const bots = [extra, primary]
+  const host = testHost(t, {
+    async call(method, params) {
+      if (method === 'channel.bots.list') {
+        return { bots }
+      }
+      bots.find((b) => b.id === params.botId)!.config = configOf(
+        params.config,
+        String(params.botId)
+      )
+      return { ok: true }
+    }
+  })
+  assert.equal(initialPrimary(bots, 'b'), 'a')
+  assert.equal(initialPrimary(bots, ''), 'a')
+  assert.equal(primaryConfig(extra)?.enabled, false)
+  const config = configOf(multi, 'a')
+  assert.deepEqual(validateBindings(bots, 'a', config), [extra])
+  await saveBindings(host, 'a', config)
+  assert.deepEqual(primary.config?.forumBindings, [binding])
+  assert.deepEqual(extra.config, saved)
+  assert.throws(
+    () => configOf({ ...multi, forumBindings: [{ ...binding, botId: 'a' }] }, 'a'),
+    /only be linked once/
+  )
+  extra.config = { ...legacy, forumId: '300000000000000000' }
+  await assert.rejects(saveBindings(host, 'a', config), /only be linked once/)
+  extra.config = { ...saved }
+  delete extra.config.enabled
+  assert.equal(primaryConfig(extra)?.enabled, false)
+  assert.deepEqual(validateBindings(bots, 'a', config), [extra])
 })
 
 function forum(id: string) {

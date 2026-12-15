@@ -114,6 +114,9 @@
         background-color: var(--orca-popover, var(--orca-background, #18181b));
         color: var(--orca-popover-foreground, var(--orca-foreground, #f4f4f5));
       }
+      select option:disabled {
+        color: var(--orca-muted-foreground, #9ca3af);
+      }
       input[type='checkbox'] {
         padding: 0;
         width: 15px;
@@ -1126,7 +1129,7 @@
       }
 
       function claimsForum(bot) {
-        return bot?.config && bot.config.enabled !== false
+        return bot.config?.enabled === true && !bot.config.forumOnly
       }
 
       function linkedBy(id) {
@@ -1158,28 +1161,42 @@
         return info.filter(Boolean).join(' · ')
       }
 
+      function otherConnections() {
+        const ids = new Set()
+        const forums = new Set()
+        for (const bot of bots) {
+          if (bot.id === activeBotId || !claimsForum(bot)) continue
+          ids.add(bot.id)
+          forums.add(bot.config.forumId)
+          for (const row of bot.config.forumBindings ?? []) {
+            ids.add(row.botId)
+            forums.add(row.forumChannelId)
+          }
+        }
+        return { ids, forums }
+      }
+
       function renderBindings() {
         const box = el('bindings')
         box.replaceChildren()
         const forums = forumData?.forums ?? []
         const currentForum = el('manualForumId').value.trim() || el('forumSelect').value
-        const otherForums = new Set(
-          bots
-            .filter((b) => b.id !== activeBotId && claimsForum(b))
-            .flatMap((b) => [
-              b.config.forumId,
-              ...(b.config.forumBindings ?? []).map((row) => row.forumChannelId)
-            ])
-        )
-        function select(label, options, selected, taken, change) {
+        const other = otherConnections()
+        function select(label, options, selected, reasonFor, change) {
           const node = document.createElement('select')
           node.setAttribute('aria-label', label)
           node.add(new Option(label, ''))
           if (selected && !options.some((o) => o.id === selected))
             options.push({ id: selected, name: selected })
           for (const { id, name } of options) {
-            const option = new Option(name, id, false, id === selected)
-            option.disabled = taken(id)
+            const reason = reasonFor(id)
+            const option = new Option(
+              reason ? name + ' · ' + reason : name,
+              id,
+              false,
+              id === selected
+            )
+            option.disabled = !!reason
             node.add(option)
           }
           node.disabled = busy
@@ -1197,11 +1214,12 @@
             L('Select Bot', '选择 Bot'),
             bots.map((b) => ({ id: b.id, name: b.name })),
             binding.botId,
-            (id) =>
-              id === activeBotId ||
-              claimsForum(bots.find((b) => b.id === id)) ||
-              !!(linkedBy(id) && linkedBy(id).id !== activeBotId) ||
-              bindings.some((b) => b !== binding && b.botId === id),
+            (id) => {
+              if (id === activeBotId) return L('Primary Bot', '主 Bot')
+              if (other.ids.has(id)) return L('In use by another connection', '其他连接占用')
+              if (bindings.some((b) => b !== binding && b.botId === id))
+                return L('Selected in another row', '其他行已选')
+            },
             (id) => (binding.botId = id)
           )
           const arrow = document.createElement('span')
@@ -1211,10 +1229,12 @@
             L('Select forum', '选择论坛'),
             forums.map((f) => ({ id: f.id, name: '#' + f.name })),
             binding.forumChannelId,
-            (id) =>
-              id === currentForum ||
-              otherForums.has(id) ||
-              bindings.some((b) => b !== binding && b.forumChannelId === id),
+            (id) => {
+              if (id === currentForum) return L('Primary forum', '主论坛')
+              if (other.forums.has(id)) return L('In use by another connection', '其他连接占用')
+              if (bindings.some((b) => b !== binding && b.forumChannelId === id))
+                return L('Selected in another row', '其他行已选')
+            },
             (id) => (binding.forumChannelId = id)
           )
           const remove = document.createElement('button')
@@ -1678,18 +1698,16 @@
       }
 
       async function loadBots(preferredId, autoInspect = true) {
-        bots = await window.orca.plugin.request('discord.list')
+        const parts = window.name.split(':')
+        const botId = preferredId ?? parts[parts.indexOf('discord-settings') + 1]
+        bots = await window.orca.plugin.request('discord.list', { botId })
+        const primary = preferredId ?? bots.find((bot) => bot.defaultPrimary)?.id ?? botId
         el('bot').replaceChildren(
           ...bots
             .filter((bot) => !linkedBy(bot.id))
             .map(
               (bot) =>
-                new Option(
-                  bot.name,
-                  bot.id,
-                  false,
-                  bot.id === (linkedBy(preferredId)?.id ?? preferredId)
-                )
+                new Option(bot.name, bot.id, false, bot.id === (linkedBy(primary)?.id ?? primary))
             )
         )
         showBot(autoInspect)
@@ -1891,8 +1909,13 @@
             )
           }
 
-          const ids = new Set([bot.id])
-          const forumIds = new Set([forumId])
+          const other = el('enabled').checked ? otherConnections() : null
+          const ids = new Set(other?.ids)
+          const forumIds = new Set(other?.forums)
+          if (ids.has(bot.id) || forumIds.has(forumId))
+            throw new Error('Each Bot and forum can only be linked once.')
+          ids.add(bot.id)
+          forumIds.add(forumId)
           for (const row of bindings) {
             if (!bots.some((b) => b.id === row.botId) || !SNOWFLAKE.test(row.forumChannelId))
               throw new Error(T('Invalid forum bindings.'))
@@ -1976,8 +1999,7 @@
         }
         syncColorScheme()
         window.orca?.on?.('theme', (theme) => syncColorScheme(theme?.colorScheme))
-        const parts = window.name.split(':')
-        await loadBots(parts[parts.indexOf('discord-settings') + 1], true)
+        await loadBots()
       })
     </script>
   </body>
