@@ -1,3 +1,4 @@
+import { fieldName } from '../../../../../shared/bots/bot-item-field-name'
 // One event in an item's Activity as its card: the sentence, its actor first, heads it (each locale's
 // words are written around the actor); a status note and an edit's before and after go in its body.
 // Orca's own events stay one muted line on the rail, with no card.
@@ -51,14 +52,6 @@ const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 function statusWord(value: unknown, t: Translate): string {
   const status = BOT_ITEM_STATUSES.find((entry) => entry === value)
   return status ? botItemStatusName(status, t) : str(value)
-}
-
-function fieldName(field: string, t: Translate): string {
-  return field === 'doneMeans'
-    ? t('bots.items.field.doneMeans', 'Done means')
-    : field === 'description'
-      ? t('bots.items.field.description', 'description')
-      : t('bots.items.field.title', 'title')
 }
 
 function Diff({ from, to }: { from: string; to: string }): React.JSX.Element {

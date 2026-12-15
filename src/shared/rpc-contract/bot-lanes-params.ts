@@ -20,6 +20,7 @@ export const BotLaneParams = lazyZodSchema(() =>
         worktreeSelector: OptionalString
       })
       .optional(),
+    externalSyncDefault: z.boolean().optional(),
     fromChat: OptionalString,
     migrateOpenItems: z.boolean().optional(),
     handover: z.boolean().optional(),

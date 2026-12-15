@@ -71,7 +71,8 @@ Methods whose capability is `none` need no capability but still need the plugin 
 | [`channel.botItems.events`](#channelbotitems.events) | `bots:channel` | worker | no | 1.12 | An item’s events after a cursor, oldest first; the ids are the cursor a bridge stores per topic. |
 | [`channel.botItems.views`](#channelbotitems.views) | `bots:channel` | worker | no | 1.12 | The item views Orca’s own lists draw (links and lane joined), for rendering a topic’s card. |
 | [`channel.botItems.lanes`](#channelbotitems.lanes) | `bots:channel` | worker | no | 1.12 | One Bot’s Lanes, as its items may name them. |
-| [`channel.botItems.add`](#channelbotitems.add) | `bots:channel` | worker | yes | 1.12 | Opens an item in one of this Bot’s Lanes (or its chat) with the owner’s first comment, as a topic’s first message would. |
+| [`channel.botItems.add`](#channelbotitems.add) | `bots:channel` | worker | yes | 1.12 (`externalSync`: 1.13) | Opens an item in one of this Bot’s Lanes (or its chat) with the owner’s first comment, as a topic’s first message would. |
+| [`channel.botItems.setExternalSync`](#channelbotitems.setexternalsync) | `bots:channel` | worker | yes | 1.13 | Set the external sync policy of an open item owned by a Bot running this channel. |
 | [`channel.botItems.comment`](#channelbotitems.comment) | `bots:channel` | worker | yes | 1.12 | Writes a comment on one of this Bot’s items as its owner: a reply that arrived on the channel, with its images. |
 | [`channel.attachments.store`](#channelattachments.store) | `bots:channel` | worker | yes | 1.12 | Commits a channel’s files into Orca’s own attachment store and answers their paths, so a comment or a card can name them. |
 | [`channel.attachments.read`](#channelattachments.read) | `bots:channel` | worker | no | 1.12 | Reads back a file Orca’s attachment store holds, so a comment’s image can be uploaded to the channel. |
@@ -513,7 +514,7 @@ The Bot chat a conversation on this channel is linked to on this host, and its m
 One Bot’s items as stored, newest activity first: what a topics bridge syncs when it opens a group.
 
 ```ts
-(params: { botId: string; limit?: number; cursor?: { at: number; number: number }; openOnly?: boolean }) => { items: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null }[] }
+(params: { botId: string; limit?: number; cursor?: { at: number; number: number }; openOnly?: boolean }) => { items: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null }[] }
 ```
 
 ### `channel.botItems.get`
@@ -521,7 +522,7 @@ One Bot’s items as stored, newest activity first: what a topics bridge syncs w
 One item as stored, or null once it is gone.
 
 ```ts
-(params: { itemUid: string }) => { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } | null }
+(params: { itemUid: string }) => { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } | null }
 ```
 
 ### `channel.botItems.events`
@@ -553,7 +554,15 @@ One Bot’s Lanes, as its items may name them.
 Opens an item in one of this Bot’s Lanes (or its chat) with the owner’s first comment, as a topic’s first message would.
 
 ```ts
-(params: { botId: string; laneId?: string | null; title: string; text: string; imagePaths?: string[]; images?: { name: string; bytes: string; mimeType?: string }[]; requestId?: string }) => { itemUid: string; eventId: number | null }
+(params: { botId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; title: string; text: string; imagePaths?: string[]; images?: { name: string; bytes: string; mimeType?: string }[]; requestId?: string }) => { itemUid: string; eventId: number | null }
+```
+
+### `channel.botItems.setExternalSync`
+
+Set the external sync policy of an open item owned by a Bot running this channel.
+
+```ts
+(params: { itemUid: string; externalSync: "inherit" | "on" | "off" }) => { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } }
 ```
 
 ### `channel.botItems.comment`

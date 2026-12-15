@@ -13,6 +13,10 @@ import { CONNECTOR_CLOUD_STATUSES } from '../../../src/shared/bots/connector-clo
 // The phone's one bot shape, for the list, links and sheet. `agent` and `permissionMode` follow
 // public agent lists that grow with each release, so a host's new one never drops a bot.
 export const phoneBotSchema = z.looseObject({
+  itemTopicChannels: salvagedOptional(
+    'itemTopicChannels',
+    z.array(z.object({ source: z.string(), displayName: z.string() }))
+  ),
   id: z.string().min(1),
   name: z.string(),
   // Its handle, in what people type to ask it: `@Orca <folder>`, `bot:<folder>`.
