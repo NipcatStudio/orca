@@ -12,7 +12,7 @@ export function windowsPtyIsolation(options: WindowsPtySession): {
   if (process.platform !== 'win32') {
     return {}
   }
-  // Interactive shells keep ConPTY's existing MSYS/Cygwin breakaway policy.
+  // Interactive shells keep ConPTY breakaway and explicit tab disposal without agent limits.
   if (!options.windowsAgentSession) {
     return { killOnJobClose: false }
   }

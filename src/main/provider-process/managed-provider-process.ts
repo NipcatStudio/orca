@@ -236,12 +236,14 @@ export function spawnManagedProviderProcess(
     return null
   }
   const terminateTree = (): Promise<ProviderProcessTeardownVerdict> =>
-    terminateProviderProcessTree(child, {
-      site: options.site,
-      platform,
-      supervised: spec.supervised,
-      ...windowsJob?.terminateOption()
-    })
+    windowsJob?.releasing
+      ? Promise.resolve('unverifiable')
+      : terminateProviderProcessTree(child, {
+          site: options.site,
+          platform,
+          supervised: spec.supervised,
+          ...windowsJob?.terminateOption()
+        })
 
   const knownWriterClose = (tree?: ProviderProcessTree): ProviderProcessCloseResult | null => {
     if (!lastCloseResult?.killDelivered && tree?.killDelivered) {
@@ -259,7 +261,7 @@ export function spawnManagedProviderProcess(
       if (known && !options.acceptClose) {
         return known
       }
-      if (observed && !tree) {
+      if (observed && (!tree || windowsJob?.releasing)) {
         const result: ProviderProcessCloseResult = { root: 'exited', tree: null }
         lastCloseResult ??= result
         return result
