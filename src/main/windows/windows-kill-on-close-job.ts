@@ -5,9 +5,8 @@ import { windowsJobObjectApi, type WindowsJobObjectApi } from './windows-job-obj
 import { spawnSuspendedChildInJob } from './windows-job-suspended-child'
 import { applyWindowsProcessAffinityMask } from './windows-process-job'
 
-/** A kill-on-close job that holds every process it spawns. Job membership survives a parent's
- *  exit, so a member's orphans stay members, and terminating the job (or dropping this object,
- *  whose handle then closes) ends all of them. */
+/** Job members remain in the job after their parent exits. Cleanup can miss descendants
+ *  spawned before assignment or allowed to break away. */
 export class WindowsKillOnCloseJob {
   private ended = false
   private jobTerminated = false
@@ -25,10 +24,9 @@ export class WindowsKillOnCloseJob {
     private readonly affinityMask: string | null
   ) {}
 
-  /** outsideCallerJob starts each root suspended and outside Orca's own jobs (so a daemon's
-   *  kill-on-close host job never holds what a released tree left running). allowBreakaway
-   *  defaults to false so children cannot escape this session's job or CPU affinity via
-   *  CREATE_BREAKAWAY_FROM_JOB. */
+  /** outsideCallerJob requests a suspended launch outside the caller's jobs. Windows may
+   *  deny breakaway. Fallback spawns attempt assignment after launch. By default this job
+   *  denies CREATE_BREAKAWAY_FROM_JOB for child processes. */
   static create(
     api: WindowsJobObjectApi | null = windowsJobObjectApi(),
     {

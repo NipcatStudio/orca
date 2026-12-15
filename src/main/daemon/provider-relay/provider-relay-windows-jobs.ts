@@ -295,11 +295,8 @@ export class ProviderRelayWindowsJobs {
     return ending.every(([, relay]) => !relay.live)
   }
 
-  /**
-   * After the agent's own exit (a live one is given its close first): one Orca stopped has its job
-   * end what it left behind, while one that exited on its own releases it, so what it launched on
-   * purpose (a browser, a dev server) keeps running, as on macOS and Linux.
-   */
+  /** After root exit, request termination of job members on explicit close. On natural exit,
+   *  retry release while the host lives. Closing the last handle before release can kill members. */
   retire(relayId: string): void {
     this.ended.delete(relayId)
     this.terminated.delete(relayId)
@@ -318,8 +315,8 @@ export class ProviderRelayWindowsJobs {
     })
   }
 
-  /** Each agent's own close runs first (`closing`); its job then ends what it left, or the agent
-   *  if it hangs past `waitMs`. One that already exited on its own keeps what it launched. */
+  /** Allow up to waitMs for shutdown, then try to terminate held jobs for live or
+   *  explicitly closed agents. Natural exits use the same release retries as retirement. */
   async dispose(closing: Promise<unknown>, waitMs: number): Promise<void> {
     const jobs = [...this.held.entries()].map(([relayId, held]) => {
       const relay = held.relay ?? this.relays.get(relayId)
