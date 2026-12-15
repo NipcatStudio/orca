@@ -38,9 +38,12 @@ test('a forum starter adopts its thread, then routes unmentioned replies only un
     }
   }
   await a.inbox.receive(message(forum))
+  assert.equal((await a.inbox.overrides.read('bot')).get('item'), 'on')
+  await a.inbox.overrides.set('bot', 'item', 'off')
   await a.inbox.receive(message({ ...forum, id: '124', content: 'next' }))
   a.api.state.set('mute:123', '1')
   await a.inbox.receive(message({ ...forum, id: '125', content: 'muted' }))
+  assert.equal((await a.inbox.overrides.read('bot')).get('item'), 'off')
   assert.equal(a.api.state.bound('123')?.uid, 'item')
   assert.deepEqual(
     deliveries.map((d) => [d.itemUid ?? d.laneId, d.text, d.requestId]),
