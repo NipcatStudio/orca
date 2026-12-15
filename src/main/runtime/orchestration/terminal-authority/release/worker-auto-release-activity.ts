@@ -1,3 +1,4 @@
+import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { AgentPaneChange } from '../../../../agent-hooks/observations/agent-transition-detector'
 import type { AgentPhase } from '../../../../../shared/agent-status/lifecycle/agent-transitions'
 import type { AgentSessionStatusSummary } from '../../../../../shared/agent-session/agent-session-wire'
@@ -29,7 +30,9 @@ export class WorkerAutoReleaseActivity {
     }
   }
 
-  observeChat(summary: Pick<AgentSessionStatusSummary, 'sessionId' | 'status'>): void {
+  observeChat(
+    summary: Pick<AgentSessionStatusSummary, 'sessionId' | 'status'> & { agent?: string }
+  ): void {
     const working = chatStatusInTurn(summary.status)
     if (this.chatWorking.get(summary.sessionId) === working) {
       return
@@ -42,6 +45,16 @@ export class WorkerAutoReleaseActivity {
     const paneKey = resolveStructuredWorkerIdentityForSession(summary.sessionId, db)?.paneKey
     if (paneKey) {
       this.apply(paneKey, working)
+      // A settled worker can release its idle writer without closing the chat during the grace period.
+      if (
+        summary.agent === 'codex' &&
+        summary.status === 'idle' &&
+        db.hasArmedWorkerTerminalAutoReleaseForPane(paneKey)
+      ) {
+        void getStructuredAgentSessionHost()
+          ?.releaseIdleSession(summary.sessionId)
+          .catch(() => console.debug('[orchestration] Could not release an idle worker'))
+      }
     }
   }
 

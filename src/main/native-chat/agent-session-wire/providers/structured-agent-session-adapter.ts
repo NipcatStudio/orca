@@ -367,6 +367,7 @@ export type StructuredAgentSessionAdapter = AdapterControls & {
   promptSuggestionInterestChanged?(sessionId: string, wanted: boolean): void
   /** A person's client is starting the session's agent and may subscribe only after it has launched. */
   promptSuggestionReaderExpected?(sessionId: string): void
+  archiveAutomationThreadOnClose?(record: AgentSessionRecord): void
   /** Prepare an open provider session for chat deletion before closing it (e.g. interrupt/unsubscribe subtree). */
   prepareChatDelete?(sessionId: string, rootThreadIds?: readonly string[]): Promise<void>
   /** True proves child exit; root/processless verdicts throw only after finalization (stopAgentSessionProviderRoot). */
