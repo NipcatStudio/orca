@@ -1,3 +1,3 @@
-/** Shared glass circle for both jump buttons: hidden state stays mounted, inert and out of the a11y tree. */
+/** Glass circle for the jump-to-latest button: hidden state stays mounted, inert and out of the a11y tree. */
 export const NATIVE_CHAT_JUMP_CIRCLE_CLASS =
   'left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none dark:bg-secondary/95 dark:hover:bg-accent [[data-worker-dock-cramped]_&]:invisible data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0'
