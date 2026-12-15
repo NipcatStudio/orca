@@ -7785,7 +7785,7 @@
         "defaultOn": "{{name}} · On by default",
         "defaultOff": "{{name}} · Off by default",
         "disable": "Turn off sync",
-        "stop": "Stop future updates and keep existing posts.",
+        "stop": "Stop syncing and remove any linked external topic.",
         "title": "External sync",
         "failed": "Couldn’t confirm sync settings."
       }
