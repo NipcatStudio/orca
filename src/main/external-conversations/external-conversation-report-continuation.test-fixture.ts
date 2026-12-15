@@ -225,7 +225,16 @@ export function openReportContinuationStore() {
     }
   }
 
-  function buildRealWorkerDoneBody(dispatchedAt?: number): AgentJournalMessageItem {
+  function buildRealWorkerDoneBody(input?: number | {
+    turnSource?: 'connector' | null
+    answerDeliveryId?: string | null
+    workerHandle?: string
+    subject?: string
+  }): AgentJournalMessageItem {
+    const options = typeof input === 'number' ? undefined : input
+    const dispatchedAt = typeof input === 'number' ? input : undefined
+    const workerHandle = options?.workerHandle ?? 'worker_00000001'
+    const turnSource = options?.turnSource === undefined ? 'connector' : options.turnSource
     const run = orchDb.createRun({
       objective: 'Finish example task',
       coordinatorHandle: null,

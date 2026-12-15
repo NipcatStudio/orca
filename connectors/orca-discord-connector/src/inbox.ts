@@ -197,6 +197,7 @@ export class Inbox {
           state.save({
             uid: created.itemUid,
             thread: channel,
+            forumId: config.forumId,
             root: '',
             digest: '',
             cursor: 0,

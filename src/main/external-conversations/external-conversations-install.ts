@@ -240,12 +240,8 @@ function connectorReplyOutbox(
   signal: AbortSignal
 ) {
   const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
-  const filled = () => {
-    void runtime.getLocalChannelRegistry?.()?.drainAllReplies()
-    ;[runtime.getConnectorCloud?.(), runtime.telegramHost, runtime.larkHost].forEach((c) =>
-      c?.repliesFilled()
-    )
-  }
+  const filled = () => wakeReplyDrainers(runtime)
+  const localTurnReplies = new LocalTurnReplyQueue({ journal, onSaved: filled })
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)
