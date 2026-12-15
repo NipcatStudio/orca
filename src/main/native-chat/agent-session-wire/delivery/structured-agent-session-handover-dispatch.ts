@@ -107,8 +107,8 @@ export function dispatchedBody(
   return { body: unplaced }
 }
 
-/** Where Orca's context ends in `sent`: every prepend keeps the person's own blocks after it, or
- *  merges a words-only message into one text block ending with its words. */
+/** Where Orca's context sits around `own` in `sent`: leading/trailing context blocks or leading/
+ *  trailing paragraphs in a merged words-only text block. */
 export function prependedContextOf(
   own: AgentJournalMessageItem,
   sent: AgentJournalMessageItem
@@ -116,15 +116,36 @@ export function prependedContextOf(
   if (sent === own) {
     return undefined
   }
-  const blocks = sent.blocks.length - own.blocks.length
-  if (blocks > 0 && own.blocks.every((block, index) => sent.blocks[blocks + index] === block)) {
-    return { blocks }
+  const extra = sent.blocks.length - own.blocks.length
+  if (extra > 0 && own.blocks.length > 0) {
+    for (let lead = 0; lead <= extra; lead++) {
+      if (own.blocks.every((block, index) => sent.blocks[lead + index] === block)) {
+        const trailingBlocks = extra - lead
+        return trailingBlocks > 0 ? { blocks: lead, trailingBlocks } : { blocks: lead }
+      }
+    }
   }
   const [merged] = sent.blocks
   const words = messageWords(own)
-  return sent.blocks.length === 1 && merged?.type === 'text' && merged.text.endsWith(words)
-    ? { textChars: merged.text.length - words.length }
-    : undefined
+  if (sent.blocks.length !== 1 || merged?.type !== 'text' || !words) {
+    return undefined
+  }
+  if (merged.text.endsWith(words)) {
+    return { textChars: merged.text.length - words.length }
+  }
+  if (merged.text.startsWith(words)) {
+    return { textChars: 0, trailingTextChars: merged.text.length - words.length }
+  }
+  const marker = `\n\n${words}\n\n`
+  const idx = merged.text.indexOf(marker)
+  if (idx !== -1) {
+    const lead = idx + 2
+    return {
+      textChars: lead,
+      trailingTextChars: merged.text.length - (lead + words.length)
+    }
+  }
+  return undefined
 }
 
 /** An unexpected exit of the bound child before provider write is an exit failure, never user Stop. */

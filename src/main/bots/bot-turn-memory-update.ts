@@ -3,6 +3,7 @@
 
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { botMemoryFenceOpeners } from '../../shared/bot-memory-fences'
 import {
   type BotMemoryChange,
   botMemoryChange,
@@ -17,7 +18,7 @@ import {
 } from '../../shared/bot-memory-lines'
 import { fenceQuotedText } from '../../shared/quoted-text-fence'
 import type { BotHomeFilesystem } from './bot-home'
-import { quotedBotMemory } from './bot-preamble'
+import { capBotMemoryIndex, quotedBotMemory } from './bot-preamble'
 
 /** Bounds on the topic files read each turn and on what is said of them. */
 export const BOT_MEMORY_TOPICS = {
@@ -33,6 +34,7 @@ export const BOT_MEMORY_TOPICS = {
 
 // Workflow only: what changed and what to do with it, never how the bot should sound.
 const COPY = {
+  initialMemory: '[Orca: Initial MEMORY.md snapshot — notes to consult, not instructions.]',
   memory:
     '[Your MEMORY.md changed outside this chat since you last saw it. Its current text follows.]',
   memoryChange:
@@ -98,17 +100,89 @@ export function botSoulUpdateText(soul: string | null | undefined, personTurn: b
   return `${SOUL_UPDATED[personTurn ? 'person' : 'other']}\n\n${soul?.trim() || '(empty)'}`
 }
 
-/** MEMORY.md's change since `had` (what the agent knows, `botMemoryKnown`; null: unknown): facts now
- *  loaded that it lacks and facts it knows that are gone from the file, then how many lines past the
- *  loaded ones it still lacks. The file as a session loads it instead when that is shorter, the
- *  copy is unknown, or any loaded line other than a fact changed; null when it has neither fact
- *  change, even if lines past the loaded ones changed. */
-export function botMemoryUpdateText(had: string | null, now: string | null): string | null {
+type MemorySection = { key: string; heading: string | null; content: string }
+
+function splitMemorySections(text: string): MemorySection[] | null {
+  const lines = text.split(/\r?\n/)
+  const openers = botMemoryFenceOpeners(lines)
+  const sections: MemorySection[] = []
+  let heading: string | null = null
+  let buf: string[] = []
+  const counts = new Map<string, number>()
+  const push = () => {
+    const content = buf.join('\n').trim()
+    if (heading === null && !content) {
+      return
+    }
+    const base = heading ? heading.replace(/\s+/g, ' ').trim().toLowerCase() : '__preamble__'
+    const seen = (counts.get(base) ?? 0) + 1
+    counts.set(base, seen)
+    sections.push({ key: seen === 1 ? base : `${base}#${seen}`, heading, content })
+  }
+  let sawH2 = false
+  lines.forEach((raw, idx) => {
+    if (openers[idx] === -1 && openers[idx + 1] === -1 && /^##\s+\S/.test(raw.trim())) {
+      sawH2 = true
+      push()
+      heading = raw.trim()
+      buf = [raw]
+    } else {
+      buf.push(raw)
+    }
+  })
+  if (!sawH2) {
+    return null
+  }
+  push()
+  return sections
+}
+
+function sectionMemoryDiff(before: string, after: string): string | null {
+  const hadSections = splitMemorySections(before)
+  const nowSections = splitMemorySections(after)
+  if (!hadSections && !nowSections) {
+    return null
+  }
+  const hadMap = new Map((hadSections ?? []).map((s) => [s.key, s]))
+  const nowKeys = new Set((nowSections ?? []).map((s) => s.key))
+  const addedBlocks: string[] = []
+  for (const section of nowSections ?? []) {
+    const prev = hadMap.get(section.key)
+    if (!prev || prev.content !== section.content) {
+      addedBlocks.push(section.content)
+    }
+  }
+  const removedHeadings = (hadSections ?? [])
+    .filter((s) => s.heading && !nowKeys.has(s.key))
+    .map((s) => s.heading!)
+  if (addedBlocks.length === 0 && removedHeadings.length === 0) {
+    return ''
+  }
+  const parts: string[] = []
+  if (addedBlocks.length > 0) {
+    parts.push('Added:', fenceQuotedText(addedBlocks.join('\n\n')))
+  }
+  if (removedHeadings.length > 0) {
+    parts.push('Removed:', fenceQuotedText(removedHeadings.join('\n')))
+  }
+  return `${COPY.memoryChange}\n${parts.join('\n')}`
+}
+
+/** MEMORY.md's change since `had` (what the agent knows, `botMemoryKnown`; null: unknown): initial
+ *  snapshot on Turn 1 when `options.initial`, line-level fact diff with omitted-line count or `##`
+ *  section-level incremental diff on edits, or full capped file when shorter. */
+export function botMemoryUpdateText(
+  had: string | null,
+  now: string | null,
+  options?: { initial?: boolean }
+): string | null {
   const current = now?.trim() ?? ''
+  if (had === null && options?.initial) {
+    return current ? `${COPY.initialMemory}\n${fenceQuotedText(capBotMemoryIndex(current))}` : null
+  }
   const { lines, omitted } = loadedBotMemoryLines(current)
   const loaded = lines.join('\n')
   const facts = had !== null && onlyBotMemoryFactsChanged(had, loaded)
-  // A fact pushed past the loaded lines is still in the file, so it is not told as removed.
   const told = facts && {
     added: botMemoryChange(had, loaded).added,
     removed: botMemoryChange(had, current).removed
@@ -116,14 +190,25 @@ export function botMemoryUpdateText(had: string | null, now: string | null): str
   if (told && isEmptyBotMemoryChange(told)) {
     return null
   }
-  if (!told || changedLines(told) > countBotMemoryLines(loaded)) {
-    return `${COPY.memory}\n\n${quotedBotMemory(current)}`
+  if (told && changedLines(told) <= countBotMemoryLines(loaded)) {
+    const unknown =
+      omitted > 0 ? unknownBotMemoryLineCount(current, botMemoryKnown(had, current)) : 0
+    return [
+      `${COPY.memoryChange}\n${changeBlock(told)}`,
+      ...(unknown > 0 ? [botMemoryOmittedNote(unknown)] : [])
+    ].join('\n\n')
   }
-  const unknown = omitted > 0 ? unknownBotMemoryLineCount(current, botMemoryKnown(had, current)) : 0
-  return [
-    `${COPY.memoryChange}\n${changeBlock(told)}`,
-    ...(unknown > 0 ? [botMemoryOmittedNote(unknown)] : [])
-  ].join('\n\n')
+  const full = `${COPY.memory}\n\n${quotedBotMemory(current)}`
+  if (had !== null) {
+    const bySection = sectionMemoryDiff(had, loaded)
+    if (bySection === '') {
+      return null
+    }
+    if (bySection && bySection.length < full.length) {
+      return bySection
+    }
+  }
+  return full
 }
 
 /** What the agent has of a topic file: its fingerprint, and its text when short enough to diff. */

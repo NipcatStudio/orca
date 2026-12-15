@@ -27,6 +27,10 @@ import type { BotItemNoteBy } from '../../../../shared/bots/bot-item-note'
 import { normalizeBotItemOwner } from '../../../../shared/bots/bot-item-owner'
 import { appendBotItemNote, botItemNote } from '../../../bots/bot-item-chat-notes'
 import {
+  isBotItemNeedsYouReply,
+  shouldSkipTerminalCloseItemMail
+} from '../../../bots/bot-item-mail-wake-policy'
+import {
   botItemChangeMail,
   botItemMailImages,
   botItemMailWithoutExpiredImages
@@ -184,7 +188,9 @@ async function deliver({
     return false
   }
   let sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, bot, owed.chatId))
-  if (!selfEcho) {
+  const skipTerminalCloseWake =
+    !selfEcho && (await shouldSkipTerminalCloseItemMail(runtime, owed, Boolean(laneHandoff)))
+  if (!selfEcho && !skipTerminalCloseWake) {
     const expired = new Set<string>()
     const comment = owed.changes.find(
       ({ event }) => ownerCommentAttachmentBody(event) !== null
@@ -234,6 +240,7 @@ async function deliver({
     const images = botItemMailImages(deliveredChanges)
     const delivered = expired.size ? (botItemChangeMail(deliveredChanges) ?? mail) : mail
     const asker = answerAskedIn(owed)
+    const needsYouReply = isBotItemNeedsYouReply(owed.changes)
     const itemOwner = normalizeBotItemOwner(bot.id, bot.name)
     // Only the owner's own writes clear bot memory's outside-source tag; a teammate's (`person`) does not.
     const ownerSourced = owed.changes.every(
@@ -249,11 +256,9 @@ async function deliver({
       })),
       ...(itemOwner ? { itemOwner } : {}),
       ...(ownerSourced ? { ownerSourced: true } : {}),
-      // Delivered as the chat's image blocks, as chat sends a pasted image.
       ...(images.length > 0 ? { images } : {}),
-      // The owner's answer to a question the item's chat asked while its thread's turn ran; the reader
-      // checks it is that chat (conversation-ask-answer.ts).
-      ...(asker ? { askedInConversation: asker } : {})
+      ...(asker ? { askedInConversation: asker } : {}),
+      ...(needsYouReply ? { needsYouReply: true } : {})
     })
     if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
       return false

@@ -216,7 +216,9 @@ export function piRpcLaunchPart(
       linkedSkillsSection(linked.projects, linkedRoot ? [] : linked.projects)
     )
     const instructionsFile = instructions
-      ? await writeAcpInstructionsFile(deps.dataDirectory, identity.sessionId, instructions)
+      ? await writeAcpInstructionsFile(deps.dataDirectory, identity.sessionId, instructions, {
+          reuseExisting: Boolean(sessionFile)
+        })
       : undefined
     const tools = piToolLimit(basis.readOnly, launchVersion)
     // Pi registers each server beside its own; a host-list server named like one of them stays out.
