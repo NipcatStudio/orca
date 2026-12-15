@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ButtonStyle, ComponentType as CT } from 'discord.js'
 import { budget } from '../src/buttons.ts'
+import { record } from '../src/messages.ts'
 import {
   OWNER,
   DONE,
@@ -28,17 +29,20 @@ test('a V2 form puts each question directly above its own select, inside one ora
     [10, 14, 10, 1, 10, 1, 10, 1, 14, 1]
   )
   assert.equal(inner[0]!.content, '### 请帮我拍板\n设计背景\n-# 也可以直接回复本帖')
-  assert.equal(inner[2]!.content, '**用哪个方案？**')
+  assert.equal(
+    inner[2]!.content,
+    '**用哪个方案？**\n\n**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥'
+  )
   const menu = inner[3]!.components![0]!
   assert.equal(menu.custom_id, `orca:sel:${id}:0`)
   assert.deepEqual(
     menu.options!.map((o) => [o.label, o.description, o.default === true]),
     [
-      ['方案 A', '推荐 · 快速上线', true],
-      ['方案 B', '更稳妥', false]
+      ['1. 方案 A', '推荐 · 快速上线', true],
+      ['2. 方案 B', '更稳妥', false]
     ]
   )
-  assert.equal(inner[4]!.content, '**什么时候发布？**')
+  assert.equal(inner[4]!.content, '**什么时候发布？**\n\n**1.** 今天\n\n**2.** 明天 · `推荐`')
   const submit = inner[9]!.components![0]!
   assert.deepEqual(
     [submit.label, submit.style, submit.custom_id],
@@ -106,7 +110,7 @@ test('V2 select, submit, expand and collapse each stay V2 with a single round tr
   assert.equal(box.components![2]!.content, '设计背景')
   assert.equal(
     box.components![3]!.content,
-    '**1 · 用哪个方案？**\n**✓ 方案 A**（推荐） — 快速上线\n方案 B — 更稳妥'
+    '**1 · 用哪个方案？**\n**1.** ✓ 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥'
   )
   assert.deepEqual(
     [box.components![6]!.components![0]!.label, box.components![6]!.components![0]!.custom_id],
@@ -138,8 +142,12 @@ test('a V2 single question lists options as sections with a select button and co
   const inner = body.components[1]!.components!
   assert.equal(inner[0]!.content, '### 用哪个方案？\n-# 也可以直接回复本帖')
   assert.deepEqual(
+    inner.slice(2).map((node) => node.type),
+    [CT.Section, CT.Separator, CT.Section]
+  )
+  assert.deepEqual(
     inner
-      .slice(2)
+      .filter((node) => node.type === CT.Section)
       .map((node) => [
         node.type,
         node.components![0]!.content,
@@ -147,8 +155,8 @@ test('a V2 single question lists options as sections with a select button and co
         node.accessory!.style
       ]),
     [
-      [CT.Section, '**方案 A**\n-# 快速上线', '选择', ButtonStyle.Primary],
-      [CT.Section, '**方案 B**\n-# 更稳妥', '选择', ButtonStyle.Secondary]
+      [CT.Section, '**1.** 方案 A — 快速上线 · `推荐`', '选择', ButtonStyle.Primary],
+      [CT.Section, '**2.** 方案 B — 更稳妥', '选择', ButtonStyle.Secondary]
     ]
   )
   const choose = click(inner[2]!.accessory!.custom_id!, message, true)
@@ -183,19 +191,31 @@ test('an Orca-side answer settles V2 cards as V2 and classic cards as classic', 
   assert.equal(legacy.flags, undefined)
 })
 
-test('cards over 40 components or 4000 characters fall back to classic before sending', async (t) => {
+test('a large list uses one V2 select and falls back to bounded classic fields if the text cannot fit', async (t) => {
   const many = Array.from({ length: 20 }, (_, i) => ({ label: `选项 ${i + 1}` }))
   const wide = Array.from({ length: 10 }, (_, i) => ({
     label: `${i}${'长'.repeat(199)}`,
     detail: '说'.repeat(200)
   }))
-  for (const options of [many, wide]) {
-    const { sent, ask } = await harness(t, { questions: [{ prompt: '选哪个？', options }] })
-    await ask()
-    const body = sent[0] as Payload
-    assert.equal(body.flags, undefined)
-    assert.equal(typeof body.content, 'string')
-  }
+  const normal = await harness(t, { questions: [{ prompt: '选哪个？', options: many }] })
+  await normal.ask()
+  const card = normal.sent[0]
+  assertV2(card)
+  const inner = card.components[1]!.components!
+  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.label, '20. 选项 20')
+  assert.ok(inner[2]?.content?.endsWith('\n\n**20.** 选项 20'))
+  assert.ok(budget(card.components).count <= 40)
+  const { sent, ask } = await harness(t, { questions: [{ prompt: '选哪个？', options: wide }] })
+  await ask()
+  const body = record(sent[0])
+  assert.equal(body.flags, undefined)
+  assert.equal(typeof body.content, 'string')
+  assert.ok(Array.isArray(body.embeds))
+  const fields = record(body.embeds[0]).fields
+  assert.ok(Array.isArray(fields))
+  const list = String(record(fields[0]).value)
+  assert.ok(list.length <= 1024)
+  assert.equal(list.split('\n\n').length, 10)
   const sections = Array.from({ length: 13 }, () => ({
     type: CT.Section,
     components: [{ type: CT.TextDisplay, content: 'x' }],
