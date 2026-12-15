@@ -1,9 +1,16 @@
 import { expect, it } from 'vitest'
+import { asRuntime, botLoc, makeBot } from '../../../bots/bot-finished-chat-close.test-fixture'
+import { isExclusiveAutomationChat } from '../../../bots/bot-automation-chat-ownership'
+import { setStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { claudeAndCodexRouter } from '../../../native-chat/agent-session-wire/providers/testing/structured-agent-session-adapter-router.test-fixture'
+import { deleteOrcaChat } from '../../../native-chat/chat-deletion/orca-chat-delete'
+import { CodexSharedServerPool } from '../../app-server/shared-servers/codex-shared-server-pool'
 import {
   chat,
   fakeCodex,
   launch,
-  startThread
+  startThread,
+  withKnownVersion
 } from '../../app-server/shared-servers/codex-shared-server-pool-fixture'
 import { toCodexAppServerResponseError } from '../../app-server/codex-app-server-request-error'
 import { CodexStructuredSessionAdapter } from './codex-structured-session-adapter'
@@ -13,49 +20,83 @@ import { HOST_TEST_SESSION as sessionId } from '../../../native-chat/agent-sessi
 
 const threadId = 'thread-1'
 
-async function conversation(worker: boolean, failure?: string, shared = false) {
-  const { connect, servers, pool } = fakeCodex()
+async function conversation(
+  worker: boolean,
+  failure?: string,
+  shared = false,
+  optionsForTest: {
+    slowUnload?: boolean
+    deletingAtAcquire?: boolean
+    botRuntime?: ReturnType<typeof asRuntime>
+  } = {}
+) {
+  const { connect, servers } = fakeCodex('ends', 'exited', true, {
+    deferUnloads: optionsForTest.slowUnload
+  })
   const archives: unknown[] = []
   let archived = false
-  const adapter = new CodexStructuredSessionAdapter({
-    resolveLaunch: async () => ({
-      ...launch(),
-      codexHome: null,
-      resumeThreadId: servers.length ? threadId : null
-    }),
-    readProcessStartTime: async () => 1,
-    openConnection: async (input, handlers) => {
-      if (shared) {
-        return pool.open(launch(), handlers ?? {}, { sessionId, skillRoots: [] })
-      }
-      const connection = await connect(input, handlers)
-      const server = servers.at(-1)!
-      const request = connection.request
-      connection.request = async (method, params, options) => {
-        if (method === 'thread/archive') {
-          archives.push({ params, writer: server.hasWriter(threadId), closed: connection.closed })
-          if (failure) {
-            throw toCodexAppServerResponseError(method, { code: -32600, message: failure })
-          }
-          archived = true
-        }
-        if (method === 'thread/resume' && archived) {
+  const open: typeof connect = async (input, handlers) => {
+    const connection = await connect(input, handlers)
+    const server = servers.at(-1)!
+    const request = connection.request
+    connection.request = async (method, params, options) => {
+      if (method === 'thread/archive') {
+        archives.push({ params, writer: server.hasWriter(threadId), closed: connection.closed })
+        if (optionsForTest.slowUnload && server.hasWriter(threadId)) {
+          setTimeout(() => server.finishUnload(threadId), 125)
           throw toCodexAppServerResponseError(method, {
             code: -32600,
-            message: `session ${threadId} is archived`
+            message: 'thread thread-1 already has an active writer'
           })
         }
-        if (method === 'thread/unarchive') {
-          archived = false
+        if (failure) {
+          throw toCodexAppServerResponseError(method, { code: -32600, message: failure })
         }
-        return request(method, params, options)
+        archived = true
       }
-      return connection
+      if (method === 'thread/resume' && archived) {
+        throw toCodexAppServerResponseError(method, {
+          code: -32600,
+          message: `session ${threadId} is archived`
+        })
+      }
+      if (method === 'thread/unarchive') {
+        archived = false
+      }
+      return request(method, params, options)
     }
+    return connection
+  }
+  const pool = withKnownVersion(
+    new CodexSharedServerPool(
+      open,
+      async () => true,
+      () => undefined
+    )
+  )
+  const adapter = new CodexStructuredSessionAdapter({
+    resolveLaunch: async () => {
+      if (optionsForTest.deletingAtAcquire) {
+        await router.prepareChatDelete(sessionId)
+      }
+      return { ...launch(), codexHome: null, resumeThreadId: servers.length ? threadId : null }
+    },
+    readProcessStartTime: async () => 1,
+    openConnection: (input, handlers) =>
+      shared
+        ? pool.open(launch(), handlers ?? {}, { sessionId, skillRoots: [] })
+        : open(input, handlers)
   })
+  const router = claudeAndCodexRouter({ codex: adapter, claude: adapter }, () => adapter.closeAll())
+  const { botRuntime } = optionsForTest
   const rig = await createQueuedMessageTestRig({
+    ...(botRuntime ? { location: botLoc() } : {}),
     probeOwner: async () => ({ outcome: 'pid-absent' }),
-    hostDeps: { adapter, isAutomationSession: () => worker }
+    hostDeps: {
+      adapter: router,
+      isAutomationSession: (record, store) =>
+        botRuntime ? isExclusiveAutomationChat(botRuntime, record, store, worker) : worker
+    }
   })
   const finish = async (index = 0, beforeRelease?: () => Promise<void>) => {
     const sent = rig.send('work', undefined, {
@@ -63,9 +104,11 @@ async function conversation(worker: boolean, failure?: string, shared = false) {
     })
     expect(await sent.result).toMatchObject({ ok: true })
     await eventually(() =>
-      expect(servers[index]?.requests.some(({ method }) => method === 'turn/start')).toBe(true)
+      expect(
+        servers.flatMap((server) => server.requests).filter(({ method }) => method === 'turn/start')
+      ).toHaveLength(index + 1)
     )
-    const notify = servers[index]!.handlers.onNotification!
+    const notify = servers.at(-1)!.handlers.onNotification!
     const turnId = `turn-${index}`
     const item = { type: 'userMessage', id: `user-${index}`, clientId: sent.id, content: [] }
     notify('turn/started', { threadId, turn: { id: turnId, status: 'inProgress' } })
@@ -74,10 +117,13 @@ async function conversation(worker: boolean, failure?: string, shared = false) {
     notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
     await eventually(() => expect(rig.store.getRecord(sessionId)?.lastTurn?.state).toBe('settled'))
     await beforeRelease?.()
+    if (!rig.store.getRecord(sessionId)) {
+      return
+    }
     await rig.host.releaseIdleSession(sessionId, true)
     expect(rig.store.getRecord(sessionId)?.lease.claimStatus).toBe('released')
   }
-  return { ...rig, finish, archives, servers, pool }
+  return { ...rig, finish, archives, servers, pool, archived: () => archived }
 }
 
 it.each([
@@ -135,6 +181,134 @@ it.each([false, true])(
       )
     } finally {
       await other.close()
+      await rig.dispose()
+    }
+  }
+)
+
+it('waits for a shared writer to unload and restores and rearchives the same thread', async () => {
+  const rig = await conversation(true, undefined, true, { slowUnload: true })
+  try {
+    await rig.finish()
+    expect(rig.archived()).toBe(true)
+    await rig.finish(1)
+    expect(rig.archived()).toBe(true)
+    expect(rig.servers).toHaveLength(1)
+    expect(
+      rig.servers[0]!.requests.filter(({ method }) =>
+        ['thread/archive', 'thread/unarchive', 'thread/resume'].includes(method)
+      ).map(({ method, params }) => [method, params?.threadId])
+    ).toEqual([
+      ['thread/archive', threadId],
+      ['thread/unarchive', threadId],
+      ['thread/resume', threadId],
+      ['thread/archive', threadId]
+    ])
+    expect(rig.archives).toEqual(
+      [true, false, true, false].map((writer) => ({
+        params: { threadId },
+        writer,
+        closed: false
+      }))
+    )
+  } finally {
+    await rig.dispose()
+  }
+})
+
+it('keeps a delete requested through the acquiring route when the writer is published', async () => {
+  const rig = await conversation(true, undefined, false, { deletingAtAcquire: true })
+  try {
+    await rig.finish()
+    expect(rig.archives).toEqual([])
+  } finally {
+    await rig.dispose()
+  }
+})
+
+it('does not archive on delete even if preparation saw no live provider', async () => {
+  const rig = await conversation(true)
+  setStructuredAgentSessionHost(rig.host)
+  const runtime = asRuntime({
+    ensureStructuredAgentSessionHost: async () => {},
+    bots: { list: () => [] },
+    chatTabPeople: () => [],
+    closeChatTabs: async () => ({ hostList: true }),
+    getOrchestrationDb: () => {
+      throw new Error('no orchestration db')
+    }
+  })
+  try {
+    // Reproduce the lock gap: preparation did not mark the provider present at close.
+    rig.host.deps.adapter.prepareChatDelete = async () => {}
+    await rig.finish(0, async () => {
+      expect(await deleteOrcaChat(runtime, sessionId)).toEqual({ outcome: 'deleted' })
+    })
+    expect(rig.archives).toEqual([])
+  } finally {
+    setStructuredAgentSessionHost(null)
+    await rig.dispose()
+  }
+})
+
+it.each([
+  ['borrowed', false, 0],
+  ['homeIfGone', false, 0],
+  ['lane', false, 0],
+  ['owner', false, 0],
+  ['new', true, 1],
+  ['look around', false, 1],
+  ['homeIfGone', true, 0],
+  ['lane', true, 0],
+  ['owner', true, 0],
+  ['teammate tab', true, 0],
+  ['host tab', true, 0]
+] as const)(
+  'protects interactive bot chats on idle release (%s, started=%s)',
+  async (kind, started, count) => {
+    const run = {
+      sessionKind: 'chat',
+      chatSessionId: sessionId,
+      ...(started ? { startedChatSessionId: sessionId } : {})
+    }
+    const botRuntime = asRuntime({
+      chatTabPeople: () => (kind === 'teammate tab' ? ['owner', 'teammate'] : ['owner']),
+      lookAround: {
+        botOfLook: () => (kind === 'look around' ? 'bot-2100' : null),
+        botOfTidyUp: () => null
+      },
+      getExternalConversationSeam: () => ({ linkForSession: () => (kind === 'owner' ? {} : null) }),
+      requireStore: () => ({
+        getRepos: () => [],
+        getAllWorktreeMeta: () => ({}),
+        getBots: () => [makeBot(kind === 'homeIfGone' ? sessionId : undefined)],
+        getBotLanes: () => ({ lanes: kind === 'lane' ? [{ currentChatId: sessionId }] : [] }),
+        getAutomationRunsSnapshot: () => [run]
+      })
+    })
+    const rig = await conversation(false, undefined, false, { botRuntime })
+    try {
+      await rig.finish(0, async () => {
+        const visible = kind === 'host tab'
+        await rig.host.setSessionTabVisibility(sessionId, visible, undefined, {
+          background: !visible
+        })
+        expect(rig.store.isSessionInBackground(sessionId)).toBe(!visible)
+      })
+      expect(rig.archives).toHaveLength(count)
+      if (kind === 'new') {
+        const record = rig.store.getRecord(sessionId)!
+        expect(
+          isExclusiveAutomationChat(
+            botRuntime,
+            { ...record, sessionId: 'bot-group-member-room' },
+            rig.store,
+            true
+          )
+        ).toBe(false)
+        expect(isExclusiveAutomationChat(botRuntime, record, rig.store, true)).toBe(true)
+      }
+    } finally {
       await rig.dispose()
     }
   }

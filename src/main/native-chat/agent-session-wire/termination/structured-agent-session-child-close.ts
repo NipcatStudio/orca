@@ -135,7 +135,7 @@ function closeProviderRoot(
     return Promise.resolve(true)
   }
   const record = context.deps.store.requireWritableRecord(sessionId)
-  if (isOrcaAutomationCodexSession(context.deps, record)) {
+  if (!child.chatGone && isOrcaAutomationCodexSession(context.deps, record)) {
     adapter.archiveAutomationThreadOnClose?.(record)
   }
   return stopAgentSessionProviderRoot(

@@ -70,13 +70,14 @@ export async function unsubscribeCodexThreads(
   threads: readonly string[],
   timeoutMs: number,
   closings?: CodexThreadClosings,
+  confirmUnload = false,
   archiveThreadId?: string
 ): Promise<boolean> {
   const results = await mapSettledWithConcurrency(threads, CLOSE_RPC_CONCURRENCY, (threadId) => {
     const request = () => rpc.request('thread/unsubscribe', { threadId }, { timeoutMs })
-    const unsubscribed = closings ? closings.unsubscribe(threadId, request) : request()
+    const unsubscribed = closings ? closings.unsubscribe(threadId, request, confirmUnload) : request()
     return threadId === archiveThreadId
-      ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId))
+      ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId, !!closings))
       : unsubscribed
   })
   return results.every(

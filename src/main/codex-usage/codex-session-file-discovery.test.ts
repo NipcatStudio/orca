@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { listCodexSessionFiles } from './codex-session-file-discovery'
 
-it('counts archived JSONL once per thread, preferring its live rollout and skipping compressed files', async () => {
+it('keeps archived rollback branches, preferring live copies of each variant and skipping compressed files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-usage-'))
   try {
     vi.stubEnv('ORCA_USER_DATA_PATH', root)
@@ -19,7 +19,13 @@ it('counts archived JSONL once per thread, preferring its live rollout and skipp
     const second = '019fd532-7c11-7a90-b6de-4e1a2c3d5f61.jsonl'
     const live = join(sessions, `rollout-new-${first}`)
     const saved = join(archived, `rollout-old-${second}`)
+    const branch = (file: string) =>
+      file.replace('.jsonl', '_019fd532-7c11-7a90-b6de-4e1a2c3d5f62.jsonl')
+    const split = join(archived, `rollout-earlier-${branch(first)}`)
+    const together = join(archived, `rollout-earlier-${branch(second)}`)
     for (const path of [
+      split,
+      together,
       live,
       saved,
       join(archived, `rollout-old-${first}`),
@@ -27,7 +33,10 @@ it('counts archived JSONL once per thread, preferring its live rollout and skipp
     ]) {
       await writeFile(path, '')
     }
-    expect(await listCodexSessionFiles()).toEqual([saved, live])
+    expect(await listCodexSessionFiles()).toEqual([saved, live, split, together].sort())
+    const restored = join(sessions, `rollout-restored-${branch(second)}`)
+    await writeFile(restored, '')
+    expect(await listCodexSessionFiles()).toEqual([saved, live, split, restored].sort())
   } finally {
     vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true })

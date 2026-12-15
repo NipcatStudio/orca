@@ -55,9 +55,8 @@ function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly Readonl
 
 export function listAutomationRuns(state: PersistedState, automationId?: string) {
   const runs = state.automationRuns ?? []
-  return normalizedNewestFirst(
-    automationId ? runs.filter((r) => r.automationId === automationId) : runs
-  )
+  const matches = automationId ? runs.filter((r) => r.automationId === automationId) : runs
+  return normalizedNewestFirst(matches)
 }
 
 /** Each named automation's runs, newest first, from one pass over the run history. */
@@ -212,6 +211,7 @@ export function updateAutomationRun(
     ...current,
     status: result.status,
     sessionKind: result.sessionKind ?? current.sessionKind,
+    ...(result.startedChatSessionId ? { startedChatSessionId: result.startedChatSessionId } : {}),
     chatSessionId: Object.hasOwn(result, 'chatSessionId')
       ? (result.chatSessionId ?? null)
       : current.chatSessionId,

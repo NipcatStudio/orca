@@ -1,4 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { withTimeout } from '../../../../shared/concurrency/promise-timeout-fallback'
+import { waitForCodexThreadClosings } from '../../app-server/codex-thread-closings'
 import type { CodexAppServerConnection } from '../../app-server/codex-app-server-connection-types'
 import {
   isCodexAppServerRequestError,
@@ -39,11 +41,13 @@ export async function archiveCodexThread(
 
 export async function archiveReleasedCodexThread(
   connection: ArchiveConnection,
-  threadId: string
+  threadId: string,
+  shared: boolean
 ): Promise<void> {
   const attempt = () => archiveCodexThread(connection, threadId, 350)
   if ((await attempt()) === 'active-writer') {
-    await delay(75)
+    // Waiting for the lease itself here would deadlock its release.
+    await (shared ? withTimeout(waitForCodexThreadClosings(threadId), 250, undefined) : delay(75))
     if ((await attempt()) === 'active-writer') {
       console.debug('[codex] Automation thread still has a writer after unsubscribe')
     }

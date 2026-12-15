@@ -263,6 +263,7 @@ export function requireLiveCodexSession(
 }
 
 export type CodexAcquisitionAttempt = {
+  threadDisposition?: 'delete'
   window: CodexAcquisitionWindow
   readonly freshness: CodexCliFreshnessSnapshot
   auth?: CodexSessionAuthState
