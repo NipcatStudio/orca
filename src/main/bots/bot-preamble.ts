@@ -270,7 +270,7 @@ export function buildBotPreamble(input: {
   name: string
   agent: BotAgent
   soul: string | null
-  memory: string | null
+  memory?: string | null
   connectors?: BotPreambleConnectors
 }): string {
   const { block } = botRulesSections(input.agent, input.connectors)
@@ -280,8 +280,7 @@ export function buildBotPreamble(input: {
     block,
     `## SOUL.md\n\n${soul || '(empty)'}`,
     ...(input.lane ? [botLaneCharter(input.lane)] : []),
-    botNameLine(input.name),
-    `## MEMORY.md\n\n${quotedBotMemory(input.memory)}`
+    botNameLine(input.name)
   ].join('\n\n')
 }
 

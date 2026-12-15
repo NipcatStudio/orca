@@ -229,20 +229,25 @@ function withEscapedCommands(
     if (merged?.type !== 'text') {
       return body
     }
-    const words = merged.text.slice(context.textChars)
+    const trail = context.trailingTextChars ?? 0
+    const wordsEnd = merged.text.length - trail
+    const words = merged.text.slice(context.textChars, wordsEnd)
     const text =
-      escape(merged.text.slice(0, context.textChars)) + escapeQuoted(words, 0, quoted, escape)
+      escape(merged.text.slice(0, context.textChars)) +
+      escapeQuoted(words, 0, quoted, escape) +
+      (trail > 0 ? escape(merged.text.slice(wordsEnd)) : '')
     return { ...body, blocks: [{ ...merged, text }, ...rest] }
   }
   const lead = context?.blocks ?? 0
+  const trailStart = body.blocks.length - (context?.trailingBlocks ?? 0)
   // Each of the person's text blocks starts where `messageWords` puts it: empty ones are skipped and
   // the rest joined by a line break.
   let offset = 0
   const blocks = body.blocks.map((block, index) => {
-    if (block.type !== 'text' || (index >= lead && !block.text)) {
+    if (block.type !== 'text' || (index >= lead && index < trailStart && !block.text)) {
       return block
     }
-    if (index < lead) {
+    if (index < lead || index >= trailStart) {
       return { ...block, text: escape(block.text) }
     }
     const text = escapeQuoted(block.text, offset, quoted, escape)
@@ -252,13 +257,22 @@ function withEscapedCommands(
   return { ...body, blocks }
 }
 
-/** Ends each text block that another follows: Orca's leading context blocks with a paragraph
+/** Ends each text block that another follows: Orca's leading/trailing context blocks with a paragraph
  *  break, as one merged block has it, and the rest with the line break the journal joins them by. */
-function separatedTextBlocks(blocks: ContentBlock[], contextBlocks: number): ContentBlock[] {
+function separatedTextBlocks(
+  blocks: ContentBlock[],
+  contextBlocks: number,
+  trailingBlocks = 0,
+  bodyBlockCount = blocks.length
+): ContentBlock[] {
   const lastText = blocks.findLastIndex((block) => block.type === 'text')
+  const trailBoundary = trailingBlocks > 0 ? bodyBlockCount - trailingBlocks - 1 : bodyBlockCount
   return blocks.map((block, index) =>
     block.type === 'text' && index < lastText
-      ? { ...block, text: `${block.text}${index < contextBlocks ? '\n\n' : '\n'}` }
+      ? {
+          ...block,
+          text: `${block.text}${index < contextBlocks || index >= trailBoundary ? '\n\n' : '\n'}`
+        }
       : block
   )
 }
@@ -285,10 +299,13 @@ export async function acpDispatchPrompt(
       await acpSessionAcceptsImages(session),
       session.spec.dialect.linksFileMentions ? session.cwd : undefined
     )
+    const blockCtx = prependedContext && 'blocks' in prependedContext ? prependedContext : null
     return session.spec.dialect.gluesTextBlocks
       ? separatedTextBlocks(
           blocks,
-          prependedContext && 'blocks' in prependedContext ? prependedContext.blocks : 0
+          blockCtx?.blocks ?? 0,
+          blockCtx?.trailingBlocks ?? 0,
+          body.blocks.length
         )
       : blocks
   } catch (error) {

@@ -301,7 +301,13 @@ describe('structured mail: one turn per wake', () => {
       chat.queues = true
     }
     const delivery = lane(db, chat)
-    const item = itemMail()
+    const item = db.insertMessage({
+      from: BOT_ITEM_MAIL_SENDER,
+      to: MAILBOX,
+      subject: 'item changed',
+      payload: JSON.stringify({ images: ['/tmp/shot.png'] }),
+      orcaAuthored: 'item-mail'
+    }).id
     const ids = [item, send('b', 'question'), send('c')]
     delivery.deliverForHandle(MAILBOX)
     await drain()
