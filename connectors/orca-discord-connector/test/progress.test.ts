@@ -14,7 +14,7 @@ test('a short turn replies before the debounce and never posts a progress placeh
     text: 'Reading the question',
     steps: [{ title: 'Inspect files', status: 'in_progress' }]
   })
-  t.mock.timers.tick(500)
+  t.mock.timers.tick(300)
   await settle()
   const answer = await reply('answer-short')
   assert.deepEqual(answer, { ok: true, status: 'posted', messageId: '501' })
@@ -25,14 +25,14 @@ test('a short turn replies before the debounce and never posts a progress placeh
   assert.equal(edits.length, 0)
 })
 
-test('a long turn posts one suppressed placeholder after 1500ms, folds steps and coalesces edits', async (t) => {
+test('a long turn posts one suppressed placeholder after 350ms, folds steps and coalesces edits at 750ms', async (t) => {
   const { external, seam, progressSends, edits } = await setup(t)
   const steps = Array.from({ length: 10 }, (_, i) => ({
     title: `Step ${i + 1}`,
     status: i === 0 ? ('completed' as const) : ('pending' as const)
   }))
   await seam({ kind: 'activity', turnId: T0, text: 'Reading the question', steps })
-  t.mock.timers.tick(1499)
+  t.mock.timers.tick(349)
   await settle()
   assert.equal(progressSends().length, 0)
   t.mock.timers.tick(1)
@@ -45,7 +45,7 @@ test('a long turn posts one suppressed placeholder after 1500ms, folds steps and
   const lines = content.split('\n')
   assert.equal(lines.length, 8)
   assert.ok(lines.every((line) => line.startsWith('-# ')))
-  assert.equal(lines[0], '-# ⏳ 处理中 · 1s')
+  assert.equal(lines[0], '-# ⏳ 处理中 · 0s')
   assert.equal(lines[1], '-# Reading the question')
   assert.equal(lines[2], '-# ✓ Step 1')
   assert.ok(content.includes('Step 5') && !content.includes('Step 6'))
@@ -56,8 +56,10 @@ test('a long turn posts one suppressed placeholder after 1500ms, folds steps and
     t.mock.timers.tick(100)
     await settle()
   }
+  t.mock.timers.tick(449)
+  await settle()
   assert.equal(edits.length, 0)
-  t.mock.timers.tick(1200)
+  t.mock.timers.tick(1)
   await settle()
   assert.equal(edits.length, 1)
   assert.match(edits[0].content, /Running tests/)
@@ -195,11 +197,11 @@ test('turn-progress in thinking mode renders subtext lines with an escaped itali
       { title: 'Verify', status: 'pending' }
     ]
   })
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(350)
   await settle()
   const content = String(progressSends()[0].body.content)
   const lines = content.split('\n')
-  assert.equal(lines[0], '-# 🧠 思考中 · 1s')
+  assert.equal(lines[0], '-# 🧠 思考中 · 0s')
   assert.equal(lines[1], '-# Planning the fix')
   assert.equal(lines.length, 4)
   assert.ok(lines[2].startsWith('-# *first second \\*x\\* '))
@@ -216,10 +218,10 @@ test('turn-progress in status mode keeps phase headings but never renders the re
     summary: 'Reading files',
     reasoningTail: 'private chain of thought'
   })
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(350)
   await settle()
   const first = String(progressSends()[0].body.content)
-  assert.equal(first, '-# 🛠 执行中 · 1s\n-# Reading files')
+  assert.equal(first, '-# 🛠 执行中 · 0s\n-# Reading files')
   assert.ok(!first.includes('private chain of thought'))
   await seam({
     kind: 'turn-progress',
@@ -228,9 +230,145 @@ test('turn-progress in status mode keeps phase headings but never renders the re
     summary: 'Writing the reply',
     reasoningTail: 'still private'
   })
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(350)
   await settle()
   assert.equal(edits.length, 1)
-  assert.equal(edits[0].content, '-# ✍️ 生成回复中 · 3s\n-# Writing the reply')
+  assert.equal(edits[0].content, '-# ✍️ 生成回复中 · 0s\n-# Writing the reply')
   assert.ok(!edits[0].content.includes('still private'))
+})
+
+test('phase and tool transitions flush early once 350ms passed since the last edit', async (t) => {
+  const { seam, progressSends, edits } = await setup(t, 'thinking')
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'thinking',
+    summary: 'Planning',
+    steps: []
+  })
+  t.mock.timers.tick(350)
+  await settle()
+  assert.equal(progressSends().length, 1)
+  t.mock.timers.tick(200)
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'tool',
+    summary: 'Running a command',
+    toolName: 'bash',
+    steps: []
+  })
+  await settle()
+  assert.equal(edits.length, 0)
+  t.mock.timers.tick(149)
+  await settle()
+  assert.equal(edits.length, 0)
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(edits.length, 1)
+  assert.match(edits[0].content, /🛠 执行中/)
+  assert.match(edits[0].content, /Running a command/)
+  t.mock.timers.tick(351)
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'tool',
+    summary: 'Reading a file',
+    toolName: 'read',
+    steps: []
+  })
+  await settle()
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(edits.length, 2)
+  assert.match(edits[1].content, /Reading a file/)
+})
+
+test('a 429 edit backs off by max(retryAfter, 1500ms) and keeps the longer gap for the turn', async (t) => {
+  const { a, seam, progressSends, edits } = await setup(t, 'status')
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'thinking',
+    summary: 'Start',
+    steps: []
+  })
+  t.mock.timers.tick(350)
+  await settle()
+  assert.equal(progressSends().length, 1)
+  const original = a.api.edit
+  const attempts: number[] = []
+  let limited = true
+  a.api.edit = async (channel, id, body) => {
+    attempts.push(Date.now())
+    if (limited) {
+      limited = false
+      throw Object.assign(new Error('rate limit'), { status: 429, retryAfter: 3000 })
+    }
+    return original(channel, id, body)
+  }
+  t.mock.timers.tick(450)
+  await seam({ kind: 'activity', turnId: T0, text: 'Step A', steps: [] })
+  await settle()
+  t.mock.timers.tick(300)
+  await settle()
+  assert.equal(attempts.length, 1)
+  t.mock.timers.tick(500)
+  await seam({ kind: 'activity', turnId: T0, text: 'Step B', steps: [] })
+  await settle()
+  t.mock.timers.tick(2499)
+  await settle()
+  assert.equal(attempts.length, 1)
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(attempts.length, 2)
+  assert.equal(edits.length, 1)
+  assert.match(edits[0].content, /Step B/)
+  t.mock.timers.tick(100)
+  await seam({ kind: 'activity', turnId: T0, text: 'Step C', steps: [] })
+  await settle()
+  t.mock.timers.tick(2899)
+  await settle()
+  assert.equal(edits.length, 1)
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(edits.length, 2)
+  assert.match(edits[1].content, /Step C/)
+})
+
+test('a 429 with a short retryAfter still waits the 1500ms floor', async (t) => {
+  const { a, seam, progressSends, edits } = await setup(t, 'status')
+  await seam({
+    kind: 'turn-progress',
+    turnId: T0,
+    phase: 'thinking',
+    summary: 'Start',
+    steps: []
+  })
+  t.mock.timers.tick(350)
+  await settle()
+  assert.equal(progressSends().length, 1)
+  const original = a.api.edit
+  const attempts: number[] = []
+  let limited = true
+  a.api.edit = async (channel, id, body) => {
+    attempts.push(Date.now())
+    if (limited) {
+      limited = false
+      throw Object.assign(new Error('rate limit'), { status: 429, retryAfter: 400 })
+    }
+    return original(channel, id, body)
+  }
+  await seam({ kind: 'activity', turnId: T0, text: 'Work', steps: [] })
+  await settle()
+  t.mock.timers.tick(750)
+  await settle()
+  assert.equal(attempts.length, 1)
+  t.mock.timers.tick(1499)
+  await settle()
+  assert.equal(attempts.length, 1)
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(attempts.length, 2)
+  assert.equal(edits.length, 1)
 })
