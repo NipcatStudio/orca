@@ -1,12 +1,16 @@
 import type { Params } from './actions.ts'
 import { initialPrimary, primaryConfig, type Bot } from './bindings.ts'
-import { diagnostic, laneNameOf, Problem, type Config, type Item } from './config.ts'
+import { diagnostic, Problem, type Config, type Item } from './config.ts'
 import { topicIds } from './connections.ts'
-import { activeLanes } from './draft.ts'
 import type { Runtime } from './main.ts'
 import { text } from './messages.ts'
 import { openItems } from './open-items.ts'
-import { resolveItemSyncPolicy, type SyncOverride } from './sync-policy.ts'
+import {
+  resolveItemSyncPolicy,
+  syncLanes,
+  type SyncLane,
+  type SyncOverride
+} from './sync-policy.ts'
 
 function targets(runtime: Runtime, primaryId: string) {
   const primary = runtime.bots.find((bot) => bot.id === primaryId)
@@ -21,19 +25,26 @@ function targets(runtime: Runtime, primaryId: string) {
   return { config, forums }
 }
 
-function itemState(item: Item, config: Config, hasExistingTopic: boolean, mode?: SyncOverride) {
-  return {
-    hasExistingTopic,
-    ...resolveItemSyncPolicy(item, config.outboundSync, hasExistingTopic, mode)
-  }
+function itemState(
+  item: Item,
+  config: Config,
+  hasExistingTopic: boolean,
+  lanes: Map<string, SyncLane>,
+  mode?: SyncOverride
+) {
+  const state = resolveItemSyncPolicy(item, config.outboundSync, hasExistingTopic, mode, lanes)
+  const { enabled, override } = state
+  const reason = 'pluginDefault' in state ? 'plugin_enabled' : state.reason
+  return { hasExistingTopic, enabled, override, reason }
 }
 
 async function itemsFor(runtime: Runtime, bot: Bot, config: Config, forumId: string) {
-  const [lanes, overrides, topics] = await Promise.all([
-    activeLanes(runtime.orca, bot.id),
+  const [snapshot, overrides, topics] = await Promise.all([
+    syncLanes(runtime.orca.host, bot.id).catch(() => undefined),
     runtime.overrides.read(bot.id),
     topicIds(runtime, bot.id, config.guildId, forumId)
   ])
+  const lanes = snapshot?.byId ?? new Map<string, SyncLane>()
   const result = []
   for await (const item of openItems(runtime.orca.host, bot.id)) {
     if (item.ownerBotId !== bot.id) {
@@ -45,11 +56,11 @@ async function itemsFor(runtime: Runtime, bot: Bot, config: Config, forumId: str
       itemUid: item.uid,
       title: item.title,
       number: item.number,
-      laneName: item.laneId ? laneNameOf(item, lanes) || item.laneId : 'Home',
-      ...itemState(item, config, topics.has(item.uid), overrides.get(item.uid))
+      laneName: item.laneId ? lanes.get(item.laneId)?.name || item.laneId : '',
+      ...itemState(item, config, topics.has(item.uid), lanes, overrides.get(item.uid))
     })
   }
-  return result
+  return { items: result, botId: bot.id, lanes: snapshot?.active }
 }
 
 export async function listItems(runtime: Runtime, primaryId: string) {
@@ -61,13 +72,25 @@ export async function listItems(runtime: Runtime, primaryId: string) {
         if (!bot) {
           throw new Problem('Bot unavailable.')
         }
-        return { items: await itemsFor(runtime, bot, config, forumId) }
+        return { ...(await itemsFor(runtime, bot, config, forumId)), error: undefined }
       } catch (e) {
-        return { items: [], error: diagnostic(bot?.name || 'Bot', e).error }
+        return {
+          items: [],
+          botId,
+          lanes: undefined,
+          error: diagnostic(bot?.name || 'Bot', e).error
+        }
       }
     })
   )
   return {
+    ...(runtime.coreSync
+      ? {
+          lanesByBot: Object.fromEntries(
+            groups.filter((g) => g.lanes).map((g) => [g.botId, g.lanes])
+          )
+        }
+      : {}),
     items: groups.flatMap((g) => g.items),
     errors: groups.flatMap((g) => (g.error ? [g.error] : []))
   }
@@ -97,8 +120,17 @@ export async function setItemSync(runtime: Runtime, botId: string, p: Params) {
     const existing = account
       ? !!account.api.state.topic(itemUid)
       : (await topicIds(runtime, botId, config.guildId, forumId)).has(itemUid)
-    await runtime.overrides.set(botId, itemUid, mode)
-    const state = itemState(item, config, existing, mode)
+    const host = runtime.orca.host
+    const core = runtime.coreSync && host.has('channel.botItems.setExternalSync')
+    const saved = core
+      ? (await host.call('channel.botItems.setExternalSync', { itemUid, externalSync: mode })).item
+      : item
+    const legacy = core ? 'inherit' : mode
+    await runtime.overrides.set(botId, itemUid, legacy)
+    const lanes = await syncLanes(host, botId)
+      .then((result) => result.byId)
+      .catch(() => new Map<string, SyncLane>())
+    const state = itemState(saved, config, existing, lanes, legacy)
     if (!state.enabled) {
       return state
     }
@@ -106,7 +138,7 @@ export async function setItemSync(runtime: Runtime, botId: string, p: Params) {
       return { ...state, error: 'Saved. Discord is disconnected.' }
     }
     const failure = await account.sync([itemUid]).catch((e) => account.warn('manual item sync', e))
-    const current = itemState(item, config, !!account.api.state.topic(itemUid), mode)
+    const current = itemState(saved, config, !!account.api.state.topic(itemUid), lanes, legacy)
     return failure ? { ...current, error: failure.error } : current
   }
   if (!account) {

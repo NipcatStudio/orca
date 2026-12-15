@@ -143,7 +143,7 @@ test('panel overrides await creation, preserve paused history through closure an
         itemUid: 'u',
         title: 'Example',
         number: 1,
-        laneName: 'Home',
+        laneName: '',
         hasExistingTopic: false,
         override: 'inherit',
         enabled: false,
@@ -213,4 +213,90 @@ test('panel overrides await creation, preserve paused history through closure an
   assert.doesNotMatch(String(failed.error), /private transport/)
   runtime.accounts.clear()
   await runtime.close()
+})
+
+test('API 1.13 reconciles lane changes, native overrides and panel writes without losing a topic', async (t) => {
+  let enabled = false
+  let current: Item = { ...item, ownerBotId: 'bot', laneId: 'review', externalSync: 'inherit' }
+  const bots = [
+    { id: 'bot', name: 'First', config: { ...config, forumBindings: [] }, paused: false }
+  ]
+  const host = testHost(t, {
+    async call(method, p) {
+      switch (method) {
+        case 'channel.bots.list':
+          return { bots }
+        case 'channel.botItems.list':
+          return { items: [current] }
+        case 'channel.botItems.lanes':
+          return { lanes: [{ id: 'review', state: 'active', externalSyncDefault: enabled }] }
+        case 'channel.botItems.get':
+          return { item: current }
+        case 'channel.botItems.setExternalSync':
+          if (
+            p.itemUid !== current.uid ||
+            (p.externalSync !== 'on' && p.externalSync !== 'off' && p.externalSync !== 'inherit')
+          ) {
+            throw new Error('Invalid write')
+          }
+          current = { ...current, externalSync: p.externalSync }
+          return { item: current }
+        default:
+          return { muted: false }
+      }
+    }
+  })
+  const runtime = offlineRuntime(host, 13)
+  await runtime.settings('list', {})
+  const { a } = await setup(t, { config, overrides: runtime.overrides, minor: 13 })
+  runtime.accounts.set('bot', a)
+  a.host = host
+  t.mock.method(a.api.client, 'isReady', () => true)
+  t.mock.method(runtime, 'schedule', () => {})
+  a.api.create = async () => 'thread'
+  a.api.update = async () => 'root'
+  const events = handlers(runtime)
+  const set = (mode: string) =>
+    runtime.settings('setItemSync', { botId: 'bot', itemUid: 'u', mode })
+  await a.sync()
+  assert.equal(a.api.state.topic('u'), undefined)
+  enabled = true
+  events.botsChanged()
+  await a.serial.tail
+  const topic = a.api.state.topic('u')
+  assert.equal(topic?.thread, 'thread')
+  current = { ...current, status: 'done', externalSync: 'off' }
+  events.itemsChanged({}, [{ ownerBotId: 'bot', uid: 'u' }])
+  await a.serial.tail
+  assert.deepEqual(a.api.state.topic('u'), topic)
+  assert.equal(a.lastError, undefined)
+  current = { ...current, status: 'working', title: 'Changed' }
+  await runtime.overrides.set('bot', 'u', 'off')
+  assert.deepEqual(await set('on'), {
+    enabled: true,
+    reason: 'override_on',
+    override: 'on',
+    hasExistingTopic: true
+  })
+  assert.equal(current.externalSync, 'on')
+  assert.equal((await runtime.overrides.read('bot')).size, 0)
+  assert.notEqual(a.api.state.topic('u')?.digest, topic?.digest)
+  await set('off')
+  assert.equal(current.externalSync, 'off')
+  await runtime.overrides.set('bot', 'u', 'off')
+  assert.equal(record(await set('inherit')).reason, 'existing_topic')
+  assert.equal(current.externalSync, 'inherit')
+  assert.equal((await runtime.overrides.read('bot')).size, 0)
+  enabled = false
+  events.botsChanged()
+  await a.serial.tail
+  current = { ...current, uid: 'new' }
+  events.itemsChanged({}, [current])
+  await a.serial.tail
+  assert.equal(a.api.state.topic('new'), undefined)
+  current.externalSync = 'on'
+  a.api.create = async () => 'new-thread'
+  events.itemsChanged({}, [current])
+  await a.serial.tail
+  assert.equal(a.api.state.topic('new')?.thread, 'new-thread')
 })

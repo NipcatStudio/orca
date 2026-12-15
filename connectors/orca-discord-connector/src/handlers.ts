@@ -64,8 +64,17 @@ export function handlers(runtime: Runtime) {
     },
     settingsInvoke: (p) =>
       runtime.settings(text(p.action), { ...record(p.params), botId: p.botId }),
-    botsChanged: () => runtime.schedule(),
+    botsChanged: () => {
+      runtime.schedule()
+      if (runtime.coreSync) {
+        const updates = [...runtime.accounts.values()].map((account) =>
+          account.run('lane change', () => account.sync(undefined, true))
+        )
+        runtime.notifyItemsAfter(updates)
+      }
+    },
     itemsChanged: (p, raw) => {
+      const updates = []
       const items = Array.isArray(raw) ? raw : Array.isArray(p.items) ? p.items : []
       for (const [bot, a] of runtime.accounts) {
         const uids = items
@@ -74,9 +83,10 @@ export function handlers(runtime: Runtime) {
           .map((x) => text(x.uid))
           .filter(Boolean)
         if (uids.length) {
-          a.run('item change', () => a.sync(uids))
+          updates.push(a.run('item change', () => a.sync(uids)))
         }
       }
+      runtime.notifyItemsAfter(updates)
     },
     drainReplies: () => runtime.schedule(0),
     seamEvent: (p) => {

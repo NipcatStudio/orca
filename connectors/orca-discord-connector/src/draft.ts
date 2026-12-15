@@ -1,6 +1,5 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
-  activeOwnerLane,
   cardStyleOf,
   keyFor,
   outboundSyncOf,
@@ -11,6 +10,7 @@ import {
   type ForumBinding,
   type StreamProgress
 } from './config.ts'
+import { syncLanes } from './sync-policy.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
 
@@ -169,30 +169,14 @@ export async function readBotExtras(orca: OrcaWorkerApi, botId: string) {
     .get(keyFor(botId))
     .then((v) => !!v?.trim())
     .catch(() => false)
-  const lanes = await activeLanes(orca, botId)
+  const lanes = await syncLanes(orca.host, botId)
+    .then((result) => result.active)
+    .catch(() => [])
   const draft = await orca.storage
     .get(draftKeyFor(botId))
     .then(sanitizeDraft)
     .catch(() => null)
   return { hasToken, lanes, draft }
-}
-
-export function activeLanes(orca: OrcaWorkerApi, botId: string) {
-  return orca.host
-    .call('channel.botItems.lanes', { botId })
-    .then((res) =>
-      Array.isArray(res?.lanes)
-        ? res.lanes
-            .map(record)
-            .filter(activeOwnerLane)
-            .map((l) => ({
-              id: text(l.id),
-              slug: text(l.slug),
-              name: text(l.name) || text(l.slug) || text(l.id)
-            }))
-        : []
-    )
-    .catch(() => [])
 }
 
 export async function writeDraft(orca: OrcaWorkerApi, botId: string, raw: unknown) {

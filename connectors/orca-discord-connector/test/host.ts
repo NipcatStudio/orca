@@ -33,8 +33,10 @@ export function memoryStorage() {
 }
 export const testOverrides = () => new ItemOverrides(memoryStorage())
 
-export function offlineRuntime(host: Host) {
+export function offlineRuntime(host: Host, minor = 12) {
   const worker = {
+    api: { major: 1, minor },
+    panels: { post() {} },
     host,
     storage: memoryStorage(),
     secrets: { get: async () => 'offline' },

@@ -5,13 +5,17 @@ import type { TestContext } from 'node:test'
 import { ChannelType } from 'discord.js'
 import { Account } from '../src/account.ts'
 import type { Config } from '../src/config.ts'
-import { testHost, testOverrides } from './host.ts'
+import { offlineRuntime, testHost, testOverrides } from './host.ts'
 import type { Incoming } from '../src/inbox.ts'
 import { record, text } from '../src/messages.ts'
 
 export async function setup(
   t: TestContext,
-  options: { config?: Partial<Config>; overrides?: ReturnType<typeof testOverrides> } = {}
+  options: {
+    minor?: number
+    config?: Partial<Config>
+    overrides?: ReturnType<typeof testOverrides>
+  } = {}
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'inbound-'))
   const deliveries: Record<string, unknown>[] = []
@@ -74,7 +78,8 @@ export async function setup(
     'test',
     () => {},
     (line) => logs.push(line),
-    options.overrides ?? testOverrides()
+    options.overrides ?? testOverrides(),
+    offlineRuntime(host, options.minor).coreSync
   )
   t.after(async () => {
     await a.close()
