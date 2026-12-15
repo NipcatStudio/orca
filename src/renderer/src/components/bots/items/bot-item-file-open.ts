@@ -1,10 +1,8 @@
-// An item's file link uses Orca's standard file-link action popover, confined to its bot's folder:
-// a bot wrote the path, so unlike a chat link a click is no grant to read elsewhere or open a folder.
+// Explicit item links can name files on the bot's host. Relative links stay in the bot's folder.
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { selectFocusedTab } from '@/lib/focused-chat-workers'
-import { showFileLinkOpenFailureToast } from '@/lib/files/open/file-link-open-failure-toast'
 import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { botTarget } from '@/lib/bot-hosts'
 import { routeBotOpen, type RoutableBotHome } from '@/lib/workspace/ownership/route-bot-open'
@@ -19,6 +17,10 @@ import {
 } from '@/runtime/rpc/targets/runtime-client-target'
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
 import {
+  mapTerminalFilePath,
+  terminalLinkWslDistro
+} from '@/components/terminal-pane/host-files/terminal-file-path-mapping'
+import {
   buildFileLinkActions,
   type TerminalFileLinkActionDeps
 } from '@/components/terminal-pane/links/files/terminal-file-link-actions'
@@ -29,21 +31,27 @@ import {
   isTerminalLinkDirectActivation
 } from '@/components/terminal-pane/links/gestures/terminal-link-activation'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
+import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
 import { isPathInsideWorktree } from '../../../../../shared/terminal/links/terminal-links'
 import { createNativeChatFileHref } from '../../../../../shared/native-chat/file-access/native-chat-href-routing'
 import { resolveNativeChatFileLink } from '../../native-chat/links/actions/native-chat-file-link'
+import { showFileOrcaBrowserOpenFailureToast } from '../../native-chat/links/actions/native-chat-file-link-toasts'
 import type { NativeChatFileLinkContext } from '../../native-chat/links/actions/native-chat-file-link-context'
+import { showFileLinkOpenFailureToast } from '@/lib/files/open/file-link-open-failure-toast'
 import { showFileLinkUnresolvedToast } from '../../native-chat/links/actions/native-chat-file-link-toasts'
 import { nativeChatFileOpenDeps } from '../../native-chat/links/actions/native-chat-link-target-actions'
 import { nativeChatPlainLinkClickBehavior } from '../../native-chat/links/actions/native-chat-link-click-behavior'
 import type { NativeChatLinkActionRequestHost } from '../../native-chat/links/actions/native-chat-link-click-context'
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
+import type { Bot } from '../../../../../shared/bot-types'
+import type { BotOpenFileTarget } from '../../../../../shared/window-ownership/bot-open-request'
 import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
 
 export type BotItemFileContext = {
   fileLinkContext: NativeChatFileLinkContext
   runtimeContext: RuntimeFileOperationArgs
   ownerBot?: RoutableBotHome
+  itemLinks?: readonly BotItemLinkView[]
 }
 
 function refuse(path: string): void {
@@ -62,26 +70,41 @@ function refuseFolder(path: string): void {
 }
 
 function resolveBotItemFileTarget(path: string, context: BotItemFileContext) {
-  const { worktreeId, worktreePath } = context.fileLinkContext
-  const href = createNativeChatFileHref(path, 'literal')
-  const t = resolveNativeChatFileLink(href, context.fileLinkContext)
-  if (!t) {
+  const { worktreeId, worktreePath, runtimeEnvironmentId } = context.fileLinkContext
+  if (
+    !path.trim() ||
+    /[\0\r\n]/.test(path) ||
+    (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) ||
+    runtimeTargetEnvironmentId(context.runtimeContext.target) !== runtimeEnvironmentId
+  ) {
     return null
   }
-  const abs = t.absolutePath
+  const href = createNativeChatFileHref(path, 'literal')
+  const link = resolveNativeChatFileLink(href, context.fileLinkContext)
+  if (!link || link.isDirectoryHint) {
+    return null
+  }
+  // Check containment after the terminal's drive mapping so /d/... cannot bypass a D:/... root.
+  const abs = mapTerminalFilePath(
+    link.absolutePath,
+    worktreePath,
+    terminalLinkWslDistro(undefined, runtimeEnvironmentId)
+  )
+  const target = { ...link, absolutePath: abs }
   if (
     isPathInsideWorktree(abs, worktreePath, {
       foldUnicode: worktreeHostFoldsUnicodeSpellings(worktreeId, worktreePath)
     })
   ) {
-    return { filePath: abs, worktreeId, worktreePath }
+    return { target, worktreeId, worktreePath, confineToWorktree: true }
   }
-  if (!/^(?:[a-zA-Z]:[\\/]|[/\\])/.test(path)) {
+  // A relative escape must never acquire the authority of an explicit absolute file.
+  if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)) {
     return null
   }
   const hostId = getRuntimeTargetHostId(context.runtimeContext.target)
   const botsByFolder = new Map(readHostBots(hostId).map((e) => [e.folderWorkspaceId, e]))
-  const f = selectFolderWorkspaces(useAppStore.getState()).find(
+  const folder = selectFolderWorkspaces(useAppStore.getState()).find(
     (e) =>
       !e.connectionId &&
       getRepoExecutionHostId(e) === hostId &&
@@ -90,13 +113,18 @@ function resolveBotItemFileTarget(path: string, context: BotItemFileContext) {
         foldUnicode: worktreeHostFoldsUnicodeSpellings(folderWorkspaceKey(e.id), e.folderPath)
       })
   )
-  return f
-    ? {
-        filePath: abs,
-        worktreeId: folderWorkspaceKey(f.id),
-        worktreePath: f.folderPath,
-        siblingBot: botsByFolder.get(f.id)
-      }
+  if (folder) {
+    return {
+      target,
+      worktreeId: folderWorkspaceKey(folder.id),
+      worktreePath: folder.folderPath,
+      confineToWorktree: true
+    }
+  }
+  // Unlisted paths and network shares outside bot folders get no new authority.
+  return !/^[\\/]{2}/.test(path) &&
+    context.itemLinks?.some((link) => link.kind === 'file' && link.ref === path)
+    ? { target, worktreeId, worktreePath, confineToWorktree: false }
     : null
 }
 
@@ -151,7 +179,7 @@ function botItemFileDeps(
 
 /** The path, resolved in the bot's folder (or a same-host bot folder for reassigned absolute links). */
 export function botItemFilePath(path: string, context: BotItemFileContext): string | null {
-  return resolveBotItemFileTarget(path, context)?.filePath ?? null
+  return resolveBotItemFileTarget(path, context)?.target.absolutePath ?? null
 }
 
 export type BotItemFileLinkClickEvent = Pick<
@@ -170,14 +198,21 @@ function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
     return null
   }
   const state = useAppStore.getState()
-  const routeBot =
-    resolved.siblingBot ??
-    (resolved.worktreeId === context.fileLinkContext.worktreeId ? context.ownerBot : undefined)
   const deps: TerminalFileLinkActionDeps = {
-    ...botItemFileDeps(path, resolved, context),
-    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {})
+    ...nativeChatFileOpenDeps(resolved.target, {
+      ...context.fileLinkContext,
+      worktreeId: resolved.worktreeId,
+      worktreePath: resolved.worktreePath
+    }),
+    omitOpenInNewTab: true,
+    requireFile: true,
+    confineToWorktree: resolved.confineToWorktree,
+    sourceTabId:
+      selectFocusedTab(state, resolved.worktreeId)?.id ?? context.fileLinkContext.sourceTabId,
+    onContainmentRefused: (reason) =>
+      reason === 'is-directory' ? refuseFolder(path) : refuse(path)
   }
-  return { filePath: resolved.filePath, deps }
+  return { filePath: resolved.target.absolutePath, deps }
 }
 
 export function openBotItemPinnedFile(
@@ -194,7 +229,7 @@ export function openBotItemPinnedFile(
     ...(destination === 'orca'
       ? {
           explicitDestination: 'orca-browser',
-          onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
+          onBrowserOpenFailure: () => showFileOrcaBrowserOpenFailureToast(path)
         }
       : { browserDestination: 'system', openWithSystemDefault: true })
   })
@@ -305,7 +340,7 @@ export function openRoutedBotItemFile(
     refuse(target.path)
     return
   }
-  openDetectedFilePath(resolved.filePath, line, column, {
+  openDetectedFilePath(resolved.target.absolutePath, line, column, {
     ...botItemFileDeps(target.path, resolved, context),
     ...destination
   })

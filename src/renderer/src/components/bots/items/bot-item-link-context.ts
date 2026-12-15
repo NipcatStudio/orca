@@ -5,6 +5,7 @@ import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/ac
 import { useCallback } from 'react'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../../shared/bot-types'
+import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { selectFocusedTab } from '@/lib/focused-chat-workers'
@@ -79,9 +80,9 @@ export function resolvePinnedPageRoute(
 }
 
 /** The item view has no tab of its own, so opens place beside the bot workspace's focused tab. */
-export function useBotItemViewFileContext(bot: Bot) {
+export function useBotItemViewFileContext(bot: Bot, itemLinks: readonly BotItemLinkView[]) {
   const sourceTabId = useAppStore(
     (state) => selectFocusedTab(state, folderWorkspaceKey(bot.folderWorkspaceId))?.id ?? ''
   )
-  return useBotItemFileContext(bot, sourceTabId)
+  return useBotItemFileContext(bot, itemLinks, sourceTabId)
 }

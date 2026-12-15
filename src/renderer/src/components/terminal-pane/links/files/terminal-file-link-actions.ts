@@ -54,6 +54,7 @@ export type TerminalFileLinkActionDeps = {
   sourceTabId?: string | null
   /** Chat menus leave out "Open in new tab"; Open file already places the file beside the chat. */
   omitOpenInNewTab?: boolean
+  requireFile?: boolean
   /** Require the resolved file to stay inside worktreePath (no cross-workspace fallback, host grant, symlink escape, or directory). */
   confineToWorktree?: boolean
   onContainmentRefused?: (reason: 'outside-worktree' | 'is-directory') => void
@@ -110,9 +111,10 @@ export function buildFileLinkActions(
     deps.worktreePath,
     deps.runtimeEnvironmentId
   )
-  const worktreeRoot = deps.confineToWorktree
-    ? null
-    : resolveKnownWorktreeRootPathLink(mappedPath, useAppStore.getState(), fileContext)
+  const worktreeRoot =
+    deps.confineToWorktree || deps.requireFile
+      ? null
+      : resolveKnownWorktreeRootPathLink(mappedPath, useAppStore.getState(), fileContext)
   const canOpenWithSystemDefault = shouldOpenTerminalFileWithSystemDefault(fileContext)
   // A WSL host's file on this Windows desktop opens in place, with no copy to download first.
   const opensInPlace =
@@ -191,7 +193,7 @@ export function buildFileLinkActions(
         external: true,
         label: getRevealInFileManagerLabel(t),
         run: async () => {
-          if (deps.confineToWorktree) {
+          if (deps.confineToWorktree || deps.requireFile) {
             const confinedStat = await statConfinedFile(
               fileContext,
               mappedPath,
