@@ -15,6 +15,7 @@ export type { Incoming } from './mentions.ts'
 
 export class Inbox {
   overrides: ItemOverrides
+  coreSync: boolean
   forumOnly = false
   accepts: (m: Incoming) => boolean = () => true
   api: Discord
@@ -31,9 +32,11 @@ export class Inbox {
     account: string,
     files: Downloads,
     overrides: ItemOverrides,
+    coreSync: boolean,
     warn: Inbox['warn']
   ) {
     this.overrides = overrides
+    this.coreSync = coreSync
     this.api = api
     this.host = host
     this.botId = botId
@@ -190,7 +193,8 @@ export class Inbox {
           const created = await this.host.call('channel.botItems.add', {
             ...data,
             title: m.channel.name || body.slice(0, 80),
-            laneId: lane?.laneId
+            laneId: lane?.laneId,
+            ...(this.coreSync ? { externalSync: 'on' } : {})
           })
           state.save({
             uid: created.itemUid,
@@ -201,9 +205,11 @@ export class Inbox {
             cursor: 0,
             closed: 0
           })
-          await this.overrides
-            .set(this.botId, created.itemUid, 'on')
-            .catch((error) => this.warn('save inbound sync override', error))
+          if (!this.coreSync) {
+            await this.overrides
+              .set(this.botId, created.itemUid, 'on')
+              .catch((error) => this.warn('save inbound sync override', error))
+          }
         }
       } else {
         const key = { source, externalId: external }

@@ -24,8 +24,8 @@ test('an accepted DM records thinking before reaction, dedupes and releases on t
   assert.equal(reactions.size, 0)
   assert.equal(a.api.state.receipts().length, 0)
 })
-test('a forum starter adopts its thread, then routes unmentioned replies only until muted', async (t) => {
-  const { a, message, deliveries } = await setup(t)
+test('a forum starter on API 1.12 adopts its thread and routes replies until muted', async (t) => {
+  const { a, message, deliveries } = await setup(t, { minor: 12 })
   const forum = {
     guildId: 'guild',
     channelId: '123',
@@ -38,6 +38,7 @@ test('a forum starter adopts its thread, then routes unmentioned replies only un
     }
   }
   await a.inbox.receive(message(forum))
+  assert.equal(Object.hasOwn(deliveries[0], 'externalSync'), false)
   assert.equal((await a.inbox.overrides.read('bot')).get('item'), 'on')
   await a.inbox.overrides.set('bot', 'item', 'off')
   await a.inbox.receive(message({ ...forum, id: '124', content: 'next' }))
@@ -55,6 +56,26 @@ test('a forum starter adopts its thread, then routes unmentioned replies only un
   await a.inbox.clear()
   assert.deepEqual(a.api.state.receipts(), [])
 })
+test('a forum starter on API 1.13 enables sync at creation without a local override', async (t) => {
+  const { a, message, deliveries } = await setup(t, { minor: 13 })
+  await a.inbox.receive(
+    message({
+      guildId: 'guild',
+      channelId: '123',
+      channel: {
+        type: ChannelType.PublicThread,
+        messages: message().channel.messages,
+        isThread: () => true,
+        parentId: 'forum',
+        name: 'Question'
+      }
+    })
+  )
+  assert.equal(deliveries[0].externalSync, 'on')
+  assert.equal(a.api.state.bound('123')?.uid, 'item')
+  assert.equal((await a.inbox.overrides.read('bot')).size, 0)
+})
+
 test('forward locators still resolve beyond the inline budget; stored images reach the Lane', async (t) => {
   const { a, message, deliveries } = await setup(t)
   const files = Array.from({ length: 6 }, (_, i) => ({

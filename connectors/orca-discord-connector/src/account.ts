@@ -10,7 +10,7 @@ import { Inbox } from './inbox.ts'
 import { Progress } from './progress.ts'
 import type { ItemOverrides } from './item-overrides.ts'
 import { openItems } from './open-items.ts'
-import { resolveItemSyncPolicy } from './sync-policy.ts'
+import { resolveItemSyncPolicy, syncLanes } from './sync-policy.ts'
 import { syncTopic } from './topics.ts'
 import { externalOf, type Params } from './actions.ts'
 import { connect } from './gateway.ts'
@@ -25,6 +25,7 @@ export class Account {
   revision: string
   host: Host
   serial = new Serial()
+  private enabledLanes = new Set<string>()
   lastError: string | undefined
   stopped = false
   interval?: NodeJS.Timeout
@@ -39,6 +40,7 @@ export class Account {
     notify: () => void,
     log: (line: string) => void,
     overrides: ItemOverrides,
+    coreSync = false,
     primary?: Account
   ) {
     this.primary = primary ?? this
@@ -60,6 +62,7 @@ export class Account {
       this.key,
       new Downloads(join(dir, 'media')),
       overrides,
+      coreSync,
       (op, e) => this.warn(op, e)
     )
     this.primary.forums.set(config.forumId, this)
@@ -123,11 +126,32 @@ export class Account {
     await this.inbox.backfill()
     await this.sync()
   }
-  async sync(uids?: string[]) {
+  async sync(uids?: string[], lanesChanged = false) {
     if (!this.api.client.isReady()) {
       return
     }
     const botId = this.inbox.botId
+    const lanes = this.inbox.coreSync
+      ? await syncLanes(this.host, botId)
+          .then((result) => result.byId)
+          .catch((e) => {
+            this.warn('lane sync', e)
+            return undefined
+          })
+      : undefined
+    if (lanesChanged && !lanes) {
+      return
+    }
+    if (!uids && lanes) {
+      const enabled = new Set(
+        [...lanes.values()].filter((l) => l.externalSyncDefault).map((l) => l.id)
+      )
+      const added = [...enabled].some((id) => !this.enabledLanes.has(id))
+      this.enabledLanes = enabled
+      if (lanesChanged && !added) {
+        return
+      }
+    }
     const overrides = await this.inbox.overrides.read(botId)
     const apply = async (item: Item) => {
       if (item.ownerBotId !== botId || this.stopped) {
@@ -137,7 +161,8 @@ export class Account {
         item,
         this.api.config.outboundSync,
         !!this.api.state.topic(item.uid),
-        overrides.get(item.uid)
+        overrides.get(item.uid),
+        lanes
       )
       if (!policy.enabled) {
         return
@@ -149,7 +174,8 @@ export class Account {
         this.key,
         this.api.config.ownerIds,
         item,
-        (external) => this.inbox.clear(external)
+        (external) => this.inbox.clear(external),
+        lanes && (lanes.get(item.laneId ?? '')?.name ?? '')
       )
     }
     const pending = new Set(
