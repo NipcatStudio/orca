@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { mkdir, realpath, readFile, writeFile, lstat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { trustedLink } from './markdown.ts'
+import { audioTypes, canonicalAudioType, matchesAudio } from './audio.ts'
 
 export const MAX_BYTES = 8 * 1024 * 1024
+const maxBytes = (type: string) => (type.startsWith('audio/') ? 25 * 1024 * 1024 : MAX_BYTES)
 export const hash = (input: string | Buffer) => createHash('sha256').update(input).digest('hex')
 const mime: Record<string, string> = {
   '.png': 'image/png',
@@ -22,7 +24,7 @@ const mime: Record<string, string> = {
   '.csv': 'text/csv',
   '.json': 'application/json',
   '.zip': 'application/zip',
-  '.mp3': 'audio/mpeg',
+  ...audioTypes,
   '.mp4': 'video/mp4'
 }
 const binary = 'application/octet-stream'
@@ -52,27 +54,39 @@ export function filename(raw: string) {
 }
 const normalize = (type: string | null | undefined) => {
   const value = type?.split(';')[0].trim().toLowerCase() || ''
-  return value === 'image/jpg' ? 'image/jpeg' : value
+  return value === 'image/jpg' ? 'image/jpeg' : canonicalAudioType(value)
 }
 export function describe(file: Attachment, messageId: string, parentId: string): Media {
   const name = filename(file.name ?? '')
   const inferred = mime[extname(name).toLowerCase()]
   const declared = normalize(file.contentType)
   const inferredImage = !!inferred?.startsWith('image/')
+  const audio = inferred?.startsWith('audio/') || declared.startsWith('audio/')
+  const audioName = name
+    .toLowerCase()
+    .split('.')
+    .slice(1)
+    .some((part) => audioTypes[`.${part}`])
   const mimeType =
-    inferredImage && (!declared || declared === binary) ? inferred! : declared || inferred || binary
+    (inferredImage || audio) && inferred && (!declared || declared === binary)
+      ? inferred
+      : declared || inferred || binary
   let reason: string | undefined
   if (!trustedLink(file.url, true)) {
     reason = 'untrusted URL'
   } else if (
     !accepted.has(mimeType) ||
+    (audio && (mimeType !== inferred || file.name !== name)) ||
+    (audioName && /\.(?:exe|cmd|bat|scr|com|js|ps1|lnk|vbs|msi)(?:\.|$)/i.test(name)) ||
     (inferredImage &&
       mimeType !== inferred &&
       !(mimeType.startsWith('image/') && accepted.has(mimeType)))
   ) {
     reason = 'unsupported type'
-  } else if (file.size > MAX_BYTES) {
-    reason = 'over 8 MiB'
+  } else if (audio && (!Number.isSafeInteger(file.size) || file.size < 1)) {
+    reason = 'invalid size'
+  } else if (file.size > maxBytes(mimeType)) {
+    reason = `over ${String(maxBytes(mimeType) / 1024 / 1024)} MiB`
   }
   return { id: file.id, name, url: file.url, mimeType, messageId, parentId, reason }
 }
@@ -161,6 +175,7 @@ export class Downloads {
       signal: AbortSignal.timeout(this.timeout)
     })
     const type = normalize(res.headers.get('content-type'))
+    const limit = maxBytes(media.mimeType)
     const sameImage =
       !!type &&
       type.startsWith('image/') &&
@@ -169,7 +184,7 @@ export class Downloads {
     if (
       !res.ok ||
       !res.body ||
-      Number(res.headers.get('content-length')) > MAX_BYTES ||
+      Number(res.headers.get('content-length')) > limit ||
       (type && type !== binary && type !== media.mimeType && !sameImage)
     ) {
       await res.body?.cancel()
@@ -179,13 +194,17 @@ export class Downloads {
     let size = 0
     for await (const piece of res.body) {
       size += piece.byteLength
-      if (size > MAX_BYTES) {
+      if (size > limit) {
         return null
       }
       pieces.push(piece)
     }
     const data = Buffer.concat(pieces)
-    if (!size || (media.mimeType.startsWith('image/') && !detectImage(data))) {
+    if (
+      !size ||
+      (media.mimeType.startsWith('image/') && !detectImage(data)) ||
+      (media.mimeType.startsWith('audio/') && !matchesAudio(data, media.mimeType))
+    ) {
       return null
     }
     await mkdir(this.root, { recursive: true, mode: 0o700 })
