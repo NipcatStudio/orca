@@ -5,7 +5,7 @@
   "engines": { "orca": ">=1.4.309" },
   "id": "discord-connector",
   "name": "Discord Connector",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "main": "worker.mjs",
   "description": "Connect Orca Bots to private Discord forums and route owner DMs to the primary Bot.",
   "capabilities": [
