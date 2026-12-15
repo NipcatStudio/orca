@@ -5,7 +5,6 @@ import {
   StringSelectMenuBuilder as SM,
   StringSelectMenuOptionBuilder as SO
 } from 'discord.js'
-import { clipText } from './markdown.ts'
 import { cardId, cardTitle, type ArchiveQuestion } from './cards.ts'
 import type { Card, FormState, Option } from './cards.ts'
 import {
@@ -15,9 +14,8 @@ import {
   contextText,
   flat,
   longContext,
-  optionLabel,
-  plainChoices,
-  recommendedOf,
+  cardText as clipText,
+  fitFields,
   type Field
 } from './card-format.ts'
 export * from './card-done.ts'
@@ -38,19 +36,12 @@ function formFields(questions: ArchiveQuestion[]) {
   const asked = questions.filter((q) => q.options.length > 0)
   const open = questions.filter((q) => !q.options.length && q.prompt.trim())
   const fields: Field[] = asked.slice(0, 23).map((question, index) => {
-    const rec = recommendedOf(question.options)
-    const listed =
-      index >= 4 ? `可选：${question.options.map((o) => flat(o.label)).join(' / ')}` : ''
-    const value = [
-      listed,
-      rec.length ? `推荐：${rec.join('、')}` : '',
-      question.multi ? '可多选' : ''
-    ]
-      .filter(Boolean)
-      .join(' · ')
     return {
-      name: clipText(`${index + 1} · ${flat(question.prompt) || '请选择'}`, 256),
-      value: clipText(value || '请在下方选择', 1024),
+      name: clipText(
+        `${index + 1} · ${flat(question.prompt) || '请选择'}${question.multi ? '（可多选）' : ''}`,
+        256
+      ),
+      value: choiceLines(question.options, 1024),
       inline: false
     }
   })
@@ -75,30 +66,30 @@ export function askView(input: AskInput) {
   const embed = (description: string, fields?: Field[]) => ({
     color: ORANGE,
     ...(description ? { description: clipText(description, 4096) } : {}),
-    ...(fields?.length ? { fields } : {}),
+    ...(fields?.length
+      ? { fields: fitFields(fields, 6000 - description.length - FOOTER_REPLY.length) }
+      : {}),
     footer: { text: FOOTER_REPLY }
   })
   if (form) {
     return { content: head, embeds: [embed(inline, formFields(questions))] }
   }
-  if (choices.length && !plainChoices(choices)) {
-    const description = [inline, choiceLines(choices)].filter(Boolean).join('\n\n')
+  if (choices.length) {
+    const description = [inline, choiceLines(choices, 4096 - (inline ? inline.length + 2 : 0))]
+      .filter(Boolean)
+      .join('\n\n')
     return { content: head, embeds: [embed(description)] }
   }
   const listed =
-    !choices.length && questions.length > 1
+    questions.length > 1
       ? questions.map((q, i) => clipText(`${i + 1} · ${flat(q.prompt)}`, 200)).join('\n')
       : ''
-  const hint = choices.length ? FOOTER_REPLY : '请在本帖回复，或到 Orca 确认'
+  const hint = '请在本帖回复，或到 Orca 确认'
   const body = [head, inline, listed].filter(Boolean).join('\n')
   return { content: `${clipText(body, 1900)}\n-# ${hint}`, embeds: [] }
 }
 
-export function formRows(
-  card: Pick<Card, 'groupId' | 'questions'>,
-  form: FormState,
-  numbered = true
-) {
+export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormState) {
   const id = cardId(card.groupId)
   const rows: (AR<SM> | AR<BB>)[] = []
   const entries = card.questions
@@ -120,8 +111,7 @@ export function formRows(
     }
     menu.addOptions(
       options.map((option, at) => {
-        const name = optionLabel(option, at)
-        const label = clipText(numbered ? `${index + 1} · ${name}` : name, 100)
+        const label = clipText(`${at + 1}. ${flat(option.label) || '选项'}`, 100)
         const item = new SO().setLabel(label).setValue(String(at))
         const detail = flat(option.detail ?? '')
         const description = option.recommended ? (detail ? `推荐 · ${detail}` : '推荐') : detail
