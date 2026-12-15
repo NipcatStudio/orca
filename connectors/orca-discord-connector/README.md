@@ -54,6 +54,8 @@ The worker accepts the verbs below. The host CLI checks a fixed list **before** 
 | topic-update  | `edit --ref REF --text TEXT` (bot-owned message)                                            |
 | topic-archive | `edit --ref REF --text archive` (bound Item thread)                                         |
 
-Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Files are limited to 8 MiB each. Replies over four parts become Markdown files.
+Use `orca bot reply` for the waking request. Proactive writes require an owner turn, enabled writes, and an unmuted target in the current conversation when one is active. Forwarded media beyond the inline limit has a `discord:msg:<parent>/<child>/<file>` locator for `read --ref`. Replies over four parts become Markdown files.
+
+Inbound Discord voice messages and audio files (Ogg Opus or Vorbis, .opus, MP3, M4A, WAV and audio WebM) can be up to 25 MiB each. The connector checks the file type and container signature, then supplies an Orca attachment reference to the Bot. Audio playback or transcription depends on the receiving agent. Other files retain the 8 MiB limit.
 
 The worker keeps a separate WAL database per Bot, server and forum and a content-addressed media cache under `~/.orca/discord-bot/<profile>/<account>/`. Treat those files as private. Forget the token in the panel before removal, then stop the worker before deleting local data. Deleting `state.db` loses topic mapping and deduplication, so reconnecting can create duplicate topics. Removing local data does not delete messages or attachments in Discord or Orca.
