@@ -72,7 +72,7 @@ function LinkChips({
   )
   const total = useMemo(() => botItemLinkRows(links).length, [links])
   useBotItemPrWorkspacesVisible(rows)
-  const fileContext = useBotItemFileContext(bot)
+  const fileContext = useBotItemFileContext(bot, links)
   const list = useRef<HTMLUListElement | null>(null)
   const overflow = useRef<HTMLDivElement | null>(null)
   const measured = useChipsThatFit(list, rows)

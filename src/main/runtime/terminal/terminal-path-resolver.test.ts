@@ -113,7 +113,9 @@ describe('RuntimeTerminalPathResolver taskFolderRoot fallback', () => {
       { tabId: 'tab-1', sessionId: 'sess-1' }
     )
     expect(result.exists).toBe(true)
-    expect(result.absolutePath).toBe(join(taskRoot, 'mobile-chat-review', 'grouping.html'))
+    expect(result.absolutePath).toBe(
+      `${taskRoot.replaceAll('\\', '/')}/mobile-chat-review/grouping.html`
+    )
     expect(result.openTarget?.kind).toBe('absolute-file')
   })
 
@@ -130,7 +132,7 @@ describe('RuntimeTerminalPathResolver taskFolderRoot fallback', () => {
     )
     expect(result.exists).toBe(true)
     expect(result.relativePath).toBe('src/index.ts')
-    expect(result.absolutePath).toBe(join(repoDir, 'src', 'index.ts'))
+    expect(result.absolutePath).toBe(`${repoDir.replaceAll('\\', '/')}/src/index.ts`)
     expect(result.openTarget?.kind).toBe('worktree-file')
   })
 
@@ -141,7 +143,9 @@ describe('RuntimeTerminalPathResolver taskFolderRoot fallback', () => {
       './mobile-chat-review/grouping.html'
     )
     expect(result.exists).toBe(false)
-    expect(result.absolutePath).toBe(join(repoDir, 'mobile-chat-review', 'grouping.html'))
+    expect(result.absolutePath).toBe(
+      `${repoDir.replaceAll('\\', '/')}/mobile-chat-review/grouping.html`
+    )
     expect(resolveAbsoluteFileGrant).not.toHaveBeenCalled()
   })
 
