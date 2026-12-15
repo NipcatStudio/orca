@@ -27,7 +27,9 @@ export class ItemOverrides {
     return this.writes.run(async () => {
       const overrides = await this.read(botId)
       if (mode === 'inherit') {
-        overrides.delete(uid)
+        if (!overrides.delete(uid)) {
+          return
+        }
       } else {
         overrides.set(uid, mode)
       }
