@@ -7772,7 +7772,23 @@
       },
       "readFailedClosedPage": "Couldn’t read more closed items.",
       "skillLimit": "Message not sent. Keep at most {{limit}} selected skill files and try again.",
-      "commentTextLimit": "A comment takes up to {{max}} characters. Shorten it and try again."
+      "commentTextLimit": "A comment takes up to {{max}} characters. Shorten it and try again.",
+      "sync": {
+        "on": "On",
+        "off": "Off",
+        "laneOn": "Lane on",
+        "laneOff": "Lane off",
+        "noLane": "No lane",
+        "enable": "Turn on sync",
+        "send": "Sync to {{channels}}",
+        "follow": "Use lane default",
+        "defaultOn": "{{name}} · On by default",
+        "defaultOff": "{{name}} · Off by default",
+        "disable": "Turn off sync",
+        "stop": "Stop future updates and keep existing posts.",
+        "title": "External sync",
+        "failed": "Couldn’t confirm sync settings."
+      }
     },
     "needs": {
       "permission": "Permission needed",

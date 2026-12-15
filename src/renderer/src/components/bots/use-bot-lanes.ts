@@ -29,6 +29,7 @@ export type BotLaneCreateInput = {
   purpose: string
   charter?: string
   defaults?: BotLaneDefaults
+  externalSyncDefault?: boolean
   fromChat?: string
   migrateOpenItems?: boolean
 }

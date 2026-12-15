@@ -267,12 +267,12 @@ What a contributed local channel can do.
 
 | Field | Type | Required | Since | Description |
 | --- | --- | --- | --- | --- |
-| `outbox` | boolean | no |  |  |
-| `leaveThread` | boolean | no |  |  |
-| `askerImages` | boolean | no |  |  |
-| `itemTopics` | boolean | no |  |  |
-| `nativeCardFormats` | string[] | no |  |  |
-| `readOnlyVerbs` | string[] | no |  |  |
+| `outbox` | boolean | no |  | Send answers through the durable reply outbox. |
+| `leaveThread` | boolean | no |  | Allow a bot to mute a thread. |
+| `askerImages` | boolean | no |  | Download images attached by the asker. |
+| `itemTopics` | boolean | no |  | Sync item topics through `channel.botItems.*`. Inherited items use their lane’s `externalSyncDefault`. Without a lane, the default is off. |
+| `nativeCardFormats` | string[] | no |  | Card formats accepted by `connector.act` as `nativeCard.format`. |
+| `readOnlyVerbs` | string[] | no |  | Read-only verbs a bot can include in its instructions. |
 
 ## Capability
 

@@ -8187,7 +8187,23 @@
       "readFailedTitle": "无法加载事项",
       "readFailedClosedPage": "无法读取更多已关闭的事项",
       "skillLimit": "消息未发送。请最多选择 {{limit}} 个技能文件后重试",
-      "commentTextLimit": "评论最多可包含 {{max}} 个字符。请精简后重试。"
+      "commentTextLimit": "评论最多可包含 {{max}} 个字符。请精简后重试。",
+      "sync": {
+        "on": "开启",
+        "off": "已关闭",
+        "laneOn": "跟随（开）",
+        "laneOff": "跟随（关）",
+        "noLane": "无专线",
+        "enable": "开启同步",
+        "send": "同步到 {{channels}}",
+        "follow": "跟随专线默认",
+        "defaultOn": "{{name}} · 默认开启",
+        "defaultOff": "{{name}} · 默认关闭",
+        "disable": "关闭同步",
+        "stop": "停止后续推送，保留已有帖子。",
+        "title": "外部同步",
+        "failed": "无法确认同步设置。"
+      }
     },
     "needs": {
       "permission": "需要权限",

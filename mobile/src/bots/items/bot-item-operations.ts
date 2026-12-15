@@ -12,6 +12,7 @@ import {
 import type {
   BotItem,
   BotItemCommentSkill,
+  BotItemExternalSync,
   BotItemStatus
 } from '../../../../src/shared/bots/bot-items'
 import { botItemStatusFields } from '../../../../src/shared/bots/bot-item-status-fields'
@@ -61,6 +62,40 @@ const itemComment = bindDeferredRpcOperation(
     read: rpcResultVariant('bot-item-commented', z.unknown())
   })
 )
+
+const itemExternalSync = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'bots.items.owner.externalSync',
+    method: 'bots.items.owner.externalSync',
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('bot-item-sync', z.unknown())
+  })
+)
+
+export function setBotItemExternalSync(
+  client: RpcClient,
+  item: BotItem,
+  externalSync: BotItemExternalSync
+): Promise<BotItemWriteOutcome> {
+  return write(async () => {
+    const reply = await itemExternalSync.request(
+      client,
+      {
+        botId: item.owner.botId,
+        item: item.uid,
+        expectedVersion: item.version,
+        externalSync
+      },
+      { failWhenDisconnected: true }
+    )
+    try {
+      return itemExternalSync.interpret(reply)
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error))
+    }
+  })
+}
 
 const itemsStatus = bindDeferredRpcOperation(
   defineRpcOperation({
