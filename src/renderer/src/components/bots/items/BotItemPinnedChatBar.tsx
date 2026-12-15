@@ -7,6 +7,9 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
 import { botItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
+import { useItemTopicChannels } from '../use-item-topic-channels'
+import { BotItemExternalSync } from './BotItemExternalSync'
+import { isOpenBotItemStatus } from '../../../../../shared/bots/bot-items'
 import { useBotLanes } from '../use-bot-lanes'
 import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
 import { BotItemMoveLane, botItemLaneMoveOptions } from './BotItemMoveLane'
@@ -73,9 +76,12 @@ export function BotItemPinnedChatBar({
   fileContext?: BotItemFileContext
 }): React.JSX.Element | null {
   const t = useTranslate()
+  const { names } = useItemTopicChannels(bot)
+  const showSync =
+    !deleted && bot.id === item.owner.botId && isOpenBotItemStatus(item.status) && names.length > 0
   const page = botItemPinnedPage(item.links)
   const hasMove = !deleted && (botItemLaneMoveOptions(bot, item, lanes)?.choices.length ?? 0) > 0
-  if (!hasChat && !page && !hasMove) {
+  if (!hasChat && !page && !hasMove && !showSync) {
     return null
   }
   const { originalChat, ...primaryChat } = chat
@@ -106,9 +112,21 @@ export function BotItemPinnedChatBar({
   return (
     <div
       data-bot-item-pinned-chat-bar=""
-      className="@container/pins grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
+      className={cn(
+        '@container/pins grid shrink-0 items-center gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5',
+        showSync ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto]'
+      )}
     >
       <PinnedChips key={JSON.stringify([pinnedOrderKey(bot), item.uid])} bot={bot} chips={chips} />
+      {showSync && (
+        <BotItemExternalSync
+          key={item.uid}
+          bot={bot}
+          item={item}
+          lane={lanes.find((entry) => entry.id === item.lane?.id) ?? item.lane}
+          channels={names}
+        />
+      )}
       {!deleted && (
         <BotItemMoveLane
           key={`${item.uid}:${item.lastEventId}`}

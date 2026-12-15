@@ -301,7 +301,11 @@ beforeEach(() => {
       }),
       ...BOT_METHODS.filter((method) => method.name === 'bots.roster'),
       ...BOT_ITEMS_OWNER_METHODS,
-      ...BOT_ITEMS_METHODS.filter((method) => method.name === 'bots.items.owner.reassign'),
+      ...BOT_ITEMS_METHODS.filter(
+        (method) =>
+          method.name === 'bots.items.owner.reassign' ||
+          method.name === 'bots.items.owner.externalSync'
+      ),
       ...BOT_METHODS.filter((method) => method.name === 'bots.list'),
       // Their real share decisions: every call below is refused before its handler.
       ...STRUCTURED_AGENT_SESSION_OPTIONS_READ_METHODS.filter((method) =>
@@ -433,42 +437,28 @@ describe('the share guard', () => {
       ])
       expect(await titles({ botId: SHARED.id, person: 'acct-bob' })).toEqual(['Bob’s'])
       expect(errorCode(await call('bots.items.owner.list', { botId: OTHER.id }))).toBe('not_found')
-      // Any of the shared bot's items opens by number or uid; another bot's does not.
-      expect(
-        errorCode(await call('bots.items.owner.show', { botId: SHARED.id, item: ownersUid }))
-      ).toBeNull()
-      expect(
-        errorCode(await call('bots.items.owner.show', { botId: SHARED.id, item: otherBotsUid }))
-      ).toBe('not_found')
+      const ownerAction = (method: string, params: Record<string, unknown>) =>
+        call(`bots.items.owner.${method}`, { botId: SHARED.id, ...params }).then(errorCode)
+      expect(await ownerAction('show', { item: ownersUid })).toBeNull()
+      expect(await ownerAction('show', { item: otherBotsUid })).toBe('not_found')
+      expect(await ownerAction('externalSync', { item: otherBotsUid, externalSync: 'on' })).toBe(
+        'not_found'
+      )
+      expect(store.get(otherBotsUid)?.externalSync).toBe('inherit')
       // She acts on any of its items as the owner does, as herself.
-      expect(
-        errorCode(
-          await call('bots.items.owner.comment', {
-            botId: SHARED.id,
-            item: ownersUid,
-            text: 'On it'
-          })
-        )
-      ).toBeNull()
+      expect(await ownerAction('comment', { item: ownersUid, text: 'On it' })).toBeNull()
       expect(store.events(ownersUid, 0, 50).at(-1)?.actor).toEqual({
         kind: 'owner',
         device: 'share-device',
         person: { accountId: 'acct-alice', name: 'Alice' }
       })
       expect(
-        errorCode(
-          await call('bots.items.owner.status', {
-            botId: SHARED.id,
-            items: [otherBotsUid],
-            status: 'done',
-            note: 'x'
-          })
-        )
+        await ownerAction('status', { items: [otherBotsUid], status: 'done', note: 'x' })
       ).toBe('not_found')
       const reassign = (
         item: string,
         assignee: { kind: 'owner' } | { kind: 'bot'; botId: string }
-      ) => call('bots.items.owner.reassign', { botId: SHARED.id, item, assignee }).then(errorCode)
+      ) => ownerAction('reassign', { item, assignee })
       expect(await reassign(ownersUid, { kind: 'owner' })).toBeNull()
       expect(await reassign(ownersUid, { kind: 'bot', botId: SHARED.id })).toBeNull()
       expect(await reassign(otherBotsUid, { kind: 'owner' })).toBe('not_found')
@@ -822,7 +812,7 @@ describe('the share guard', () => {
         'bots.chats.own',
         'bots.chats.search',
         ...['list', 'show', 'opened', 'mark'].map((op) => `bots.items.owner.${op}`),
-        ...['comment', 'moveLane', 'reassign', 'snooze', 'status'].map(
+        ...['comment', 'externalSync', 'moveLane', 'reassign', 'snooze', 'status'].map(
           (op) => `bots.items.owner.${op}`
         ),
         ...['archive', 'create', 'reset', 'update'].map((op) => `bots.lane.${op}`),

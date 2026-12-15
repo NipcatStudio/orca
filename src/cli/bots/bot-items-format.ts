@@ -247,6 +247,7 @@ export function formatBotItemShow(view: BotItemShowView, now = Date.now()): stri
     `Link as: ${botItemReference(item.title, item.number)}`,
     ...(until ? [`Snoozed ${snoozedWords(until)}.`] : []),
     ...(item.description ? [item.description] : []),
+    `External sync: ${item.externalSync ?? 'inherit'}`,
     ...(item.doneMeans ? [`Done means: ${item.doneMeans}`] : []),
     ...(item.question ? [`Asks your owner: ${item.question.text}`] : []),
     ...(item.wait ? [`Waits on: ${item.wait.text}`] : []),

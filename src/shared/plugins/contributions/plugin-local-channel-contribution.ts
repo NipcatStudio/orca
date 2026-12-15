@@ -16,24 +16,25 @@ const LINK_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-
 export const pluginLocalChannelCapabilitiesSchema = lazyZodSchema(() =>
   z
     .strictObject({
-      /** Answers ride Orca's durable reply outbox (`journal_connector_replies`). */
-      outbox: z.boolean().default(false),
-      /** `--leave-thread` can mute one of its threads. */
-      leaveThread: z.boolean().default(false),
-      /** The asker's images download through the host. */
-      askerImages: z.boolean().default(false),
-      /** Bot Items topics sync through `channel.botItems.*`. */
-      itemTopics: z.boolean().default(false),
-      /** Card formats `connector.act` may carry as `nativeCard.format`. */
+      outbox: z.boolean().default(false).describe('Send answers through the durable reply outbox.'),
+      leaveThread: z.boolean().default(false).describe('Allow a bot to mute a thread.'),
+      askerImages: z.boolean().default(false).describe('Download images attached by the asker.'),
+      itemTopics: z
+        .boolean()
+        .default(false)
+        .describe(
+          'Sync item topics through `channel.botItems.*`. Inherited items use their lane’s `externalSyncDefault`. Without a lane, the default is off.'
+        ),
       nativeCardFormats: z
         .array(z.string().regex(NATIVE_CARD_FORMAT, 'must be a lower-case format id'))
         .max(8)
-        .optional(),
-      /** Read-only verbs a bot's preamble may tell an agent about. */
+        .optional()
+        .describe('Card formats accepted by `connector.act` as `nativeCard.format`.'),
       readOnlyVerbs: z
         .array(z.string().regex(READ_ONLY_VERB, 'must be a lower-case verb'))
         .max(24)
         .optional()
+        .describe('Read-only verbs a bot can include in its instructions.')
     })
     .meta({
       id: 'LocalChannelCapabilities',

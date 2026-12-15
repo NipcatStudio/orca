@@ -18,7 +18,6 @@ import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-o
 import { findLink, reconcileDuplicateConversationLinks } from './external-conversation-links'
 import { configuredDmOwner, outboxDmOwner } from './local-channel-dm-owner'
 import { readThreadMute } from './external-conversation-link-writes'
-import { runtimeConversationHost } from './external-conversation-runtime-host'
 import {
   PluginLocalChannelProvider,
   pluginChannelDeclarationsOf,
@@ -183,11 +182,18 @@ export function installPluginLocalChannels(
   })
   runtime.onClientEvent(
     (event) => {
-      if (event.type !== 'botsChanged' || !event.itemUids) {
+      if (event.type !== 'botsChanged') {
         return
       }
       for (const [source, entry] of installed) {
         if (!entry.provider.descriptor.capabilities.itemTopics) {
+          continue
+        }
+        // Lane edits change inherited policies without writing bot or item rows.
+        if (event.kinds?.includes('bot') && event.kinds.includes('items')) {
+          calls.notify(entry.pluginKey, 'botsChanged', source, {})
+        }
+        if (!event.itemUids) {
           continue
         }
         const items = bots()
@@ -244,7 +250,7 @@ export function installPluginLocalChannels(
         ...(input.model ? { model: input.model } : {}),
         ...(input.effort ? { effort: input.effort } : {})
       }
-      const started = await seam.start(runtimeConversationHost(runtime), key, input.deliveryId, {
+      const started = await seam.start((await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime), key, input.deliveryId, {
         agent: input.agent,
         target,
         prompt: input.prompt,
@@ -264,7 +270,7 @@ export function installPluginLocalChannels(
         throw new Error('connectors are off on this host')
       }
       const key = { source: input.source, externalId: input.externalId }
-      const delivery = await seam.send(runtimeConversationHost(runtime), key, input.deliveryId, {
+      const delivery = await seam.send((await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime), key, input.deliveryId, {
         text: input.text,
         reply: provider.replyAccount(input.account, input.routeKind),
         ...(input.asker ? { asker: input.asker } : {}),

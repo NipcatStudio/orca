@@ -50,6 +50,7 @@ export async function botItemViewsFromRows(
       doneMeans: summary ? null : item.doneMeans,
       status: item.status,
       chat: deps.owningChat(item),
+      externalSync: item.externalSync ?? 'inherit',
       lane: item.laneId ? (deps.lane?.(item.laneId) ?? null) : null,
       madeBy: madeBy
         ? { botId: madeBy.botId, name: nameOf(madeBy.botId), chatId: madeBy.chatId }

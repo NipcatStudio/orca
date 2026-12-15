@@ -20,6 +20,7 @@ export type BotLane = {
   charter?: string
   charterRevision: number
   defaults?: BotLaneDefaults
+  externalSyncDefault?: boolean
   currentChatId: string | null
   state: BotLaneState
   sortOrder: number
@@ -55,7 +56,9 @@ export type BotLaneStore = {
   memberships: BotLaneChatMembership[]
 }
 
-export type BotLaneEdit = Partial<Pick<BotLane, 'name' | 'purpose' | 'charter' | 'defaults'>>
+export type BotLaneEdit = Partial<
+  Pick<BotLane, 'name' | 'purpose' | 'charter' | 'defaults' | 'externalSyncDefault'>
+>
 
 export function botLaneCharter(lane: BotLane): string {
   return [
