@@ -31,7 +31,9 @@ For a persistent installation use `orca plugin install ./resources/connectors/or
 
 ## Additional forums
 
-Under **Additional Bot forums**, select one Orca Bot and one private forum per row on the same server. Each Bot and forum can appear only once. The primary Bot keeps its original forum, DMs, text mentions, watched channels and default Lane. Additional forums share the Discord connection, owner list and card style. New posts there use that Bot’s home chat unless you specify a Lane.
+Under **Additional Bot forums**, select one Orca Bot and one private forum per row on the same server. Each Bot and forum can appear only once. The primary Bot keeps its original forum, DMs, text mentions, watched channels and default Lane. Additional forums share the Discord connection, owner list and card style. Choose an active owner Lane per row or leave new posts in that Bot’s home chat. For a Bot without a Discord channel entry, save the mapping once to load its Lanes. An explicit Lane prefix overrides the default on new posts. Replies stay with the original Item.
+
+New Item comments mirror images and documents through Orca’s attachment store. The connector replaces local attachment references with filenames, uploads up to ten files per message (8 MiB each) and posts additional batches in the same thread. If a file is missing, oversized or rejected, the comment still posts with a short notice. Previously synced comments are not replayed.
 
 **Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** checks tags and synchronizes all active forums on this connection. Existing single-Bot installations need no changes.
 

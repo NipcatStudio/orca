@@ -31,6 +31,7 @@ const legacy = {
 }
 const binding = { botId: 'b', forumChannelId: second }
 const multi = { ...legacy, forumBindings: [binding] }
+const routed = { ...legacy, forumBindings: [{ ...binding, defaultInboundLaneId: 'design' }] }
 const bot = (id: string, config: Bot['config'] = null): Bot => ({
   id,
   name: id,
@@ -38,6 +39,16 @@ const bot = (id: string, config: Bot['config'] = null): Bot => ({
   config
 })
 test('bindings keep legacy configs implicit and reject competing claims across accounts', () => {
+  assert.equal(
+    JSON.stringify(
+      configOf({ ...multi, forumBindings: [{ ...binding, defaultInboundLaneId: '' }] })
+    ),
+    JSON.stringify(configOf(multi))
+  )
+  assert.deepEqual(sanitizeDraft(routed)?.forumBindings, routed.forumBindings)
+  assert.throws(() =>
+    configOf({ ...multi, forumBindings: [{ ...binding, defaultInboundLaneId: 'invalid lane' }] })
+  )
   assert.deepEqual(configOf(legacy), configOf({ ...legacy, forumBindings: [] }))
   assert.deepEqual(
     sanitizeDraft({ ...legacy, forumBindings: [{ ...binding, secret: 'discard' }] })?.forumBindings,
@@ -168,7 +179,25 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
             ]
           }
         case 'channel.botItems.lanes':
-          return { lanes: [{ id: 'front', state: 'active' }] }
+          return {
+            lanes:
+              p.botId === 'b'
+                ? [
+                    {
+                      id: 'other',
+                      slug: 'design',
+                      state: 'active',
+                      homeOf: { accountId: 'other' }
+                    },
+                    { id: 'old', state: 'archived' },
+                    { id: 'design', state: 'active', homeOf: 'owner' },
+                    { id: 'review', state: 'active', homeOf: 'owner' }
+                  ]
+                : [{ id: 'front', state: 'active' }]
+          }
+        case 'channel.botItems.add':
+          writes.push(p)
+          return { itemUid: `new-${String(p.requestId)}` }
         case 'channel.seam.start':
         case 'channel.botItems.comment':
           writes.push(p)
@@ -216,10 +245,11 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   assert.equal(bots[1].config, null)
   await runtime.settings('save', { botId: 'a', config: multi })
   assert.deepEqual(bots[1].config, { forumOnly: true, enabled: false })
+  assert.equal(runtime.accounts.get('b')?.api.config.defaultInboundLaneId, '')
   await runtime.settings('save', { botId: 'a', config: legacy })
   const disabled = { ...legacy, enabled: false }
   bots[1].config = disabled
-  await runtime.settings('save', { botId: 'a', config: multi })
+  await runtime.settings('save', { botId: 'a', config: routed })
   assert.deepEqual(bots[1].config, disabled)
   assert.throws(() => validateBindings(bots, 'b', configOf(legacy, 'b')), /only be linked once/)
   const a = ready(),
@@ -330,4 +360,35 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   assert.deepEqual(b.api.state.receipts(), [])
   assert.equal(a.api.state.topic('ua')?.closed, 0)
   assert.equal(b.api.state.topic('ub')?.closed, 1)
+  for (const [id, channelId, content] of [
+    ['5', '5', 'hello'],
+    ['6', '5', 'follow up'],
+    ['7', '7', '#review hello']
+  ]) {
+    await b.inbox.receive({
+      ...msg,
+      id,
+      channelId,
+      content,
+      channel: {
+        type: ChannelType.PublicThread,
+        parentId: second,
+        name: 'Topic',
+        isThread: () => true,
+        messages: {
+          async fetch(): Promise<never> {
+            throw new Error('No quote')
+          }
+        }
+      }
+    })
+  }
+  assert.deepEqual(
+    writes.slice(5).map((w) => [w.botId, w.itemUid, w.laneId, w.text]),
+    [
+      ['b', undefined, 'design', 'hello'],
+      ['b', 'new-discord:msg:5', undefined, 'follow up'],
+      ['b', undefined, 'review', 'hello']
+    ]
+  )
 })

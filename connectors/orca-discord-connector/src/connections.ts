@@ -99,11 +99,12 @@ export async function refreshConnections(runtime: Runtime) {
           owner
         )
       primary = create(id, config)
-      for (const { botId, forumChannelId } of config.forumBindings ?? []) {
+      for (const { botId, forumChannelId, defaultInboundLaneId = '' } of config.forumBindings ??
+        []) {
         if (active.has(botId)) {
           create(
             botId,
-            { ...config, forumId: forumChannelId, defaultInboundLaneId: '', watchedChannelIds: [] },
+            { ...config, forumId: forumChannelId, defaultInboundLaneId, watchedChannelIds: [] },
             primary
           )
         }

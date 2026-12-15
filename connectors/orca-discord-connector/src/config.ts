@@ -53,7 +53,8 @@ export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>
       : ('status' as const)
   }
 }
-export type ForumBinding = { botId: string; forumChannelId: string }
+export const validLane = (lane: string) => /^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
+export type ForumBinding = { botId: string; forumChannelId: string; defaultInboundLaneId?: string }
 export type Config = {
   forumBindings?: ForumBinding[]
   guildId: string
@@ -94,7 +95,7 @@ export function configOf(value: unknown, primaryId = ''): Config {
     !ownerIds.every(snowflake) ||
     watchedChannelIds.length > 50 ||
     !watchedChannelIds.every(snowflake) ||
-    !/^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
+    !validLane(lane)
   ) {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
@@ -106,7 +107,15 @@ export function configOf(value: unknown, primaryId = ''): Config {
   const forumBindings = c.forumBindings?.map((entry: unknown) => {
     const botId = text(record(entry).botId).trim(),
       forumChannelId = text(record(entry).forumChannelId).trim()
-    if (!botId || botId.length > 128 || !snowflake(forumChannelId)) {
+    const rawLane = record(entry).defaultInboundLaneId
+    const defaultInboundLaneId = text(rawLane).trim()
+    if (
+      !botId ||
+      botId.length > 128 ||
+      !snowflake(forumChannelId) ||
+      (rawLane != null && typeof rawLane !== 'string') ||
+      !validLane(defaultInboundLaneId)
+    ) {
       throw new Problem('Invalid forum bindings.')
     }
     if (bots.has(botId) || forums.has(forumChannelId)) {
@@ -114,7 +123,7 @@ export function configOf(value: unknown, primaryId = ''): Config {
     }
     bots.add(botId)
     forums.add(forumChannelId)
-    return { botId, forumChannelId }
+    return { botId, forumChannelId, ...(defaultInboundLaneId ? { defaultInboundLaneId } : {}) }
   })
   return {
     ...(forumBindings?.length ? { forumBindings } : {}),
@@ -134,16 +143,23 @@ export function configOf(value: unknown, primaryId = ''): Config {
     defaultTopicEffort
   }
 }
+export function activeOwnerLane(lane: Record<string, unknown>) {
+  return (
+    lane.state === 'active' &&
+    !!text(lane.id) &&
+    (lane.homeOf === undefined || lane.homeOf === 'owner')
+  )
+}
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
   const match = /^\s*(?:\[([^\]\n]+)\]|#([^\s#]+))(?=\s|$)\s*/.exec(body)
   const name = (match?.[1] || match?.[2] || fallback).trim().toLowerCase()
   if (!name) {
     return { body, laneId: undefined, agent: 'codex' }
   }
-  const lane = lanes.find(
-    (l) =>
-      l.state === 'active' && [l.id, l.slug, l.name].some((n) => text(n).toLowerCase() === name)
-  )
+  const active = lanes.filter(activeOwnerLane)
+  const lane =
+    active.find((l) => text(l.id).toLowerCase() === name) ??
+    active.find((l) => [l.slug, l.name].some((n) => text(n).toLowerCase() === name))
   if (!lane || !text(lane.id)) {
     throw new Problem('Unknown or archived Lane.')
   }

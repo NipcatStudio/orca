@@ -4,7 +4,7 @@ import { source, Problem, ref } from './config.ts'
 import { locate, parseMessage, record, text } from './messages.ts'
 import { outgoing, safeText, type FilePart } from './markdown.ts'
 import { filename } from './media.ts'
-import { fileFromHost } from './topics.ts'
+import { fileFromHost } from './comment-files.ts'
 import type { Inbox } from './inbox.ts'
 import type { Route } from './state.ts'
 export type Params = Record<string, unknown>
