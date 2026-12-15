@@ -16,6 +16,7 @@ import { isV2 } from './card-format.ts'
 import { formatLinks, type GuildChannels } from './format-links.ts'
 import { quiet } from './markdown.ts'
 import { hash } from './media.ts'
+import { record } from './messages.ts'
 import type { Root } from './root.ts'
 import type { State } from './state.ts'
 import type { Progress } from './progress.ts'
@@ -175,6 +176,17 @@ export class Discord {
       throw new Problem('Not a managed forum thread.')
     }
     return c
+  }
+  async deleteTopic(id: string) {
+    try {
+      const thread = await this.thread(id)
+      await thread.delete('Item external sync turned off in Orca')
+    } catch (e) {
+      const { status, code } = record(e)
+      if (status !== 404 && code !== 10003) {
+        throw e
+      }
+    }
   }
   async create(root: Root, status: string) {
     const forum = await this.forum()
