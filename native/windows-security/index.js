@@ -33,6 +33,16 @@ module.exports = {
     getAddon().tcpClientOwnerAsync(clientHost, clientPort, serverHost, serverPort),
   dpapiUnprotectData: (blob) => getAddon().dpapiUnprotectData(blob),
   dpapiProtectData: (data) => getAddon().dpapiProtectData(data),
+  detectCpuTopology: () => getAddon().detectCpuTopology(),
+  createProcessJob: (options) => getAddon().createProcessJob(options),
+  assignProcessToJob: (job, pid, options) => getAddon().assignProcessToJob(job, pid, options),
+  isProcessInJob: (job, pid) => getAddon().isProcessInJob(job, pid),
+  terminateProcessJob: (job, exitCode) => getAddon().terminateProcessJob(job, exitCode),
+  releaseProcessJob: (job) => getAddon().releaseProcessJob(job),
+  closeProcessJob: (job) => getAddon().closeProcessJob(job),
+  listProcessJobPids: (job) => getAddon().listProcessJobPids(job),
+  getProcessAffinityMask: (pid) => getAddon().getProcessAffinityMask(pid),
+  setProcessAffinityMask: (pid, mask) => getAddon().setProcessAffinityMask(pid, mask),
   // Reads the binding this package resolved, so a build probe tests the binary the app loads.
   hasNativeExport: (name) => typeof getAddon()[name] === 'function'
 }

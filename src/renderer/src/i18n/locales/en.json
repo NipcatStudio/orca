@@ -1110,6 +1110,29 @@
     "refreshingDetails": "Refreshing check details…"
   },
   "settings": {
+    "windowsCpu": {
+      "unavailable": "CPU topology unavailable",
+      "groups": "Multiple processor groups detected. Affinity is unavailable.",
+      "domains": "L3 cache domains detected: {{total}}",
+      "effective": "{{domains}} · CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · No CPU limit",
+      "single": "Fewer than two L3 domains. Automatic affinity is unavailable.",
+      "few": "Too few CPUs available outside CCD0. No CPU limit applied.",
+      "none": "No CPUs available outside CCD0.",
+      "empty": "No selected CPUs are available on this device.",
+      "pending": "{{domains}} · Enter a valid mask to apply a CPU limit.",
+      "mode": "CPU allocation",
+      "mask": "CPU mask",
+      "title": "Windows agent CPU affinity",
+      "hint": "Applies only to new agent sessions.",
+      "disabled": "Off (default)",
+      "auto": "Avoid CCD0 (background agents)",
+      "custom": "Custom mask",
+      "invalid": "Enter a nonzero hex mask or a CPU range from 0 to 63.",
+      "format": "Use a hex mask or CPU list, e.g. 0xffff0000 or 16-31.",
+      "loading": "Detecting CPU topology…",
+      "override": "An environment variable overrides this setting."
+    },
     "chat": {
       "permissionsAgentsLink": "Settings → Agents",
       "permissionsTitle": "Permissions for new chats",

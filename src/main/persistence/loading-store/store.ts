@@ -37,6 +37,7 @@ import type { ProfileStateDatabaseQuarantine } from '../profile-state/recovery/p
 import type { Repo } from '../../../shared/repository/repo-types'
 import { createInitialFolderWorkspaceState } from '../../../shared/folder-workspaces/initial-folder-workspace-state'
 import { registerLoadedPaneIdentity } from './profile-loading/register-loaded-pane-identity'
+import { setConfiguredWindowsCpuAffinity } from '../../windows/windows-cpu-affinity'
 import {
   beginProfileStateMaintenance,
   freezeProfileStateWrites,
@@ -141,6 +142,9 @@ export class Store {
     }
     this.state = initialState
     this.runtime.state = this.state
+    if (!imported) {
+      setConfiguredWindowsCpuAffinity(this.state.settings)
+    }
     this.runtime.activeViewPreference = new ActiveViewPreference(
       this.runtime.dataFile,
       this.state.ui?.activeView

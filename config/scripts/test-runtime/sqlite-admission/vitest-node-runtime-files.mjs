@@ -4,6 +4,11 @@ import { findSqliteRuntimeTests } from './vitest-sqlite-runtime-scan.mjs'
 const NODE_RUNTIME_INCLUDE = [
   // Oxlint's RuleTester requires Node's native AST transfer.
   'config/oxlint-plugins/host-env-bootstrap-guard.test.mjs',
+  // These Windows tests exercise Node child jobs, named pipes and the executable's snapshot identity.
+  'src/main/daemon/provider-relay/testing/provider-relay-windows-exit.win32.test.ts',
+  'src/main/windows/windows-process-tree-command-line-patch.test.ts',
+  'src/main/windows/windows-process-job.integration.test.ts',
+  'src/main/provider-process/windows-direct-provider.integration.test.ts',
   // Counts Node filesystem calls through live ESM builtins, matching Electron main.
   'src/shared/agent-hook-listener/claude-session-continuation.performance.test.ts',
   // The parse cache persists through node:sqlite.
