@@ -86,6 +86,7 @@ export class Discord {
   state: State
   progress?: Progress
   onWarn?: (op: string, e: unknown) => void
+  onInfo?: (message: string) => void
   constructor(config: Config, state: State, client = gateway()) {
     this.client = client
     this.config = config
