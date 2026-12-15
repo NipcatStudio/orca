@@ -131,7 +131,7 @@ export async function setItemSync(runtime: Runtime, botId: string, p: Params) {
       .then((result) => result.byId)
       .catch(() => new Map<string, SyncLane>())
     const state = itemState(saved, config, existing, lanes, legacy)
-    if (!state.enabled) {
+    if (!state.enabled && (state.reason !== 'override_off' || !existing)) {
       return state
     }
     if (!account?.api.client.isReady()) {
@@ -144,7 +144,10 @@ export async function setItemSync(runtime: Runtime, botId: string, p: Params) {
   if (!account) {
     return apply()
   }
-  const result = await account.run('manual item sync', apply)
+  const result = await account.run(
+    mode === 'off' ? 'manual item sync off' : 'manual item sync',
+    apply
+  )
   if (!result) {
     throw new Problem('Connect this Bot first.')
   }

@@ -64,8 +64,8 @@ test('full reconciliation skips new Home and unlisted lanes, keeps old threads a
   assert.equal(a.api.state.topic('item51')?.thread, 'new')
 })
 
-test('panel overrides await creation, preserve paused history through closure and resume once', async (t) => {
-  const current: Item = { ...item, ownerBotId: 'bot' }
+test('API 1.12 panel deletes only on explicit off and replays history once on a new thread', async (t) => {
+  const current: Item = { ...item, ownerBotId: 'bot', lastEventId: 1 }
   const other = { ...item, ownerBotId: 'other', uid: 'v', laneId: 'work' }
   const bots = [
     { id: 'bot', name: 'First', config, paused: false },
@@ -116,21 +116,25 @@ test('panel overrides await creation, preserve paused history through closure an
   runtime.accounts.set('bot', a)
   t.mock.method(a.api.client, 'isReady', () => true)
   const writes: string[] = []
+  let created = 0
   a.api.create = async () => {
-    writes.push('create')
-    return 'thread'
-  }
-  a.api.archive = async () => {
-    writes.push('archive')
+    return `thread-${++created}`
   }
   a.api.update = async () => {
     writes.push('update')
     return 'thread'
   }
-  a.api.send = async () => {
-    writes.push('reply')
-    return 'msg'
-  }
+  t.mock.method(a.api, 'channel', async (id: string) => ({
+    isThread: () => true,
+    parentId: config.forumId,
+    async delete(reason: string) {
+      writes.push(`${id}: ${reason}`)
+    },
+    async send({ content }: { content: string }) {
+      writes.push(`${id}: ${content}`)
+      return { id: `msg-${created}` }
+    }
+  }))
   const request = (name: string, p = {}) => panel.get(`discord.${name}`)!({ botId: 'bot', ...p })
   const set = (mode: string) => request('setItemSync', { itemUid: 'u', mode })
   await request('list')
@@ -176,33 +180,42 @@ test('panel overrides await creation, preserve paused history through closure an
     hasExistingTopic: true,
     reason: 'override_on'
   })
-  assert.deepEqual(writes, ['create'])
-  const before = a.api.state.topic('u')
-  const cursors = a.api.state.cursors()
-  assert.deepEqual(await set('off'), {
-    enabled: false,
-    override: 'off',
-    hasExistingTopic: true,
-    reason: 'override_off'
-  })
-  current.status = 'done'
-  current.lastEventId = 1
-  handlers(runtime).itemsChanged({}, [current])
-  await a.serial.tail
-  await a.sync()
-  assert.deepEqual(a.api.state.topic('u'), before)
-  assert.deepEqual(a.api.state.cursors(), cursors)
-  assert.deepEqual(writes, ['create'])
-  current.status = 'working'
   assert.deepEqual(await set('inherit'), {
     enabled: true,
     override: 'inherit',
     hasExistingTopic: true,
     reason: 'existing_topic'
   })
+  assert.deepEqual(writes, ['thread-1: reply'])
+  const { state, progress } = a.api
+  const external = `${a.key}:thread-1`
+  await a.event({ kind: 'activity', conversation: { externalId: external }, text: 'Working' })
+  assert.equal(progress?.live.has(external), true)
+  state.setProgress({ external, turn: 1, channel: 'thread-1', message: 'progress', at: 1 })
+  state.set('mute:thread-1', '1')
+  assert.deepEqual(await set('off'), {
+    enabled: false,
+    override: 'off',
+    hasExistingTopic: false,
+    reason: 'override_off'
+  })
+  assert.equal(state.topic('u'), undefined)
+  assert.equal(state.route(external), undefined)
+  assert.equal(state.get('mute:thread-1'), undefined)
+  assert.equal(state.getProgress(external), undefined)
+  assert.equal(progress?.live.has(external), false)
+  assert.equal(progress?.timers.size, 0)
+  assert.deepEqual(state.cursors(), [])
+  await set('off')
+  await set('on')
   await a.sync()
-  assert.equal(a.api.state.topic('u')?.cursor, 1)
-  assert.deepEqual(writes, ['create', 'reply'])
+  assert.equal(state.topic('u')?.cursor, 1)
+  assert.equal(state.topic('u')?.thread, 'thread-2')
+  assert.deepEqual(writes, [
+    'thread-1: reply',
+    'thread-1: Item external sync turned off in Orca',
+    'thread-2: reply'
+  ])
   current.title = 'Changed'
   a.api.update = async () => {
     throw new Error('private transport details')
@@ -215,7 +228,7 @@ test('panel overrides await creation, preserve paused history through closure an
   await runtime.close()
 })
 
-test('API 1.13 reconciles lane changes, native overrides and panel writes without losing a topic', async (t) => {
+test('API 1.13 applies native off immediately and retries failed panel deletion during reconciliation', async (t) => {
   let enabled = false
   let current: Item = { ...item, ownerBotId: 'bot', laneId: 'review', externalSync: 'inherit' }
   const bots = [
@@ -253,7 +266,18 @@ test('API 1.13 reconciles lane changes, native overrides and panel writes withou
   a.host = host
   t.mock.method(a.api.client, 'isReady', () => true)
   t.mock.method(runtime, 'schedule', () => {})
-  a.api.create = async () => 'thread'
+  let created = 0
+  a.api.create = async () => `thread-${++created}`
+  const deleted: string[] = []
+  let denied = false
+  t.mock.method(a.api, 'thread', async (id: string) => ({
+    async delete() {
+      if (denied) {
+        throw Object.assign(new Error('denied'), { status: 403, code: 50013 })
+      }
+      deleted.push(id)
+    }
+  }))
   a.api.update = async () => 'root'
   const events = handlers(runtime)
   const set = (mode: string) =>
@@ -264,11 +288,12 @@ test('API 1.13 reconciles lane changes, native overrides and panel writes withou
   events.botsChanged()
   await a.serial.tail
   const topic = a.api.state.topic('u')
-  assert.equal(topic?.thread, 'thread')
+  assert.equal(topic?.thread, 'thread-1')
   current = { ...current, status: 'done', externalSync: 'off' }
   events.itemsChanged({}, [{ ownerBotId: 'bot', uid: 'u' }])
   await a.serial.tail
-  assert.deepEqual(a.api.state.topic('u'), topic)
+  assert.equal(a.api.state.topic('u'), undefined)
+  assert.deepEqual(deleted, ['thread-1'])
   assert.equal(a.lastError, undefined)
   current = { ...current, status: 'working', title: 'Changed' }
   await runtime.overrides.set('bot', 'u', 'off')
@@ -281,8 +306,20 @@ test('API 1.13 reconciles lane changes, native overrides and panel writes withou
   assert.equal(current.externalSync, 'on')
   assert.equal((await runtime.overrides.read('bot')).size, 0)
   assert.notEqual(a.api.state.topic('u')?.digest, topic?.digest)
-  await set('off')
+  denied = true
+  const failure = record(await set('off'))
+  assert.equal(failure.hasExistingTopic, true)
+  assert.match(String(failure.error), /delete topic.*will retry.*403 50013/)
   assert.equal(current.externalSync, 'off')
+  const external = `${a.key}:thread-2`
+  await a.event({ kind: 'activity', conversation: { externalId: external }, text: 'Working' })
+  assert.equal(a.api.progress?.live.has(external), false)
+  denied = false
+  await a.sync()
+  assert.equal(a.api.state.topic('u'), undefined)
+  assert.deepEqual(deleted, ['thread-1', 'thread-2'])
+  assert.equal(a.lastError, undefined)
+  await set('on')
   await runtime.overrides.set('bot', 'u', 'off')
   assert.equal(record(await set('inherit')).reason, 'existing_topic')
   assert.equal(current.externalSync, 'inherit')
