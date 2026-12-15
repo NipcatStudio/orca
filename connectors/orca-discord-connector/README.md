@@ -39,9 +39,9 @@ New Item comments mirror images and documents through Orca’s attachment store.
 
 **Save settings** stores the optional `forumBindings` array on the primary Bot. For each new Bot the plugin registers a channel entry without a token so Orca can authorize its Items. Removing a row stops its sync and leaves its local history intact. **Sync Items** reconciles eligible Items across all active forums on this connection.
 
-**Outbound Item sync** follows Orca’s external sync setting for each Lane on host API 1.13 and later. Check additional Lanes for Discord per Bot and save settings. **No lane** applies only to Items without a Lane ID. A Home Lane has its own ID and setting. Existing threads keep syncing unless paused. Items created from a Discord forum start with **On**.
+**Outbound Item sync** follows Orca’s external sync setting for each Lane on host API 1.13 and later. Check additional Lanes for Discord per Bot and save settings. **No lane** applies only to Items without a Lane ID. A Home Lane has its own ID and setting. Existing threads keep syncing until explicitly turned off. Items created from a Discord forum start with **On**.
 
-**Individual Item sync** writes directly to Orca on host API 1.13 and later. **On** syncs the Item now. **Off** pauses outgoing updates and keeps the thread, history and cursors. Incoming replies still reach Orca. **Inherit** clears the manual setting and resumes existing threads, or uses Lane and plugin defaults for Items without a thread.
+**Individual Item sync** writes directly to Orca on host API 1.13 and later. **On** syncs the Item now. **Off** deletes the linked Discord post and its replies. If deletion fails, updates stop and the connector retries on Item changes and every five minutes. Turning sync back on after deletion creates a new post and replays the Item’s comment history. **Inherit** clears the manual setting and resumes existing threads, or uses Lane and plugin defaults for Items without a thread.
 
 Older hosts store individual choices in the plugin. After an upgrade, an explicit Orca choice takes precedence. An inherited Item keeps its old plugin choice until you select a mode in this panel, which clears that local choice. Orca’s native controls show the core setting. The panel also accounts for these local choices, existing threads and plugin defaults.
 

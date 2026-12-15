@@ -528,14 +528,14 @@
       .item-row .badge.synced::before {
         background: var(--ok);
       }
-      .item-row .badge.paused::before {
+      .item-row .badge.deleting::before {
         background: var(--warn);
       }
       .lane-group .badge,
       .item-row .badge.synced {
         background: color-mix(in srgb, var(--ok) 10%, transparent);
       }
-      .item-row .badge.paused {
+      .item-row .badge.deleting {
         background: color-mix(in srgb, var(--warn) 10%, transparent);
       }
       .sync-error {
@@ -1046,8 +1046,8 @@
       el('laneHeading').textContent = L('Outbound Item sync', '工单出站同步策略')
       el('itemHeading').textContent = L('Individual Item sync', '单条工单手动同步')
       el('itemHelp').textContent = L(
-        'Changes apply immediately. Off pauses outgoing updates and keeps the Discord thread and history.',
-        '切换立即生效。关闭仅暂停推送，保留 Discord 帖子和历史。'
+        'Changes take effect immediately. Turning off deletes the Discord post.',
+        '切换立即生效。关闭将删除对应的 Discord 帖子。'
       )
       el('itemSearch').placeholder = L('Search # or title', '搜索 #编号或标题')
       el('itemSearch').setAttribute('aria-label', el('itemSearch').placeholder)
@@ -1164,15 +1164,15 @@
           element('span', 'item-lane', item.laneName || L('No lane', '无专线'))
         )
         copy.append(title, meta)
-        const paused = !item.enabled && item.hasExistingTopic
+        const deleting = item.override === 'off' && item.hasExistingTopic
         const status = synced(item)
           ? L('Synced', '已同步')
-          : paused
-            ? L('Paused', '已暂停')
+          : deleting
+            ? L('Pending deletion', '待删帖')
             : item.enabled
               ? L('Pending', '待同步')
               : L('Not synced', '未同步')
-        const tone = synced(item) ? 'synced' : paused ? 'paused' : ''
+        const tone = synced(item) ? 'synced' : deleting ? 'deleting' : ''
         const badge = element(
           'span',
           'badge ' + tone,
@@ -1254,7 +1254,12 @@
             mode
           })
           Object.assign(item, result)
-          if (result.error && isZh) {
+          if (result.error && result.override === 'off' && result.hasExistingTopic) {
+            item.error = L(
+              'Sync is off. Deletion will retry automatically. Check the connection and Manage Threads permission.',
+              '同步已关闭，将自动重试删帖。请检查连接和管理帖子权限。'
+            )
+          } else if (result.error && isZh) {
             item.error =
               result.error === 'Saved. Discord is disconnected.'
                 ? '设置已保存。Discord 尚未连接，将在连接后同步。'
