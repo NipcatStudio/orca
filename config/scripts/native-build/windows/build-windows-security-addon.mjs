@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Compile N-API privacy addon for pinned-Node orcad; missing addon fails startup closed.
 // Build a private copy to preserve desktop host addon; Windows x64 cross-compiles arm64. Usage: --arch=arm64.
+import { windowsSecurityExports } from './windows-security-contract.mjs'
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -35,12 +36,26 @@ export function probeWindowsSecurityAddon(
       `if (process.platform !== 'win32' || process.arch !== ${JSON.stringify(arch)} || process.versions.electron) process.exit(1);` +
         `const addon = require(${JSON.stringify(candidate)});` +
         `const sid = addon.currentUserSid();` +
-        `if (typeof sid !== 'string' || !/^S-1-\\d+(?:-\\d+)+$/.test(sid) || typeof addon.compareAndWriteGenericCredential !== 'function' || typeof addon.dpapiUnprotectData !== 'function') process.exit(2);` +
+        `if (typeof sid !== 'string' || !/^S-1-\\d+(?:-\\d+)+$/.test(sid) || !${JSON.stringify(windowsSecurityExports)}.every(name => typeof addon[name] === 'function')) process.exit(2);` +
         `process.stdout.write('windows-security-ready');`
     ],
     cwd,
     timeoutMs: 30_000
   })
+}
+
+export function validWindowsSecurityAddon(runtimePath, candidate, arch, run, root) {
+  try {
+    const probe = probeWindowsSecurityAddon(runtimePath, candidate, arch, run, root)
+    return (
+      probe.code === 0 &&
+      !probe.timedOut &&
+      !probe.outputTruncated &&
+      probe.stdout === 'windows-security-ready'
+    )
+  } catch {
+    return false
+  }
 }
 
 export function reusePreparedWindowsSecurityAddon(
@@ -84,13 +99,7 @@ export function reusePreparedWindowsSecurityAddon(
     if (prepared.code !== 0 || prepared.timedOut || prepared.outputTruncated) {
       return false
     }
-    const probe = probeWindowsSecurityAddon(runtimePath, candidate, arch, run, root)
-    if (
-      probe.code !== 0 ||
-      probe.timedOut ||
-      probe.outputTruncated ||
-      probe.stdout !== 'windows-security-ready'
-    ) {
+    if (!validWindowsSecurityAddon(runtimePath, candidate, arch, run, root)) {
       return false
     }
   } catch {
@@ -148,6 +157,12 @@ export function buildWindowsSecurityAddon(
     throw new Error(`Built binary is ${describePeMachine(machine)}, expected ${arch}.`)
   }
   mkdirSync(resolve(output, '..'), { recursive: true })
+  if (
+    arch === process.arch &&
+    !validWindowsSecurityAddon(process.execPath, built, arch, run, root)
+  ) {
+    throw new Error('Built Windows security addon failed export validation')
+  }
   copyFileSync(built, output)
   console.log(`[windows-security] ${arch} -> ${output}`)
   return output

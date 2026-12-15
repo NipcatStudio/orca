@@ -39,6 +39,29 @@
     "refreshingDetails": "正在刷新检查详情…"
   },
   "settings": {
+    "windowsCpu": {
+      "unavailable": "无法检测 CPU 拓扑",
+      "groups": "检测到多个处理器组，无法设置亲和性。",
+      "domains": "检测到 {{total}} 个 L3 域",
+      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · 不限制 CPU",
+      "single": "检测到的 L3 域不足两个，无法自动避开 CCD0。",
+      "few": "CCD0 之外可用的 CPU 太少，未限制 CPU。",
+      "none": "CCD0 之外没有可用的 CPU。",
+      "empty": "本机无法使用所选 CPU。",
+      "pending": "{{domains}} · 输入有效掩码后生效",
+      "mode": "CPU 分配方式",
+      "mask": "CPU 掩码",
+      "title": "Windows Agent CPU 亲和性",
+      "hint": "仅对新启动的 Agent 会话生效。",
+      "disabled": "关闭（默认）",
+      "auto": "自动避开 CCD0（仅后台 Agent）",
+      "custom": "自定义掩码",
+      "invalid": "请输入非零十六进制掩码，或 0–63 内的 CPU 范围。",
+      "format": "支持十六进制掩码或 CPU 列表，如 0xffff0000 或 16-31。",
+      "loading": "正在检测 CPU 拓扑…",
+      "override": "环境变量已覆盖此设置。"
+    },
     "chat": {
       "permissionsAgentsLink": "设置 → 智能体",
       "permissionsTitle": "新聊天的权限",

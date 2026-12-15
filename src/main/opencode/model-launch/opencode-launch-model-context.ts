@@ -15,6 +15,8 @@ import type { ProviderChild } from '../../provider-process/provider-child'
 import { createProviderSpawnSpec } from '../../provider-process/provider-process-supervisor'
 import { stopSupervisedChildProcess } from '../../provider-process/supervised-child-process-stop'
 import { spawnProviderProcess } from '../../provider-process/provider-process-spawn'
+import { getActiveWindowsAgentAffinityMask } from '../../windows/windows-cpu-affinity'
+import { attachWindowsProcessJobToChild } from '../../windows/windows-process-job'
 
 const OPENCODE_PREFLIGHT_KILL_SITE = 'opencode-launch-model-preflight'
 const SUPERVISOR_PIPE_CLOSE_MS = 1_000
@@ -84,6 +86,7 @@ export async function probeOpenCodeLaunchModelContext(options: {
       })
     : null
   const child = unsupervisedChild ?? spawnProviderProcess(spawnSpec)
+  attachWindowsProcessJobToChild(child, { affinityMask: getActiveWindowsAgentAffinityMask() })
   const output = createOutputSink(4096)
   let childClosed = false
   let rootExited = false

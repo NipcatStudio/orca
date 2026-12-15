@@ -2,6 +2,7 @@
 // Use @electron/rebuild API to skip optional ssh2 cpu-features: missing buildcheck.gypi/unsupported Electron V8 APIs can block install; ssh2 falls back to JS.
 // electron-builder install-app-deps lacks ignoreModules (26.x); this script also serves beforeBuild.
 
+import { windowsSecurityExports } from '../windows/windows-security-contract.mjs'
 import { rebuild } from '@electron/rebuild'
 import {
   hasAdoptedSharedElectronDist,
@@ -598,7 +599,7 @@ function loadNativeModule(moduleName) {
   }
   if (moduleName === '@orca/windows-security') {
     const security = projectRequire(moduleName)
-    if (!security.currentUserSid() || !security.hasNativeExport('tcpClientOwnerAsync') || !security.hasNativeExport('compareAndWriteGenericCredential') || !security.hasNativeExport('dpapiUnprotectData')) throw new Error('stale build without the newest export; rebuild it')
+    if (!security.currentUserSid() || !${JSON.stringify(windowsSecurityExports)}.every(name => security.hasNativeExport(name))) throw new Error('stale build without the newest export; rebuild it')
     return
   }
   if (moduleName === 'node-pty') {

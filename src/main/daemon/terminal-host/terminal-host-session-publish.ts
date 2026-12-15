@@ -76,6 +76,9 @@ export async function spawnAndPublishSession(
       terminalShellArgs: opts.terminalShellArgs,
       terminalWindowsWslDistro: opts.terminalWindowsWslDistro,
       terminalWindowsPowerShellImplementation: opts.terminalWindowsPowerShellImplementation,
+      ...(opts.windowsAffinityMask !== undefined
+        ? { windowsAffinityMask: opts.windowsAffinityMask }
+        : {}),
       isCanceled: opts.isCanceled,
       assertCreateAllowed: deps.assertCreateAllowed,
       ...(opts.cancelSignal ? { cancelSignal: opts.cancelSignal } : {})

@@ -14,6 +14,7 @@ import {
   wrapShellSpawnForMacosTccAttributionAsync
 } from '../shell-launch/macos/tcc-login-shell'
 import { formatLocalPtyEnvironmentDiag } from '../working-directory/validation'
+import { isolateNodePty } from '../../windows/windows-pty-isolation'
 import {
   spawnShellWithFallback,
   type ShellSpawnParams,
@@ -60,6 +61,10 @@ async function spawnWithRustHost(
       rows,
       cwd: spawnCwd,
       env,
+      windowsAgentSession: params.windowsAgentSession,
+      ...(params.windowsAffinityMask !== undefined
+        ? { windowsAffinityMask: params.windowsAffinityMask }
+        : {}),
       ...(signal ? { signal } : {})
     })
     if (process.platform === 'linux') {
@@ -164,14 +169,17 @@ export async function loadLocalPtyRuntimeSpawn(): Promise<LocalPtySpawn> {
     reportNodePtyLoadFailure(error)
     throw error
   })
-  const ptySpawn: typeof pty.spawn = (file, args, options) => {
-    assertWslDistroAllowed(file, args)
-    const spawned = nodePty.spawn(file, args, options)
-    // Linux-only; see native-pty-spawn.ts (#51055).
-    if (process.platform === 'linux') {
-      dropInheritedNiceBoost(spawned.pid)
+  return (params) => {
+    const ptySpawn: typeof pty.spawn = (file, args, options) => {
+      assertWslDistroAllowed(file, args)
+      const spawned = nodePty.spawn(file, args, options)
+      isolateNodePty(spawned, params)
+      // Linux-only; see native-pty-spawn.ts (#51055).
+      if (process.platform === 'linux') {
+        dropInheritedNiceBoost(spawned.pid)
+      }
+      return spawned
     }
-    return spawned
+    return spawnShellWithFallback({ ...params, ptySpawn })
   }
-  return (params) => spawnShellWithFallback({ ...params, ptySpawn })
 }

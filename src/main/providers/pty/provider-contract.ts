@@ -108,6 +108,8 @@ export type PtySpawnOptions = {
   terminalWindowsWslDistro?: string | null
   /** Persisted inbox/pwsh choice keeps local and daemon PowerShell-family launches aligned. */
   terminalWindowsPowerShellImplementation?: 'auto' | 'powershell.exe' | 'pwsh.exe'
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
   /** Fresh-spawn-only source authority installed before any PTY output is released. */
   startupIngress?: PtyStartupIngressIntent
   /** Why the caller is starting this terminal; presence lets the host defer an automatic restore. */

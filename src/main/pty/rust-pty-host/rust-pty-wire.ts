@@ -1,7 +1,5 @@
-import { access } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
-
+import { windowsPtyIsolation } from '../../windows/windows-pty-isolation'
+export { resolveBundledConptyDllPath } from './bundled-conpty-dll'
 export const MAX_FRAME_PAYLOAD_BYTES = 16 * 1024 * 1024
 export const MAX_WRITE_CHUNK_BYTES = 64 * 1024
 export const MAX_SESSION_META_BYTES = 16 * 1024
@@ -78,9 +76,8 @@ function encodeFrame(kind: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload])
 }
 
-export function encodeJsonCommandFrame(command: Record<string, unknown>): Buffer {
-  return encodeFrame(KIND_CMD_JSON, Buffer.from(JSON.stringify(command), 'utf8'))
-}
+export const encodeJsonCommandFrame = (command: Record<string, unknown>): Buffer =>
+  encodeFrame(KIND_CMD_JSON, Buffer.from(JSON.stringify(command), 'utf8'))
 
 export function encodeWriteCommandFrame(ptyId: number, data: string | Buffer): Buffer {
   const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data
@@ -106,6 +103,8 @@ export type RustPtySpawnOptions = {
   meta?: string
   signal?: AbortSignal
   spawnTimeoutMs?: number
+  windowsAgentSession?: boolean
+  windowsAffinityMask?: string | null
 }
 
 export function encodeEnvPairs(
@@ -172,55 +171,10 @@ export function buildRustPtySpawnPayload(params: {
     ...(conptyDllPath ? { conptyDllPath } : {}),
     ...(options.preferSystemConpty ? { preferSystemConpty: true } : {}),
     ...(options.meta !== undefined ? { meta: options.meta } : {}),
+    ...windowsPtyIsolation(options),
     cols,
     rows
   }
-}
-
-const conptyDllCache = new Map<string, Promise<string | undefined>>()
-const requireFromWire = createRequire(__filename)
-
-export function resolveBundledConptyDllPath(binaryPath: string): Promise<string | undefined> {
-  if (process.platform !== 'win32') {
-    return Promise.resolve(undefined)
-  }
-  const cached = conptyDllCache.get(binaryPath)
-  if (cached !== undefined) {
-    return cached
-  }
-  const pending = (async (): Promise<string | undefined> => {
-    const binDir = dirname(binaryPath)
-    const resourcesPath =
-      'resourcesPath' in process && typeof process.resourcesPath === 'string'
-        ? process.resourcesPath
-        : undefined
-    const candidates = [
-      join(binDir, 'conpty', 'conpty.dll'),
-      join(binDir, 'conpty.dll'),
-      ...(resourcesPath
-        ? [
-            join(resourcesPath, 'node_modules/node-pty/build/Release/conpty/conpty.dll'),
-            join(
-              resourcesPath,
-              'app.asar.unpacked/node_modules/node-pty/build/Release/conpty/conpty.dll'
-            )
-          ]
-        : [])
-    ]
-    try {
-      const pkgPath = requireFromWire.resolve('node-pty/package.json')
-      candidates.push(join(dirname(pkgPath), 'build/Release/conpty/conpty.dll'))
-    } catch {}
-    for (const candidate of candidates) {
-      try {
-        await Promise.all([access(candidate), access(join(dirname(candidate), 'OpenConsole.exe'))])
-        return candidate
-      } catch {}
-    }
-    return undefined
-  })()
-  conptyDllCache.set(binaryPath, pending)
-  return pending
 }
 
 export function parseHostEventMessage(

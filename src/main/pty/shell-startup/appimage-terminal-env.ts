@@ -1,4 +1,4 @@
-import { delimiter } from 'node:path'
+import { posix } from 'node:path'
 
 const APPIMAGE_RUNTIME_ENV_KEYS = [
   'APPIMAGE',
@@ -34,9 +34,9 @@ function removeAppDirPathEntries(value: string | undefined, appDir: string): str
     return undefined
   }
   const cleaned = value
-    .split(delimiter)
+    .split(posix.delimiter)
     .filter((entry) => !isInsideAppDir(entry, appDir))
-    .join(delimiter)
+    .join(posix.delimiter)
   return cleaned.length > 0 ? cleaned : undefined
 }
 

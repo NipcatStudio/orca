@@ -17,6 +17,7 @@ export {
 } from './codex-app-server-request-error'
 import { withCliRuntimeOnPath } from '../../../shared/shell/command-resolution/node-cli-command-resolution'
 import {
+  codexProviderSpawner,
   killCodexAppServerProcessTree,
   spawnCodexAppServerProcess,
   type CodexAppServerSpawn
@@ -103,15 +104,7 @@ async function runCodexAppServerSessionOnce<T>(
       site: CODEX_APP_SERVER_KILL_SITE,
       inheritedEnv: pairedEnv,
       allowHost: invocation.allowHost ?? spawnImpl === spawnCodexAppServerProcess,
-      spawnImpl: (spec) =>
-        spawnImpl(spec.program, [...(spec.args ?? [])], {
-          env: spec.env,
-          cwd: spec.cwd,
-          // Preserve the bootstrap's ownership, gate and exec-status pipes.
-          stdio: spec.stdio ?? ['pipe', 'pipe', 'pipe'],
-          windowsHide: true,
-          ...(spec.detached ? { detached: true } : {})
-        })
+      spawnImpl: codexProviderSpawner(spawnImpl)
     }
   )
   const { child } = managed

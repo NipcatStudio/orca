@@ -6,6 +6,8 @@ import {
 import { resolveGuestNativeAgentCommand } from '../../codex-cli/command'
 import { createProviderSpawnSpec } from '../../provider-process/provider-process-supervisor'
 import { spawnProviderProcess } from '../../provider-process/provider-process-spawn'
+import { getActiveWindowsAgentAffinityMask } from '../../windows/windows-cpu-affinity'
+import { attachWindowsProcessJobToChild } from '../../windows/windows-process-job'
 import { guestNativeSpawnEnv } from '../../wsl/filesystem/wsl-guest-windows-drive-path'
 import type {
   SourceControlAgentSpawnInput,
@@ -43,5 +45,6 @@ export function spawnSupervisedAgent(
     { lifetime: 'one-shot' }
   )
   const child = spawnProviderProcess(spec)
+  attachWindowsProcessJobToChild(child, { affinityMask: getActiveWindowsAgentAffinityMask() })
   return Object.assign(child, { supervised: spec.supervised })
 }

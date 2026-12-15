@@ -136,4 +136,8 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
     pausedAccounts?: PausedAccounts
     /** Why: a Claude rate-limit reset spends a saved reset grant on the live account; applies only when one kind fits. */
     skipClaudeRateLimitResetConfirm: boolean
+    /** Windows: CPU affinity policy for agent/PTY child processes (ORCA_WINDOWS_CPU_AFFINITY_MODE overrides). */
+    windowsAgentCpuAffinityMode?: 'auto-non-ccd0' | 'custom-mask' | 'disabled'
+    /** Windows: custom CPU affinity mask ('0xFFF000') or CPU list ('12-23') when mode is 'custom-mask'. */
+    windowsAgentCpuAffinityMask?: string
   }

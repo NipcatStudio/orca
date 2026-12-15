@@ -133,6 +133,9 @@ export class DaemonTerminalAdmission {
         terminalShellArgs: payload.terminalShellArgs,
         terminalWindowsWslDistro: payload.terminalWindowsWslDistro,
         terminalWindowsPowerShellImplementation: payload.terminalWindowsPowerShellImplementation,
+        ...(isTuiAgent(payload.launchAgent) && payload.windowsAffinityMask !== undefined
+          ? { windowsAffinityMask: payload.windowsAffinityMask }
+          : {}),
         shellReadySupported: payload.shellReadySupported,
         historySeedChunks,
         ...(process.platform !== 'win32' && payload.historySeedAfterContent === true

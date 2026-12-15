@@ -129,7 +129,11 @@ export async function spawnLocalPty(
         onBeforeFallbackSpawn: fallbackHistory
           ? (env, fallbackShell) => updateHistoryEnvForFallback(env, fallbackShell, fallbackHistory)
           : undefined,
-        windowsFallbackAttempts: plan.windowsFallbackAttempts
+        windowsFallbackAttempts: plan.windowsFallbackAttempts,
+        windowsAgentSession: Boolean(args.launchAgent),
+        ...(args.windowsAffinityMask !== undefined
+          ? { windowsAffinityMask: args.windowsAffinityMask }
+          : {})
       })
       const spawnResult = pendingSpawn instanceof Promise ? await pendingSpawn : pendingSpawn
       try {
