@@ -202,7 +202,7 @@ export function BotItemBody({
         toast.error(botErrorMessage(error))
       )
   )
-  const fileContext = useBotItemViewFileContext(bot)
+  const fileContext = useBotItemViewFileContext(bot, item.links)
   const resolveWebLinkSource = useBotItemWebLinkSource(bot.hostId)
   const runtimeContext = fileContext?.runtimeContext
   const attachTo = useMemo(

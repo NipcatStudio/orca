@@ -50,6 +50,8 @@ export type TerminalFileOpenDeps = {
   explicitDestination?: ExplicitFileOpenDestination
   /** An explicit 'orca-browser' open that showed no page (refused, unsupported, failed or unroutable). */
   onBrowserOpenFailure?: () => void
+  /** Refuse folders and workspace switches even when the link can use a host file grant. */
+  requireFile?: boolean
   /** Require the file to stay inside this folder (no cross-workspace fallback, host grant, symlink escape, or directory); it still opens in worktreeId. */
   confineTo?: ConfinedFolder
   onContainmentRefused?: (reason: 'outside-worktree' | 'is-directory') => void
