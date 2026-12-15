@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { routeMac } from './nipcat-mac-runner-route.mjs'
 
 const labels = ['self-hosted', 'macos', 'arm64'].map((name) => ({ name }))
@@ -11,6 +13,26 @@ const dispatch = {
   source_repo: 'NipcatStudio/orca',
   request_id: '42'
 }
+
+it('keeps workflow run names bracket-free with complete expressions after YAML parsing', () => {
+  for (const file of [
+    '../../../.github/workflows/nipcat-macos-backfill.yml',
+    '../../../.github/workflows/nipcat-release.yml',
+    '../../../.github/workflows/sync-upstream.yml',
+    './private-mac-runner-workflow.example.yml'
+  ]) {
+    const runName = parse(readFileSync(new URL(file, import.meta.url), 'utf8'))['run-name']
+    if (runName === undefined) {
+      continue
+    }
+    expect(runName, file).not.toMatch(/\[|\]/)
+    const [prefix, ...expressions] = runName.split('${{')
+    expect(prefix, file).not.toContain('}}')
+    for (const expression of expressions) {
+      expect(expression.split('}}'), file).toHaveLength(2)
+    }
+  }
+})
 
 it('prefers matching idle runners, queues on a busy one and dispatches only the requested build', async () => {
   const request = async (url, options) => {
