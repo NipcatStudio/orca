@@ -35,6 +35,10 @@ Use `--extra-agent-args="--model opus --effort high --add-dir docs"` to add argu
 
 A bot's automation names the bot instead of a provider and place, and can start on an event as well as (or instead of) a schedule, or once at a time (a reminder):
 
+- "Tell me when X" or "remind me if not by Y" is a one-shot wait: one automation with `--once`, the narrowest event (`subject=` for one thread, PR or issue, `from=` for one person), and `--by <ISO time>` only when a deadline or time was given. Name it for what it waits on, and write its prompt to cover both outcomes (the event arrived, or the deadline expired). Without `--by` it wakes on the event or once after 7 days if nothing came; state that plainly.
+- A plain reminder ("in 10 minutes", "at 3pm") is `--once --by <ISO time>` with no `--on`: read the current time from `date` and use the UTC offset in effect at the target time (across a daylight-saving transition it differs from today's); it runs within about a minute.
+- Whenever you create or edit an automation, state plainly where it runs (a new conversation each time, this chat, or Home Chat) and where its results go.
+
 ```text
 ORCA automations trigger-options --bot <name> --json
 ORCA automations create --bot <name> --name "Deploy pings" --prompt "Answer it" --on "slack.mentioned in=C0123ABCD" --json

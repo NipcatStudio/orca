@@ -3,6 +3,7 @@ import type { Bot } from '../../shared/bot-types'
 import type { BotChangeScope } from '../../shared/bots/bot-change-scope'
 import { isOrcaSessionId } from '../../shared/agent-session/identity/orca-session-address'
 import { allLinks } from '../external-conversations/external-conversation-links'
+import { sameBotHome } from '../../shared/bots/bot-home-of'
 import type { RuntimeStore } from '../runtime/construction/runtime-store-contract'
 import { createCanonicalOrcaSessionResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
@@ -53,6 +54,27 @@ export function runtimeBotItems(runtime: {
             externalSyncDefault: lane.externalSyncDefault
           }
         : null
+    },
+    targetChatOf: (item) => {
+      if (!item.laneId) {
+        return undefined
+      }
+      const lanes = runtime.store()?.getBotLanes?.()?.lanes
+      const lane = lanes?.find((entry) => entry.id === item.laneId)
+      if (!lane) {
+        return undefined
+      }
+      const active =
+        lane.state === 'archived'
+          ? lanes?.find(
+              (entry) =>
+                entry.botId === lane.botId &&
+                sameBotHome(entry.homeOf, lane.homeOf) &&
+                entry.slug === 'home' &&
+                entry.state === 'active'
+            )
+          : lane
+      return active?.currentChatId ? rootOf(active.currentChatId) : null
     },
     workRuntime: runtime.workRuntime,
     db: runtime.db,

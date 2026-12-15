@@ -1,7 +1,7 @@
 // A bot session's launch instructions, recorded in its turn context as what its agent was given.
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Bot } from '../../shared/bot-types'
-import { botRulesBlock, botSessionPreamble } from './bot-preamble'
+import { botPreambleConnectors, botRulesBlock, botSessionPreamble } from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
 import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
@@ -53,7 +53,9 @@ type BotSessionLaunch = Pick<
 export async function botSessionInstructions(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
   bots: readonly (Pick<Bot, 'id' | 'name' | 'agent' | 'folderWorkspaceId'> &
-    Partial<Pick<Bot, 'skillProjects'>>)[],
+    Partial<
+      Pick<Bot, 'skillProjects' | 'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'github'>
+    >)[],
   record: BotSessionLaunch,
   launchDirectory: string,
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
@@ -81,7 +83,7 @@ export async function botSessionInstructions(
         files,
         startsFresh(record),
         {
-          block: botRulesBlock(agent),
+          block: botRulesBlock(agent, botPreambleConnectors(bot)),
           lane,
           name: bot.name,
           delivered: rulesDelivered(record),

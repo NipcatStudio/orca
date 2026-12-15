@@ -34650,6 +34650,39 @@
       "loginActive": "保持 {{host}} 喚醒，並維持 {{name}} 的 Mac 登入狀態。",
       "listens": "在 {{host}} 處於喚醒狀態時監聽。"
     },
+    "lanes": {
+      "dialog": {
+        "sync": "預設同步新工單至外部頻道",
+        "syncNamed": "預設同步新工單至 {{channels}}",
+        "promoteTitle": "將工作階段升級為專線",
+        "promoteDescription": "將目前工作階段設為釘選專線，並保留長期指令。",
+        "namePlaceholder": "Orca 工具",
+        "slugPlaceholder": "orca-tools",
+        "slugHint": "請使用小寫英文字母、數字與連字號，不可使用保留識別碼 home。",
+        "agent": "預設代理程式",
+        "inheritAgent": "沿用 Bot 預設設定",
+        "model": "預設模型",
+        "modelPlaceholder": "沿用 Bot 預設設定",
+        "worktree": "預設工作區",
+        "worktreePlaceholder": "選填的分支或工作樹識別碼",
+        "migrateItems": "將此工作階段中未關閉的工單移至專線",
+        "promote": "升級為專線",
+        "editTitle": "編輯專線",
+        "editDescription": "更新此專線的長期指令與預設設定。",
+        "createTitle": "新增專線",
+        "createDescription": "為長期推進的工作建立釘選專線。",
+        "name": "名稱",
+        "slug": "識別碼",
+        "purpose": "用途",
+        "charter": "長期指令（選填）",
+        "defaults": "工作階段預設設定",
+        "create": "建立專線",
+        "charterPlaceholder": "啟動或重設工作階段時注入的長期指令",
+        "purposePlaceholder": "用一句話描述專線的工作範圍",
+        "engineDriftNotice": "目前使用中的工作階段執行於 {{active}}（專線預設：{{configured}}）。",
+        "engineDriftSwitch": "儲存時立即切換至新預設工作階段（舊工作階段封存保留）"
+      }
+    },
     "channels": {
       "status": {
         "checkFailed": "檢查失敗",

@@ -407,6 +407,8 @@ This guide covers worktrees, terminals, and handoffs on its own. At a gate below
 | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
 | Driving Orca's embedded browser: navigation, snapshots, refs, tabs, concurrent pages, or `browser_*` recoveries              | `references/browser.md`          |
 | Creating, editing, running, or inspecting scheduled automations                                                              | `references/automations.md`      |
+| Waiting non-blockingly on a single GitHub Actions workflow run (`github.workflow_finished`)                                  | `references/workflow-wait.md`    |
+| Watching a GitHub pull request with `automations watch-pr` or using the signed-off PR watch prompt                           | `references/github-pr.md`        |
 | Running as a bot: which command reaches Slack, Linear or GitHub, finds a place, starts an automation or hands over a webhook | `references/bots.md`             |
 | Using a card when a chart, structured table or visual comparison clarifies a Slack message                                   | `references/slack-cards.md`      |
 | Running as a bot that uses or sets up an app through Composio, or starts on its events                                       | `references/composio.md`         |

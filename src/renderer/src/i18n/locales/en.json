@@ -34865,7 +34865,9 @@
         "defaults": "Session defaults",
         "create": "Create lane",
         "charterPlaceholder": "Persistent instructions injected on start and reset",
-        "purposePlaceholder": "One-line scope for this lane"
+        "purposePlaceholder": "One-line scope for this lane",
+        "engineDriftNotice": "Active session is running on {{active}} (lane default: {{configured}}).",
+        "engineDriftSwitch": "Start a new session on lane defaults when saving"
       }
     },
     "channels": {

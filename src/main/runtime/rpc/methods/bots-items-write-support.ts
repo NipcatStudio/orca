@@ -1,6 +1,8 @@
 // What every `bots.items.*` write shares: the item a number names, its links as typed refs, and the
 // item it answers with.
 import { botOfAddress, parseBotAddress } from '../../../../shared/bot-roster'
+import type { Automation } from '../../../../shared/automations/automation-definition'
+import { itemWaitFacts, type ItemWaitFacts } from '../../../../shared/automations/item-wait-events'
 import type { Bot } from '../../../../shared/bot-types'
 import {
   botItemEventId,
@@ -27,7 +29,9 @@ import {
 } from '../../../bots/bot-item-question-origin-post'
 import { runtimeBotItemQuestionOrigin } from '../../../bots/bot-item-question-origin-runtime'
 import { runtimeBotOwnerNotice } from '../../../bots/bot-could-not-finish'
+import { dispatchStarterBotId } from '../../../bots/bot-item-dispatch-facts'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
+import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type { RpcContext } from '../core'
 import { itemsWriter, type BotItemWriter } from './bots-items-caller'
 import { botItemsForClient } from './bots-items-waiting-compat'
@@ -201,4 +205,32 @@ export function parseCursor(
 
 export function pageSize(limit: number | undefined, fallback: number, max: number): number {
   return Math.min(Math.max(1, Math.floor(limit ?? fallback)), max)
+}
+
+export function linkedAutomationFacts(
+  runtime: { showAutomation: (id: string) => Pick<Automation, 'id' | 'name' | 'on'> },
+  links: readonly BotItemLinkInput[]
+): ItemWaitFacts[] {
+  return links.flatMap((link) => {
+    if (link.kind !== 'automation') {
+      return []
+    }
+    try {
+      return [itemWaitFacts(runtime.showAutomation(link.ref))]
+    } catch {
+      return []
+    }
+  })
+}
+
+export function startersOf(
+  db: OrchestrationDb,
+  links: readonly BotItemLinkInput[],
+  bots: readonly Bot[]
+): Record<string, string | null> {
+  return Object.fromEntries(
+    links.flatMap((link) =>
+      link.kind === 'dispatch' ? [[link.ref, dispatchStarterBotId(db, link.ref, bots)]] : []
+    )
+  )
 }

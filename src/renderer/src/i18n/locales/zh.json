@@ -34759,7 +34759,9 @@
         "defaults": "会话默认设置",
         "create": "创建专线",
         "charterPlaceholder": "启动或重置会话时加入的长期指令",
-        "purposePlaceholder": "用一句话描述专线的工作范围"
+        "purposePlaceholder": "用一句话描述专线的工作范围",
+        "engineDriftNotice": "当前活跃会话运行在 {{active}}（专线默认：{{configured}}）。",
+        "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）"
       }
     },
     "channels": {
