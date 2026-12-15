@@ -42,9 +42,13 @@ import { nativeChatFileOpenDeps } from '../../native-chat/links/actions/native-c
 import { nativeChatPlainLinkClickBehavior } from '../../native-chat/links/actions/native-chat-link-click-behavior'
 import type { NativeChatLinkActionRequestHost } from '../../native-chat/links/actions/native-chat-link-click-context'
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
+<<<<<<< HEAD
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotOpenFileTarget } from '../../../../../shared/window-ownership/bot-open-request'
 import type { ExplicitFileOpenDestination } from '../../terminal-pane/links/files/terminal-file-open-failure'
+=======
+import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
+>>>>>>> dde0e7ad643 (fix(bots): compact and reorder pinned item links with browser actions)
 
 export type BotItemFileContext = {
   /** Where opens land: the bot's folder, or a group room's home with the bot's folder as pathBase. */
@@ -172,41 +176,63 @@ export type BotItemFileLinkClickEvent = Pick<
   stopPropagation: () => void
 }
 
-export function handleBotItemFileLinkClick(
-  path: string,
-  context: BotItemFileContext,
-  event: BotItemFileLinkClickEvent,
-  linkActionHost: NativeChatLinkActionRequestHost | null,
-  options?: { explicitDestination?: ExplicitFileOpenDestination }
-): boolean {
+function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
   const resolved = resolveBotItemFileTarget(path, context)
   if (!resolved) {
-    event.preventDefault()
-    event.stopPropagation()
     refuse(path)
-    return false
+    return null
   }
-  const state = useAppStore.getState()
   const baseDeps = botItemFileDeps(path, resolved, context)
   // Only an open landing in a bot's own folder goes to the window that shows that bot.
   const routeBot =
     baseDeps.worktreeId === resolved.confineTo.worktreeId
       ? (resolved.siblingBot ?? context.ownerBot)
       : undefined
-  const deps: TerminalFileLinkActionDeps & { explicitDestination?: ExplicitFileOpenDestination } = {
+  const deps: TerminalFileLinkActionDeps = {
     ...baseDeps,
-    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {}),
-    ...(options?.explicitDestination
+    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {})
+  }
+  return { filePath: resolved.filePath, deps }
+}
+
+export function openBotItemPinnedFile(
+  path: string,
+  context: BotItemFileContext,
+  destination: HttpLinkDestination
+): boolean {
+  const target = resolveBotItemFileOpen(path, context)
+  if (!target) {
+    return false
+  }
+  openDetectedFilePath(target.filePath, null, null, {
+    ...target.deps,
+    ...(destination === 'orca'
       ? {
-          explicitDestination: options.explicitDestination,
+          explicitDestination: 'orca-browser',
           onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
         }
-      : {})
+      : { browserDestination: 'system', openWithSystemDefault: true })
+  })
+  return true
+}
+
+export function handleBotItemFileLinkClick(
+  path: string,
+  context: BotItemFileContext,
+  event: BotItemFileLinkClickEvent,
+  linkActionHost: NativeChatLinkActionRequestHost | null
+): boolean {
+  const target = resolveBotItemFileOpen(path, context)
+  if (!target) {
+    event.preventDefault()
+    event.stopPropagation()
+    return false
   }
+  const { filePath, deps } = target
   if (isTerminalLinkDirectActivation(event)) {
     event.preventDefault()
     event.stopPropagation()
-    openDetectedFilePath(resolved.filePath, null, null, {
+    openDetectedFilePath(filePath, null, null, {
       ...deps,
       openWithSystemDefault: Boolean(event.shiftKey)
     })
@@ -217,8 +243,9 @@ export function handleBotItemFileLinkClick(
   }
   event.preventDefault()
   event.stopPropagation()
+  const state = useAppStore.getState()
   const behavior = nativeChatPlainLinkClickBehavior(state.settings)
-  if (behavior === 'actions' && linkActionHost && !options?.explicitDestination) {
+  if (behavior === 'actions' && linkActionHost) {
     const anchor = event.currentTarget
     const keyboardAnchor = event.detail === 0 ? anchor.getBoundingClientRect() : null
     linkActionHost.request({
@@ -229,7 +256,7 @@ export function handleBotItemFileLinkClick(
           preventScroll: true
         }),
       ...buildFileLinkActions(
-        resolved.filePath,
+        filePath,
         null,
         null,
         deps,
@@ -239,7 +266,7 @@ export function handleBotItemFileLinkClick(
     return false
   }
   // Explicit chip/row buttons still open directly when plain link clicks are set to 'open' or 'none'.
-  openDetectedFilePath(resolved.filePath, null, null, {
+  openDetectedFilePath(filePath, null, null, {
     ...deps,
     openWithSystemDefault: false
   })
