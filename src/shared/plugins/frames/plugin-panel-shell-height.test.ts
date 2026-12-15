@@ -9,6 +9,7 @@ function panel(layout: (viewport: number) => number, fixedRoot = false) {
   const heights: number[] = []
   let pending: (() => void) | null = null
   let mutate = (): void => {}
+  let resize = (): void => {}
   const root = {
     clientWidth: 360,
     getBoundingClientRect: () => ({
@@ -41,6 +42,7 @@ function panel(layout: (viewport: number) => number, fixedRoot = false) {
     },
     ResizeObserver: class {
       constructor(schedule: () => void) {
+        resize = schedule
         schedule()
       }
       observe(): void {}
@@ -71,7 +73,7 @@ function panel(layout: (viewport: number) => number, fixedRoot = false) {
     expect(pending).toBeNull()
     return view.innerHeight
   }
-  return { view, heights, settle, change: () => mutate() }
+  return { view, heights, settle, change: mutate, resize }
 }
 
 it('settles a max-height breakpoint at the larger actual viewport until content or width changes', () => {
@@ -92,6 +94,28 @@ it('settles a max-height breakpoint at the larger actual viewport until content 
   content = 300
   p.change()
   expect(p.settle()).toBe(480)
+})
+
+it('preserves cycle history when resize updates attributes or text without changing layout', () => {
+  const p = panel((viewport) => (viewport <= 500 ? 800 : 350))
+  p.view.addEventListener('resize', p.change)
+  expect(p.settle()).toBe(800)
+  p.change()
+  expect(p.settle()).toBe(800)
+  expect(p.heights).toEqual([800, 350, 800])
+})
+
+it('unlocks on a CSS-only expansion at the settled viewport and settles again on collapse', () => {
+  let expanded = false
+  const p = panel((viewport) => (expanded ? 1200 : viewport <= 500 ? 800 : 350))
+  expect(p.settle()).toBe(800)
+  expanded = true
+  p.resize()
+  expect(p.settle()).toBe(1200)
+  expect(p.heights).toEqual([800, 350, 800, 1200])
+  expanded = false
+  p.resize()
+  expect(p.settle()).toBe(800)
 })
 
 it('bounds feedback from 100vh plus padding and still tracks later form edits', () => {
