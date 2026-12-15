@@ -10,8 +10,8 @@ import { outgoing, quiet } from './markdown.ts'
 import type { State, Choice, Route } from './state.ts'
 import type { Discord } from './discord.ts'
 import { archiveQuestion, cleanContext, defaultForm, saveCard } from './cards.ts'
-import type { ArchiveQuestion, AskDetails, Decision, Option } from './cards.ts'
-import { buttonLabel, contextText, longContext } from './card-format.ts'
+import type { AskDetails, Decision, Option } from './cards.ts'
+import { buttonLabels, contextText, longContext } from './card-format.ts'
 import { askView, formRows } from './card-view.ts'
 import { askV2, rejectedV2 } from './card-v2.ts'
 import { groupFor, saveForm, writeArchive } from './cards.ts'
@@ -25,16 +25,13 @@ export function buttons(group: string, choices: Option[]) {
     id: `orca:${hash(JSON.stringify([group, i, choice])).slice(0, 40)}`,
     choice
   }))
-  const rows: AR<BB>[] = []
-  for (let start = 0; start < entries.length; start += 5) {
-    const row = new AR<BB>()
-    entries.slice(start, start + 5).forEach(({ id, choice }) => {
-      const style = choice.recommended ? BS.Primary : BS.Secondary
-      row.addComponents(new BB().setStyle(style).setLabel(buttonLabel(choice)).setCustomId(id))
-    })
-    rows.push(row)
-  }
-  return { entries, rows }
+  const row = new AR<BB>()
+  const labels = buttonLabels(choices)
+  entries.forEach(({ id, choice }, index) => {
+    const style = choice.recommended ? BS.Primary : BS.Secondary
+    row.addComponents(new BB().setStyle(style).setLabel(labels[index]!).setCustomId(id))
+  })
+  return { entries, rows: entries.length ? [row] : [] }
 }
 export async function ask(
   state: State,
@@ -59,17 +56,14 @@ export async function ask(
       body
     ).trim() || '需要你拍板'
   const single = questions.length === 1 ? questions[0] : undefined
-  const direct = !!single && !single.multi && (choices.length > 0 || single.options.length > 0)
-  const buttonChoices = direct ? (choices.length ? choices : (single?.options ?? [])) : []
+  const options = choices.length ? choices : (single?.options ?? [])
+  const direct = !!single && !single.multi && options.length > 0 && options.length <= 5
+  const buttonChoices = direct ? options : []
   const form = !direct && questions.some((question) => question.options.length > 0)
   const context = cleanContext(details?.context ?? (questions.length ? '' : body), questions)
   const mention = owners.map((id) => `<@${id}>`).join(' ')
   const built = direct ? buttons(groupId, buttonChoices) : { entries: [], rows: [] }
-  const asked: ArchiveQuestion[] = questions.length
-    ? questions.filter((q) => q.options.length > 0).map(archiveQuestion)
-    : buttonChoices.length
-      ? [{ prompt, options: buttonChoices }]
-      : []
+  const asked = questions.filter((q) => q.options.length > 0).map(archiveQuestion)
   const card = {
     groupId,
     decision,

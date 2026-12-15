@@ -16,7 +16,7 @@ import {
   DONE
 } from './cards-fixture.ts'
 
-test('a three-question ask renders a slim card: question + recommendation fields, numbered menus, one Primary submit', async (t) => {
+test('numbering restarts within each question and matches the menu values', async (t) => {
   const { sent, ask } = await harness(t, {
     text: '请帮我拍板',
     context: '设计背景\n\n1. 用哪个方案？\n   - 方案 A\n   - 方案 B',
@@ -31,9 +31,21 @@ test('a three-question ask renders a slim card: question + recommendation fields
       color: 0xf97316,
       description: '设计背景',
       fields: [
-        { name: '1 · 用哪个方案？', value: '推荐：方案 A', inline: false },
-        { name: '2 · 什么时候发布？', value: '推荐：明天', inline: false },
-        { name: '3 · 要不要通知用户？', value: '推荐：通知', inline: false }
+        {
+          name: '1 · 用哪个方案？',
+          value: '**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥',
+          inline: false
+        },
+        {
+          name: '2 · 什么时候发布？',
+          value: '**1.** 今天 — 立即发布\n\n**2.** 明天 — 先观察一天 · `推荐`',
+          inline: false
+        },
+        {
+          name: '3 · 要不要通知用户？',
+          value: '**1.** 通知 — 发布公告 · `推荐`\n\n**2.** 不通知',
+          inline: false
+        }
       ],
       footer: { text: '也可以直接回复本帖' }
     }
@@ -48,8 +60,8 @@ test('a three-question ask renders a slim card: question + recommendation fields
   assert.deepEqual(
     first.options.map((o) => [o.label, o.description, o.default === true, o.emoji]),
     [
-      ['1 · 方案 A', '推荐 · 快速上线', true, undefined],
-      ['1 · 方案 B', '更稳妥', false, undefined]
+      ['1. 方案 A', '推荐 · 快速上线', true, undefined],
+      ['2. 方案 B', '更稳妥', false, undefined]
     ]
   )
   assert.deepEqual(
@@ -70,13 +82,16 @@ test('selecting a dropdown keeps the submit Primary, and submit collapses to quo
   assert.equal(select.deferred(), 0)
   const refreshed = select.updates[0] as { content: string; embeds: Embed[]; components: Row[] }
   assert.equal(refreshed.content, `${HEAD}请帮我拍板`)
-  assert.equal(refreshed.embeds[0]?.fields?.[1]?.value, '推荐：明天')
+  assert.equal(
+    refreshed.embeds[0]?.fields?.[1]?.value,
+    '**1.** 今天 — 立即发布\n\n**2.** 明天 — 先观察一天 · `推荐`'
+  )
   const menu = refreshed.components[1]!.toJSON().components[0] as { options: MenuOption[] }
   assert.deepEqual(
     menu.options.map((o) => [o.label, o.default === true]),
     [
-      ['2 · 今天', true],
-      ['2 · 明天', false]
+      ['1. 今天', true],
+      ['2. 明天', false]
     ]
   )
   assert.deepEqual(
@@ -122,7 +137,11 @@ test('a multi-select question starts disabled, joins several picks with 、 and 
   const asked = sent[0] as { content: string; embeds: Embed[]; components: Row[] }
   assert.equal(asked.content, `${HEAD}选哪些风险？`)
   assert.deepEqual(asked.embeds[0]?.fields, [
-    { name: '1 · 选哪些风险？', value: '可多选', inline: false }
+    {
+      name: '1 · 选哪些风险？（可多选）',
+      value: '**1.** 性能\n\n**2.** 安全\n\n**3.** 兼容',
+      inline: false
+    }
   ])
   const initial = actionsOf(asked.components[1])[0]!
   assert.deepEqual(
@@ -150,9 +169,9 @@ test('a multi-select question starts disabled, joins several picks with 、 and 
   assert.deepEqual(
     selectMenu.options.map((o) => [o.label, o.default === true]),
     [
-      ['1 · 性能', true],
-      ['1 · 安全', false],
-      ['1 · 兼容', true]
+      ['1. 性能', true],
+      ['2. 安全', false],
+      ['3. 兼容', true]
     ]
   )
   assert.ok(!actionsOf(refreshed.components[1])[0]?.disabled)
@@ -185,17 +204,17 @@ test('a confirmed card expands into a neutral reference embed without moving its
       fields: [
         {
           name: '1 · 用哪个方案？',
-          value: '**✓ 方案 A**（推荐） — 快速上线\n方案 B — 更稳妥',
+          value: '**1.** ✓ 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥',
           inline: false
         },
         {
           name: '2 · 什么时候发布？',
-          value: '今天 — 立即发布\n**✓ 明天**（推荐） — 先观察一天',
+          value: '**1.** 今天 — 立即发布\n\n**2.** ✓ 明天 — 先观察一天 · `推荐`',
           inline: false
         },
         {
           name: '3 · 要不要通知用户？',
-          value: '**✓ 通知**（推荐） — 发布公告\n不通知',
+          value: '**1.** ✓ 通知 — 发布公告 · `推荐`\n\n**2.** 不通知',
           inline: false
         }
       ]
@@ -262,5 +281,8 @@ test('an answer given in Orca settles the card with a pointer to the echoed repl
   await account.click(open.body as never)
   const opened = open.updates[0] as { content: string; embeds: Embed[] }
   assert.equal(opened.content, body.content)
-  assert.equal(opened.embeds[0]?.fields?.[0]?.value, '方案 A（推荐） — 快速上线\n方案 B — 更稳妥')
+  assert.equal(
+    opened.embeds[0]?.fields?.[0]?.value,
+    '**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥'
+  )
 })

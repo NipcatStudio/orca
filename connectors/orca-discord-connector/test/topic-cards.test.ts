@@ -108,13 +108,14 @@ test('topic sync silences ordinary comments and builds a compact decision card w
   assert.deepEqual(ask.embeds, [
     {
       color: 0xf97316,
-      description: '### 背景\n请选择方案\n\n**方案 A** — 快速上线\n**方案 B** — 更稳妥',
+      description:
+        '### 背景\n请选择方案\n\n**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥',
       footer: { text: '也可以直接回复本帖' }
     }
   ])
   const button = ask.components?.[0]?.toJSON().components[0]
   assert.equal(button?.style, ButtonStyle.Primary)
-  assert.equal(button?.label, '方案 A')
+  assert.equal(button?.label, '1. 方案 A（推荐）')
   const choice = db.db.prepare('SELECT id FROM buttons LIMIT 1').get() as { id: string } | undefined
   assert.equal(db.choice(choice!.id)?.prompt, '用哪个方案？')
 })
