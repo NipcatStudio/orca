@@ -1,11 +1,21 @@
 import { ButtonStyle as BS, ComponentType as CT, SeparatorSpacingSize } from 'discord.js'
-import { clipText } from './markdown.ts'
 import { clipBlock } from './root.ts'
 import { arrayOf, cardTitle, type Card, type CardArchive, type FormState } from './cards.ts'
 import type { Option } from './cards.ts'
-import { FOOTER_REPLY, NEUTRAL, ORANGE, V2, contextText, flat, longContext } from './card-format.ts'
+import {
+  FOOTER_REPLY,
+  NEUTRAL,
+  ORANGE,
+  V2,
+  contextText,
+  flat,
+  longContext,
+  choiceLine,
+  choiceLines,
+  cardText as clipText
+} from './card-format.ts'
 import { formRows } from './card-view.ts'
-import { doneContent, optionLines, toggleId } from './card-done.ts'
+import { doneContent, toggleId } from './card-done.ts'
 
 export const MAX_COMPONENTS = 40
 export const MAX_TEXT = 4000
@@ -72,20 +82,21 @@ export type AskV2 = {
   choices: { id: string; choice: Option }[]
 }
 
-function choiceSection({ id, choice }: AskV2['choices'][number]) {
-  const detail = flat(choice.detail ?? '')
-  const body = clipText(`**${flat(choice.label)}**${detail ? `\n-# ${detail}` : ''}`, 400)
+function choiceSection({ id, choice }: AskV2['choices'][number], index: number) {
+  const body = choiceLine(choice, index, MAX_TEXT)
   return section(body, button('选择', id, choice.recommended ? BS.Primary : BS.Secondary))
 }
 
-function formBody(card: AskV2['card'], form: FormState) {
-  const rows = formRows(card, form, false).map((r) => r.toJSON() as unknown as Node)
+function formBody(card: AskV2['card'], form: FormState, compact = false) {
+  const rows = formRows(card, form).map((r) => r.toJSON() as unknown as Node)
   const submit = rows.pop()
   const asked = card.questions.slice(0, rows.length)
-  const body = asked.flatMap((question, index) => [
-    text(clipText(`**${flat(question.prompt) || `问题 ${index + 1}`}**`, 300)),
-    rows[index]!
-  ])
+  const body = asked.flatMap((question, index) => {
+    const prompt = clipText(flat(question.prompt) || `问题 ${index + 1}`, 300)
+    const title = `**${prompt}${question.multi ? '（可多选）' : ''}**`
+    const lines = compact ? '' : choiceLines(question.options, MAX_TEXT)
+    return [text([title, lines].filter(Boolean).join('\n\n')), rows[index]!]
+  })
   const rest = card.questions.slice(rows.length)
   if (rest.length) {
     const names = rest.map((q) => flat(q.prompt)).join('；')
@@ -95,7 +106,7 @@ function formBody(card: AskV2['card'], form: FormState) {
 }
 
 // Returns null when the card has no interactive part or breaks the budget, so callers send classic.
-export function askV2(input: AskV2, force = false): V2Payload | null {
+export function askV2(input: AskV2, updating = false): V2Payload | null {
   const context = input.context.trim()
   const long = longContext(context)
   const inline = context && !long ? clipText(contextText(context), 1200) : ''
@@ -103,15 +114,23 @@ export function askV2(input: AskV2, force = false): V2Payload | null {
   const head = [`### ${cardTitle(input.prompt)}`, inline, `-# ${hint}`].filter(Boolean).join('\n')
   const body = input.form
     ? formBody(input.card, input.form)
-    : input.choices.map((entry) => choiceSection(entry))
+    : input.choices.flatMap((entry, index) => [
+        ...(index ? [separator(false)] : []),
+        choiceSection(entry, index)
+      ])
   if (!body.length) {
     return null
   }
-  const components = [
+  const build = (parts: Node[]) => [
     text(`${input.mention} 需要你拍板`.trim()),
-    container([text(head), separator(), ...body], ORANGE)
+    container([text(head), separator(), ...parts], ORANGE)
   ]
-  return force || fits(components) ? { flags: V2, components } : null
+  let components = build(body)
+  // A pre-upgrade V2 menu can only be edited as V2.
+  if (!fits(components) && updating && input.form) {
+    components = build(formBody(input.card, input.form, true))
+  }
+  return fits(components) ? { flags: V2, components } : null
 }
 
 export function doneV2(archive: Done, archiveId?: string): V2Payload {
@@ -129,9 +148,13 @@ export function expandedV2(archive: CardArchive): V2Payload {
   const blocks = [
     context,
     ...archive.questions.slice(0, 10).map((question, index) => {
-      const lines = optionLines(question.options, arrayOf(archive.selected[index]).map(String))
-      const head = `**${index + 1} · ${flat(question.prompt || archive.prompt) || '问题'}**`
-      return clipText(`${head}\n${lines || '（无选项）'}`, 1000)
+      const head = `**${index + 1} · ${clipText(flat(question.prompt || archive.prompt) || '问题', 256)}**`
+      const lines = choiceLines(
+        question.options,
+        1000 - head.length - 1,
+        arrayOf(archive.selected[index]).map(String)
+      )
+      return `${head}\n${lines || '（无选项）'}`
     })
   ].filter(Boolean)
   const build = (parts: string[]) => [

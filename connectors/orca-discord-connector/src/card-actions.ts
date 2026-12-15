@@ -88,6 +88,10 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
   if (isV2(i.message.flags)) {
     const { mention, prompt, context } = card
     const body = askV2({ mention, prompt, context, card, form, choices: [] }, true)
+    if (!body) {
+      await reject(i, '选项过长，请在 Orca 确认。')
+      return
+    }
     await i.update({ ...body, allowedMentions: quiet } as never)
     return
   }

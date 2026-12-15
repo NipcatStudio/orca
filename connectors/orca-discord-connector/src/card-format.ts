@@ -4,7 +4,7 @@ import {
   ActionRowBuilder as AR,
   MessageFlags
 } from 'discord.js'
-import { clipText, safeText } from './markdown.ts'
+import { safeText } from './markdown.ts'
 import { tidyMarkdown } from './root.ts'
 import type { Option } from './cards.ts'
 
@@ -38,31 +38,64 @@ export function contextText(context: string) {
   return tidyMarkdown(context)
 }
 
-export function optionLabel(option: Option, index: number) {
-  return clipText(flat(option.label) || `选项 ${index + 1}`, 100)
+// Bound UTF-16 as well as character count without splitting surrogate pairs.
+export function cardText(value: string, limit: number) {
+  if (value.length <= limit) {
+    return value
+  }
+  if (limit < 1) {
+    return ''
+  }
+  return `${value.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, '')}…`
 }
 
-export function buttonLabel(choice: Option) {
-  return clipText(flat(choice.label), 80)
+function optionLabel(option: Option, index: number) {
+  return flat(option.label) || `选项 ${index + 1}`
 }
 
-export function plainChoices(choices: Option[]) {
-  return (
-    choices.length <= 5 && choices.every((c) => !c.detail && Array.from(flat(c.label)).length <= 20)
+export function buttonLabels(choices: Option[]) {
+  const names = choices.map(optionLabel)
+  const compact = names.some(
+    (name) =>
+      Array.from(name).reduce((width, char) => width + (char.charCodeAt(0) < 128 ? 1 : 2), 0) > 20
   )
+  return names.map((name, i) => {
+    const label = compact ? `选 ${i + 1}` : `${i + 1}. ${name}`
+    return choices[i]?.recommended ? `${label}（推荐）` : label
+  })
 }
 
-export function choiceLines(choices: Option[]) {
-  return choices
-    .map((c) => {
-      const detail = c.detail ? ` — ${flat(c.detail)}` : ''
-      return clipText(`**${flat(c.label)}**${detail}`, 120)
-    })
-    .join('\n')
+export function choiceLine(option: Option, index: number, limit: number, picked = false) {
+  const prefix = `**${index + 1}.** ${picked ? '✓ ' : ''}`
+  const suffix = option.recommended ? ' · `推荐`' : ''
+  const detail = flat(option.detail ?? '')
+  const label = optionLabel(option, index)
+  const body = detail ? `${label} — ${detail}` : label
+  return `${prefix}${cardText(body, limit - prefix.length - suffix.length)}${suffix}`
 }
 
-export function recommendedOf(options: Option[]) {
-  return options.filter((o) => o.recommended).map((o) => flat(o.label))
+export function choiceLines(choices: Option[], limit: number, selected: string[] = []) {
+  const picked = new Set(selected.map(flat))
+  const render = (width: number) =>
+    choices
+      .map((option, index) => choiceLine(option, index, width, picked.has(flat(option.label))))
+      .join('\n\n')
+  const full = render(limit)
+  return full.length <= limit ? full : render(Math.floor((limit + 2) / choices.length) - 2)
+}
+
+export function fitFields(fields: Field[], remaining: number) {
+  const result: Field[] = []
+  for (const field of fields) {
+    const size = field.name.length + field.value.length
+    if (size > remaining - 32) {
+      result.push({ name: '其余问题', value: '请在 Orca 查看完整选项', inline: false })
+      break
+    }
+    result.push(field)
+    remaining -= size
+  }
+  return result
 }
 
 export function toggleRow(archiveId: string, expanded: boolean) {
