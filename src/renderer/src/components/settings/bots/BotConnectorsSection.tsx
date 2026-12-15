@@ -198,23 +198,33 @@ export function BotConnectorsSection({
   const channelCatalog = useBotChannelCatalog(bot)
   const pluginChannels =
     channelCatalog.status === 'ready'
-      ? channelCatalog.channels.filter(
-          (channel) =>
-            channel.pluginKey !== undefined && bot.localChannels?.[channel.source] !== undefined
-        )
+      ? channelCatalog.channels
+          .filter(
+            (channel) =>
+              channel.pluginKey !== undefined && bot.localChannels?.[channel.source] !== undefined
+          )
+          .map((channel) => ({ key: `channel:${channel.source}`, channel }))
       : []
-  const page = useBotConnectorPage(
-    bot,
-    entries,
-    webhooks === null ? [...inventory.unresolved, 'webhooks'] : inventory.unresolved
-  )
+  const unresolved = [...inventory.unresolved]
+  if (webhooks === null) {
+    unresolved.push('webhooks')
+  }
+  if (channelCatalog.status !== 'ready') {
+    unresolved.push('channel')
+  }
+  const page = useBotConnectorPage(bot, [...entries, ...pluginChannels], unresolved)
   // Keyed by host and bot too, so showing another bot gives each of its rows a fresh mount.
   const rows = entries.map((entry) => (
     <BotConnectorEntryRow key={botConnectorRowKey(bot, entry.key)} bot={bot} entry={entry} />
   ))
-  const channelRows = pluginChannels.map((channel) => (
-    <BotPluginChannelCard key={`channel:${channel.source}`} bot={bot} channel={channel} />
-  ))
+  const channelRows = pluginChannels.map(({ key, channel }) => {
+    const rowKey = botConnectorRowKey(bot, key)
+    return (
+      <BotConnectorRowKey.Provider key={rowKey} value={rowKey}>
+        <BotPluginChannelCard bot={bot} channel={channel} />
+      </BotConnectorRowKey.Provider>
+    )
+  })
   const onKeyDown = (event: React.KeyboardEvent): void => {
     // Esc from within the page (not a menu or dialog it opened, which take their own) goes back.
     if (
