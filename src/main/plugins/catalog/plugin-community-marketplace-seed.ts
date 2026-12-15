@@ -1,15 +1,19 @@
+import { isNipcatStableVersion } from '../../../shared/updater/release-channel'
 import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from '../../../shared/plugins/catalog/plugin-install-link'
 import {
   isSameGitRepository,
   type PluginMarketplaceGitSource
 } from '../../../shared/plugins/catalog/plugin-marketplace'
-import type { PluginMarketplaceStore } from './plugin-marketplace-store'
+import type {
+  PluginMarketplaceDefaultSource,
+  PluginMarketplaceStore
+} from './plugin-marketplace-store'
 
 // Why throttled: listings wait on an in-flight seed, so an offline retry must not stall every view.
 const COMMUNITY_SEED_RETRY_MS = 10 * 60 * 1000
 
 /**
- * Adds the community catalog once, so Orca shows it by default. It stays non-official, so its
+ * Adds a removable catalog once, so Orca shows it by default. It stays non-official, so its
  * plugins keep the publisher notice and install review; a user who removes it keeps it removed.
  */
 export class CommunityMarketplaceSeed {
@@ -21,7 +25,9 @@ export class CommunityMarketplaceSeed {
       PluginMarketplaceStore,
       'hasSeededDefault' | 'markDefaultSeeded' | 'listSources'
     >,
-    private readonly addSource: (source: PluginMarketplaceGitSource) => Promise<unknown>
+    private readonly addSource: (source: PluginMarketplaceGitSource) => Promise<unknown>,
+    private readonly name: PluginMarketplaceDefaultSource = 'community',
+    readonly source: PluginMarketplaceGitSource = COMMUNITY_MARKETPLACE_GIT_SOURCE
   ) {}
 
   run(now = Date.now()): Promise<void> {
@@ -54,16 +60,49 @@ export class CommunityMarketplaceSeed {
   }
 
   private async perform(): Promise<void> {
-    if (await this.store.hasSeededDefault('community')) {
+    if (await this.store.hasSeededDefault(this.name)) {
       return
     }
     const sources = await this.store.listSources()
     const present = sources.some((source) =>
-      isSameGitRepository(source.source.url, COMMUNITY_MARKETPLACE_GIT_SOURCE.url)
+      isSameGitRepository(source.source.url, this.source.url)
     )
     if (!present) {
-      await this.addSource(COMMUNITY_MARKETPLACE_GIT_SOURCE)
+      await this.addSource(this.source)
     }
-    await this.store.markDefaultSeeded('community')
+    await this.store.markDefaultSeeded(this.name)
+  }
+}
+
+export function removableCatalogSeeds(
+  store: PluginMarketplaceStore,
+  add: (source: PluginMarketplaceGitSource) => Promise<unknown>,
+  appVersion = ''
+) {
+  const defaults = [new CommunityMarketplaceSeed(store, add)]
+  if (isNipcatStableVersion(appVersion)) {
+    defaults.push(
+      new CommunityMarketplaceSeed(store, add, 'nipcat', {
+        kind: 'git',
+        url: 'https://github.com/NipcatStudio/orca-plugins.git',
+        ref: 'main'
+      })
+    )
+  }
+  return {
+    settled: () => Promise.all(defaults.map((seed) => seed.settled())),
+    async run(teamPolicy: { allows(source: PluginMarketplaceGitSource): boolean }, now?: number) {
+      const seeds = defaults.filter((seed) => teamPolicy.allows(seed.source))
+      const results = await Promise.allSettled(seeds.map((seed) => seed.run(now)))
+      const failures = results.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason] : []
+      )
+      if (failures.length === 1) {
+        throw failures[0]
+      }
+      if (failures.length > 1) {
+        throw new AggregateError(failures, 'Failed to seed default plugin catalogs')
+      }
+    }
   }
 }
