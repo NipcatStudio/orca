@@ -1,0 +1,108 @@
+import { expect, it } from 'vitest'
+import { buildNotes, previousRelease, validate } from './nipcat-release-notes.mjs'
+
+const release = {
+  tag: 'v1.2.3-nipcat.11',
+  previous: () => ({ tag: 'v1.2.3-nipcat.10' })
+}
+const ticket = ['Item', '#123'].join(' ')
+const shell = [
+  '## Orca 1.2.3 更新说明',
+  '由 NipcatStudio/orca 构建发布（Tag：v1.2.3）。',
+  '### 下载与更新',
+  '- **Windows (x64 NSIS)**：已就绪',
+  '- **macOS (Apple Silicon arm64)**：待补跑'
+].join('\n')
+
+it('uses the preceding numeric version and the commit behind its annotated tag on a retry', () => {
+  const refs = [
+    'a refs/tags/v1.2.3-nipcat.9',
+    'b refs/tags/v1.2.3-nipcat.10',
+    'c refs/tags/v1.2.3-nipcat.10^{}',
+    'd refs/tags/v1.2.3-nipcat.11',
+    'e refs/tags/v1.2.4-nipcat.1'
+  ]
+  expect(previousRelease(refs.join('\n'), release.tag)).toEqual({
+    tag: 'v1.2.3-nipcat.10',
+    sha: 'c'
+  })
+})
+
+it('replaces existing copy only on explicit input and appends the baseline and comparison', () => {
+  const input = '离线也能搜索历史记录。\n\n### ✨ 新增\n- 支持离线搜索。'
+  const notes = buildNotes({ ...release, input, existing: '保留旧版快捷键。' })
+  expect(notes.startsWith(input)).toBe(true)
+  expect(notes).not.toContain('旧版')
+  expect(notes).toContain('stablyai/orca v1.2.3')
+  expect(notes).toContain(
+    'https://github.com/NipcatStudio/orca/compare/v1.2.3-nipcat.10...v1.2.3-nipcat.11'
+  )
+})
+
+it('rebuilds a legacy shell from relevant commits, omitting empty groups and ticket IDs', () => {
+  const notes = buildNotes({
+    ...release,
+    existing: shell,
+    subjects: () => [
+      'Merge pull request',
+      'chore(release): bump',
+      'ci: lint scripts',
+      'build: bump tooling',
+      'fix: 恢复滚动位置',
+      `feat(search): 搜索文件 (${ticket})`
+    ]
+  })
+  expect(notes.split('### 下载')[0].trim()).toBe(
+    '新增：搜索文件。修复：恢复滚动位置。\n\n### ✨ 新增\n- 搜索文件\n\n### 🐛 修复\n- 恢复滚动位置'
+  )
+  expect(buildNotes({ ...release, subjects: () => ['ci: publish macOS installer'] })).toContain(
+    '### ⚡ 优化\n- publish macOS installer'
+  )
+})
+
+it('refreshes only the marked block and preserves custom copy and line endings byte for byte', () => {
+  const before = '搜索更快了。\r\n\r\n<!-- nipcat-downloads:start -->\r\n'
+  const after = '\r\n<!-- nipcat-downloads:end -->\r\n\r\n[使用指南](guide)\r\n'
+  const existing = `${before}旧状态${after}`
+  const files = ['orca-macos-arm64.dmg', 'latest-mac.yml', 'orca-mac.zip']
+  const notes = buildNotes({ existing, files })
+  expect(notes).toBe(
+    [
+      before.trimEnd(),
+      '- **Windows x64**：待补跑',
+      '- **macOS (Apple Silicon)**：下载 `orca-macos-arm64.dmg`，首次运行请右键点击 Orca，选择“打开”。',
+      after.slice(2)
+    ].join('\r\n')
+  )
+  expect(buildNotes({ existing: notes, files })).toBe(notes)
+})
+
+it('migrates unmarked custom highlights without keeping stale platform status', () => {
+  const notes = buildNotes({ ...release, existing: ['启动速度更快。', shell].join('\n') })
+  expect(notes.startsWith('启动速度更快。\n\n### 下载与安装')).toBe(true)
+  expect(notes).not.toContain('已就绪')
+})
+
+it('blocks status-only notes with or without a marked download block', () => {
+  expect(() => validate(shell)).toThrow(/Missing/)
+  expect(() =>
+    buildNotes({ ...release, subjects: () => ['chore(release): stamp version'] })
+  ).toThrow(/Missing/)
+  expect(() => buildNotes({ ...release, input: shell, existing: '启动速度更快。' })).toThrow(
+    /Missing/
+  )
+})
+
+it('rejects internal tickets and private data anywhere in the final body', () => {
+  for (const value of [
+    ticket,
+    ['', 'Users', 'example'].join('/'),
+    ['D:', 'Users', 'example'].join('\\'),
+    ['office', 'pc'].join('-'),
+    [192, 168, 1, 2].join('.'),
+    [100, 127, 1, 2].join('.'),
+    ['demo', 'example.invalid'].join('@')
+  ]) {
+    expect(() => validate(['- 文件预览更快了。', value].join('\n'))).toThrow(/private data/)
+  }
+})
