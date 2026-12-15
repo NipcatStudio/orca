@@ -6,11 +6,14 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
+import {
+  isTerminalLinkActionActivation,
+  isTerminalLinkDirectActivation
+} from '@/components/terminal-pane/links/gestures/terminal-link-activation'
 import { canClientOsOpenWorkspaceFile } from '@/runtime/files/workspace-file-host-routing'
 import { wslHostDefaultAppOwner } from '@/runtime/files/reads/runtime-file-wsl-host-open'
 import { useTranslate } from '@/i18n/use-translate'
 import { resolveSshWorkspaceBrowserRouteEligibility } from '@/lib/browser/workspace/ssh-workspace-browser-route-eligibility'
-import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
 import { showBrowserOpenFailure } from '@/lib/browser/workspace/workspace-browser-open-failure-toast'
 import {
   openRoutedHttpLink,
@@ -22,13 +25,12 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
 import type { BotItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
 import { remoteBrowserServiceUnavailableNotice } from '../../browser-pane/stream-remote/remote-browser-stream-status'
-import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import {
   botItemFilePath,
   openBotItemPinnedFile,
   type BotItemFileContext
 } from './bot-item-file-open'
-import { resolveBotItemWebLinkTarget } from './bot-item-link-context'
+import { resolvePinnedPageRoute } from './bot-item-link-context'
 import { useBotItemLinkOpened } from './bot-item-link-opened'
 
 export function BotItemPinnedPageChip({
@@ -55,17 +57,8 @@ export function BotItemPinnedPageChip({
     }
     const { url } = page
     const state = useAppStore.getState()
-    const target = resolveBotItemWebLinkTarget(state, bot)
-    const sourceOwner = target && resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
-    if (
-      !target ||
-      !sourceOwner ||
-      sourceOwner.kind === 'unknown' ||
-      (sourceOwner.kind === 'local'
-        ? bot.hostId !== 'local'
-        : (destination === 'orca' || isLoopbackBrowserUrl(url)) &&
-          !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner, url))
-    ) {
+    const route = resolvePinnedPageRoute(state, bot, url, destination)
+    if (!route) {
       if (bot.hostId === 'local' || !isLoopbackBrowserUrl(url)) {
         showBrowserOpenFailure(null)
         return
@@ -81,12 +74,7 @@ export function BotItemPinnedPageChip({
       showBrowserOpenFailure(new Error(message))
       return
     }
-    openRoutedHttpLink(url, {
-      worktreeId: target.worktreeId,
-      ...(target.sourceTabId ? { sourceTabId: target.sourceTabId } : {}),
-      sourceOwner,
-      forceDestination: destination
-    })
+    openRoutedHttpLink(url, route)
     onLinkOpened?.()
   }
   const download =
@@ -110,6 +98,13 @@ export function BotItemPinnedPageChip({
           title={page.tip}
           disabled={disabled}
           onClick={(event) => {
+            if (
+              page.kind === 'file' &&
+              !isTerminalLinkActionActivation(event) &&
+              !isTerminalLinkDirectActivation(event)
+            ) {
+              return
+            }
             event.preventDefault()
             event.stopPropagation()
             open('orca')
@@ -121,7 +116,7 @@ export function BotItemPinnedPageChip({
         >
           <Icon className="size-3 shrink-0 text-muted-foreground" />
           <span className="min-w-0 truncate">{page.label}</span>
-          <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
+          <ExternalLink className="size-3 shrink-0 text-muted-foreground @max-xs/pins:hidden" />
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent>
