@@ -11,6 +11,9 @@ import { WORKER_EVENTS } from '../../../shared/plugins/workers/plugin-host-proto
 const PARENT_SOURCE = `
 import { fork } from 'node:child_process'
 const child = fork(process.argv[2], [], {
+  // The Windows parent job would otherwise kill the worker before it observes IPC EOF.
+  detached: process.platform === 'win32',
+  windowsHide: true,
   execArgv: ['--import', 'tsx'],
   serialization: 'advanced',
   stdio: ['ignore', 'pipe', 'pipe', 'ipc']

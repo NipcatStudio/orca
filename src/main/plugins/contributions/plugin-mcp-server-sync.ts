@@ -1,8 +1,9 @@
 // Keeps the host's MCP server list in step with the servers approved plugins add.
-import { pluginMcpServerTool } from '../../../shared/plugins/contributions/plugin-mcp-server-contribution'
+import { mcpHostListFolder } from '../../mcp-servers/mcp-host-list-folder'
+import { resolvePluginMcpServers } from './plugin-mcp-launch'
 import type { PluginChangeEvent } from '../../../shared/plugins/events/plugin-change-event'
 import type { PluginActivationState } from '../../../shared/plugins/approval/plugin-consent-state'
-import type { PluginMcpServers } from '../../mcp-servers/mcp-plugin-server-sync'
+import type { PluginMcpServer, PluginMcpServers } from '../../mcp-servers/mcp-plugin-server-sync'
 import {
   isInvalidDiscoveredPlugin,
   type DiscoveredPlugin,
@@ -19,7 +20,7 @@ type PluginSource = {
   getDiscovered(): readonly DiscoveredPlugin[]
   isApprovedPlugin(plugin: ValidDiscoveredPlugin): boolean
   activationState(plugin: ValidDiscoveredPlugin): PluginActivationState
-  options: { getPluginConsents(): Record<string, string> }
+  options: { getPluginConsents(): Record<string, string>; hostEntryPath?: string }
 }
 
 /**
@@ -27,25 +28,45 @@ type PluginSource = {
  * version (an update installs before its approval carries over or is asked for) is held, not
  * dropped; a disabled, blocked, uninstalled, revoked or unverified one adds nothing.
  */
-export function pluginMcpServers(service: PluginSource): PluginMcpServers {
+export async function pluginMcpServers(
+  service: PluginSource,
+  folder = mcpHostListFolder(),
+  log: (message: string) => void = console.warn
+): Promise<PluginMcpServers> {
   const held = new Set<string>()
   const consents = service.options.getPluginConsents()
-  const declared = service.getDiscovered().flatMap((plugin) => {
+  const declared: PluginMcpServer[] = []
+  for (const plugin of service.getDiscovered()) {
     if (isInvalidDiscoveredPlugin(plugin)) {
-      return []
+      continue
     }
     if (!service.isApprovedPlugin(plugin)) {
       if (service.activationState(plugin) === 'pending' && plugin.pluginKey in consents) {
         held.add(plugin.pluginKey)
       }
-      return []
+      continue
     }
-    return plugin.manifest.contributes.mcpServers.map((contribution) => ({
-      pluginKey: plugin.pluginKey,
-      pluginName: plugin.manifest.name,
-      server: pluginMcpServerTool(contribution)
-    }))
-  })
+    if (!plugin.manifest.contributes.mcpServers.length) {
+      continue
+    }
+    try {
+      const servers = await resolvePluginMcpServers(plugin, service.options.hostEntryPath, folder)
+      if (!service.getDiscovered().includes(plugin) || !service.isApprovedPlugin(plugin)) {
+        continue
+      }
+      for (const [index, server] of servers.entries()) {
+        const bundled = Boolean(plugin.manifest.contributes.mcpServers[index]?.entry)
+        declared.push({
+          pluginKey: plugin.pluginKey,
+          pluginName: plugin.manifest.name,
+          server,
+          bundled
+        })
+      }
+    } catch (error) {
+      log(`[mcp-servers] rejected servers for ${plugin.pluginKey}: ${String(error)}`)
+    }
+  }
   return { declared, held }
 }
 
@@ -85,14 +106,15 @@ export function installPluginMcpServerSync(
         running = run
         // Why after settling: mid-refresh nothing reads as approved, which would drop every server.
         await service.whenReady()
-        const plugins = pluginMcpServers(service)
-        const version = await pluginMcpServersVersion(plugins)
+        const folder = mcpHostListFolder()
+        const plugins = await pluginMcpServers(service, folder, log)
+        const version = await pluginMcpServersVersion(plugins, folder)
         if (version === settled) {
           continue
         }
         settled = null
         try {
-          const result = await syncPluginMcpServers(plugins, { signal: run.signal })
+          const result = await syncPluginMcpServers(plugins, { signal: run.signal }, folder)
           if (result.wrote) {
             changed()
           }
