@@ -1,6 +1,6 @@
 // An item's links, one row layout for all: workers as the Chats tab draws them, then PRs and issues with
 // live state, other links, files. Every link opens on click or Enter: web links and files both use the
-// link setting's popover or direct open, with files confined to the bot's folder.
+// link setting's popover or direct open, with files resolved on the bot's host.
 import {
   Check,
   CircleCheck,
@@ -21,7 +21,7 @@ import { hasGitHubLinkPeek } from '@/components/native-chat/links/previews/Nativ
 import { NativeChatLinkPeekContext } from '@/components/native-chat/links/previews/native-chat-link-peek-context'
 import { useSectionOnScreen } from '@/components/right-sidebar/source-control/panel/section-viewport-presence'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import {
   getTaskPageGitHubPRIconTone,
@@ -134,8 +134,8 @@ function linearTitles(cache: AppState['linearIssueCache']): ReadonlyMap<string, 
 
 /** A Linear issue's title, when Orca's Linear cache has read it; never a fetch of its own. */
 export function useLinearTitle(identifier: string | null): string | null {
-  return useAppStoreKey('linearIssueCache', (linearIssueCache) =>
-    identifier ? (linearTitles(linearIssueCache).get(identifier) ?? null) : null
+  return useAppStore((state) =>
+    identifier ? (linearTitles(state.linearIssueCache).get(identifier) ?? null) : null
   )
 }
 
@@ -384,7 +384,7 @@ export function BotItemLinkRowList({
   chat: string
 }): React.JSX.Element {
   const t = useTranslate()
-  const fileContext = useBotItemFileContext(bot)
+  const fileContext = useBotItemFileContext(bot, links)
   const [shown, setShown] = useState(BOT_ITEM_LINK_ROWS)
   const { rows, more } = useMemo(() => botItemLinkPage(links, shown), [links, shown])
   return (

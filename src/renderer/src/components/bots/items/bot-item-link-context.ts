@@ -5,6 +5,7 @@ import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-des
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../../shared/bot-types'
+import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -90,12 +91,12 @@ export function resolvePinnedPageRoute(
 
 /** The item view has no tab of its own, so opens place beside the focused tab of the workspace
  *  they land in: the group room's home in its panel, else the bot's. */
-export function useBotItemViewFileContext(bot: Bot) {
+export function useBotItemViewFileContext(bot: Bot, itemLinks?: readonly BotItemLinkView[]) {
   const home = (useBotItemRoom(bot) ?? bot).folderWorkspaceId
   const sourceTabId = useAppStore(
     (state) => selectFocusedTab(state, folderWorkspaceKey(home))?.id ?? ''
   )
-  const context = useBotItemFileContext(bot, sourceTabId)
+  const context = useBotItemFileContext(bot, itemLinks, sourceTabId)
   const resolveWebLinkSource = useBotItemWebLinkSource(bot.hostId)
   return useMemo(
     () =>
@@ -118,7 +119,11 @@ function useBotItemRoom(bot: RoutableBotHome): RoutableBotHome | undefined {
   return room?.hostId === LOCAL_EXECUTION_HOST_ID && bot.hostId === room.hostId ? room : undefined
 }
 
-export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
+export function useBotItemFileContext(
+  bot: RoutableBotHome,
+  itemLinks?: readonly BotItemLinkView[],
+  sourceTabId = ''
+) {
   const { id, hostId, folderWorkspaceId } = bot
   const room = useBotItemRoom(bot)
   const member = useMemo(() => [{ id, folderWorkspaceId }], [id, folderWorkspaceId])
@@ -126,8 +131,11 @@ export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
     id
   )
   return useMemo(() => {
-    if (!context || room) {
+    if (!context) {
       return context
+    }
+    if (room) {
+      return itemLinks ? { ...context, itemLinks } : context
     }
     const ownerBot = { id, hostId, folderWorkspaceId }
     const openInOwnerWindow = createBotItemOwnerRoute(ownerBot, false)
@@ -145,7 +153,8 @@ export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
     return {
       ...context,
       ownerBot,
+      ...(itemLinks ? { itemLinks } : {}),
       fileLinkContext: { ...context.fileLinkContext, openInOwnerWindow, openWebInOwnerWindow }
     }
-  }, [context, room, id, hostId, folderWorkspaceId])
+  }, [context, room, id, hostId, folderWorkspaceId, itemLinks])
 }

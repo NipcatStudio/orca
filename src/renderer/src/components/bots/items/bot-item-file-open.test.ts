@@ -6,16 +6,19 @@ import { fixtureCos } from '@/component-fixtures/fixture-bot-panel'
 import { statUserOpenedPath } from '@/lib/files/access/user-opened-local-path'
 import { revealInFileManager } from '@/lib/files/os-open/reveal-in-file-manager'
 import { readHostBots } from '@/lib/bot-catalog-snapshot'
-import { resolveHostWorkspaceFile } from '@/components/terminal-pane/host-files/terminal-host-workspace-file'
-import { openTerminalHtmlFileInBrowser } from '@/components/terminal-pane/links/files/terminal-file-link-browser-open'
+import { callHostRoute } from '@/runtime/rpc/calls/host-route-call'
+import { openLocalBrowserLink } from '@/lib/browser/navigation/browser-link-open'
+import { openDetectedFolder } from '@/components/terminal-pane/links/files/terminal-folder-open'
 import { openLinkedFileInEditor } from '@/components/terminal-pane/links/files/terminal-file-link-editor-open'
 import {
-  downloadAndOpenRemoteTerminalFile,
-  downloadRemoteTerminalFile
-} from '@/components/terminal-pane/links/files/terminal-remote-file-download-open'
+  openRuntimeFileWithDefaultApp,
+  downloadRuntimeFileToClient
+} from '@/runtime/files/reads/runtime-file-default-app-open'
 import type { LinkActionRequest } from '@/components/link-actions/link-action-request'
 import { PATH_OUTSIDE_ALLOWED_DIRECTORIES } from '../../../../../shared/file-access/local-file-access'
+import { botItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
 import {
+  botItemFilePath,
   handleBotItemFileLinkClick,
   openBotItemPinnedFile,
   type BotItemFileContext,
@@ -29,21 +32,23 @@ vi.mock('@/lib/files/os-open/reveal-in-file-manager', async (importOriginal) => 
   return { ...actual, revealInFileManager: vi.fn(async () => true) }
 })
 vi.mock('@/lib/bot-catalog-snapshot', () => ({ readHostBots: vi.fn(() => []) }))
-vi.mock('@/components/terminal-pane/host-files/terminal-host-workspace-file', async (orig) => {
-  const actual = await orig<Record<string, unknown>>()
-  return { ...actual, resolveHostWorkspaceFile: vi.fn(async () => null) }
-})
-vi.mock('@/components/terminal-pane/links/files/terminal-file-link-browser-open', () => ({
-  openTerminalHtmlFileInBrowser: vi.fn(() => true)
+vi.mock('@/runtime/rpc/calls/host-route-call', () => ({ callHostRoute: vi.fn() }))
+vi.mock('@/runtime/rpc/compatibility/runtime-capability-proof', () => ({
+  runtimeEnvironmentSupportsCapability: vi.fn(async () => true)
+}))
+vi.mock('@/lib/browser/navigation/browser-link-open', () => ({
+  openLocalBrowserLink: vi.fn(async () => ({ status: 'opened' }))
+}))
+vi.mock('@/components/terminal-pane/links/files/terminal-folder-open', () => ({
+  openDetectedFolder: vi.fn()
 }))
 vi.mock('@/components/terminal-pane/links/files/terminal-file-link-editor-open', () => ({
   isExplicitEditorScopeKept: vi.fn(() => true),
   openLinkedFileInEditor: vi.fn(() => 'tab-opened')
 }))
-vi.mock('@/components/terminal-pane/links/files/terminal-remote-file-download-open', () => ({
-  downloadAndOpenRemoteTerminalFile: vi.fn(async () => true),
-  downloadRemoteTerminalFile: vi.fn(async () => true),
-  downloadRemoteTerminalFolder: vi.fn(async () => true)
+vi.mock('@/runtime/files/reads/runtime-file-default-app-open', () => ({
+  openRuntimeFileWithDefaultApp: vi.fn(async () => true),
+  downloadRuntimeFileToClient: vi.fn()
 }))
 
 const LOCAL_CTX: BotItemFileContext = {
@@ -125,7 +130,12 @@ beforeEach(() => {
   useAppStore.setState({
     ...initialState,
     folderWorkspaces: [
-      makeFolderWorkspace({ id: 'fw-cos', name: 'CoS', folderPath: '/bots/cos' }),
+      makeFolderWorkspace({
+        id: 'fw-cos',
+        name: 'CoS',
+        folderPath: '/bots/cos',
+        executionHostId: 'local'
+      }),
       makeFolderWorkspace({
         id: 'fw-remote',
         name: 'Remote CoS',
@@ -142,19 +152,46 @@ afterEach(() => {
 })
 
 describe('handleBotItemFileLinkClick invariants', () => {
-  it('refuses lexical escapes synchronously without opening popover or calling any opener', () => {
+  it('refuses unlisted absolute files and invalid paths even in explicit item links', () => {
     const request = vi.fn()
     const host = { request, rootRef: { current: null } }
 
-    for (const badPath of ['../secret.html', '/etc/hosts']) {
-      handleBotItemFileLinkClick(badPath, LOCAL_CTX, makeClickEvent(), host)
+    const badPaths = [
+      '../secret.html',
+      '/bots/cos/../../etc/hosts',
+      'Z:\\reports\\..\\escape.html',
+      'http://localhost/report.html',
+      'file:///tmp/demo.html',
+      '\\\\server\\share\\demo.html',
+      'Z:relative.html',
+      '/bad\0name.html',
+      '/reports/'
+    ]
+    const context: BotItemFileContext = {
+      ...LOCAL_CTX,
+      itemLinks: badPaths.map((ref) => ({ kind: 'file', ref }))
+    }
+    for (const badPath of [...badPaths, '/etc/hosts']) {
+      handleBotItemFileLinkClick(badPath, context, makeClickEvent(), host)
     }
 
     expect(request).not.toHaveBeenCalled()
     expect(statUserOpenedPath).not.toHaveBeenCalled()
-    expect(openTerminalHtmlFileInBrowser).not.toHaveBeenCalled()
+    expect(openLocalBrowserLink).not.toHaveBeenCalled()
     expect(openLinkedFileInEditor).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalledTimes(2)
+    expect(toast.error).toHaveBeenCalledTimes(badPaths.length + 1)
+  })
+
+  it('refuses a paired item if its link context lost the host', () => {
+    const ref = '/srv/reports/demo.html'
+    const mismatched: BotItemFileContext = {
+      ...REMOTE_CTX,
+      fileLinkContext: { ...REMOTE_CTX.fileLinkContext, runtimeEnvironmentId: null },
+      itemLinks: [{ kind: 'file', ref }]
+    }
+    expect(openBotItemPinnedFile(ref, mismatched, 'system')).toBe(false)
+    expect(statUserOpenedPath).not.toHaveBeenCalled()
+    expect(openFilePathMock).not.toHaveBeenCalled()
   })
 
   it('produces standard local HTML, remote paired HTML, and non-HTML popover actions', () => {
@@ -228,12 +265,28 @@ describe('handleBotItemFileLinkClick invariants', () => {
       await flush()
 
       expect(openFilePathMock).not.toHaveBeenCalled()
-      expect(openTerminalHtmlFileInBrowser).not.toHaveBeenCalled()
+      expect(openLocalBrowserLink).not.toHaveBeenCalled()
       expect(openLinkedFileInEditor).not.toHaveBeenCalled()
       expect(revealInFileManager).not.toHaveBeenCalled()
-      expect(resolveHostWorkspaceFile).not.toHaveBeenCalled()
+      expect(callHostRoute).not.toHaveBeenCalled()
       expect(toast.error).toHaveBeenCalled()
     }
+  })
+
+  it('keeps a Git Bash spelling of a bot file confined after drive mapping', async () => {
+    const ref = '/d/bots/cos/escape.html'
+    const worktreePath = 'D:/bots/cos'
+    const context: BotItemFileContext = {
+      fileLinkContext: { ...LOCAL_CTX.fileLinkContext, worktreePath },
+      runtimeContext: { ...LOCAL_CTX.runtimeContext, worktreePath },
+      itemLinks: [{ kind: 'file', ref }]
+    }
+    vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: false, escapesWorktree: true })
+    openBotItemPinnedFile(ref, context, 'system')
+    await flush()
+    expect(statUserOpenedPath).toHaveBeenCalledWith(expect.anything(), 'D:\\bots\\cos\\escape.html')
+    expect(openFilePathMock).not.toHaveBeenCalled()
+    expect(openLocalBrowserLink).not.toHaveBeenCalled()
   })
 
   it('refuses remote paired symlink escapes cleanly without cross-workspace resolution or download', async () => {
@@ -255,23 +308,31 @@ describe('handleBotItemFileLinkClick invariants', () => {
     }
     await flush()
 
-    expect(resolveHostWorkspaceFile).not.toHaveBeenCalled()
-    expect(openTerminalHtmlFileInBrowser).not.toHaveBeenCalled()
-    expect(downloadAndOpenRemoteTerminalFile).not.toHaveBeenCalled()
-    expect(downloadRemoteTerminalFile).not.toHaveBeenCalled()
+    expect(callHostRoute).not.toHaveBeenCalled()
+    expect(openLocalBrowserLink).not.toHaveBeenCalled()
+    expect(openRuntimeFileWithDefaultApp).not.toHaveBeenCalled()
+    expect(downloadRuntimeFileToClient).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("isn't in this bot's folder"))
   })
 
-  it('opens a pinned page directly in Orca browser whatever the link setting says', async () => {
+  it.each([
+    ['report.html', '/bots/cos/report.html'],
+    ['/reports/demo.html', '/reports/demo.html']
+  ])('opens local %s in the requested browser', async (path, absolutePath) => {
     vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: false, escapesWorktree: false })
-    const opened = openBotItemPinnedFile('report.html', LOCAL_CTX, 'orca')
+    const context: BotItemFileContext = { ...LOCAL_CTX, itemLinks: [{ kind: 'file', ref: path }] }
+    const opened = openBotItemPinnedFile(path, context, 'orca')
     await flush()
 
     expect(opened).toBe(true)
     expect(openFilePathMock).not.toHaveBeenCalled()
-    expect(openTerminalHtmlFileInBrowser).toHaveBeenCalledWith(
-      expect.objectContaining({ filePath: '/bots/cos/report.html' })
+    expect(openLocalBrowserLink).toHaveBeenCalledWith(
+      expect.objectContaining({ url: `file://${absolutePath}` })
     )
+    openBotItemPinnedFile(path, context, 'system')
+    await flush()
+    expect(openFilePathMock).toHaveBeenCalledExactlyOnceWith(absolutePath, 'local', undefined)
+    expect(callHostRoute).not.toHaveBeenCalled()
   })
 
   it('uses only the confined local path for a system open and downloads from the owning host for remote files', async () => {
@@ -287,12 +348,147 @@ describe('handleBotItemFileLinkClick invariants', () => {
       'local',
       undefined
     )
-    expect(downloadAndOpenRemoteTerminalFile).toHaveBeenCalledWith(
-      expect.objectContaining({ worktreeId: 'folder:fw-remote' }),
-      '/srv/bots/cos/report.html',
+    expect(openRuntimeFileWithDefaultApp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worktreeId: 'folder:fw-remote',
+        filePath: '/srv/bots/cos/report.html'
+      }),
       expect.anything()
     )
-    expect(openTerminalHtmlFileInBrowser).not.toHaveBeenCalled()
+    expect(openLocalBrowserLink).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Z:\\Reports\\demo.html', 'Z:/Reports/demo.html', 'D:/bots/remote'],
+    ['/srv/reports/demo.html', '/srv/reports/demo.html', '/srv/bots/cos']
+  ])(
+    'previews and downloads pinned %s only through its paired host',
+    async (ref, path, worktreePath) => {
+      const itemLinks = [{ kind: 'file', ref }] as const
+      const context: BotItemFileContext = {
+        itemLinks,
+        fileLinkContext: { ...REMOTE_CTX.fileLinkContext, worktreePath },
+        runtimeContext: { ...REMOTE_CTX.runtimeContext, worktreePath }
+      }
+      const page = botItemPinnedPage(itemLinks)
+      if (page?.kind !== 'file') {
+        throw new Error('Expected a pinned file')
+      }
+      expect(botItemFilePath(page.path, context)).toBe(path)
+      expect(callHostRoute).not.toHaveBeenCalled()
+      vi.mocked(callHostRoute).mockResolvedValue({
+        worktree: 'folder:fw-remote',
+        relativePath: null,
+        absolutePath: ref,
+        exists: true,
+        isDirectory: false,
+        openTarget: {
+          kind: 'absolute-file',
+          provider: 'local',
+          grantId: 'grant-file',
+          absolutePath: ref
+        }
+      })
+      expect(openBotItemPinnedFile(page.path, context, 'orca')).toBe(true)
+      await flush()
+      expect(callHostRoute).toHaveBeenCalledWith(
+        { target: { kind: 'environment', environmentId: 'paired-studio' }, at: 'local' },
+        'files.resolveTerminalPath',
+        { worktree: 'id:folder:fw-remote', pathText: path, crossWorkspace: true },
+        expect.anything()
+      )
+      expect(openLocalBrowserLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination: expect.objectContaining({
+            executionHostId: 'runtime:paired-studio',
+            resource: {
+              kind: 'document',
+              docLocation: { kind: 'workspace-doc', worktreeId: 'folder:fw-remote', filePath: ref }
+            }
+          })
+        })
+      )
+      expect(openBotItemPinnedFile(page.path, context, 'system')).toBe(true)
+      await flush()
+      expect(openRuntimeFileWithDefaultApp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { kind: 'environment', environmentId: 'paired-studio' },
+          worktreeId: 'folder:fw-remote',
+          filePath: ref,
+          terminalArtifactGrantId: 'grant-file'
+        }),
+        expect.anything()
+      )
+      expect(openFilePathMock).not.toHaveBeenCalled()
+      expect(statUserOpenedPath).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it('downloads an explicitly attached document from its holding workspace only', async () => {
+    const path = '/srv/reports/notes.md'
+    const requests: LinkActionRequest[] = []
+    const host = {
+      request: (req: LinkActionRequest) => requests.push(req),
+      rootRef: { current: null }
+    }
+    const context: BotItemFileContext = { ...REMOTE_CTX, itemLinks: [{ kind: 'file', ref: path }] }
+    handleBotItemFileLinkClick(path, context, makeClickEvent(), host)
+    vi.mocked(callHostRoute).mockResolvedValueOnce({
+      worktree: 'folder:reports',
+      relativePath: 'notes.md',
+      absolutePath: path,
+      exists: true,
+      isDirectory: false
+    })
+    await requests[0].alternate?.run()
+    await flush()
+    expect(openRuntimeFileWithDefaultApp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worktreeId: 'folder:reports',
+        target: { kind: 'environment', environmentId: 'paired-studio' },
+        relativePath: 'notes.md'
+      }),
+      expect.anything()
+    )
+    expect(openFilePathMock).not.toHaveBeenCalled()
+    expect(statUserOpenedPath).not.toHaveBeenCalled()
+  })
+
+  it('never retries a missing paired file on this computer or treats a directory as a file', async () => {
+    const stat = vi.fn()
+    vi.stubGlobal('window', { api: { fs: { stat }, shell: { openFilePath: openFilePathMock } } })
+    const path = '/srv/reports/demo.html'
+    const itemLinks = [{ kind: 'file', ref: path }] as const
+    vi.mocked(statUserOpenedPath).mockResolvedValue({ isDirectory: true, escapesWorktree: false })
+    for (const destination of ['orca', 'system'] as const) {
+      openBotItemPinnedFile(path, { ...LOCAL_CTX, itemLinks }, destination)
+      await flush()
+      vi.mocked(callHostRoute).mockResolvedValueOnce({
+        worktree: 'folder:fw-remote',
+        relativePath: null,
+        absolutePath: null,
+        exists: false,
+        isDirectory: false
+      })
+      openBotItemPinnedFile(path, { ...REMOTE_CTX, itemLinks }, destination)
+      await flush()
+      vi.mocked(callHostRoute).mockResolvedValueOnce({
+        worktree: 'folder:reports',
+        relativePath: 'demo.html',
+        absolutePath: path,
+        exists: true,
+        isDirectory: true
+      })
+      openBotItemPinnedFile(path, { ...REMOTE_CTX, itemLinks }, destination)
+      await flush()
+    }
+    expect(toast.error).toHaveBeenCalledTimes(6)
+    expect(stat).not.toHaveBeenCalled()
+    expect(openDetectedFolder).not.toHaveBeenCalled()
+    expect(openLocalBrowserLink).not.toHaveBeenCalled()
+    expect(openRuntimeFileWithDefaultApp).not.toHaveBeenCalled()
+    expect(openFilePathMock).not.toHaveBeenCalled()
   })
 
   it('resolves reassigned same-host bot-folder absolute paths to the owning bot workspace', async () => {
