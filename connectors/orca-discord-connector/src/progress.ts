@@ -6,7 +6,7 @@ import { safeText } from './markdown.ts'
 import { record, text } from './messages.ts'
 
 export type Step = { title: string; status: 'pending' | 'in_progress' | 'completed' }
-const TIMING = { create: 1500, edit: 1500, fallback: 45000 } as const
+const TIMING = { create: 350, edit: 750, priority: 350, backoff: 1500, fallback: 45000 } as const
 type Phase = 'thinking' | 'tool' | 'answering'
 type Live = {
   turn: number
@@ -16,6 +16,10 @@ type Live = {
   closed: boolean
   phase?: Phase
   tail: string
+  tool?: string
+  rendered?: string
+  backoffMs?: number
+  blockedUntil?: number
 }
 const marks: Record<Step['status'], string> = { completed: '✓', in_progress: '▸', pending: '·' }
 const phases: Record<Phase, string> = {
@@ -28,6 +32,24 @@ const INLINE_STEPS = 4
 const phaseOf = (value: unknown): Phase | undefined =>
   value === 'thinking' || value === 'tool' || value === 'answering' ? value : undefined
 const clip = (value: string, limit: number) => [...value].slice(0, limit).join('')
+// Discord.js rate-limit errors carry retryAfter in ms; raw API payloads carry seconds.
+function rateLimitMs(e: unknown): number | undefined {
+  const raw = record(e)
+  const limited =
+    raw.status === 429 ||
+    raw.code === 429 ||
+    text(raw.name) === 'RateLimitError' ||
+    /rate.?limit/i.test(text(raw.message))
+  if (!limited) {
+    return undefined
+  }
+  const direct = typeof raw.retryAfter === 'number' ? raw.retryAfter : raw.retryAfterMs
+  if (typeof direct === 'number') {
+    return direct
+  }
+  const payload = record(raw.rawError)
+  return typeof payload.retry_after === 'number' ? payload.retry_after * 1000 : 0
+}
 
 function stepsOf(value: unknown): Step[] {
   return (Array.isArray(value) ? value.slice(0, 20).map(record) : []).flatMap((s) => {
@@ -74,6 +96,7 @@ export function renderProgress(live: Live, now = Date.now()) {
 export class Progress {
   live = new Map<string, Live>()
   timers = new Map<string, NodeJS.Timeout>()
+  due = new Map<string, number>()
   api: Discord
   serial: Serial
   constructor(api: Discord, serial: Serial) {
@@ -83,18 +106,23 @@ export class Progress {
   private stop(key: string) {
     clearTimeout(this.timers.get(key))
     this.timers.delete(key)
+    this.due.delete(key)
   }
   private after(key: string, ms: number, fn: () => Promise<unknown>) {
     this.stop(key)
+    const wait = Math.max(0, ms)
     const timer = setTimeout(() => {
       this.timers.delete(key)
+      this.due.delete(key)
       void this.serial.run(fn).catch(() => {})
-    }, ms)
+    }, wait)
     this.timers.set(key, timer)
+    this.due.set(key, Date.now() + wait)
   }
   dispose() {
     this.timers.forEach((timer) => clearTimeout(timer))
     this.timers.clear()
+    this.due.clear()
     this.live.clear()
   }
   async onProgress(p: Params) {
@@ -139,10 +167,17 @@ export class Progress {
       live = { turn, startedAt: turn || now, text: '', steps: [], closed: false, tail: '' }
       this.live.set(external, live)
     }
+    let priority = false
     if (p.kind === 'turn-progress') {
       const phase = phaseOf(p.phase)
-      if (phase) {
+      if (phase && phase !== live.phase) {
+        priority = true
         live.phase = phase
+      }
+      const tool = text(p.toolName).trim()
+      if (tool && tool !== live.tool) {
+        priority = true
+        live.tool = tool
       }
       live.tail = this.api.config.streamProgress === 'thinking' ? text(p.reasoningTail) : ''
       live.text = text(p.summary) || text(p.toolName) || text(p.text) || live.text
@@ -152,10 +187,29 @@ export class Progress {
     const steps = stepsOf(p.steps)
     live.steps = steps.length ? steps : live.steps
     const row = state.getProgress(external)
-    const key = `${external}:${row ? 'edit' : 'create'}`
-    if (!this.timers.has(key)) {
-      const wait = row ? Math.max(0, TIMING.edit - (now - row.at)) : TIMING.create
-      this.after(key, wait, () => (row ? this.flush(external) : this.create(external)))
+    if (!row) {
+      const key = `${external}:create`
+      if (!this.timers.has(key)) {
+        const wait =
+          live.blockedUntil && live.blockedUntil > now ? live.blockedUntil - now : TIMING.create
+        this.after(key, wait, () => this.create(external))
+      }
+      return
+    }
+    const key = `${external}:edit`
+    const backoff = live.backoffMs ?? 0
+    const gap = Math.max(TIMING.edit, backoff)
+    const priorityGap = backoff > 0 ? gap : TIMING.priority
+    const base = row.at + (priority ? priorityGap : gap)
+    const readyAt = Math.max(base, live.blockedUntil ?? 0)
+    const wait = Math.max(0, readyAt - now)
+    const existing = this.due.get(key)
+    if (!this.timers.has(key) || (priority && existing !== undefined && readyAt < existing)) {
+      const content = renderProgress(live, now)
+      if (content === live.rendered) {
+        return
+      }
+      this.after(key, wait, () => this.flush(external))
     }
   }
   private async create(external: string) {
@@ -164,14 +218,28 @@ export class Progress {
     if (!live || live.closed || !route) {
       return
     }
+    const content = renderProgress(live)
     try {
       const id = await this.api.send(route.channel, `progress:${external}:${live.turn}`, {
-        content: renderProgress(live),
+        content,
         flags: MessageFlags.SuppressNotifications
       })
       const row = { external, turn: live.turn, channel: route.channel, message: id, at: Date.now() }
+      live.rendered = content
       this.api.state.setProgress(row)
-    } catch {}
+    } catch (e) {
+      this.backoff(`${external}:create`, live, e, () => this.create(external))
+    }
+  }
+  private backoff(key: string, live: Live, e: unknown, retry: () => Promise<unknown>): void {
+    const retryAfterMs = rateLimitMs(e)
+    if (retryAfterMs === undefined || live.closed) {
+      return
+    }
+    const delay = Math.max(retryAfterMs, TIMING.backoff)
+    live.backoffMs = delay
+    live.blockedUntil = Date.now() + delay
+    this.after(key, delay, retry)
   }
   private async flush(external: string) {
     const live = this.live.get(external)
@@ -179,13 +247,20 @@ export class Progress {
     if (!live || live.closed || !row) {
       return
     }
+    const content = renderProgress(live)
+    if (content === live.rendered) {
+      return
+    }
     try {
-      await this.api.edit(row.channel, row.message, { content: renderProgress(live) })
+      await this.api.edit(row.channel, row.message, { content })
+      live.rendered = content
       this.api.state.setProgress({ ...row, at: Date.now() })
     } catch (e) {
       if (gone(e)) {
         await this.clear(external)
+        return
       }
+      this.backoff(`${external}:edit`, live, e, () => this.flush(external))
     }
   }
   private finish(external: string) {
