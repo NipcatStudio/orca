@@ -1,17 +1,7 @@
 import { ChannelType } from 'discord.js'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import {
-  admit,
-  admitWatched,
-  Limiter,
-  Problem,
-  ref,
-  routing,
-  source,
-  topicOverrides,
-  type Host
-} from './config.ts'
+import { admit, admitWatched, Limiter, Problem, ref, routing, source, type Host } from './config.ts'
 import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
 import { parseMessage, record } from './messages.ts'
@@ -29,7 +19,6 @@ export class Inbox {
   account: string
   files: Downloads
   rate = new Limiter()
-  apiMinor: number
   warn: (operation: string, error: unknown) => void
   constructor(
     api: Discord,
@@ -37,8 +26,7 @@ export class Inbox {
     botId: string,
     account: string,
     files: Downloads,
-    warn: Inbox['warn'],
-    apiMinor = 0
+    warn: Inbox['warn']
   ) {
     this.api = api
     this.host = host
@@ -46,7 +34,6 @@ export class Inbox {
     this.account = account
     this.files = files
     this.warn = warn
-    this.apiMinor = apiMinor
   }
   async bytes(file: Media) {
     const path = await this.files.load(file)
@@ -232,14 +219,12 @@ export class Inbox {
             url: m.url
           }
         }
-        const overrides = this.apiMinor >= 13 && !lane?.laneId ? topicOverrides(config) : {}
         const start = {
           ...common,
           agent: lane?.agent ?? 'codex',
           botId: this.botId,
           prompt,
-          laneId: lane?.laneId,
-          ...overrides
+          laneId: lane?.laneId
         }
         const result = link.linked
           ? await this.host.call('channel.seam.send', { ...common, text: prompt })

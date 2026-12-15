@@ -454,68 +454,6 @@
         <p id="ownerEmpty" class="muted">
           Click Verify &amp; Load to load owners automatically, or enter IDs under Advanced.
         </p>
-        <div class="topic-defaults">
-          <label class="field">
-            New topic chat agent (optional)
-            <select id="defaultTopicAgent">
-              <option value="">Inherit Bot / Lane default</option>
-              <option value="claude">claude</option>
-              <option value="codex">codex</option>
-              <option value="antigravity">antigravity</option>
-              <option value="grok">grok</option>
-              <option value="opencode">opencode</option>
-              <option value="omp">omp</option>
-              <option value="pi">pi</option>
-              <option value="cursor">cursor</option>
-              <option value="hermes">hermes</option>
-              <option value="copilot">copilot</option>
-              <option value="opencode2">opencode2</option>
-              <option value="kimi">kimi</option>
-              <option value="kiro">kiro</option>
-              <option value="aug">aug</option>
-              <option value="goose">goose</option>
-              <option value="kilo">kilo</option>
-              <option value="mimo-code">mimo-code</option>
-              <option value="gemini">gemini</option>
-              <option value="droid">droid</option>
-              <option value="qwen-code">qwen-code</option>
-              <option value="cline">cline</option>
-              <option value="devin">devin</option>
-              <option value="codebuddy">codebuddy</option>
-              <option value="dsh">dsh</option>
-              <option value="qoder-cn">qoder-cn</option>
-            </select>
-          </label>
-          <label class="field">
-            New topic chat model (optional)
-            <input
-              id="defaultTopicModel"
-              class="mono"
-              maxlength="128"
-              placeholder="Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)"
-            />
-          </label>
-          <label class="field">
-            New topic chat effort (optional)
-            <input
-              id="defaultTopicEffort"
-              class="mono"
-              list="topicEffortOptions"
-              maxlength="32"
-              placeholder="Inherit Bot / Lane default (e.g. low / medium / high / max)"
-            />
-            <datalist id="topicEffortOptions">
-              <option value="low"></option>
-              <option value="medium"></option>
-              <option value="high"></option>
-              <option value="max"></option>
-            </datalist>
-          </label>
-        </div>
-        <p class="muted" id="topicDefaultsHint">
-          Leave blank to inherit the Bot / Lane default model. When set, these override the agent,
-          model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).
-        </p>
       </section>
 
       <section class="card">
@@ -545,6 +483,9 @@
             Default inbound Lane ID or slug
             <input id="laneManual" placeholder="Use the Bot’s home chat" maxlength="128" />
           </label>
+          <p class="muted">
+            Model and reasoning effort are managed per Bot / Lane in Orca native settings.
+          </p>
           <label class="field">
             Manual Server (Guild) ID
             <input
@@ -615,19 +556,6 @@
     <script>
       const el = (id) => document.getElementById(id)
       const SNOWFLAKE = /^\d{16,20}$/
-      const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]*$/
-      const TOPIC_EFFORTS = [
-        'none',
-        'off',
-        'minimal',
-        'low',
-        'medium',
-        'high',
-        'xhigh',
-        'max',
-        'ultra',
-        'persistent'
-      ]
       const isZh =
         (navigator.language || '').toLowerCase().startsWith('zh') ||
         (document.documentElement.lang || '').toLowerCase().startsWith('zh')
@@ -659,16 +587,6 @@
           '授权主人来自你的 Discord 应用或团队成员；只有勾选的主人才能从 Discord 触发此机器人。',
         'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
           '点击「验证并加载」自动获取主人，或在「高级设置」中手动填写用户 ID。',
-        'New topic chat agent (optional)': '新话题默认 Agent（可选）',
-        'New topic chat model (optional)': '新话题默认模型（可选）',
-        'New topic chat effort (optional)': '新话题默认推理强度（可选）',
-        'Inherit Bot / Lane default': '继承 Bot / 专线默认',
-        'Inherit Bot / Lane default (e.g. deepseek/deepseek-flash)':
-          '继承 Bot / 专线默认（例如 deepseek/deepseek-flash）',
-        'Inherit Bot / Lane default (e.g. low / medium / high / max)':
-          '继承 Bot / 专线默认（例如 low / medium / high / max）',
-        'Leave blank to inherit the Bot / Lane default model. When set, these override the agent, model and effort for new Discord topic chats (needs Orca v1.4.309-nipcat.6+).':
-          '留空则继承 Bot / 专线默认模型；非空时优先按此配置启动新的 Discord 话题主对话（需 Orca v1.4.309-nipcat.6+）',
         '4. Watched Notification Channels (Optional)': '4. 监听通知频道',
         'Listen to selected text or announcement channels without @mentioning the Bot (e.g. build, CI, or crash alerts). Unchecked channels still require an Owner @mention.':
           '无需 @机器人 即可监听所选文字或公告频道（例如构建、CI 或崩溃告警）。未勾选的频道仍需主人 @机器人。',
@@ -679,6 +597,8 @@
         'Advanced (manual IDs & default Lane)': '高级设置（手动填写 ID）',
         'Default inbound Lane': '默认入站专线',
         'Default inbound Lane ID or slug': '默认入站专线 ID 或 slug',
+        'Model and reasoning effort are managed per Bot / Lane in Orca native settings.':
+          '模型与推理强度由所选 Bot / 专线在 Orca 原生设置中统一管理',
         'Use the Bot’s home chat': '使用机器人主聊天',
         'Manual Server (Guild) ID': '手动填写服务器（Guild）ID',
         '16–20 digit Discord Server ID': '16–20 位 Discord 服务器 ID',
@@ -725,12 +645,6 @@
         'Verify the Bot Token first.': '请先验证 Bot 令牌。',
         'Check Guild, Forum, owner IDs, watched channels and Lane.':
           '请检查服务器、论坛频道、主人 ID、监听频道和专线设置。',
-        'Check the default topic agent, model and effort.':
-          '请检查新话题默认 Agent、模型与推理强度。',
-        'Check the default model name (max 128 characters, no spaces).':
-          '请检查默认模型名称（最多 128 个字符，不能含空格）。',
-        'Check the default effort (choose from the suggested levels).':
-          '请检查默认推理强度（请从建议选项中选择）。',
         'Enter a Bot Token first.': '请先输入 Bot 令牌。',
         'Connect this Bot first.': '请先连接此机器人。',
         'A Bot Token is required.': '需要填写 Bot 令牌。',
@@ -887,9 +801,6 @@
           allowWrites: el('writes').checked,
           streamProgress: el('streamProgress').value,
           cardStyle: el('cardStyle').value,
-          defaultTopicAgent: el('defaultTopicAgent').value.trim(),
-          defaultTopicModel: el('defaultTopicModel').value.trim(),
-          defaultTopicEffort: el('defaultTopicEffort').value.trim().toLowerCase(),
           inspection: inspection || null
         }
       }
@@ -1493,9 +1404,6 @@
             ? source.streamProgress
             : 'status'
         el('cardStyle').value = source?.cardStyle === 'v2' ? 'v2' : 'classic'
-        el('defaultTopicAgent').value = source?.defaultTopicAgent ?? ''
-        el('defaultTopicModel').value = source?.defaultTopicModel ?? ''
-        el('defaultTopicEffort').value = source?.defaultTopicEffort ?? ''
 
         el('tokenState').textContent = !bot
           ? L('Create an Orca Bot first.', '请先创建 Orca Bot。')
@@ -1814,9 +1722,6 @@
       el('writes').onchange = scheduleDraftSave
       el('streamProgress').onchange = scheduleDraftSave
       el('cardStyle').onchange = scheduleDraftSave
-      el('defaultTopicAgent').onchange = scheduleDraftSave
-      el('defaultTopicModel').oninput = scheduleDraftSave
-      el('defaultTopicEffort').oninput = scheduleDraftSave
 
       el('inviteLink').onclick = (e) => {
         const url = el('inviteLink').dataset.url || ''
@@ -1859,9 +1764,6 @@
           const ownerIds = collectOwnerIds()
           const watchedChannelIds = collectWatchedIds()
           const lane = currentLaneValue()
-          const defaultTopicAgent = el('defaultTopicAgent').value.trim()
-          const defaultTopicModel = el('defaultTopicModel').value.trim()
-          const defaultTopicEffort = el('defaultTopicEffort').value.trim().toLowerCase()
 
           if (!SNOWFLAKE.test(guildId)) {
             throw new Error(
@@ -1888,23 +1790,6 @@
               L(
                 'Select at least one Owner (up to 20 valid Discord User IDs).',
                 '请至少选择一位主人（最多 20 个有效的 Discord 用户 ID）。'
-              )
-            )
-          }
-
-          if (defaultTopicModel && !MODEL_PATTERN.test(defaultTopicModel)) {
-            throw new Error(
-              L(
-                'Check the default model name (max 128 characters, no spaces).',
-                '请检查默认模型名称（最多 128 个字符，不能含空格）。'
-              )
-            )
-          }
-          if (defaultTopicEffort && !TOPIC_EFFORTS.includes(defaultTopicEffort)) {
-            throw new Error(
-              L(
-                'Check the default effort (choose from the suggested levels).',
-                '请检查默认推理强度（请从建议选项中选择）。'
               )
             )
           }
@@ -1940,10 +1825,7 @@
             watchedChannelIds,
             watchedIncludeBots: el('watchedIncludeBots').checked,
             streamProgress: el('streamProgress').value,
-            cardStyle: el('cardStyle').value,
-            defaultTopicAgent,
-            defaultTopicModel,
-            defaultTopicEffort
+            cardStyle: el('cardStyle').value
           }
           await window.orca.plugin.request('discord.save', { botId: bot.id, config })
           await loadBots(bot.id, true)

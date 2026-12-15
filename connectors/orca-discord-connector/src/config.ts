@@ -1,10 +1,4 @@
-import {
-  type TopicAgent,
-  type TopicEffort,
-  topicAgentOf,
-  topicEffortOf,
-  topicModelOf
-} from './topic-defaults.ts'
+import { topicAgentOf, topicEffortOf, topicModelOf } from './topic-defaults.ts'
 import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
@@ -36,7 +30,6 @@ export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
 export type CardStyle = 'classic' | 'v2'
 export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
-export * from './topic-defaults.ts'
 export type PreviousAccount = {
   revision: string
   stopped: boolean
@@ -73,6 +66,7 @@ export type Config = {
   watchedIncludeBots: boolean
   streamProgress: StreamProgress
   cardStyle?: CardStyle
+  // Legacy topic defaults stay inert so stored configs keep their revision and do not reconnect.
   defaultTopicAgent: string
   defaultTopicModel: string
   defaultTopicEffort: string
@@ -89,9 +83,9 @@ export function configOf(value: unknown, primaryId = ''): Config {
     ? [...new Set(c.watchedChannelIds.map((x) => text(x).trim()).filter(Boolean))]
     : []
   const lane = text(c.defaultInboundLaneId).trim()
-  const defaultTopicAgent = text(c.defaultTopicAgent).trim()
-  const defaultTopicModel = text(c.defaultTopicModel).trim()
-  const defaultTopicEffort = text(c.defaultTopicEffort).trim().toLowerCase()
+  const defaultTopicAgent = topicAgentOf(c.defaultTopicAgent)
+  const defaultTopicModel = topicModelOf(c.defaultTopicModel)
+  const defaultTopicEffort = topicEffortOf(c.defaultTopicEffort)
   if (
     !snowflake(guildId) ||
     !snowflake(forumId) ||
@@ -103,13 +97,6 @@ export function configOf(value: unknown, primaryId = ''): Config {
     !/^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
   ) {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
-  }
-  if (
-    (defaultTopicAgent && !topicAgentOf(defaultTopicAgent)) ||
-    (defaultTopicModel && !topicModelOf(defaultTopicModel)) ||
-    (defaultTopicEffort && !topicEffortOf(defaultTopicEffort))
-  ) {
-    throw new Problem('Check the default topic agent, model and effort.')
   }
   const bots = new Set([primaryId])
   const forums = new Set([forumId])
@@ -145,20 +132,6 @@ export function configOf(value: unknown, primaryId = ''): Config {
     defaultTopicAgent,
     defaultTopicModel,
     defaultTopicEffort
-  }
-}
-export function topicOverrides(config: Config): {
-  agentOverride?: TopicAgent
-  model?: string
-  effort?: TopicEffort
-} {
-  const agent = topicAgentOf(config.defaultTopicAgent)
-  const model = topicModelOf(config.defaultTopicModel)
-  const effort = topicEffortOf(config.defaultTopicEffort)
-  return {
-    ...(agent ? { agentOverride: agent } : {}),
-    ...(model ? { model } : {}),
-    ...(effort ? { effort } : {})
   }
 }
 export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
