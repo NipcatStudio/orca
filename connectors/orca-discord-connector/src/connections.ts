@@ -96,7 +96,6 @@ export async function refreshConnections(runtime: Runtime) {
           revision,
           () => runtime.notify(),
           (line) => runtime.orca.log(line),
-          minor,
           owner
         )
       primary = create(id, config)

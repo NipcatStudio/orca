@@ -70,53 +70,60 @@ test('adopted topic retains its bot-owned overview and settles a late question o
   assert.deepEqual(settled, ['question'])
 })
 
-test('topic defaults validate in config and survive draft sanitization', () => {
+test('legacy topic defaults load inert without errors and are dropped from drafts', () => {
   const base = {
     guildId: '100000000000000000',
     forumId: '200000000000000000',
     ownerIds: ['300000000000000000']
   }
-  const config = configOf({
+  const legacy = {
     ...base,
     defaultTopicAgent: 'pi',
     defaultTopicModel: 'deepseek/deepseek-flash',
     defaultTopicEffort: 'MAX'
-  })
+  }
+  const config = configOf(legacy)
   assert.deepEqual(
     [config.defaultTopicAgent, config.defaultTopicModel, config.defaultTopicEffort],
     ['pi', 'deepseek/deepseek-flash', 'max']
   )
-  assert.throws(() => configOf({ ...base, defaultTopicAgent: 'not-an-agent' }))
-  assert.throws(() => configOf({ ...base, defaultTopicModel: 'bad model name' }))
-  assert.throws(() => configOf({ ...base, defaultTopicEffort: 'ludicrous' }))
+  assert.equal(
+    JSON.stringify(
+      configOf({ ...base, defaultTopicAgent: '', defaultTopicModel: '', defaultTopicEffort: '' })
+    ),
+    JSON.stringify(configOf(base)),
+    'stored configs without legacy overrides must keep their revision'
+  )
+  const garbage = configOf({
+    ...base,
+    defaultTopicAgent: 'not-an-agent',
+    defaultTopicModel: 'bad model name',
+    defaultTopicEffort: 'ludicrous'
+  })
+  assert.deepEqual(
+    [garbage.defaultTopicAgent, garbage.defaultTopicModel, garbage.defaultTopicEffort],
+    ['', '', '']
+  )
   assert.equal(configOf(base).cardStyle, undefined, 'classic must not change existing revisions')
   assert.equal(configOf({ ...base, cardStyle: 'v2' }).cardStyle, 'v2')
   assert.equal(configOf({ ...base, cardStyle: 'fancy' }).cardStyle, undefined)
   assert.equal(sanitizeDraft({ ...base, cardStyle: 'v2' })?.cardStyle, 'v2')
-  const invalid = sanitizeDraft({
-    ...base,
-    defaultTopicAgent: 'bad',
-    defaultTopicModel: 'x'.repeat(129),
-    defaultTopicEffort: 'HIGH',
-    streamProgress: 'thinking'
-  })
-  assert.deepEqual(
-    [invalid?.defaultTopicAgent, invalid?.defaultTopicModel, invalid?.defaultTopicEffort],
-    ['', '', 'high']
-  )
   const saved = sanitizeDraft({
     ...base,
     defaultTopicAgent: 'pi',
     defaultTopicModel: 'gpt-6.3-astra',
-    defaultTopicEffort: 'high'
+    defaultTopicEffort: 'high',
+    streamProgress: 'thinking'
   })
+  assert.equal(saved?.streamProgress, 'thinking')
   assert.deepEqual(
-    [saved?.defaultTopicAgent, saved?.defaultTopicModel, saved?.defaultTopicEffort],
-    ['pi', 'gpt-6.3-astra', 'high']
-  )
-  assert.deepEqual(
-    [saved?.guildId, sanitizeDraft({})?.defaultTopicAgent],
-    ['100000000000000000', '']
+    [
+      saved?.guildId,
+      ['defaultTopicAgent', 'defaultTopicModel', 'defaultTopicEffort'].filter(
+        (key) => key in (saved ?? {})
+      )
+    ],
+    ['100000000000000000', []]
   )
 })
 

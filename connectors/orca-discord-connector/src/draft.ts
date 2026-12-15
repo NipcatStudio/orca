@@ -6,10 +6,7 @@ import {
   streamProgressOf,
   type CardStyle,
   type ForumBinding,
-  type StreamProgress,
-  topicAgentOf,
-  topicEffortOf,
-  topicModelOf
+  type StreamProgress
 } from './config.ts'
 import { hash } from './media.ts'
 import { record, text } from './messages.ts'
@@ -39,9 +36,6 @@ export type Draft = {
   allowWrites: boolean
   streamProgress: StreamProgress
   cardStyle: CardStyle
-  defaultTopicAgent: string
-  defaultTopicModel: string
-  defaultTopicEffort: string
   inspection: DraftInspection | null
 }
 
@@ -155,9 +149,6 @@ export function sanitizeDraft(value: unknown): Draft | null {
     allowWrites: c.allowWrites === true,
     streamProgress: streamProgressOf(c.streamProgress),
     cardStyle: cardStyleOf(c.cardStyle),
-    defaultTopicAgent: topicAgentOf(c.defaultTopicAgent),
-    defaultTopicModel: topicModelOf(c.defaultTopicModel),
-    defaultTopicEffort: topicEffortOf(c.defaultTopicEffort),
     inspection: sanitizeInspection(c.inspection)
   }
 }

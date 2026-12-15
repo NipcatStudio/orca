@@ -35,7 +35,6 @@ export class Account {
     revision: string,
     notify: () => void,
     log: (line: string) => void,
-    apiMinor = 0,
     primary?: Account
   ) {
     this.primary = primary ?? this
@@ -56,8 +55,7 @@ export class Account {
       bot,
       this.key,
       new Downloads(join(dir, 'media')),
-      (op, e) => this.warn(op, e),
-      apiMinor
+      (op, e) => this.warn(op, e)
     )
     this.primary.forums.set(config.forumId, this)
     this.inbox.forumOnly = !!primary
