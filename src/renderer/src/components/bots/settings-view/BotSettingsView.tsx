@@ -1,7 +1,6 @@
 // A bot's settings: one view with a root and drill-in subpages, shown by two hosts, the bot's right panel
 // (its header gear) and Settings › Bots. Hosts differ only in width, scrolling and where Back goes from the root.
-import { SettingsSubpageHeading } from '@/components/settings/navigation/SettingsBackButton'
-import { useResetOtherBotConnectorPage } from '../bot-connector-page'
+import { openBotConnectorPage, useResetOtherBotConnectorPage } from '../bot-connector-page'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { ChevronLeft, CloudOff } from 'lucide-react'
 import { BreadcrumbButton } from '@/components/ui/breadcrumb-button'
@@ -231,6 +230,17 @@ export function BotSettingsView({
       if (hasVisibleOverlay()) {
         return
       }
+      const detail =
+        page === 'connectors' && screenRef.current?.querySelector('[data-connector-detail]')
+      if (detail) {
+        // Let controls inside the detail consume Escape before it bubbles to the section.
+        if (event.target instanceof Node && detail.contains(event.target)) {
+          return
+        }
+        event.preventDefault()
+        openBotConnectorPage(null)
+        return
+      }
       event.preventDefault()
       void back()
     }
@@ -273,6 +283,7 @@ export function BotSettingsView({
             event.key !== 'Escape' ||
             isImeOwnedKeyboardEvent(event) ||
             event.defaultPrevented ||
+            hasVisibleOverlay() ||
             !(event.target instanceof Node && event.currentTarget.contains(event.target))
           ) {
             return
