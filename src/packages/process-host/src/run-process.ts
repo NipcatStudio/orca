@@ -5,6 +5,7 @@ import { forceTerminateProcessTree, signalProcessTree } from './process-tree-ter
 import { inFlightWindowsTreeKill } from './windows-tree-kill'
 import { createOutputSink } from './bounded-output-sink'
 import { createChildTerminationReporter } from './child-termination-reporter'
+import { createWindowsIsolationGroup } from './windows-process-isolator'
 
 import type { LaunchedProcess, ProcessSpec, ProcessResult } from './process-spec'
 import { DEFAULT_PROCESS_TIMEOUT_MS, DEFAULT_MAX_OUTPUT_BYTES } from './process-spec'
@@ -61,9 +62,11 @@ export function runProcess(
     launched?.ownedGroup?.onTerminated(onGroupTerminated)
     const nativeGroupTermination =
       launched?.ownedGroup ??
-      ((spec.terminationBarrier === true || waitForPosixGroup) && process.platform !== 'win32'
-        ? createPosixGroupTermination(child, onGroupTerminated, waitForPosixGroup)
-        : undefined)
+      (process.platform === 'win32'
+        ? createWindowsIsolationGroup(child, spec, onGroupTerminated)
+        : spec.terminationBarrier === true || waitForPosixGroup
+          ? createPosixGroupTermination(child, onGroupTerminated, waitForPosixGroup)
+          : undefined)
 
     const settle = (act: () => void): void => {
       if (settled) {

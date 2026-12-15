@@ -1,4 +1,5 @@
 import { recordConptySpawnStartedAt } from '../../windows/conpty-spawn-time'
+import { getActiveWindowsAgentAffinityMask } from '../../windows/windows-cpu-affinity'
 import { getPtyActiveProcessLimit } from '../../windows/windows-pty-process-limit'
 import { RustPtyHandle, type RustPtyBridgeTransport } from './rust-pty-handle'
 import type { RustPtyRpcChannel } from './rust-pty-rpc-channel'
@@ -38,16 +39,20 @@ export async function spawnRustPtyOverRpc(params: {
     throw new Error('orca-terminal-host bridge is closed')
   }
   const startedAt = Date.now()
-  const spawnPayload = buildRustPtySpawnPayload({
-    ptyId,
-    file,
-    args,
-    cols,
-    rows,
-    options,
-    conptyDllPath,
-    activeProcessLimit: process.platform === 'win32' ? getPtyActiveProcessLimit() : null
-  })
+  const affinityMask = process.platform === 'win32' ? getActiveWindowsAgentAffinityMask() : null
+  const spawnPayload = {
+    ...buildRustPtySpawnPayload({
+      ptyId,
+      file,
+      args,
+      cols,
+      rows,
+      options,
+      conptyDllPath,
+      activeProcessLimit: process.platform === 'win32' ? getPtyActiveProcessLimit() : null
+    }),
+    ...(affinityMask ? { affinityMask } : {})
+  }
   earlyEvents.set(ptyId, [])
   const retireCancelled = (): Promise<void> =>
     params.isClosed()

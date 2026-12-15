@@ -33,6 +33,8 @@ import {
   type ProviderProcessCloseResult,
   type ProviderProcessTree
 } from './provider-process-close'
+import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
+import { WindowsProcessJob } from '../windows/windows-process-job'
 
 export { STDERR_TAIL_MAX_CHARS }
 
@@ -127,7 +129,23 @@ export function spawnManagedProviderProcess(
       `Supervised provider graceful exit must wait at least ${PROVIDER_SUPERVISOR_MAX_STOP_MS} ms; received ${policy.gracefulExitMs} ms`
     )
   }
+  // Direct Windows agent sessions (not already wrapped by a relay/shared-server job spawner)
+  // get a strict per-session KILL_ON_JOB_CLOSE job + CCD affinity mask.
+  const windowsJob =
+    platform === 'win32' && !options.spawnImpl
+      ? WindowsProcessJob.create(
+          {
+            killOnClose: true,
+            allowBreakaway: false,
+            affinityMask: getActiveWindowsAgentAffinityMask()
+          },
+          platform
+        )
+      : null
   const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  if (windowsJob && child.pid !== undefined) {
+    windowsJob.assign(child.pid)
+  }
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -180,6 +198,7 @@ export function spawnManagedProviderProcess(
       releaseChildErrorListener()
     }
     retireAgentMemory()
+    windowsJob?.close()
     resolveExit()
     listeners.forEach((listener) => listener(exit))
     listeners.clear()
@@ -230,7 +249,8 @@ export function spawnManagedProviderProcess(
     terminateProviderProcessTree(child, {
       site: options.site,
       platform,
-      supervised: spec.supervised
+      supervised: spec.supervised,
+      ...(windowsJob?.assigned ? { terminateWindowsJob: () => windowsJob.terminate() } : {})
     })
 
   const knownWriterClose = (tree?: ProviderProcessTree): ProviderProcessCloseResult | null => {

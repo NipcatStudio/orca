@@ -7,6 +7,7 @@ import type { Store } from '../../persistence/loading-store/store'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { AgentAwakeService } from '../../power/agent-awake-service'
 import { sanitizeRendererSettingsUpdate } from './renderer-settings-update'
+import { setConfiguredWindowsCpuAffinity } from '../../windows/windows-cpu-affinity'
 import { sanitizeFloatingWorkspaceDirectorySetting } from '../worktrees/floating-workspace-directory'
 import { sanitizeNetworkSettings } from './network-settings-sanitization'
 import { normalizeAppIconId } from '../../../shared/app-lifecycle/identity/app-icon'
@@ -185,6 +186,16 @@ export async function handleSettingsSet(
   }
   if (args.theme) {
     nativeTheme.themeSource = store.getSettings().theme
+  }
+  if (
+    'windowsAgentCpuAffinityMode' in sanitizedArgs ||
+    'windowsAgentCpuAffinityMask' in sanitizedArgs
+  ) {
+    const current = store.getSettings()
+    setConfiguredWindowsCpuAffinity({
+      windowsAgentCpuAffinityMode: current.windowsAgentCpuAffinityMode,
+      windowsAgentCpuAffinityMask: current.windowsAgentCpuAffinityMask
+    })
   }
   // Enter side effects synchronously after persisting so proxy request barriers activate before yielding.
   await applySettingsUpdateSideEffects({

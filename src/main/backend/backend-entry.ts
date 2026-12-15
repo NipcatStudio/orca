@@ -20,6 +20,7 @@ import { OrcadInstanceLockError } from '../orcad/instance-lock/orcad-data-root-p
 import { ORCAD_SHUTDOWN_DEADLINE_MS } from '../orcad/host-lifecycle/managed-stop/orcad-stop-deadlines'
 import { clearWindowsStdHandleInheritance } from '../startup/windows-startup/windows-std-handle-inheritance'
 import { installWindowsIsolatedSpawner } from '../startup/windows-startup/windows-isolated-spawner'
+import { installWindowsProcessIsolator } from '../startup/windows-startup/windows-process-isolator'
 import { dropE2eSpawnLogOutsideE2e } from '../startup/testing/e2e-spawn-log-env'
 import { ignoreInheritedWslHostsGateState } from '../../shared/remote-runtime/wsl-hosts/wsl-host-internal-gate'
 import type { createUsageService } from './usage-service'
@@ -37,6 +38,7 @@ stripInternalCompileCacheEnv()
 dropE2eSpawnLogOutsideE2e()
 clearWindowsStdHandleInheritance()
 installWindowsIsolatedSpawner()
+installWindowsProcessIsolator()
 ignoreInheritedWslHostsGateState()
 
 const parent: BackendParentChannel | undefined = process.parentPort ?? createBackendChildIpcParent()

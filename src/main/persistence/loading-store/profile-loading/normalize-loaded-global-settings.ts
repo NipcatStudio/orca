@@ -5,6 +5,7 @@ import { getDefaultVoiceSettings } from '../../../../shared/orca-profiles/consta
 import { normalizePRBotAuthorOverrides } from '../../../../shared/source-control/review-comments/pr-bot-author-overrides'
 import { normalizeGiteaApiBaseUrlSetting } from '../../../../shared/source-control/gitea-settings'
 import { normalizeNewTabMenuLayout } from '../../../../shared/new-tab-menu/new-tab-menu-layout'
+import { normalizeWindowsCpuAffinityMode } from '../../../windows/windows-cpu-affinity'
 import { normalizeTerminalQuickCommands } from '../../../../shared/terminal/quick-commands/terminal-quick-commands'
 import {
   parsePredictiveEchoMode,
@@ -205,6 +206,14 @@ export function normalizeLoadedGlobalSettings(
     // Default-on values round-trip off-platform; macOS consumers gate the actual effect.
     showMenuBarIcon: parsed.settings?.showMenuBarIcon !== false,
     linuxTilingWindowMode: parsed.settings?.linuxTilingWindowMode === true,
+    windowsAgentCpuAffinityMode: normalizeWindowsCpuAffinityMode(
+      parsed.settings?.windowsAgentCpuAffinityMode
+    ),
+    windowsAgentCpuAffinityMask:
+      typeof parsed.settings?.windowsAgentCpuAffinityMask === 'string' &&
+      parsed.settings.windowsAgentCpuAffinityMask.trim().length > 0
+        ? parsed.settings.windowsAgentCpuAffinityMask.trim()
+        : undefined,
     ...migratedPortugueseUiLanguage,
     nativeChatInheritShellEnvironment: parsed.settings?.nativeChatInheritShellEnvironment !== false,
     nativeChatShellEnvironmentVariables: normalizeNativeChatShellEnvironmentVariables(

@@ -1,7 +1,9 @@
 import { spawnProcess } from '@orca/process-host'
 import type { ProviderProcessSpawner } from '../provider-process/provider-process-spawn'
+import { getActiveWindowsAgentAffinityMask } from './windows-cpu-affinity'
 import { windowsJobObjectApi, type WindowsJobObjectApi } from './windows-job-object'
 import { spawnSuspendedChildInJob } from './windows-job-suspended-child'
+import { applyWindowsProcessAffinityMask } from './windows-process-job'
 
 /** A kill-on-close job that holds every process it spawns. Job membership survives a parent's
  *  exit, so a member's orphans stay members, and terminating the job (or dropping this object,
@@ -19,19 +21,32 @@ export class WindowsKillOnCloseJob {
   private constructor(
     private readonly api: WindowsJobObjectApi,
     private readonly job: unknown,
-    private readonly outsideCallerJob: boolean
+    private readonly outsideCallerJob: boolean,
+    private readonly affinityMask: string | null
   ) {}
 
   /** outsideCallerJob starts each root suspended and outside Orca's own jobs (so a daemon's
-   *  kill-on-close host job never holds what a released tree left running), in a job that allows
-   *  breakaway, as outside Orca: installers keep working, and Git Bash's children (Git Bash asks
-   *  for breakaway for each one) leave the job and outlive its end. */
+   *  kill-on-close host job never holds what a released tree left running). allowBreakaway
+   *  defaults to false so children cannot escape this session's job or CPU affinity via
+   *  CREATE_BREAKAWAY_FROM_JOB. */
   static create(
     api: WindowsJobObjectApi | null = windowsJobObjectApi(),
-    { outsideCallerJob = false }: { outsideCallerJob?: boolean } = {}
+    {
+      outsideCallerJob = false,
+      allowBreakaway = false,
+      affinityMask
+    }: {
+      outsideCallerJob?: boolean
+      allowBreakaway?: boolean
+      affinityMask?: string | null
+    } = {}
   ): WindowsKillOnCloseJob | null {
-    const job = api?.createKillOnCloseJob(outsideCallerJob) ?? null
-    return api && job !== null ? new WindowsKillOnCloseJob(api, job, outsideCallerJob) : null
+    const job = api?.createKillOnCloseJob(allowBreakaway) ?? null
+    const effectiveMask =
+      affinityMask !== undefined ? affinityMask : getActiveWindowsAgentAffinityMask()
+    return api && job !== null
+      ? new WindowsKillOnCloseJob(api, job, outsideCallerJob, effectiveMask)
+      : null
   }
 
   /** Assigns the root before it runs, or the moment it exists, before it can start children. */
@@ -39,8 +54,13 @@ export class WindowsKillOnCloseJob {
     this.unassigned = false
     this.assignedBeforeRun = false
     this.lastRootHandleReleasedAtMs = () => null
+    const applyAffinity = (pid: number): void => {
+      if (this.affinityMask) {
+        applyWindowsProcessAffinityMask(pid, this.affinityMask)
+      }
+    }
     const started = this.outsideCallerJob
-      ? spawnSuspendedChildInJob(this.api, this.job, spec)
+      ? spawnSuspendedChildInJob(this.api, this.job, spec, undefined, applyAffinity)
       : null
     if (started) {
       this.unassigned = !started.assigned
@@ -53,6 +73,7 @@ export class WindowsKillOnCloseJob {
       // Same tick as the spawn: libuv holds the child's handle until the loop reaps its exit, so
       // Windows can't have reused this pid yet.
       this.unassigned = !this.api.assignProcessToJob(this.job, child.pid)
+      applyAffinity(child.pid)
     }
     return child
   }

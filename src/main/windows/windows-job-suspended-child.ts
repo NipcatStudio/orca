@@ -98,7 +98,8 @@ class SuspendedJobChild extends EventEmitter {
   constructor(
     private readonly api: SuspendedSpawnApi,
     readonly spawnfile: string,
-    readonly spawnargs: string[]
+    readonly spawnargs: string[],
+    private readonly beforeResume?: (pid: number) => void
   ) {
     super()
   }
@@ -152,6 +153,13 @@ class SuspendedJobChild extends EventEmitter {
   private resume(): void {
     if (this.killed || this.exitCode !== null || this.process === null) {
       return
+    }
+    if (this.pid !== undefined) {
+      try {
+        this.beforeResume?.(this.pid)
+      } catch {
+        // Pre-resume affinity is best-effort and must never block process start.
+      }
     }
     this.running = this.api.resumeSpawned(this.process)
     if (this.running) {
@@ -230,7 +238,8 @@ export function spawnSuspendedChildInJob(
   api: WindowsJobObjectApi,
   job: unknown,
   spec: ProcessSpec,
-  pipePrefix = `\\\\.\\pipe\\orca-agent-${process.pid}-${randomUUID()}`
+  pipePrefix = `\\\\.\\pipe\\orca-agent-${process.pid}-${randomUUID()}`,
+  beforeResume?: (pid: number) => void
 ): SuspendedJobSpawn | null {
   const { spawnSuspendedInJob, resumeSpawned, terminateSpawned } = api
   const stdio = spec.stdio ?? ['pipe', 'pipe', 'pipe']
@@ -259,7 +268,8 @@ export function spawnSuspendedChildInJob(
   const child = new SuspendedJobChild(
     { spawnSuspendedInJob, resumeSpawned, terminateSpawned },
     resolved.file,
-    argv
+    argv,
+    beforeResume
   )
   const result = spawnSuspendedInJob(
     job,
