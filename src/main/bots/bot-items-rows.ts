@@ -1,6 +1,6 @@
 // Item rows as SQLite holds them, read loosely: a field a later build wrote, or one it can't read,
 // falls back instead of throwing.
-import { resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { SqliteRow } from '../sqlite/sqlite-statement'
 import {
   BOT_ITEM_EVENT_KINDS,
@@ -218,6 +218,11 @@ export function relativeFileLinkResolutions(links: readonly BotItemLinkRecord[],
   return links
     .filter((l) => l.kind === 'file' && !/^(?:[a-zA-Z]:[\\/]|[/\\]|~(?:[\\/]|$))/.test(l.ref))
     .map((l) => ({ oldRef: l.ref, nextRef: resolve(folder, l.ref), addedEvent: l.addedEvent }))
+    .filter(({ nextRef }) => {
+      // Reassignment must never turn a relative escape into an explicitly attached absolute file.
+      const path = relative(folder, nextRef)
+      return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path)
+    })
 }
 
 export function reassignEventData(

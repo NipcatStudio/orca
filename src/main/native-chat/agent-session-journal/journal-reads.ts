@@ -189,6 +189,8 @@ export type AgentSessionJournalReads = {
   restartCut(): Promise<JournalRestartCut>
   /** The newest presented root user prompt, excluding commands, as restart offers preview it. */
   latestPrompt(): Promise<string>
+  /** The newest still-running message's full text when bounded by `maxChars`; else fail-closed ''. */
+  latestRunningMessageText(role: 'reasoning' | 'assistant', maxChars: number): Promise<string>
   restartProgress(cursor: AgentJournalCursor): Promise<JournalRestartProgress>
   outgrownChild(input: JournalOutgrownChildRead): Promise<JournalOutgrownChild>
   threadGoalSource(): Promise<JournalThreadGoalSource>

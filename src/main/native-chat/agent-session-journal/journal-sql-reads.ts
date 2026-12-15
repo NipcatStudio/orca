@@ -7,6 +7,7 @@ import type {
   JournalInputReader
 } from './journal-input-reads'
 import type { JournalSqlReads } from './journal-sql-reads-types'
+import type { JournalOpenRecoveryResult } from './journal-sql-open-command'
 import type { JournalItemKindsSelection } from './journal-reads'
 import { withJournalSqlFindReads } from './journal-find-reads'
 import { collectJournalHistoryItems } from './journal-history-items'
@@ -27,8 +28,10 @@ function answered<K extends PointKind>(
 /** Each read is one WAL snapshot on a reader worker; nothing about the chat is retained here. */
 export function journalSqlReads(
   readers: Pick<JournalSqlReaderPool, 'point'>,
-  sessionId: string
+  sessionId: string,
+  opening?: JournalOpenRecoveryResult
 ): JournalSqlReads {
+  const recoveredThrough = opening && (opening.recoveredThrough ?? null)
   const read = async <K extends PointKind>(
     operation: JournalSqlPointRead['operation'] & { kind: K },
     options?: { signal?: AbortSignal }
@@ -75,8 +78,12 @@ export function journalSqlReads(
     botMemorySources: async (after) => (await read({ kind: 'bot-memory-sources', after })).sources,
     botAsks: async (limit) => (await read({ kind: 'bot-asks', limit })).asks,
     automationResultNotes: async () => (await read({ kind: 'automation-result-notes' })).snapshot,
-    operationWindow: async (anchors, options) =>
-      (await read({ kind: 'operation-window', anchors }, options)).window,
+    operationWindow: async (anchors, options) => {
+      const { window } = await read({ kind: 'operation-window', anchors }, options)
+      return anchors.includeWaitingCards && recoveredThrough !== undefined
+        ? { ...window, recoveredThrough }
+        : window
+    },
     turnAttribution: async (turnId, through) =>
       (await read({ kind: 'turn-attribution', turnId, through })).attribution,
     turnAnswersConversation: async (turnId, conversation) =>
@@ -154,6 +161,8 @@ export function journalSqlReads(
     continuationSpill: async (spill) => (await read({ kind: 'continuation-spill', spill })).bytes,
     restartCut: async () => (await read({ kind: 'restart-cut' })).cut,
     latestPrompt: async () => (await read({ kind: 'latest-prompt' })).prompt,
+    latestRunningMessageText: async (role, maxChars) =>
+      (await read({ kind: 'latest-running-message-text', role, maxChars })).text,
     restartProgress: async (cursor) => (await read({ kind: 'restart-progress', cursor })).progress,
     outgrownChild: async (input) => (await read({ kind: 'outgrown-child', input })).child,
     contextFloor: async () => (await read({ kind: 'context-floor' })).floor,

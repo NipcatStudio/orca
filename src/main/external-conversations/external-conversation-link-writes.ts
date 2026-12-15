@@ -109,7 +109,16 @@ export function writeChatLink(
 ): LinkedConversation | null {
   const { worktreeId, sessionId } = chat
   const existing = findLink(store, key)
-  if (existing?.link.sessionId === sessionId && existing.workspace.worktreeId === worktreeId) {
+  if (
+    existing?.link.sessionId === sessionId &&
+    existing.workspace.worktreeId === worktreeId &&
+    existing.workspace.sshHostId === null &&
+    (!chat.localDm ||
+      (existing.link.localDm &&
+        (!chat.localDm.ownerId || chat.localDm.ownerId === existing.link.localDm.ownerId) &&
+        (!chat.localDm.ownerName || chat.localDm.ownerName === existing.link.localDm.ownerName) &&
+        (!chat.localDm.placeId || chat.localDm.placeId === existing.link.localDm.placeId)))
+  ) {
     return null
   }
   const title =
@@ -124,8 +133,20 @@ export function writeChatLink(
     (link) => link.sessionId === sessionId && link.paneKey === base.paneKey
   )?.adoptedTurn
   const kept = existing?.link
+  const localDm = chat.localDm
+    ? {
+        placeId: chat.localDm.placeId ?? kept?.localDm?.placeId,
+        ownerId: chat.localDm.ownerId ?? kept?.localDm?.ownerId,
+        ownerName:
+          chat.localDm.ownerName ??
+          (!chat.localDm.ownerId || chat.localDm.ownerId === kept?.localDm?.ownerId
+            ? kept?.localDm?.ownerName
+            : undefined)
+      }
+    : kept?.localDm
   const link: ExternalConversationLink = {
     ...base,
+    ...(localDm ? { localDm } : {}),
     // A rebind changes the recipient, never custody of the running turn's private opener.
     ...(adoptedTurn ? { adoptedTurn } : {}),
     // The thread's own facts go with it to its new chat.

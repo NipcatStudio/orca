@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react'
+import React, { useCallback, useMemo, useRef } from 'react'
 import { PLUGIN_PANEL_FRAME_NAME_PREFIX } from '../../../../../shared/plugins/frames/plugin-frame-bridge'
 import { usePluginFrameEntry } from '../../plugins/frames/use-plugin-frame-entry'
 import { usePluginFrameHost } from '../../plugins/frames/use-plugin-frame-host'
@@ -35,6 +35,12 @@ export function BotPluginChannelPanel({
   const panel =
     panels.find((entry) => entry.pluginKey === pluginKey && entry.id === panelId) ?? null
   const frameRef = useRef<PluginFrameElement | null>(null)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const fitContent = useCallback((height: number) => {
+    if (containerRef.current) {
+      containerRef.current.style.height = `${height}px`
+    }
+  }, [])
   const { entry, markUnresponsive, remountGone } = usePluginFrameEntry('panel', pluginKey, panelId)
   const guest = usablePluginFrameGuest(entry.status === 'ready' ? entry.guest : undefined)
   const declarative = entry.status === 'ready' && entry.ui === 'components'
@@ -49,6 +55,7 @@ export function BotPluginChannelPanel({
     frameKey: declarative ? null : frameKey,
     sessionToken: entry.status === 'ready' ? entry.sessionToken : null,
     onUnresponsive: markUnresponsive,
+    onContentHeight: fitContent,
     onGuestGone: remountGone
   })
 
@@ -94,9 +101,12 @@ export function BotPluginChannelPanel({
   }
 
   return (
-    <div className="h-80 overflow-hidden rounded-md border border-border/60 bg-background">
+    <div
+      key={frameKey}
+      ref={containerRef}
+      className="box-content flex h-[72vh] min-h-[30rem] flex-col overflow-clip rounded-md border border-border/60 bg-background"
+    >
       <PluginFrameView
-        key={frameKey}
         frameRef={frameRef}
         guest={guest}
         name={`${PLUGIN_PANEL_FRAME_NAME_PREFIX}${pluginKey}:${panelId}:${bot.id}`}

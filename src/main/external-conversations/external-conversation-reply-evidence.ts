@@ -77,8 +77,12 @@ export async function readReplyEvidence(
   // From the rows' own sends (or the queued cards they carried, or the continuations that claimed
   // them) to the head, without tool output: the whole journal can be hundreds of MB.
   const reads = await chat.journalReads(sessionId)
+  const ids = rows.flatMap((r) =>
+    r.claimMessageId ? [r.messageId, r.claimMessageId] : [r.messageId]
+  )
   const { snapshot } = await reads.operationWindow({
-    operationIds: [...new Set(rows.flatMap((r) => [r.messageId, ...(r.claimMessageId ?? [])]))],
+    operationIds: [...new Set(ids)],
+    placedOnly: true,
     withoutToolOutput: true
   })
   const { openerIds } = await readJournalTurnOpenerRows(reads, snapshot.items)
@@ -237,6 +241,7 @@ export async function claimCut(
                 account: row.account,
                 conversation: row.conversation,
                 deliveryId: row.deliveryId,
+                ...(row.routeKind ? { routeKind: row.routeKind } : {}),
                 ...(row.directedSlack ? { directedSlack: [{ deliveryId: row.deliveryId }] } : {})
               }))
       return { cutTurnId: cut.turnId, cutKind: cut.kind, origin }

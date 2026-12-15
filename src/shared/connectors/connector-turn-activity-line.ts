@@ -1,7 +1,12 @@
 import { redactBotText } from '../bots/bot-text-scan'
 import { isCommandToolName } from '../native-chat/tools/native-chat-tool-activity'
 import { CONNECTOR_TURN_ACTIVITY_LIMITS } from './connector-turn-activity-contract'
-import { sliceAtCodeUnitLimit } from '../text/surrogate-safe-text-slice'
+import { CONNECTOR_TURN_PROGRESS_LIMITS } from './connector-turn-progress-contract'
+import {
+  isHighSurrogate,
+  isLowSurrogate,
+  sliceAtCodeUnitLimit
+} from '../text/surrogate-safe-text-slice'
 
 // What a tool is doing, in words a thread's readers follow without knowing the tool. Keys are tool
 // names lowercased with separators dropped (read_file, ReadFile and Read.File are one).
@@ -84,4 +89,52 @@ export function connectorTurnActivityLine(
     line = verb ? (detail ? `${verb} ${detail}` : `Using ${name}`) : `Using ${name}`
   }
   return clipActivityText(line)
+}
+
+function tailCodePoints(text: string, limit: number): string {
+  let index = text.length
+  let count = 0
+  while (index > 0 && count < limit) {
+    const width =
+      index >= 2 &&
+      isLowSurrogate(text.charCodeAt(index - 1)) &&
+      isHighSurrogate(text.charCodeAt(index - 2))
+        ? 2
+        : 1
+    index -= width
+    count += 1
+  }
+  return text.slice(index)
+}
+
+/**
+ * A running reasoning message's tail as a channel may show it: whitespace folded to one line, the
+ * whole text left out when it looks like it holds a secret, and at most the last 200 code points
+ * with a leading ellipsis when cut.
+ */
+export function connectorReasoningTail(text: string): string {
+  if (text.length > CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars) {
+    return ''
+  }
+  const { text: redacted, leftOut } = redactBotText(text)
+  if (leftOut > 0) {
+    return ''
+  }
+  const { text: shown, leftOut: foldedLeftOut } = redactBotText(
+    redacted.replace(/\s+/g, ' ').trim()
+  )
+  if (foldedLeftOut > 0 || !shown) {
+    return ''
+  }
+  const max = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningTailChars
+  let length = 0
+  for (let index = 0; index < shown.length; index += 1) {
+    if (!isLowSurrogate(shown.charCodeAt(index))) {
+      length += 1
+    }
+  }
+  if (length <= max) {
+    return shown
+  }
+  return `\u2026${tailCodePoints(shown, max - 1)}`
 }

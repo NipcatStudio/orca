@@ -44,13 +44,15 @@ export function registerOutboxSource(source: string): () => void {
   REGISTERED_OUTBOX_SOURCES.add(source)
   return () => void REGISTERED_OUTBOX_SOURCES.delete(source)
 }
+export const isLocalOutboxSource = (source: string): boolean =>
+  REGISTERED_OUTBOX_SOURCES.has(source)
 export const answersThroughOutbox = (source: string): boolean =>
   source === 'slack' ||
   source === 'discord' ||
   source === 'telegram' ||
   source === 'lark' ||
   source === 'imessage' ||
-  REGISTERED_OUTBOX_SOURCES.has(source)
+  isLocalOutboxSource(source)
 
 /** Who may still settle a row (Phase 1): a cut a continuation is owed, and the committed
  *  continuation message that claimed it. A restart cut names a turn or a send; a usage-limit cut
@@ -81,10 +83,18 @@ export type JournalConnectorReplyFill = JournalConnectorReplyKey & {
   acknowledged?: true
 }
 
+export const JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS = [
+  'default_dm',
+  'explicit_target',
+  'thread'
+] as const
+export type JournalConnectorReplyRouteKind = (typeof JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS)[number]
+
 /** An outbox row not yet accepted by the cloud. */
 export type JournalConnectorReplyRow = JournalConnectorReplyKey & {
   conversation: { source: string; externalId: string }
   sessionId: string
+  routeKind?: JournalConnectorReplyRouteKind
   epoch: string
   /** The message that admitted it: a submission's clientMessageId, or a queue card's id. */
   messageId: string

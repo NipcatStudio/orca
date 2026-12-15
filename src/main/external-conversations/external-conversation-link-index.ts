@@ -293,6 +293,11 @@ export function createExternalConversationLinkIndex(
         }
       }
     },
+    findLinks: (
+      store: ExternalConversationLinkStore,
+      key: ConversationKey
+    ): readonly LinkedConversation[] =>
+      linkIndex(store).byConversation.get(conversationIndexKey(key)) ?? EMPTY_LINKED,
     findLink: (store: ExternalConversationLinkStore, key: ConversationKey) =>
       linkIndex(store).byConversation.get(conversationIndexKey(key))?.[0] ?? null,
     findLinkForPane: (store: ExternalConversationLinkStore, paneKey: string) =>

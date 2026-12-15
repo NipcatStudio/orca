@@ -31494,7 +31494,9 @@
         "next": "下一個項目",
         "loading": "正在載入項目…",
         "subWhere": "項目 {{number}} · {{chat}}",
-        "showEarlier": "顯示較早的"
+        "showEarlier": "顯示較早的",
+        "jumpToTop": "回到頂端",
+        "workersRunning": "{{count}} 個執行中"
       },
       "activity": {
         "canceled": "取消了這個項目",
@@ -34103,6 +34105,30 @@
       "prefix": "回覆將以 <code>[{{name}}]</code> 開頭。",
       "loginActive": "保持 {{host}} 喚醒，並維持 {{name}} 的 Mac 登入狀態。",
       "listens": "在 {{host}} 處於喚醒狀態時監聽。"
+    },
+    "channels": {
+      "status": {
+        "checkFailed": "檢查失敗",
+        "error": "需要檢查",
+        "connected": "已連線",
+        "setup": "待設定",
+        "offline": "未連線"
+      },
+      "description": "由外掛託管在此電腦上的頻道。",
+      "checkAgain": "重新檢查",
+      "source": "頻道",
+      "state": "狀態",
+      "unknown": "未知",
+      "lastError": "最近錯誤",
+      "settings": "設定",
+      "settingsHint": "開啟該頻道的外掛面板以變更連線方式。",
+      "connect": "連線",
+      "connectHint": "完成該頻道的 Bot 設定。",
+      "panelComponents": "該頻道使用 Orca 內建的控制項顯示設定介面。",
+      "openPanel": "開啟其面板",
+      "panelLoading": "正在載入頻道設定…",
+      "panelUnresponsive": "該頻道的設定面板已停止回應。",
+      "panelFailed": "無法載入該頻道的設定面板。"
     }
   },
   "plugins": {

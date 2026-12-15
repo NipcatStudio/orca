@@ -238,6 +238,33 @@ export function collectActivePluginPanels(
     )
 }
 
+/** Activity bar panels: an enabled plugin's html settings panel bound by a local channel stays inline-only. */
+export function collectActivityBarPluginPanels(
+  panels: readonly ActivePluginPanel[],
+  plugins: readonly PluginHostListEntry[]
+): ActivePluginPanel[] {
+  const bound = new Set<string>()
+  for (const plugin of plugins) {
+    if (!isLivePlugin(plugin)) {
+      continue
+    }
+    const settingsPanelIds = new Set(
+      (plugin.localChannels ?? []).flatMap((channel) =>
+        channel.settingsPanelId ? [channel.settingsPanelId] : []
+      )
+    )
+    if (settingsPanelIds.size === 0) {
+      continue
+    }
+    for (const panel of plugin.panels) {
+      if (panel.ui !== 'components' && settingsPanelIds.has(panel.id)) {
+        bound.add(panel.tabKey)
+      }
+    }
+  }
+  return bound.size === 0 ? [...panels] : panels.filter((panel) => !bound.has(panel.tabKey))
+}
+
 /** Installed keys normalize persisted routes: remove uninstalled panels, retain merely disabled ones. */
 export function collectInstalledPluginTabKeys(
   plugins: readonly PluginHostListEntry[]

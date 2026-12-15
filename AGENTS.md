@@ -59,3 +59,12 @@ If changing code around `git`, `gh`, source-control, or review behavior read [`d
 - Run `sync-upstream.yml` on `main` manually or on schedule. It calls `nipcat-release.yml` to publish Windows and macOS builds as `v<upstream>-nipcat.<n>`.
 - All custom changes above the upstream baseline must pass the Privacy Gate in `.github/workflows/sync-upstream.yml`. Keep local paths, private IPs and personal hostnames out of code, examples and fixtures.
 - Use a generic or noreply commit identity.
+
+### Release 发版说明规范
+
+发版前优先在 `nipcat-release.yml` 的 `release_notes` 填写润色好的摘要和分组。留空时脚本按上一版 Nipcat 标签以来的主线提交生成，补传时优先保留已有正文。发布前必须通过 `nipcat-release-notes.mjs --validate release-notes.md`，禁止只写平台就绪状态。
+
+1. 用 1–3 句话置顶说明最值得升级的变化，省去构建套话。
+2. 按需使用 `### ✨ 新增`、`### ⚡ 优化`、`### 🐛 修复`、`### ⚠️ 升级注意`。省略空组，每条用 `- ` 单列一行，先说用户能感受到的结果。升级注意只写默认行为变化、配置迁移或首次运行提示。不得包含内部工单号、内部项目名、本机路径或个人邮箱。
+3. 脚本在 `<!-- nipcat-downloads:start -->` 和 `<!-- nipcat-downloads:end -->` 之间维护两行下载与安装说明（Windows 自动静默更新、macOS 首次右键打开）。补传只刷新这两行。
+4. 最后一行注明上游 `stablyai/orca` 基线版本和 `[Full Changelog](https://github.com/NipcatStudio/orca/compare/<prevTag>...<tag>)`。

@@ -1,8 +1,14 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotRef } from '@/lib/bot-hosts'
+import { BotConnectorPageSection } from '../../settings/bots/BotConnectorPageSection'
+import {
+  botConnectorRowKey,
+  openBotConnectorPage,
+  useBotConnectorPage
+} from '../bot-connector-page'
 import {
   hasPendingBotItemOpenRequest,
   openBotItem,
@@ -15,24 +21,40 @@ import { BotSettingsView } from './BotSettingsView'
 const guard = vi.hoisted((): { current: BotSettingsLeaveGuard | null } => ({ current: null }))
 
 vi.mock('@/store', () => ({
-  useAppStore: { getState: () => ({ setRightSidebarTab: () => {}, setRightSidebarOpen: () => {} }) }
+  useAppStore: {
+    getState: () => ({
+      isNavigatingHistory: false,
+      activeWorktreeId: null,
+      recordViewVisit: () => {},
+      setRightSidebarTab: () => {},
+      setRightSidebarOpen: () => {}
+    })
+  }
 }))
-vi.mock('../bot-connector-page', () => ({ useResetOtherBotConnectorPage: () => {} }))
 vi.mock('@/lib/bot-host-views', () => ({ useBotHostOffline: () => false }))
 vi.mock('../../settings/bots/use-bot-home-file', () => ({ useBotHome: () => null }))
 vi.mock('./BotComputerPage', () => ({ useBotComputerName: () => 'Mac' }))
 vi.mock('./use-bot-picture-paste', () => ({ useBotPicturePaste: () => () => {} }))
 vi.mock('./BotSettingsRoot', () => ({ BotSettingsRoot: () => null }))
 vi.mock('./BotSettingsSubpage', () => ({
-  BotSettingsSubpage: () => {
+  BotSettingsSubpage: ({ place }: { place: { page: string } }) => {
     useBotSettingsLeaveGuard(guard.current)
-    return null
+    return place.page === 'connectors' ? <Connectors /> : null
   }
 }))
 
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the view reads only these fields with its hooks mocked.
 const bot = { id: 'bot-a', hostId: 'local', name: 'Ada' } as Bot
 const otherBot: BotRef = { hostId: 'local', id: 'bot-b' }
+
+function Connectors(): React.JSX.Element {
+  const page = useBotConnectorPage(bot, [{ key: 'sample' }], [])
+  return (
+    <BotConnectorPageSection page={page}>
+      {page ? <button type="button">Detail</button> : null}
+    </BotConnectorPageSection>
+  )
+}
 
 // The Activity tabs that would take each ask, so none carries over to the next test.
 function TakeAsks(): null {
@@ -51,6 +73,33 @@ function renderPanel(): void {
     />
   )
 }
+
+it('lets the connector detail handle Escape before the full settings page goes back', async () => {
+  setBotSettingsPlace('page', { botId: bot.id, page: 'connectors' })
+  openBotConnectorPage(botConnectorRowKey(bot, 'sample'))
+  const view = render(
+    <BotSettingsView bot={bot} host="page" onExit={() => {}} onDeleted={() => {}} />
+  )
+  try {
+    const screen = view.getByRole('region')
+    const target = view.getByRole('button', { name: 'Detail' })
+    fireEvent.keyDown(target, { key: 'Escape', isComposing: true })
+    expect(target.isConnected).toBe(true)
+    await act(async () => {
+      fireEvent.keyDown(target, { key: 'Escape' })
+    })
+    expect(target.isConnected).toBe(false)
+    expect(readBotSettingsPlace('page')?.page).toBe('connectors')
+    await act(async () => {
+      fireEvent.keyDown(screen, { key: 'Escape' })
+    })
+    expect(readBotSettingsPlace('page')?.page).toBeNull()
+  } finally {
+    cleanup()
+    openBotConnectorPage(null)
+    setBotSettingsPlace('page', null)
+  }
+})
 
 describe('BotSettingsView in the panel when an item opens for its bot', () => {
   beforeEach(() => {

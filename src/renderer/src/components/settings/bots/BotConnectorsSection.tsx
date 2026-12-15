@@ -29,11 +29,11 @@ import {
   BotConnectorPageShown,
   BotConnectorRowKey,
   botConnectorRowKey,
-  openBotConnectorPage,
   useBotConnectorPage
 } from '@/components/bots/bot-connector-page'
 import { BotPluginChannelCard } from '@/components/bots/plugin-channel/BotPluginChannelCard'
 import { useBotChannelCatalog } from '@/lib/bot-channel-state'
+import { BotConnectorPageSection } from './BotConnectorPageSection'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 
@@ -198,36 +198,33 @@ export function BotConnectorsSection({
   const channelCatalog = useBotChannelCatalog(bot)
   const pluginChannels =
     channelCatalog.status === 'ready'
-      ? channelCatalog.channels.filter(
-          (channel) =>
-            channel.pluginKey !== undefined && bot.localChannels?.[channel.source] !== undefined
-        )
+      ? channelCatalog.channels
+          .filter(
+            (channel) =>
+              channel.pluginKey !== undefined && bot.localChannels?.[channel.source] !== undefined
+          )
+          .map((channel) => ({ key: `channel:${channel.source}`, channel }))
       : []
-  const page = useBotConnectorPage(
-    bot,
-    entries,
-    webhooks === null ? [...inventory.unresolved, 'webhooks'] : inventory.unresolved
-  )
+  const unresolved = [...inventory.unresolved]
+  if (webhooks === null) {
+    unresolved.push('webhooks')
+  }
+  if (channelCatalog.status !== 'ready') {
+    unresolved.push('channel')
+  }
+  const page = useBotConnectorPage(bot, [...entries, ...pluginChannels], unresolved)
   // Keyed by host and bot too, so showing another bot gives each of its rows a fresh mount.
   const rows = entries.map((entry) => (
     <BotConnectorEntryRow key={botConnectorRowKey(bot, entry.key)} bot={bot} entry={entry} />
   ))
-  const channelRows = pluginChannels.map((channel) => (
-    <BotPluginChannelCard key={`channel:${channel.source}`} bot={bot} channel={channel} />
-  ))
-  const onKeyDown = (event: React.KeyboardEvent): void => {
-    // Esc from within the page (not a menu or dialog it opened, which take their own) goes back.
-    if (
-      event.key === 'Escape' &&
-      page !== null &&
-      !event.defaultPrevented &&
-      event.target instanceof Node &&
-      event.currentTarget.contains(event.target)
-    ) {
-      event.preventDefault()
-      openBotConnectorPage(null)
-    }
-  }
+  const channelRows = pluginChannels.map(({ key, channel }) => {
+    const rowKey = botConnectorRowKey(bot, key)
+    return (
+      <BotConnectorRowKey.Provider key={rowKey} value={rowKey}>
+        <BotPluginChannelCard bot={bot} channel={channel} />
+      </BotConnectorRowKey.Provider>
+    )
+  })
   return (
     <AddConnectorButton
       bot={bot}
@@ -238,7 +235,7 @@ export function BotConnectorsSection({
             <NoConnectors bot={bot} onAdd={readOnly ? null : open} />
           </section>
         ) : (
-          <section className="flex flex-col gap-0.5" onKeyDown={onKeyDown}>
+          <BotConnectorPageSection page={page}>
             <BotConnectorList
               title={t('settings.bots.connectors', 'Connectors')}
               onAdd={readOnly ? null : open}
@@ -255,7 +252,7 @@ export function BotConnectorsSection({
                 {channelRows}
               </BotConnectorPageShown.Provider>
             </BotConnectorList>
-          </section>
+          </BotConnectorPageSection>
         )
       }
     />

@@ -12,6 +12,7 @@ import type {
   ConnectorChoiceRef,
   ConnectorFailure
 } from '../../shared/connectors/connector-cloud-contract'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 
 export type ConversationKey = { source: ConversationSource; externalId: string }
 
@@ -20,6 +21,8 @@ export type ConversationOpener = {
   key: ConversationKey
   asker?: ConnectorAsker
   memorySource?: string
+  /** New topic chats only: overrides for the default agent/model/effort. */
+  overrides?: BotSessionOverrides
 }
 
 export type ConversationPane = {
@@ -49,6 +52,7 @@ export type ReplyTarget = {
   place: string
   /** The delivery whose answer the running turn owes this conversation: its opener's stamp. */
   answerDeliveryId?: string
+  routeKind?: AgentJournalConnectorDelivery['routeKind']
 }
 
 export function replyTargetOf(
@@ -68,6 +72,7 @@ export function replyTargetOf(
   )
   return {
     ...(stamp ? { answerDeliveryId: stamp.deliveryId } : {}),
+    ...(stamp?.routeKind ? { routeKind: stamp.routeKind } : {}),
     key: { source: link.source, externalId: link.externalId },
     turnId,
     worktreeId: workspace.worktreeId,
@@ -81,6 +86,7 @@ export const CONNECTOR_REFUSALS = [
   'agent_not_reachable',
   'disk_full',
   'unsupported_agent',
+  'invalid_effort',
   'delivery_id_reused',
   'delivery_backlog_full',
   // An answer's: the prompt was answered or moved on, only Orca can answer it, or no such option.
@@ -125,7 +131,7 @@ export type ConnectorMessage = {
   /** The same person's later messages that waited with it, read in the same turn. */
   later?: ConnectorLaterText[]
   /** Admitted through the account's reply outbox, with the later deliveries it carries. */
-  reply?: Pick<AgentJournalConnectorDelivery, 'account' | 'carried' | 'directedSlack'>
+  reply?: Pick<AgentJournalConnectorDelivery, 'account' | 'carried' | 'directedSlack' | 'routeKind'>
   /** Resume on a failed turn's status: delivered only while the chat it reaches still awaits it. */
   resume?: true
   /** A choice button pressed on a bot's Slack reply (its postId and 0-based choice index). */
@@ -147,6 +153,8 @@ export type ConnectorStartInput = Pick<
   agent: string
   target: ExternalConversationBot
   prompt: string
+  /** New topic chats only: overrides for the default agent/model/effort. */
+  overrides?: BotSessionOverrides
 }
 
 export type ConversationStart = { conversation: ConversationKey; initial: Delivery }

@@ -16,16 +16,114 @@ import type {
   JournalRestartProgress
 } from './journal-lifecycle-reads'
 import { readJournalStoredItem } from './journal-stored-output-rows'
+import { hasJournalTextTailTable, journalTextHash } from './journal-text-tail'
+import { CONNECTOR_TURN_PROGRESS_LIMITS } from '../../../shared/connectors/connector-turn-progress-contract'
 
 export type JournalSqlLifecycleRead =
   | { kind: 'latest-prompt' }
+  | { kind: 'latest-running-message-text'; role: 'reasoning' | 'assistant'; maxChars: number }
   | { kind: 'restart-progress'; cursor: AgentJournalCursor }
   | { kind: 'outgrown-child'; input: JournalOutgrownChildRead }
 
 export type JournalSqlLifecycleReadResult =
   | { kind: 'latest-prompt'; prompt: string }
+  | { kind: 'latest-running-message-text'; text: string }
   | { kind: 'restart-progress'; progress: JournalRestartProgress }
   | { kind: 'outgrown-child'; child: JournalOutgrownChild }
+
+export const MAX_REASONING_SCAN_CHARS = CONNECTOR_TURN_PROGRESS_LIMITS.maxReasoningScanChars
+
+/** The newest running message's full text only when its SQL length fits maxChars; else fail-closed. */
+function latestRunningMessageText(
+  db: Database.Database,
+  prefix: readonly [string, string],
+  operation: Extract<JournalSqlLifecycleRead, { kind: 'latest-running-message-text' }>
+): string {
+  const maxChars = Math.min(MAX_REASONING_SCAN_CHARS, Math.max(0, Math.floor(operation.maxChars)))
+  if (!Number.isFinite(maxChars) || maxChars === 0) {
+    return ''
+  }
+  // UTF-8 bytes bound UTF-16 units, and BLOB searches see past embedded NULs.
+  const meta = db
+    .prepare(`SELECT item_id, revision, folded_revision, octet_length(folded) AS bytes,
+      instr(CAST(folded AS BLOB), X'00') AS nul
+      FROM (SELECT item_id, revision, json_extract(payload_json,'$.revision') AS folded_revision,
+        json_extract(payload_json,'$.body.blocks[0].text') AS folded,
+        json_array_length(payload_json,'$.body.blocks') AS blocks,
+        json_extract(payload_json,'$.body.blocks[0].type') AS block_type
+        FROM journal_items INDEXED BY journal_items_unsettled
+        WHERE session_id=? AND epoch=? AND hidden=0
+          AND (lifecycle_state IN ('running','pending') OR live_work=1)
+          AND lifecycle_state='running' AND kind='message' AND message_role=?
+        ORDER BY ordinal DESC LIMIT 1)
+      WHERE blocks=1 AND block_type='text' AND typeof(folded)='text'`)
+    .get(...prefix, operation.role)
+  if (!meta || meta.nul !== 0 || Number(meta.bytes) > maxChars) {
+    return ''
+  }
+  const key = [...prefix, String(meta.item_id)] as const
+  const revision = meta.folded_revision
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+    return ''
+  }
+  const count = Number(meta.revision) - revision
+  if (!Number.isSafeInteger(count) || count < 0) {
+    return ''
+  }
+  if (hasJournalTextTailTable(db)) {
+    const tail = db
+      .prepare(`SELECT count(*) AS parts, COALESCE(sum(octet_length(text)),0) AS bytes,
+        COALESCE(max(instr(CAST(text AS BLOB), X'00')),0) AS nul
+        FROM journal_text_tail WHERE session_id=? AND epoch=? AND item_id=?`)
+      .get(...key)
+    if (
+      !tail ||
+      tail.parts !== count ||
+      tail.nul !== 0 ||
+      Number(meta.bytes) + Number(tail.bytes) > maxChars
+    ) {
+      return ''
+    }
+  } else if (count !== 0) {
+    return ''
+  }
+  const stored = db
+    .prepare(`SELECT json_extract(payload_json,'$.body.blocks[0].text') AS text
+      FROM journal_items WHERE session_id=? AND epoch=? AND item_id=?`)
+    .get(...key)
+  if (typeof stored?.text !== 'string' || Buffer.byteLength(stored.text) !== meta.bytes) {
+    return ''
+  }
+  let text = stored.text
+  if (count > 0) {
+    const parts = db
+      .prepare(`SELECT seq,text,folded_chars,saved_chars,
+          CASE WHEN seq=? THEN saved_hash END AS saved_hash FROM journal_text_tail
+        WHERE session_id=? AND epoch=? AND item_id=? ORDER BY seq`)
+      .iterate(revision + count, ...key)
+    let seq = revision
+    for (const part of parts) {
+      if (
+        part.seq !== ++seq ||
+        part.folded_chars !== stored.text.length ||
+        typeof part.text !== 'string'
+      ) {
+        return ''
+      }
+      text += part.text
+      if (part.saved_chars !== text.length) {
+        return ''
+      }
+      if (seq === meta.revision && part.saved_hash !== journalTextHash(text)) {
+        return ''
+      }
+    }
+    if (seq !== meta.revision) {
+      return ''
+    }
+  }
+  return text.length <= maxChars ? text : ''
+}
 
 /** Runs synchronously in the caller's existing reader snapshot. */
 export function readJournalDomainLifecycle(
@@ -45,6 +143,12 @@ export function readJournalDomainLifecycle(
       }
     }
     return { kind: 'latest-prompt', prompt: '' }
+  }
+  if (operation.kind === 'latest-running-message-text') {
+    return {
+      kind: 'latest-running-message-text',
+      text: latestRunningMessageText(db, prefix, operation)
+    }
   }
   if (operation.kind === 'restart-progress') {
     return {

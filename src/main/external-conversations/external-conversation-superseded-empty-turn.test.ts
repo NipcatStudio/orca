@@ -1,4 +1,18 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  applyJournalDomainQueueCommand,
+  type JournalDomainQueueOperation
+} from '../native-chat/agent-session-journal/journal-domain-queue-command'
+import { readJournalDomainQueuePauses } from '../native-chat/agent-session-journal/journal-domain-queue-reads'
+import { conversationReplyFill } from './external-conversation-reply-fill'
+import { replyHandoff } from './external-conversation-reply-handoff'
+import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import {
+  LINK,
+  SESSION_ID,
+  openReportContinuationStore
+} from './external-conversation-report-continuation.test-fixture'
+import { resolveOriginTurnEnd } from './external-conversation-origin-turn-end'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
   AgentJournalMessageItem,
@@ -94,6 +108,304 @@ function asChat(chat: ReturnType<typeof start>['chat']): ConversationChat {
 }
 
 describe('superseded empty turn fallback', () => {
+  function setup(directed = false) {
+    const backing = openReportContinuationStore()
+    onTestFinished(backing.close)
+    const p = start({
+      sessionId: SESSION_ID,
+      bot: true,
+      aliases: { echo: agentJournalSubmissionKey('mail') }
+    })
+    const links = [{ ...LINK, ...THREAD_A, createdAt: 1 }]
+    const handoff = replyHandoff(
+      () => p.chat,
+      () => links,
+      async () => ({
+        pauses: async () => readJournalDomainQueuePauses(p.db, p.scope, null),
+        mailOwed: undefined
+      }),
+      () => backing.orchDb
+    )
+    const journal = () => p.journal
+    const filled = () => {}
+    const fillTurn = conversationReplyFill(
+      journal,
+      filled,
+      undefined,
+      undefined,
+      undefined,
+      handoff
+    )
+    const recovery = new ConnectorReplyRecovery({
+      chat: () => p.chat,
+      journal,
+      fillTurn,
+      handoff,
+      filled,
+      hasSession: () => true,
+      isBot: () => true,
+      agentOf: () => ''
+    })
+    onTestFinished(() => recovery.dispose())
+    const queue = (op: JournalDomainQueueOperation) => {
+      p.db.exec('BEGIN IMMEDIATE')
+      applyJournalDomainQueueCommand(p.db, '.', p.scope, op, NOW)
+      p.db.exec('COMMIT')
+    }
+    const ask = messageBody('first', THREAD_A, directed)
+    p.admit('m1', ask)
+    const first: AgentJournalRenderItem[] = [
+      p.message('m1'),
+      {
+        itemId: 'tool',
+        revision: 1,
+        sequence: 12,
+        observedAt: NOW,
+        body: { kind: 'tool-call', name: 'Write', input: {}, state: 'completed' },
+        turnScope: { kind: 'turn', turnItemId: 't1' }
+      },
+      turnItem('t1', 'm1', 13, 'completed')
+    ]
+    p.show(first)
+    const live = {
+      sessionId: SESSION_ID,
+      turnItemId: 't1',
+      stamps: [ask.connectorDelivery!],
+      outcome: 'success' as const,
+      prose: '',
+      bot: true,
+      toolsRan: true,
+      live: true as const,
+      links: []
+    }
+    return { ...p, backing, recovery, queue, links, first, fillTurn, live }
+  }
+
+  it.each(['answer', 'withdraw', 'failed', 'empty', 'quiet', 'paused'])(
+    'settles an attributed queued report once after %s',
+    async (end) => {
+      const p = setup()
+      const body = p.backing.buildRealWorkerDoneBody(NOW + 12)
+      p.queue({ kind: 'queue-insert', input: { messageId: 'card', body } })
+      await p.fillTurn(p.live)
+      await p.recovery.boot()
+      expect(p.outcomes().first.outcome).toBeNull()
+      if (end === 'withdraw') {
+        p.queue({ kind: 'queue-withdraw', messageIds: ['card'] })
+      } else if (end === 'paused') {
+        p.queue({ kind: 'queue-hold', messageIds: ['card'], reason: 'provider_switch' })
+      } else {
+        p.admit('mail', body, 'card')
+        const items = [...p.first, { ...p.message('mail'), sequence: 14 }]
+        const accepted = submissionOf('mail', { queuedMessageId: 'card' })
+        for (const dispatchState of ['pending', 'accepted'] as const) {
+          p.show(items, [{ ...accepted, dispatchState }])
+          await p.publish()
+          expect(p.outcomes().first.outcome).toBeNull()
+        }
+        const next = (state: 'running' | 'failed' | 'completed', words?: string) =>
+          p.show(
+            [...items, ...p.turn('t2', 'mail', state, words, { userItemId: 'echo' })],
+            [accepted]
+          )
+        next('running')
+        await p.publish()
+        expect(p.outcomes().first.outcome).toBeNull()
+        next(
+          end === 'failed' ? 'failed' : 'completed',
+          end === 'empty' ? '' : end === 'quiet' ? 'NO_REPLY' : 'done'
+        )
+        if (end === 'answer') {
+          const turn = await endedTurn(asChat(p.chat), SESSION_ID, 't2', {
+            epoch: target.epoch,
+            sequence: 99
+          })
+          const link = p.links[0]!
+          const route = resolveOriginTurnEnd({
+            turn,
+            linked: { link, workspace: { worktreeId: 'work', sshHostId: null } },
+            origin: 'local',
+            paneKey: link.paneKey,
+            ended: { turnId: NOW, at: NOW + 1 }
+          })
+          expect([route.reported, route.words('not-covered'), turn.stamps]).toEqual([
+            true,
+            'done',
+            []
+          ])
+        }
+      }
+      await p.publish()
+      await p.recovery.boot()
+      expect(p.outcomes()).toEqual({
+        first:
+          end === 'answer'
+            ? { outcome: 'unattributed', head: 'first' }
+            : { outcome: 'no_answer', toolsRan: true, head: 'first' }
+      })
+    }
+  )
+
+  it.each([
+    'related',
+    'earlier dispatch',
+    'later dispatch',
+    'ambiguous second',
+    'other mail',
+    'home',
+    'relinked',
+    'ambiguous',
+    'other account',
+    'absorbed'
+  ])('requires the original delivery and report lineage for %s', async (mode) => {
+    const p = setup()
+    const mail = p.backing.buildRealWorkerDoneBody(
+      mode === 'earlier dispatch' ? NOW - 2000 : mode === 'later dispatch' ? NOW + 2000 : NOW + 12
+    )
+    if (mode === 'other mail') {
+      mail.from = {
+        ...mail.from!,
+        senders: mail.from!.senders.map((sender) => ({ ...sender, toConversation: undefined }))
+      }
+    }
+    if (mode === 'home') {
+      p.links[0]!.bot = { kind: 'bot-chat', botId: 'b' }
+    }
+    if (mode === 'relinked') {
+      Object.assign(p.links[0]!, THREAD_B)
+    }
+    if (mode === 'ambiguous') {
+      p.links.push({ ...p.links[0]!, ...THREAD_B })
+    }
+    p.admit('mail', mail)
+    const second = p.turn('t2', 'mail', 'completed', 'done')
+    const other = messageBody('other', mode === 'other account' ? THREAD_A : THREAD_B)
+    other.connectorDelivery!.account = 'other'
+    p.admit('joined', other)
+    const absorbed = { answeredInTurn: { via: 'steer' as const, turnItemId: 't1' } }
+    const previous =
+      mode === 'ambiguous second'
+        ? [
+            userItem('old', 1, messageBody('old', THREAD_B)),
+            turnItem('old-turn', 'old', 2, 'completed')
+          ]
+        : []
+    p.show(
+      [...previous, ...p.first, p.message('joined'), p.message('mail'), ...second],
+      [submissionOf('joined', absorbed), submissionOf('mail', mode === 'absorbed' ? absorbed : {})]
+    )
+    await p.fillTurn({ ...p.live, stamps: [...p.live.stamps, other.connectorDelivery!] })
+    expect(p.outcomes().first.outcome).toBe(mode === 'related' ? 'unattributed' : 'no_answer')
+    expect(p.outcomes().other.outcome).toBe('no_answer')
+  })
+
+  it('keeps the warning when the provider absorbed a steer after the first snapshot', async () => {
+    const p = setup()
+    const second = messageBody('second')
+    p.admit('m2', second)
+    const items = [...p.first, userItem('m2', 14, second, { kind: 'turn', turnItemId: 't1' })]
+    p.show(items, [submissionOf('m2')])
+    const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+      epoch: target.epoch,
+      sequence: 13
+    })
+    expect(initial.supersededEmpty?.size).toBe(1)
+    p.show(items, [submissionOf('m2', { answeredInTurn: { via: 'steer', turnItemId: 't1' } })])
+    await p.fillTurn({ ...p.live, supersededEmpty: initial.supersededEmpty })
+    await p.recovery.boot()
+    expect(p.outcomes().first).toEqual({ head: 'first', outcome: 'no_answer', toolsRan: true })
+  })
+
+  it('rechecks a delivery admitted after the first snapshot before its opener exists', async () => {
+    const p = setup()
+    const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+      epoch: target.epoch,
+      sequence: 13
+    })
+    p.admit('m2', messageBody('second'))
+    const items = [...p.first, userItem('m2', 14, messageBody('second'))]
+    p.show(items, [submissionOf('m2')])
+    await p.fillTurn({ ...p.live, supersededEmpty: initial.supersededEmpty })
+    p.show([...items, turnItem('t2', 'm2', 15, 'completed')])
+    await p.recovery.boot()
+    expect(p.outcomes()).toEqual({
+      first: { outcome: 'unattributed', head: 'first' },
+      second: { outcome: 'no_answer', head: 'second' }
+    })
+  })
+
+  it('keeps a directed quiet reminder when a previous queued card already ran', async () => {
+    const p = setup(true)
+    const prior = messageBody('prior')
+    recordJournalConnectorReplies(p.db, p.scope, 'prior-card', true, prior)
+    const items = [
+      userItem('old', 1, prior),
+      turnItem('previous', 'old', 2, 'completed'),
+      ...p.first.slice(0, -1),
+      ...p.turn('t1', 'm1', 'completed', 'NO_REPLY')
+    ]
+    p.show(items, [submissionOf('old', { queuedMessageId: 'prior-card' })])
+    const read = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+      epoch: target.epoch,
+      sequence: 99
+    })
+    await p.fillTurn({
+      ...p.live,
+      prose: read.turnBotProse!,
+      stamps: read.stamps!,
+      startedMessageIds: read.startedMessageIds,
+      nonLiveMessageIds: read.nonLiveMessageIds
+    })
+    expect(p.outcomes().first.outcome).toBe('no_answer')
+  })
+
+  it.each(['waiting', 'rejected', 'absorbed', 'newer refusal'])(
+    'checks the latest attempt of a late card (%s)',
+    async (mode) => {
+      const p = setup()
+      const initial = await endedTurn(asChat(p.chat), SESSION_ID, 't1', {
+        epoch: target.epoch,
+        sequence: 13
+      })
+      const body = messageBody('second')
+      p.queue({ kind: 'queue-insert', input: { messageId: 'card', body } })
+      if (mode !== 'waiting') {
+        p.admit('send', body, 'card')
+        const previous = mode === 'newer refusal'
+        const items = [
+          ...p.first,
+          ...(previous ? [userItem('old', 14, body)] : []),
+          userItem('send', 15, body)
+        ]
+        const sends = previous
+          ? [
+              submissionOf('old', {
+                queuedMessageId: 'card',
+                submittedSequence: 14,
+                dispatchState: 'pending'
+              })
+            ]
+          : []
+        p.show(items, [
+          ...sends,
+          submissionOf('send', {
+            queuedMessageId: 'card',
+            submittedSequence: 15,
+            ...(mode === 'absorbed'
+              ? { answeredInTurn: { via: 'steer', turnItemId: 't1' } }
+              : { dispatchState: 'rejected' })
+          })
+        ])
+      }
+      await p.fillTurn({
+        ...p.live,
+        startedMessageIds: initial.startedMessageIds,
+        nonLiveMessageIds: initial.nonLiveMessageIds
+      })
+      expect(p.outcomes().first.outcome).toBe(mode === 'waiting' ? 'unattributed' : 'no_answer')
+    }
+  )
+
   it('resolves Turn 1 to silent unattributed without triggering retry when a follow-up from the same conversation was handed into Turn 1', async () => {
     const retrySend = vi.fn(async () => 'accepted' as const)
     const p = start({ bot: true, retry: { send: retrySend } })

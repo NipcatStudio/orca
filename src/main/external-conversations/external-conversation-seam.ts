@@ -1,12 +1,11 @@
-import type {
-  ConnectorAsker,
-  ConnectorAnswer
-} from '../../shared/connectors/connector-cloud-contract'
+import type { ConnectorAsker } from '../../shared/connector-asker-contract'
+import type { ConnectorAnswer } from '../../shared/connectors/connector-cloud-contract'
 import type { AdmittedMessage } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import { nameLinkedPlace } from './external-conversation-place'
 import { isBotAgent } from '../../shared/bot-types'
 import {
   type ConversationChatHost,
+  chatProgressReads,
   chatTurnFacts,
   watchChatNews
 } from './external-conversation-chat'
@@ -18,7 +17,7 @@ import {
   linkedChat,
   type LinkableChat
 } from './external-conversation-chat-delivery'
-import { cancelConversation } from './external-conversation-cancel'
+import { cancelSeam } from './external-conversation-cancel'
 import { resumeRefusal } from './external-conversation-resume'
 import { ConversationChain, type QueuedWork } from './external-conversation-chain'
 import { GoneChats } from './external-conversation-gone-chats'
@@ -63,6 +62,7 @@ export class ExternalConversationSeam {
     this.chain.after(conversationId(key), work)
   private readonly linked = new Map<string, { key: ConversationKey; worktreeId: string }>()
   private readonly chatDeliveries = new ChatDeliveries((...link) => this.linkChat(...link))
+  private readonly sourceProgress = new Map<string, 'status' | 'thinking'>()
   /** Built by the first watcher, so an unwatched seam subscribes to nothing. */
   private events: ConversationEvents | null = null
   private readonly releaseRemovals: () => void
@@ -91,6 +91,7 @@ export class ExternalConversationSeam {
 
   /** Signed out or switched account: drop what the last account's cloud was shown; keep working. */
   resetAccount(): void {
+    this.sourceProgress.clear()
     this.events?.reset()
     this.chatDeliveries.clear()
   }
@@ -115,16 +116,13 @@ export class ExternalConversationSeam {
     id: string,
     turnId?: number
   ): Promise<Delivery> {
-    const seam = { ...this.deps, chain: this.chain }
-    const args = turnId === undefined ? [] : [turnId]
-    // A Stop bound to a turn never lands on a later one.
-    const turnIsCurrent = () =>
-      turnId === undefined ||
-      this.replyTarget(findLink(this.deps.store, key)?.link.paneKey ?? '')?.turnId === turnId
-    return this.deps.receipts.run(key, id, 'connector.cancel', args, async () =>
-      turnIsCurrent()
-        ? cancelConversation(host, seam, key, this.abort.signal, turnIsCurrent)
-        : refused('turn_not_running')
+    return cancelSeam(
+      host,
+      key,
+      id,
+      turnId,
+      { ...this.deps, chain: this.chain, signal: this.abort.signal },
+      (paneKey) => this.replyTarget(paneKey)?.turnId ?? null
     )
   }
 
@@ -132,22 +130,27 @@ export class ExternalConversationSeam {
    *  turn the owner typed that the Slack mirror posted to the thread is the thread's ask as well. */
   conversationTurn(chats: ConversationChatHost | undefined, sessionId: string): boolean {
     const linked = findLinkForSession(this.deps.store, sessionId)
-    return Boolean(
-      linked &&
-      (conversationOwnsTurn(linked.link, this.turnFacts(chats)) ||
-        this.deps.slackMirror?.()?.turnPosted(sessionId))
-    )
+    const owns = linked && conversationOwnsTurn(linked.link, this.turnFacts(chats))
+    return Boolean(owns || (linked && this.deps.slackMirror?.()?.turnPosted(sessionId)))
   }
 
   linkForSession = (sessionId: string) => findLinkForSession(this.deps.store, sessionId)?.link
 
-  private turnFacts(chats: ConversationChatHost | undefined) {
-    return chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
-  }
+  private turnFacts = (chats: ConversationChatHost | undefined) =>
+    chatTurnFacts(chats, this.deps.store, (id) => this.chatDeliveries.pending(id))
 
   /** Null unless a watch runs (replies need the connector) and the chat is linked. */
-  replyTarget(paneKey: string): ReturnType<ConversationEvents['replyTarget']> {
-    return this.events?.replyTarget(paneKey) ?? null
+  replyTarget = (paneKey: string): ReturnType<ConversationEvents['replyTarget']> =>
+    this.events?.replyTarget(paneKey) ?? null
+
+  /** A source's plugin watch asked for (or stopped) live turn progress. */
+  setSourceProgress(source: string, progress?: 'off' | 'status' | 'thinking'): void {
+    if (progress && progress !== 'off') {
+      this.sourceProgress.set(source, progress)
+    } else {
+      this.sourceProgress.delete(source)
+    }
+    this.events?.forgetProgressSource(source)
   }
 
   /** A snapshot of every linked conversation first, then its events; returns the release. */
@@ -161,7 +164,10 @@ export class ExternalConversationSeam {
       onAgentPaneChange: this.deps.onAgentPaneChange,
       ...chatPromptReads(host.chat),
       onChatNews: (listener) => (host.chat ? watchChatNews(host.chat, listener) : () => {}),
-      onWatchDisposed: () => this.chatDeliveries.followUnwatched(host.chat),
+      onWatchDisposed: () => {
+        this.sourceProgress.clear()
+        this.chatDeliveries.followUnwatched(host.chat)
+      },
       chatTurnOrigin: (sessionId, turnAt) => this.chatDeliveries.origin(sessionId, turnAt),
       ...(this.deps.actsForOf ? { actsForOf: this.deps.actsForOf } : {}),
       chatTurnDelivered: this.turnFacts(host.chat).delivered,
@@ -169,6 +175,8 @@ export class ExternalConversationSeam {
       chatTurnDelivery: (sessionId, turnAt) => this.chatDeliveries.started(sessionId, turnAt),
       chatTurnWaiting: (sessionId) => this.chatDeliveries.waiting(sessionId),
       workLinks: async (link) => (await host.bots?.workLinks(link)) ?? [],
+      progressFor: (source) => this.sourceProgress.get(source) ?? 'off',
+      ...chatProgressReads(host.chat),
       workerActivities: (links, options) => conversationWorkerActivities(host, links, options),
       promptsAudience: () => this.deps.promptsAudience?.() === true,
       mirrorTurn: (sessionId) => this.deps.slackMirror?.()?.turnEnded(sessionId) ?? null,
@@ -177,15 +185,12 @@ export class ExternalConversationSeam {
       ...HOST_CLOCK
     })
     this.chatDeliveries.stopFollowing()
-    const release = this.events.watch(listener)
-    this.deps.watched?.()
-    return release
+    return this.events.watch(listener, this.deps.watched)
   }
 
   /** A turn end held for the owner's Slack posts, told now; false while nothing watches. */
-  tellTurnEnd(event: Parameters<ConversationEvents['tell']>[0]): boolean {
-    return this.events?.tell(event) ?? false
-  }
+  tellTurnEnd = (event: Parameters<ConversationEvents['tell']>[0]): boolean =>
+    this.events?.tell(event) ?? false
 
   /** A bot's conversation is a native chat, which starts whether or not status hooks are on. */
   async start(
@@ -199,7 +204,7 @@ export class ExternalConversationSeam {
       key,
       deliveryId,
       'connector.start',
-      [agent, target, prompt],
+      input.overrides ? [agent, target, prompt, input.overrides] : [agent, target, prompt],
       () =>
         this.chain.enqueue(conversationId(key), async (signal) => {
           if (!isBotAgent(agent)) {

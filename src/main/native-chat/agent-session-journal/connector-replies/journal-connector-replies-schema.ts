@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS journal_connector_replies (
   quiet_rule TEXT,
   tools_ran INTEGER,
   empty_retried INTEGER,
+  route_kind TEXT,
   PRIMARY KEY(account, delivery_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS journal_connector_replies_open
@@ -51,6 +52,7 @@ const ADDED_COLUMNS = [
   ['quiet_rule', 'TEXT'],
   ['tools_ran', 'INTEGER'],
   ['empty_retried', 'INTEGER'],
+  ['route_kind', 'TEXT'],
   ['stop_covers_at', 'INTEGER'],
   ['directed_slack_ref', 'TEXT'],
   ['ack_message_id', 'TEXT'],

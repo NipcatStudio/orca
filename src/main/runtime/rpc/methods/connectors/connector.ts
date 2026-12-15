@@ -4,6 +4,7 @@ import {
   cloudConversation,
   CONNECTOR_REPLIES_OUTBOX_FEATURE
 } from '../../../../../shared/connectors/connector-cloud-contract'
+import { localReplyAllowed } from '../../../../external-conversations/local-channel-act-dispatch'
 import { resolveChannelDispatch } from '../../../../external-conversations/local-channel-registry'
 import { botReplyRefusal } from '../../../../external-conversations/external-conversation-bots'
 import {
@@ -25,7 +26,10 @@ import {
   observeSlackAction
 } from '../../../../external-conversations/connector-acknowledgement'
 import { CONNECTOR_REACT_METHOD } from '../connector-react'
-import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import {
+  chatPaneKey,
+  chatPaneKeySessionId
+} from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { CONNECTOR_LEAVE_THREAD_METHOD } from '../connector-leave-thread'
 import { splitSlackHtmlReply } from '../../../../../shared/connectors/slack-html-reply'
 import type { ConnectorCloudFeature } from '../../../../../shared/connector-cloud-features'
@@ -97,6 +101,10 @@ export const CONNECTOR_METHODS = [
         target.key.source
       )
       if (route.kind === 'local') {
+        const sessionId = 'sessionId' in params ? params.sessionId : chatPaneKeySessionId(paneKey)
+        if (!localReplyAllowed(context.runtime.requireStore(), sessionId, target)) {
+          throw new Error('bot_chat_reply')
+        }
         const refused = connectorPostAttempts.attempted(paneKey, replyId, target.key.externalId)
         const sent = await route.adapter.sendReply({
           conversation: { source: target.key.source, externalId: target.key.externalId },
@@ -104,6 +112,7 @@ export const CONNECTOR_METHODS = [
           turnId: target.turnId,
           text,
           turnFor,
+          ...(target.routeKind ? { routeKind: target.routeKind } : {}),
           ...(target.answerDeliveryId ? { answerDeliveryId: target.answerDeliveryId } : {})
         })
         if (!sent.ok && sent.status !== null && sent.status < 500) {

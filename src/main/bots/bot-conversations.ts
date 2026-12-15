@@ -5,9 +5,14 @@ import {
   ConnectorWorkLink
 } from '../../shared/connector-work-link-contract'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import type { ConversationBots } from '../external-conversations/external-conversation-bots'
+import {
+  ConversationLaunchRefusal,
+  type ConversationBots
+} from '../external-conversations/external-conversation-bots'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { runtimeBotChats, startBotSession } from './bot-chat-session'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
+import { botSessionOverridesRefusal, botWithSessionOverrides } from './bot-start-options'
 import { handleBotItemAskPress, runtimeBotItemAskPress } from './bot-item-ask-press'
 import type { BotController } from './bot-controller'
 import { laneMailTarget } from './bot-lane-mail'
@@ -22,7 +27,11 @@ export function botConversations(deps: {
   /** A specific lane's current chat, created on first use. */
   ensureLaneChat?: (bot: Bot, laneId: string) => Promise<string>
   /** A new native chat in the bot's home, acting for whom it is opened for. */
-  startSession: (bot: Bot, actsFor: BotRequestAsker[]) => Promise<string>
+  startSession: (
+    bot: Bot,
+    actsFor: BotRequestAsker[],
+    overrides?: BotSessionOverrides
+  ) => Promise<string>
   botWork: Pick<BotWorkRecord, 'pullRequests'>
   pressItemAsk?: ConversationBots['pressItemAsk']
 }): ConversationBots {
@@ -38,15 +47,31 @@ export function botConversations(deps: {
       if (!bot) {
         throw new Error('bot_not_found')
       }
-      const sessionId =
-        target.kind === 'bot-chat'
-          ? await deps.ensureChat(target.botId)
-          : target.kind === 'bot-lane'
-            ? deps.ensureLaneChat
-              ? await deps.ensureLaneChat(bot, target.laneId)
-              : await deps.ensureChat(target.botId)
-            : await deps.startSession(bot, connectorOpenerActsFor(opener))
-      return { worktreeId: folderWorkspaceKey(bot.folderWorkspaceId), sessionId, agent: bot.agent }
+      // Overrides apply only to a new topic chat; bot-chat and bot-lane destinations keep their defaults.
+      let sessionId: string
+      let effectiveBot = bot
+      if (target.kind === 'bot-lane') {
+        sessionId = deps.ensureLaneChat
+          ? await deps.ensureLaneChat(bot, target.laneId)
+          : await deps.ensureChat(target.botId)
+      } else if (target.kind === 'bot-chat') {
+        sessionId = await deps.ensureChat(target.botId)
+      } else {
+        const refusal = botSessionOverridesRefusal(bot, opener.overrides)
+        if (refusal) {
+          throw new ConversationLaunchRefusal(refusal)
+        }
+        effectiveBot = botWithSessionOverrides(bot, opener.overrides)
+        const actsFor = connectorOpenerActsFor(opener)
+        sessionId = opener.overrides
+          ? await deps.startSession(effectiveBot, actsFor, opener.overrides)
+          : await deps.startSession(effectiveBot, actsFor)
+      }
+      return {
+        worktreeId: folderWorkspaceKey(bot.folderWorkspaceId),
+        sessionId,
+        agent: effectiveBot.agent
+      }
     },
     workLinks: async ({ bot, source, externalId }) =>
       bot
@@ -78,7 +103,10 @@ export function runtimeBotConversations(runtime: OrcaRuntimeService): Conversati
       (await laneMailTarget(runtime, bot, laneId, null, 'owner', true)).sessionId,
     // Stamped as it is made, so whose its work is never waits on its first message being read.
     startSession: (bot, actsFor) =>
-      startBotSession(runtime, bot, { background: true, actsFor: { actsFor } }),
+      startBotSession(runtime, bot, {
+        background: true,
+        actsFor: { actsFor }
+      }),
     botWork: runtime.botWork,
     pressItemAsk: (input) => handleBotItemAskPress(runtimeBotItemAskPress(runtime), input)
   })

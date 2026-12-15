@@ -1,6 +1,11 @@
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
+import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
+import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
+import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import { useCallback } from 'react'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../../shared/bot-types'
+import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { selectFocusedTab } from '@/lib/focused-chat-workers'
@@ -30,10 +35,54 @@ export function useBotItemWebLinkSource(hostId: ExecutionHostId) {
   return useCallback((state: AppState) => resolveBotItemWebLinkSource(state, hostId), [hostId])
 }
 
+export type BotItemWebLinkTarget = { worktreeId: string; sourceTabId?: string }
+
+/** Where an item's page pill opens from: the same-host active terminal workspace, else the bot's own
+ *  folder workspace when its host matches; null when neither workspace can be attributed safely. */
+export function resolveBotItemWebLinkTarget(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string }
+): BotItemWebLinkTarget | null {
+  const active = resolveBotItemWebLinkSource(state, bot.hostId)
+  if (active) {
+    return active
+  }
+  const folderWorkspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
+  if (getKnownExecutionHostIdForWorktree(state, folderWorkspaceId) !== bot.hostId) {
+    return null
+  }
+  return { worktreeId: folderWorkspaceId }
+}
+
+export function resolvePinnedPageRoute(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string },
+  url: string,
+  destination: HttpLinkDestination
+) {
+  const target = resolveBotItemWebLinkTarget(state, bot)
+  if (!target) {
+    return null
+  }
+  const sourceOwner = resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
+  if (sourceOwner.kind === 'unknown') {
+    return null
+  }
+  if (
+    sourceOwner.kind === 'local'
+      ? bot.hostId !== 'local'
+      : (destination === 'orca' || isLoopbackBrowserUrl(url)) &&
+        !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner, url)
+  ) {
+    return null
+  }
+  return { ...target, sourceOwner, forceDestination: destination }
+}
+
 /** The item view has no tab of its own, so opens place beside the bot workspace's focused tab. */
-export function useBotItemViewFileContext(bot: Bot) {
+export function useBotItemViewFileContext(bot: Bot, itemLinks: readonly BotItemLinkView[]) {
   const sourceTabId = useAppStore(
     (state) => selectFocusedTab(state, folderWorkspaceKey(bot.folderWorkspaceId))?.id ?? ''
   )
-  return useBotItemFileContext(bot, sourceTabId)
+  return useBotItemFileContext(bot, itemLinks, sourceTabId)
 }

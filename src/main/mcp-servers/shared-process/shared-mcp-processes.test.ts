@@ -63,7 +63,8 @@ describe('SharedMcpProcesses', () => {
           program: process.execPath,
           args: server.args,
           env: { PATH: process.env.PATH ?? '', ...server.env },
-          cwd: dir
+          // Windows holds the cwd open while the child is exiting during cleanup.
+          cwd: tmpdir()
         }
       }
     })

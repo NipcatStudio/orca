@@ -1,12 +1,25 @@
 // Compact fixed top bar for the open item's linked chat or lane, kept outside the scroller so
 // reading long activity threads never hides the jump back to the originating conversation.
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
+import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
+import { botItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
 import { useBotLanes } from '../use-bot-lanes'
 import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
-import { BotItemMoveLane } from './BotItemMoveLane'
-import { BotItemChatLink } from './BotItemChatLink'
+import { BotItemMoveLane, botItemLaneMoveOptions } from './BotItemMoveLane'
+import {
+  movePinnedChip,
+  pinnedOrderKey,
+  readPinnedOrder,
+  savePinnedOrder,
+  type PinnedChip
+} from './bot-item-pinned-order'
+import { BotItemChatLink, BotItemOriginalChatLink } from './BotItemChatLink'
+import { BotItemPinnedPageChip } from './BotItemPinnedPageChip'
+import type { BotItemFileContext } from './bot-item-file-open'
 import {
   botItemChatTarget,
   hasBotItemChatTarget,
@@ -50,34 +63,52 @@ export function BotItemPinnedChatBar({
   item,
   lastEvent,
   lanes,
-  deleted
+  deleted,
+  fileContext
 }: BotItemChatLocation & {
   bot: Bot
   item: BotItem
   lastEvent?: BotItemEvent
   deleted: boolean
+  fileContext?: BotItemFileContext
 }): React.JSX.Element | null {
   const t = useTranslate()
-  if (!hasChat) {
+  const page = botItemPinnedPage(item.links)
+  const hasMove = !deleted && (botItemLaneMoveOptions(bot, item, lanes)?.choices.length ?? 0) > 0
+  if (!hasChat && !page && !hasMove) {
     return null
+  }
+  const { originalChat, ...primaryChat } = chat
+  const chips = {
+    chat: hasChat && (
+      <>
+        <span className="shrink-0 text-xs text-muted-foreground @max-md/pins:hidden">
+          {fieldLabel}
+        </span>
+        <BotItemChatLink
+          bot={bot}
+          chat={primaryChat}
+          title={title}
+          appearance="pill"
+          className="max-w-sm"
+          ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
+            number: item.number,
+            chat: title
+          })}
+        />
+      </>
+    ),
+    original: hasChat && originalChat && !originalChat.gone && (
+      <BotItemOriginalChatLink bot={bot} original={originalChat} appearance="pill" />
+    ),
+    page: page && <BotItemPinnedPageChip bot={bot} page={page} fileContext={fileContext} />
   }
   return (
     <div
       data-bot-item-pinned-chat-bar=""
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
+      className="@container/pins grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] px-[var(--bot-item-gutter,20px)] py-1.5"
     >
-      <span className="shrink-0 text-xs text-muted-foreground">{fieldLabel}</span>
-      <BotItemChatLink
-        bot={bot}
-        chat={chat}
-        title={title}
-        appearance="pill"
-        className="min-w-0 flex-1"
-        ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
-          number: item.number,
-          chat: title
-        })}
-      />
+      <PinnedChips key={JSON.stringify([pinnedOrderKey(bot), item.uid])} bot={bot} chips={chips} />
       {!deleted && (
         <BotItemMoveLane
           key={`${item.uid}:${item.lastEventId}`}
@@ -87,6 +118,98 @@ export function BotItemPinnedChatBar({
           lastEvent={lastEvent}
         />
       )}
+    </div>
+  )
+}
+
+const chipType = 'application/x-orca-item-chip'
+
+function PinnedChips({
+  bot,
+  chips
+}: {
+  bot: Bot
+  chips: Record<PinnedChip, React.ReactNode>
+}): React.JSX.Element {
+  const barInstanceId = useId()
+  const [order, setOrder] = useState(() => readPinnedOrder(bot))
+  const [dragging, setDragging] = useState<PinnedChip | null>(null)
+  const [over, setOver] = useState<PinnedChip | null>(null)
+  const drag = useRef<{ token: string; barInstanceId: string; kind: PinnedChip } | null>(null)
+  const visible = order.filter((id) => chips[id])
+  const endDrag = useCallback(() => {
+    drag.current = null
+    setDragging(null)
+    setOver(null)
+  }, [])
+  const sourceVisible = dragging !== null && visible.includes(dragging)
+  useLayoutEffect(() => {
+    window.addEventListener('blur', endDrag)
+    return () => window.removeEventListener('blur', endDrag)
+  }, [endDrag])
+  useLayoutEffect(() => {
+    if (dragging && !sourceVisible) {
+      endDrag()
+    }
+  }, [dragging, sourceVisible, endDrag])
+
+  return (
+    <div className="flex min-w-0 items-center gap-2 @max-xs/pins:gap-1">
+      {visible.map((id) => (
+        <div
+          key={id}
+          draggable={visible.length > 1}
+          className={cn(
+            'flex w-fit flex-initial items-center gap-2 rounded-full',
+            id === 'original' ? 'shrink-0' : 'min-w-16 @max-xs/pins:min-w-10',
+            id === 'chat' && '@md/pins:min-w-28',
+            dragging === id && 'opacity-50',
+            over === id && 'ring-2 ring-ring/60'
+          )}
+          onDragStart={(event) => {
+            const current = { token: createNonSecureContextUuid(), barInstanceId, kind: id }
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData(chipType, JSON.stringify(current))
+            drag.current = current
+            setDragging(id)
+          }}
+          onDragOver={(event) => {
+            if (sourceVisible && dragging !== id && event.dataTransfer.types.includes(chipType)) {
+              event.preventDefault()
+              event.dataTransfer.dropEffect = 'move'
+              setOver(id)
+            }
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget
+            if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+              setOver(null)
+            }
+          }}
+          onDrop={(event) => {
+            const current = drag.current
+            endDrag()
+            if (
+              !current ||
+              current.barInstanceId !== barInstanceId ||
+              current.kind === id ||
+              !visible.includes(current.kind) ||
+              !visible.includes(id) ||
+              event.dataTransfer.getData(chipType) !== JSON.stringify(current)
+            ) {
+              return
+            }
+            event.preventDefault()
+            event.stopPropagation()
+            const next = movePinnedChip(order, current.kind, id)
+            setOrder(next)
+            savePinnedOrder(bot, next)
+          }}
+          onDragEnd={endDrag}
+        >
+          {chips[id]}
+        </div>
+      ))}
     </div>
   )
 }

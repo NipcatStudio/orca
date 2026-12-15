@@ -15,8 +15,9 @@ import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { useBotItemQuestionSteps } from './use-bot-item-question-steps'
 import { botItemOtherDraftsScope } from './bot-item-other-drafts'
 import type { BotItemHeldAnswer } from '../../../../../shared/bots/bot-item-held-answers'
-import { NativeChatJumpToLatest } from '../../native-chat/viewport/scroll/NativeChatJumpToLatest'
+import { BotItemStickyHeader } from './BotItemStickyHeader'
 import { NativeChatPaneFileDropSurface } from '../../native-chat/attachments/intake/NativeChatPaneFileDropSurface'
+import { NativeChatJumpToLatest } from '../../native-chat/viewport/scroll/NativeChatJumpToLatest'
 import {
   NativeChatMarkdownImageOwnerContext,
   type NativeChatMarkdownImageOwner
@@ -201,7 +202,7 @@ export function BotItemBody({
         toast.error(botErrorMessage(error))
       )
   )
-  const fileContext = useBotItemViewFileContext(bot)
+  const fileContext = useBotItemViewFileContext(bot, item.links)
   const resolveWebLinkSource = useBotItemWebLinkSource(bot.hostId)
   const runtimeContext = fileContext?.runtimeContext
   const attachTo = useMemo(
@@ -273,7 +274,7 @@ export function BotItemBody({
           },
     [deleted, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
   )
-  useScrollToInitialBotItemQuestion(
+  const stickyHeaderRef = useScrollToInitialBotItemQuestion(
     scrollRef,
     item.waitingAsk ?? item.question?.eventId,
     view,
@@ -312,13 +313,14 @@ export function BotItemBody({
                         item={item}
                         lastEvent={view.events.at(-1)}
                         deleted={deleted}
+                        fileContext={fileContext}
                         {...chatLocation}
                       />
                       <div
                         ref={scrollRef}
                         data-bot-item-scroller=""
                         {...scrollerProps}
-                        className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+                        className="scrollbar-sleek relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
                       >
                         <BotItemHeader
                           bot={bot}
@@ -328,6 +330,7 @@ export function BotItemBody({
                           onStatus={(to) => notes.move([item], to)}
                           snoozing={snoozing}
                         />
+                        <BotItemStickyHeader item={item} headerRef={stickyHeaderRef} />
                         <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                           {item.description ? (
                             <BotItemClampedText

@@ -21,7 +21,10 @@ import {
 import { PLUGIN_COMMAND_REPLACES_SINCE } from '../contributions/plugin-command-contribution'
 import { PLUGIN_APPEARANCE_SINCE } from '../workers/plugin-host-api-appearance'
 import { PLUGIN_FONTS_SINCE } from '../contributions/plugin-font-contribution'
-import { PLUGIN_MCP_SERVERS_SINCE } from '../contributions/plugin-mcp-server-contribution'
+import {
+  PLUGIN_MCP_ENTRY_SINCE,
+  PLUGIN_MCP_SERVERS_SINCE
+} from '../contributions/plugin-mcp-server-contribution'
 import { PLUGIN_EDITOR_TYPOGRAPHY_SINCE } from '../workers/plugin-host-api-editor-typography'
 import { PLUGIN_HOST_API_1_7_SINCE } from '../workers/plugin-host-api-workspace-methods'
 import { PLUGIN_HOST_API_1_8_SINCE } from '../workers/plugin-host-api-1-8'
@@ -29,6 +32,7 @@ import { PLUGIN_HOST_API_1_9_SINCE } from '../workers/plugin-host-api-1-9'
 import { PLUGIN_HOST_API_1_10_SINCE } from '../workers/plugin-host-api-1-10'
 import { PLUGIN_HOST_API_1_11_SINCE } from '../workers/plugin-host-api-1-11'
 import { PLUGIN_HOST_API_1_12_SINCE } from '../workers/plugin-host-api-1-12'
+import { PLUGIN_HOST_API_1_13_SINCE } from '../workers/plugin-host-api-1-13'
 
 /** The newest "since" this build's schemas cite: everything up to it is readable here. */
 export const PLUGIN_SCHEMA_NEWEST_SINCE = [
@@ -58,7 +62,9 @@ export const PLUGIN_SCHEMA_NEWEST_SINCE = [
   PLUGIN_HOST_API_1_10_SINCE,
   PLUGIN_HOST_API_1_11_SINCE,
   PLUGIN_HOST_API_1_12_SINCE,
-  PLUGIN_MCP_SERVERS_SINCE
+  PLUGIN_HOST_API_1_13_SINCE,
+  PLUGIN_MCP_SERVERS_SINCE,
+  PLUGIN_MCP_ENTRY_SINCE
 ].reduce((newest, version) => (satisfiesOrcaEngineRange(version, `>=${newest}`) ? version : newest))
 
 /**
