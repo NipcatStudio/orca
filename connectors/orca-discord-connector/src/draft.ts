@@ -3,6 +3,7 @@ import {
   activeOwnerLane,
   cardStyleOf,
   keyFor,
+  outboundSyncOf,
   snowflake,
   streamProgressOf,
   validLane,
@@ -26,6 +27,7 @@ export type DraftInspection = {
 }
 
 export type Draft = {
+  outboundSync?: ReturnType<typeof outboundSyncOf>
   forumBindings?: ForumBinding[]
   guildId: string
   forumId: string
@@ -129,6 +131,7 @@ export function sanitizeDraft(value: unknown): Draft | null {
   const lane = text(c.defaultInboundLaneId).trim()
   const extraList = snowflakeList(text(c.extraOwners).split(/[\s,]+/), 20)
   return {
+    ...(c.outboundSync ? { outboundSync: outboundSyncOf(c.outboundSync) } : {}),
     ...(Array.isArray(c.forumBindings)
       ? {
           forumBindings: c.forumBindings
@@ -166,7 +169,16 @@ export async function readBotExtras(orca: OrcaWorkerApi, botId: string) {
     .get(keyFor(botId))
     .then((v) => !!v?.trim())
     .catch(() => false)
-  const lanes = await orca.host
+  const lanes = await activeLanes(orca, botId)
+  const draft = await orca.storage
+    .get(draftKeyFor(botId))
+    .then(sanitizeDraft)
+    .catch(() => null)
+  return { hasToken, lanes, draft }
+}
+
+export function activeLanes(orca: OrcaWorkerApi, botId: string) {
+  return orca.host
     .call('channel.botItems.lanes', { botId })
     .then((res) =>
       Array.isArray(res?.lanes)
@@ -181,11 +193,6 @@ export async function readBotExtras(orca: OrcaWorkerApi, botId: string) {
         : []
     )
     .catch(() => [])
-  const draft = await orca.storage
-    .get(draftKeyFor(botId))
-    .then(sanitizeDraft)
-    .catch(() => null)
-  return { hasToken, lanes, draft }
 }
 
 export async function writeDraft(orca: OrcaWorkerApi, botId: string, raw: unknown) {

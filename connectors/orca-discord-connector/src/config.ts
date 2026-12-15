@@ -2,6 +2,7 @@ import { topicAgentOf, topicEffortOf, topicModelOf } from './topic-defaults.ts'
 import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
+import type { OutboundSync } from './sync-policy.ts'
 import { hash } from './media.ts'
 export type Host = OrcaWorkerApi['host']
 export type Item = HostResult<'channel.botItems.list'>['items'][number]
@@ -55,7 +56,28 @@ export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>
 }
 export const validLane = (lane: string) => /^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
 export type ForumBinding = { botId: string; forumChannelId: string; defaultInboundLaneId?: string }
+export function outboundSyncOf(value: unknown, bots?: Set<string>): OutboundSync {
+  const raw = record(value)
+  const known = (id: string) =>
+    !!id.trim() && id.length <= 128 && id === id.trim() && (!bots || bots.has(id))
+  const enabledLanesByBot = Object.fromEntries(
+    Object.entries(record(raw.enabledLanesByBot)).flatMap(([id, lanes]) => {
+      if (!known(id) || !Array.isArray(lanes)) {
+        return []
+      }
+      const ids = [...new Set(lanes.map((v) => text(v).trim()).filter((v) => v && validLane(v)))]
+      return ids.length ? [[id, ids]] : []
+    })
+  )
+  const enabledHomeByBot = Object.fromEntries(
+    Object.entries(record(raw.enabledHomeByBot)).flatMap(([id, enabled]) =>
+      known(id) && enabled === true ? [[id, true]] : []
+    )
+  )
+  return { defaultSync: raw.defaultSync === true, enabledLanesByBot, enabledHomeByBot }
+}
 export type Config = {
+  outboundSync?: OutboundSync
   forumBindings?: ForumBinding[]
   guildId: string
   forumId: string
@@ -126,6 +148,7 @@ export function configOf(value: unknown, primaryId = ''): Config {
     return { botId, forumChannelId, ...(defaultInboundLaneId ? { defaultInboundLaneId } : {}) }
   })
   return {
+    outboundSync: outboundSyncOf(c.outboundSync, primaryId ? bots : undefined),
     ...(forumBindings?.length ? { forumBindings } : {}),
     guildId,
     forumId,
