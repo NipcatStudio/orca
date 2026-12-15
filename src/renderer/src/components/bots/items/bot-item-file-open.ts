@@ -38,7 +38,7 @@ import { nativeChatFileOpenDeps } from '../../native-chat/links/actions/native-c
 import { nativeChatPlainLinkClickBehavior } from '../../native-chat/links/actions/native-chat-link-click-behavior'
 import type { NativeChatLinkActionRequestHost } from '../../native-chat/links/actions/native-chat-link-click-context'
 import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
-import type { ExplicitFileOpenDestination } from '../../terminal-pane/links/files/terminal-file-open-failure'
+import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
 
 export type BotItemFileContext = {
   fileLinkContext: NativeChatFileLinkContext
@@ -163,44 +163,61 @@ export type BotItemFileLinkClickEvent = Pick<
   stopPropagation: () => void
 }
 
+function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
+  const resolved = resolveBotItemFileTarget(path, context)
+  if (!resolved) {
+    refuse(path)
+    return null
+  }
+  const state = useAppStore.getState()
+  const routeBot =
+    resolved.siblingBot ??
+    (resolved.worktreeId === context.fileLinkContext.worktreeId ? context.ownerBot : undefined)
+  const deps: TerminalFileLinkActionDeps = {
+    ...botItemFileDeps(path, resolved, context),
+    ...(routeBot ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, true) } : {})
+  }
+  return { filePath: resolved.filePath, deps }
+}
+
+export function openBotItemPinnedFile(
+  path: string,
+  context: BotItemFileContext,
+  destination: HttpLinkDestination
+): boolean {
+  const target = resolveBotItemFileOpen(path, context)
+  if (!target) {
+    return false
+  }
+  openDetectedFilePath(target.filePath, null, null, {
+    ...target.deps,
+    ...(destination === 'orca'
+      ? {
+          explicitDestination: 'orca-browser',
+          onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
+        }
+      : { browserDestination: 'system', openWithSystemDefault: true })
+  })
+  return true
+}
+
 export function handleBotItemFileLinkClick(
   path: string,
   context: BotItemFileContext,
   event: BotItemFileLinkClickEvent,
-  linkActionHost: NativeChatLinkActionRequestHost | null,
-  options?: { explicitDestination?: ExplicitFileOpenDestination }
+  linkActionHost: NativeChatLinkActionRequestHost | null
 ): boolean {
-  const resolved = resolveBotItemFileTarget(path, context)
-  if (!resolved) {
+  const target = resolveBotItemFileOpen(path, context)
+  if (!target) {
     event.preventDefault()
     event.stopPropagation()
-    refuse(path)
     return false
   }
-  const state = useAppStore.getState()
-  const deps: TerminalFileLinkActionDeps & { explicitDestination?: ExplicitFileOpenDestination } = {
-    worktreeId: resolved.worktreeId,
-    worktreePath: resolved.worktreePath,
-    runtimeEnvironmentId: context.fileLinkContext.runtimeEnvironmentId,
-    hostFileOnly: true,
-    omitOpenInNewTab: true,
-    confineToWorktree: true,
-    sourceTabId:
-      selectFocusedTab(state, resolved.worktreeId)?.id ?? context.fileLinkContext.sourceTabId,
-    onContainmentRefused: (reason) =>
-      reason === 'is-directory' ? refuseFolder(path) : refuse(path),
-    onOpenFailure: (failure) => showFileLinkOpenFailureToast(path, failure),
-    ...(options?.explicitDestination
-      ? {
-          explicitDestination: options.explicitDestination,
-          onBrowserOpenFailure: () => showFileLinkOpenFailureToast(path, { verdict: 'unavailable' })
-        }
-      : {})
-  }
+  const { filePath, deps } = target
   if (isTerminalLinkDirectActivation(event)) {
     event.preventDefault()
     event.stopPropagation()
-    openDetectedFilePath(resolved.filePath, null, null, {
+    openDetectedFilePath(filePath, null, null, {
       ...deps,
       openWithSystemDefault: Boolean(event.shiftKey)
     })
@@ -211,8 +228,9 @@ export function handleBotItemFileLinkClick(
   }
   event.preventDefault()
   event.stopPropagation()
+  const state = useAppStore.getState()
   const behavior = nativeChatPlainLinkClickBehavior(state.settings)
-  if (behavior === 'actions' && linkActionHost && !options?.explicitDestination) {
+  if (behavior === 'actions' && linkActionHost) {
     const anchor = event.currentTarget
     const keyboardAnchor = event.detail === 0 ? anchor.getBoundingClientRect() : null
     linkActionHost.request({
@@ -223,17 +241,17 @@ export function handleBotItemFileLinkClick(
           preventScroll: true
         }),
       ...buildFileLinkActions(
-        resolved.filePath,
+        filePath,
         null,
         null,
         deps,
-        resolveNativeChatHttpLinkSourceOwner(state, resolved.worktreeId)
+        resolveNativeChatHttpLinkSourceOwner(state, deps.worktreeId)
       )
     })
     return false
   }
   // Explicit chip/row buttons still open directly when plain link clicks are set to 'open' or 'none'.
-  openDetectedFilePath(resolved.filePath, null, null, {
+  openDetectedFilePath(filePath, null, null, {
     ...deps,
     openWithSystemDefault: false
   })
