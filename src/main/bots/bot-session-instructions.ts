@@ -91,7 +91,7 @@ export async function botSessionInstructions(
           rebuilt: record.instructionsEachStart
         },
         record.providerHandleChain.length > 0,
-        record.botContextKeys
+        { memoryDelivered: false }
       )
     },
     lane

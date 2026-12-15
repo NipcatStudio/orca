@@ -13,6 +13,7 @@ import type { BotTurnSkills } from './bot-turn-linked-skills'
 import type { BotTurnMemorySnapshot } from './bot-turn-memory-receipt'
 import type { BotHomeFiles } from './bot-preamble'
 import type { Held } from './bot-turn-context-types'
+import type { PersistedBotTurnGiven } from './bot-turn-given-store'
 import {
   botLaunchedTurnRules,
   type BotLaunchedRules,
@@ -24,6 +25,8 @@ export type BotTurnGiven = BotTurnSkills & {
   folder: string
   soul: string | null
   memory: string | null
+  /** True when a fresh session omitted MEMORY.md from the system prefix and owes Turn 1's snapshot. */
+  initialMemory?: boolean
   /** What the agent knows of MEMORY.md (`botMemoryKnown`), so a change sends only its lines; null:
    *  unknown. */
   memoryText: string | null
@@ -64,18 +67,17 @@ export function launchedBotTurnGiven(launch: {
   folder: string
   files: BotHomeFiles
   delivered: boolean
+  memoryDelivered?: boolean
   memoryRecord: number
   skillProjects: string | null
   orcaRules: BotLaunchedRules
-  /** What the session's launch before this one left. */
   prior: BotTurnGiven | undefined
-  /** It carries on the earlier conversation; a fresh one (/clear, a provider switch, a portable
-   *  rewind) has seen none of memory/. */
+  persisted?: PersistedBotTurnGiven
   resumed: boolean
   /** Persisted keys from the session record for resumes across host restart. */
   recordedKeys?: AgentSessionBotContextKeys
 }): BotTurnGiven {
-  const { files, delivered, prior, resumed, recordedKeys } = launch
+  const { files, delivered, prior, resumed, recordedKeys, persisted } = launch
   const launchedHomeKeys = { soul: fingerprint(files.soul), memory: fingerprint(files.memory) }
   // A rewind wipes the record's rules receipt; ignore in-memory `prior` from before the rewind.
   const rewound =
@@ -83,22 +85,47 @@ export function launchedBotTurnGiven(launch: {
   const kept = resumed && !rewound ? prior : undefined
   const resumedKey = <K extends keyof AgentSessionBotContextKeys>(k: K) =>
     resumed ? (kept ? kept[k] : (recordedKeys?.[k] ?? null)) : null
-  const soul = delivered ? launchedHomeKeys.soul : resumedKey('soul')
-  const memory = delivered ? launchedHomeKeys.memory : resumedKey('memory')
+  const restored = launch.resumed && !rewound ? persisted : undefined
+  const memoryDelivered = launch.memoryDelivered ?? delivered
+  const emptyInitialMemory = !launch.resumed && !memoryDelivered && !(files.memory?.trim() ?? '')
+  const initialMemory = !launch.resumed && !memoryDelivered && !emptyInitialMemory
+  const soul = restored ? restored.soulHash : delivered ? launchedHomeKeys.soul : resumedKey('soul')
+  const memory = restored
+    ? restored.memoryHash
+    : memoryDelivered || emptyInitialMemory
+      ? launchedHomeKeys.memory
+      : resumedKey('memory')
+  const memoryText = restored
+    ? (restored.memoryText ??
+      (restored.memoryHash === fingerprint(files.memory)
+        ? botMemoryKnown(null, files.memory)
+        : null))
+    : memoryDelivered || emptyInitialMemory
+      ? botMemoryKnown(null, files.memory)
+      : null
+  const baseRules = botLaunchedTurnRules(launch.orcaRules)
+  const orcaRules: BotTurnRules =
+    restored?.rulesHash && launch.resumed
+      ? {
+          ...baseRules,
+          held: restored.rulesHash,
+          recorded: restored.rulesHash
+        }
+      : baseRules
   return {
     botId: launch.botId,
     folder: launch.folder,
     soul,
     memory,
-    memoryText: delivered
-      ? botMemoryKnown(null, files.memory)
-      : memory !== null && kept?.memory === memory
-        ? kept.memoryText
-        : null,
+    ...(initialMemory ? { initialMemory: true } : {}),
+    memoryText,
     lastHad: {
-      soul: prior?.soul ?? prior?.lastHad.soul ?? (resumed ? (recordedKeys?.soul ?? null) : null),
+      soul: prior?.soul ?? prior?.lastHad.soul ?? restored?.soulHash ?? null,
       memory:
-        prior?.memory ?? prior?.lastHad.memory ?? (resumed ? (recordedKeys?.memory ?? null) : null)
+        prior?.memory ??
+        prior?.lastHad.memory ??
+        restored?.memoryHash ??
+        (initialMemory ? fingerprint(files.memory) : null)
     },
     launchedHomeKeys,
     topics: resumed ? (prior?.topics ?? null) : null,
@@ -115,7 +142,7 @@ export function launchedBotTurnGiven(launch: {
     skillsNow: null,
     skills: fingerprint(null),
     skillProjects: launch.skillProjects,
-    orcaRules: botLaunchedTurnRules(launch.orcaRules)
+    orcaRules
   }
 }
 
@@ -155,7 +182,9 @@ export function botTurnHomeUpdate(
   const soul = fingerprint(files.soul)
   const memory = fingerprint(files.memory)
   const memoryNow =
-    memory !== entry.memory ? botMemoryUpdateText(entry.memoryText, files.memory) : null
+    memory !== entry.memory
+      ? botMemoryUpdateText(entry.memoryText, files.memory, { initial: entry.initialMemory })
+      : null
   const topicsNow = entry.topics ? botMemoryTopicsUpdateText(entry.topics, topics) : null
   const soulNow = soul !== entry.soul ? botSoulUpdateText(files.soul, personTurn) : null
   // The row names only a file that differs from what the chat last had, not a resume's resend.
@@ -174,6 +203,7 @@ export function botTurnHomeUpdate(
     given: () => ({
       soul,
       memory,
+      initialMemory: false,
       memoryText: botMemoryKnown(entry.memoryText, files.memory),
       memoryRecord,
       topics

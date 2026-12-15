@@ -297,34 +297,46 @@ async function replaceFile(path: string, content: string): Promise<void> {
   await rename(staged, path)
 }
 
-/** One file per chat, rewritten at each launch. */
+const hasFrozenFile = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    (s) => s.isFile() && s.size > 0,
+    () => false
+  )
+
+/** One file per chat; reused without overwrite on `resume` when already present on disk. */
 export async function writeAcpInstructionsFile(
   dataDirectory: string,
   sessionId: string,
-  text: string
+  text: string,
+  options?: { reuseExisting?: boolean }
 ): Promise<string> {
   const path = join(
     await instructionsRoot(dataDirectory, sessionId),
     `${nativeChatScratchFolderName(sessionId)}.md`
   )
-  await replaceFile(path, text)
+  if (!(options?.reuseExisting && (await hasFrozenFile(path)))) {
+    await replaceFile(path, text)
+  }
   return path
 }
 
-/** One folder per chat, its file rewritten at each launch; returns the folder. */
+/** One folder per chat; reused without overwrite on `resume` when already present on disk. */
 export async function writeAcpInstructionsFolder(
   dataDirectory: string,
   sessionId: string,
   path: string,
-  content: string
+  content: string,
+  options?: { reuseExisting?: boolean }
 ): Promise<string> {
   const dir = join(
     await instructionsRoot(dataDirectory, sessionId),
     nativeChatScratchFolderName(sessionId)
   )
   const target = join(dir, path)
-  await mkdir(dirname(target), { recursive: true, mode: 0o700 })
-  await replaceFile(target, content)
+  if (!(options?.reuseExisting && (await hasFrozenFile(target)))) {
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+    await replaceFile(target, content)
+  }
   return dir
 }
 
@@ -369,19 +381,21 @@ export async function acpLaunchInstructions(
     env: Readonly<Record<string, string>>
     cwd: string
     version?: string | null
+    resumed?: boolean
   }
 ): Promise<AcpInstructionsLaunch | null> {
   const { text } = input
   if (!text) {
     return null
   }
+  const reuse = { reuseExisting: Boolean(input.resumed) }
   const delivered = await spec.instructions?.launch({
     text,
     env: input.env,
     cwd: input.cwd,
-    file: () => writeAcpInstructionsFile(dataDirectory, input.sessionId, text),
+    file: () => writeAcpInstructionsFile(dataDirectory, input.sessionId, text, reuse),
     folder: (path, content) =>
-      writeAcpInstructionsFolder(dataDirectory, input.sessionId, path, content),
+      writeAcpInstructionsFolder(dataDirectory, input.sessionId, path, content, reuse),
     emptyFolder: () => makeAcpInstructionsFolder(dataDirectory, input.sessionId),
     version: input.version ?? null
   })

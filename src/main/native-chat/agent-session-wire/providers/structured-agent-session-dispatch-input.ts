@@ -6,9 +6,11 @@ import type { AgentSessionJournal } from '../../agent-session-journal/journal-st
 import type { AgentSessionExecutionOptions } from '../../../../shared/agent-session/options/protocol/agent-session-execution-options'
 import type { StructuredAgentSessionAdmitFreshInput } from '../delivery/structured-agent-session-input-admission'
 
-/** What Orca put ahead of the person's own message: whole leading blocks, or the leading
- *  characters of the one text block their words were merged into. */
-export type AgentSessionPrependedContext = { blocks: number } | { textChars: number }
+/** What Orca wrapped around the person's own message: leading/trailing whole blocks, or leading/
+ *  trailing character counts of the one text block their words were merged into. */
+export type AgentSessionPrependedContext =
+  | { blocks: number; trailingBlocks?: number }
+  | { textChars: number; trailingTextChars?: number }
 
 export type StructuredAgentSessionDispatchInput = {
   /** A live batch may only be delivered to this turn. */

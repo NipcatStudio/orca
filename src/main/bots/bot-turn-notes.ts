@@ -42,6 +42,8 @@ export type BotTurnNoteSources = {
   ) => Parameters<typeof botIdleItemsNote>[3] | undefined
   /** Whether this turn is a registered Look-around opening message. */
   isLookOpening?: (botId: string, sessionId: string, clientMessageId: string) => boolean
+  /** True for non-Home topic lanes so cross-lane sibling chat broadcasts are skipped at the source. */
+  isTopicLane?: (sessionId: string) => boolean
 }
 
 export type BotTurnNotes = {
@@ -64,9 +66,9 @@ const FEEDS_MEMO_MAX = 500
 export type TurnSectionsMemo = Map<string, (BotActiveWorkSection | null)[]>
 
 /**
- * A turn's sections as one, resent when any changed. A slot whose read timed out (undefined) keeps
- * what the chat last got, so a slow read neither flips the key nor hides what it knows; a
- * nothing-live section is said only to a chat that last heard of live work.
+ * Decoupled per-slot delta selection: each slot (`recentChats`, `activeWork`) is emitted only when
+ * its own signature changed since `sessionId` last received it, so an active-work update never
+ * re-broadcasts unchanged sibling chats (and vice versa).
  */
 export function joinedTurnSections(
   memo: TurnSectionsMemo,
@@ -84,9 +86,7 @@ export function joinedTurnSections(
   }
   const said = slots.filter(
     (section, index): section is BotActiveWorkSection =>
-      section !== null &&
-      (section.key !== NOTHING_LIVE_KEY ||
-        (before[index]?.key ?? NOTHING_LIVE_KEY) !== NOTHING_LIVE_KEY)
+      section !== null && section.key !== (before[index]?.key ?? NOTHING_LIVE_KEY)
   )
   return said.length === 0
     ? null
@@ -121,12 +121,12 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
     recentChats: async (botId, sessionId) => {
       const audience = sources.audience(sessionId)
       const agent = sources.agent(botId, sessionId)
+      const skipSiblingChats = sources.isTopicLane?.(sessionId) === true
       return joinedTurnSections(
         sections,
         sessionId,
         await Promise.all([
-          // A slow read drops the recent chats (null).
-          botTurnScope(audience).ownerWork
+          botTurnScope(audience).ownerWork && !skipSiblingChats
             ? withTimeout(
                 sources.recentChats(botId, sessionId, agent),
                 BOT_WORK_NOTE_TIMEOUT_MS,
