@@ -467,23 +467,27 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
   // #58044: with no snapshot and the root gone, no retry could ever prove more, so the relay
   // stayed unproven (and its chat refused a new agent) until the daemon stopped.
   it('settles a tree it could not snapshot at close once the job that proved ownership is ended', async () => {
-    const { host, relayId, closed } = await forceCloseUnreadableTree(true)
+    osBoundary.suspendedSpawn = true
+    const { host, relayId, closed } = await forceCloseUnreadableTree()
     expect(closed).toBe(true)
     expect(osBoundary.terminatedJobs).toBe(1)
     expect(host.list([relayId]).relays).toEqual([])
     await host.dispose()
   })
 
-  it('leaves an unreadable close unproven when catch-up never proved job ownership', async () => {
-    const { host, relayId, closed } = await forceCloseUnreadableTree(false)
-    expect(closed).toBe(false)
-    expect(osBoundary.terminatedJobs).toBe(1)
-    const listed = host.list([relayId]).relays[0]
-    expect(listed?.exit).not.toBeNull()
-    expect(listed?.treeCloseUnproven).toBe(true)
-    expect(listed?.treeCloseRetryable).toBeUndefined()
-    await host.dispose()
-  })
+  it.each([false, true])(
+    'leaves an unreadable close unproven after post-spawn assignment (catch-up complete: %s)',
+    async (complete) => {
+      const { host, relayId, closed } = await forceCloseUnreadableTree(complete)
+      expect(closed).toBe(false)
+      expect(osBoundary.terminatedJobs).toBe(1)
+      const listed = host.list([relayId]).relays[0]
+      expect(listed?.exit).not.toBeNull()
+      expect(listed?.treeCloseUnproven).toBe(true)
+      expect(listed?.treeCloseRetryable).toBeUndefined()
+      await host.dispose()
+    }
+  )
 
   it('leaves a tree no job held unproven, without claiming a retry could prove it', async () => {
     osBoundary.jobTakesRoot = false

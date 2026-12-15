@@ -111,7 +111,13 @@ export function WindowsAgentCpuSetting({ settings, updateSettings }: Props): Rea
     normalizeWindowsCpuAffinityMode(host?.modeOverride?.trim()) ||
     (mode === 'custom-mask' && host?.maskOverride?.trim())
   return (
-    <SettingsGroup title={t('settings.windowsCpu.title', 'Windows agent CPU affinity')}>
+    <SettingsGroup
+      title={t('settings.windowsCpu.title', 'Windows agent CPU affinity')}
+      description={t(
+        'settings.windowsCpu.lifetime',
+        'Agent processes stay alive between turns. Closing or restarting a session, or a session timeout, stops its process tree even with affinity off. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.'
+      )}
+    >
       <SettingsRow
         label={modeLabel}
         htmlFor={id}
@@ -127,7 +133,7 @@ export function WindowsAgentCpuSetting({ settings, updateSettings }: Props): Rea
               }
             }}
           >
-            <SelectTrigger id={id} aria-label={modeLabel} className="w-64 max-w-full">
+            <SelectTrigger id={id} aria-label={modeLabel} className="w-72 max-w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -170,7 +176,7 @@ export function WindowsAgentCpuSetting({ settings, updateSettings }: Props): Rea
               aria-describedby={invalid && draft !== undefined ? `${id}-error` : undefined}
               value={mask}
               variant="code"
-              className="w-64 max-w-full"
+              className="w-72 max-w-full"
               spellCheck={false}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={() => {

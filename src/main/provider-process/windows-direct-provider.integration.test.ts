@@ -106,6 +106,40 @@ describe.skipIf(process.platform !== 'win32')('direct Windows agent ownership', 
     expect(jobs.mock.results).toHaveLength(5)
   })
 
+  it('keeps natural release exclusive through a later tree close and a failed first release', async () => {
+    const security = await loadWindowsSecurityAsync()
+    if ('error' in security) {
+      throw new Error(security.error)
+    }
+    const release = vi.spyOn(security.addon, 'releaseProcessJob').mockReturnValueOnce(false)
+    const terminate = vi.spyOn(security.addon, 'terminateProcessJob')
+    const jobTerminate = vi.spyOn(WindowsProcessJob.prototype, 'terminate')
+    const managed = spawnManagedProviderProcess(launch, { site: 'direct' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      managed.child.stdin.end()
+      await managed.exitPromise
+      expect(release).toHaveBeenCalledTimes(1)
+      const result = await managed.close({
+        capture: async () => {},
+        reap: async () => {
+          throw new Error('released descendants must not be reaped')
+        },
+        treeVerdict: 'unverifiable'
+      })
+      expect(result).toEqual({ root: 'exited', tree: null })
+      expect(await managed.terminateTree()).toBe('unverifiable')
+      expect(jobTerminate).not.toHaveBeenCalled()
+      await vi.advanceTimersToNextTimerAsync()
+      expect(release).toHaveBeenCalledTimes(2)
+      expect(release).toHaveLastReturnedWith(true)
+      expect(terminate).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves an externally contained server under one owner', async () => {
     const job = WindowsProcessJob.create()!
     const nested = vi.spyOn(WindowsProcessJob, 'create')

@@ -4,17 +4,14 @@ import { releaseWindowsIsolation } from '@orca/process-host/windows-process-isol
 import { WindowsProcessJob } from '../windows/windows-process-job'
 
 export type DirectWindowsProviderJobController = {
+  readonly releasing: boolean
   onNaturalExit(): void
   onBeginClose(): void
-  terminateOption(): { terminateWindowsJob: () => boolean } | Record<string, never>
+  terminateOption(): { terminateWindowsJob?: () => boolean }
   finalizeClose(): void
 }
 
-/**
- * Manages a direct local Windows provider process's KILL_ON_JOB_CLOSE job:
- * natural exit calls release() (preserving legitimate background descendants), while
- * explicit close/terminate hands exclusive ownership to terminateTree() -> job.terminate().
- */
+// Natural exit transfers the job to release retries, even if a later close supplies a tree.
 export function attachDirectWindowsProviderJob(
   platform: NodeJS.Platform,
   spawn: ProviderProcessSpawner | undefined,
@@ -35,22 +32,33 @@ export function attachDirectWindowsProviderJob(
     job?.close()
     return null
   }
-  let closingOrTerminating = false
+  let state: 'running' | 'closing' | 'releasing' = 'running'
   return {
+    get releasing() {
+      return state === 'releasing'
+    },
     onNaturalExit: () => {
-      if (!closingOrTerminating) {
+      if (state === 'running') {
+        state = 'releasing'
         releaseWindowsIsolation(job)
       }
     },
     onBeginClose: () => {
-      closingOrTerminating = true
+      if (state === 'running') {
+        state = 'closing'
+      }
     },
     terminateOption: () => {
-      closingOrTerminating = true
+      if (state === 'releasing') {
+        return {}
+      }
+      state = 'closing'
       return { terminateWindowsJob: () => job.terminate() }
     },
     finalizeClose: () => {
-      job.terminate()
+      if (state === 'closing') {
+        job.terminate()
+      }
     }
   }
 }

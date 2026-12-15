@@ -276,7 +276,7 @@ pub fn get_process_affinity_mask_handle(
     let mut sys_mask: usize = 0;
     // SAFETY: Valid pointers and process handle.
     let ok = unsafe { GetProcessAffinityMask(proc_handle, &mut proc_mask, &mut sys_mask) };
-    (ok != 0).then_some((proc_mask, sys_mask))
+    (ok != 0 && proc_mask != 0).then_some((proc_mask, sys_mask))
 }
 
 #[cfg(windows)]
@@ -655,16 +655,26 @@ mod windows_tests {
         }
     }
 
-    #[test]
-    fn job_applies_affinity_mask_to_child() {
+    fn single_group_cpus() -> Option<usize> {
         extern "system" {
             fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn GetActiveProcessorGroupCount() -> u16;
         }
-        // Pick the highest available single CPU bit in the current process mask.
-        let (proc_mask, _) =
-            get_process_affinity_mask_handle(unsafe { GetCurrentProcess() }).expect("current mask");
-        let highest_bit = 1usize << (usize::BITS - 1 - proc_mask.leading_zeros());
-        assert_ne!(highest_bit, 0);
+        // SAFETY: Neither call takes arguments and the pseudo-handle needs no cleanup.
+        if unsafe { GetActiveProcessorGroupCount() } != 1 {
+            return None;
+        }
+        let (process, system) = get_process_affinity_mask_handle(unsafe { GetCurrentProcess() })?;
+        let available = process & system;
+        (available != 0).then_some(available)
+    }
+
+    #[test]
+    fn job_applies_affinity_mask_to_child() {
+        let Some(available) = single_group_cpus() else {
+            return;
+        };
+        let highest_bit = 1usize << available.ilog2();
 
         let mut child = Command::new("cmd.exe")
             .creation_flags(0x08000000)
@@ -693,6 +703,14 @@ mod windows_tests {
 
     #[test]
     fn nested_job_keeps_kill_on_close_when_outer_job_has_conflicting_affinity() {
+        let Some(available) = single_group_cpus() else {
+            return;
+        };
+        let first = available & available.wrapping_neg();
+        let rest = available ^ first;
+        if rest == 0 {
+            return;
+        }
         let mut child = Command::new("cmd.exe")
             .creation_flags(0x08000000)
             .args(["/C", "ping -n 30 127.0.0.1 >nul"])
@@ -700,14 +718,6 @@ mod windows_tests {
             .expect("spawn cmd child");
         let handle = child.as_raw_handle();
 
-        let (available, _) = get_process_affinity_mask_handle(handle).expect("child mask");
-        let first = available & available.wrapping_neg();
-        let rest = available ^ first;
-        if rest == 0 {
-            let _ = child.kill();
-            let _ = child.wait();
-            return;
-        }
         let _outer = OwnedWinJobHandle::create_and_assign_handle(
             handle,
             WinJobCreateOptions {
