@@ -2,7 +2,6 @@ import type { OrchestrationDb } from '../../db/orchestration-db'
 import { dispatchReportMailbox } from '../reports/dispatch-report-mailbox'
 import { hasOutboundCoordinatorReport } from '../../db/messages/dispatch-outbound-coordinator-report'
 import { rejectedReportInTurn } from '../../db/messages/rejected-worker-report'
-import { shortHash } from '../../db/messages/short-hash'
 import type {
   DispatchContextRow,
   RemoteDispatchAttachmentRow
@@ -17,6 +16,27 @@ import type { AgentBackgroundWait } from '../../../../../shared/agent-status/lif
 import type { UnconfirmedStartEvidence } from './unconfirmed-start-evidence'
 import type { UsageLimitFacts } from './chat-worker-usage-limit-read'
 import type { UsageLimitStallTimers } from './chat-worker-usage-limit-stall'
+import {
+  approvalReportId,
+  failedLeadTurnFence,
+  isDispatchSettledByWorkerDone,
+  isFailedLeadTurnFence,
+  presenceReportId,
+  stopReportId,
+  workerTurnStopDispatchId,
+  type WorkerTurnStopDispatch
+} from './worker-done-settled-guard'
+
+export {
+  approvalReportId,
+  failedLeadTurnFence,
+  isDispatchSettledByWorkerDone,
+  isFailedLeadTurnFence,
+  presenceReportId,
+  stopReportId,
+  workerTurnStopDispatchId,
+  type WorkerTurnStopDispatch
+}
 
 export type WorkerTurnStopReason =
   | 'finished'
@@ -110,10 +130,6 @@ export type WorkerRequestError = {
   facts: Record<string, unknown>
 }
 
-export type WorkerTurnStopDispatch =
-  | { kind: 'local'; dispatch: DispatchContextRow }
-  | { kind: 'remote'; attachment: Pick<RemoteDispatchAttachmentRow, 'dispatch_id' | 'task_id'> }
-
 export type WorkerTurnStopReportDeps = {
   getDb: () => OrchestrationDb | null
   /** `check --wait` holds a `dispatch:<id>` waiter: a deliberate wait. */
@@ -134,10 +150,6 @@ export type WorkerTurnStopReportDeps = {
   bindPendingFallback?: (hasPendingFallback: (paneKey: string) => boolean) => void
   /** A chat worker's usage limit Orca promised to continue: its coordinator hears again if it never does. */
   usageLimitStall?: UsageLimitStallTimers
-}
-
-export function workerTurnStopDispatchId(target: WorkerTurnStopDispatch): string {
-  return target.kind === 'local' ? target.dispatch.id : target.attachment.dispatch_id
 }
 
 /** Waiting on mail or a live background task, or a clean finish that already reported or rests on its
@@ -185,16 +197,19 @@ export function sendWorkerReport(
   stored: () => void = () => {}
 ): boolean {
   const dispatchId = workerTurnStopDispatchId(target)
+  // Settled worker_done dispatches and unacknowledged remote reports emit no secondary escalation.
+  if (
+    isDispatchSettledByWorkerDone(db, target) ||
+    (target.kind === 'remote' && db.hasPendingFederatedWorkerReport(dispatchId))
+  ) {
+    return false
+  }
   const subject = describeStopSubject(stop)
   const payload = {
     dispatchId,
     handle: stop.from,
     ...(stop.requestError ? stop.requestError.facts : { stopReason: stop.reason }),
     ...(stop.approval ? { approval: stop.approval } : {})
-  }
-  // A worker_done its Run home has not acknowledged yet is still a report.
-  if (target.kind === 'remote' && db.hasPendingFederatedWorkerReport(dispatchId)) {
-    return false
   }
   const woken: [string, string][] = []
   let sent: boolean
@@ -272,17 +287,18 @@ function relayWorkerReport(
   { id, subject, payload }: WorkerReportMail,
   deps: WorkerTurnStopReportDeps
 ): true {
-  const body = describeStop(stop, {
+  const coordinatorApprovals = deps.coordinatorApprovals?.() === true
+  const ctx = {
     task: attachment.task_id,
     taskId: attachment.task_id,
     dispatchId: attachment.dispatch_id,
-    coordinatorApprovals: deps.coordinatorApprovals?.() === true
-  })
+    coordinatorApprovals
+  }
   return relayWorkerMail(db, attachment, {
     id,
     from: stop.from,
     subject,
-    body,
+    body: describeStop(stop, ctx),
     payload,
     ...(stop.requestError?.autoContinued ? { notice: true as const } : {})
   })
@@ -311,33 +327,6 @@ export function relayWorkerMail(
     })
   })
   return true
-}
-
-const FAILED_LEAD_FENCE_PREFIX = 'failed-lead:'
-
-/** Names a lead turn that failed under live children by its end: a restart that remints the process id,
- *  a prompt in between, or the later all-clear is the same failure, under one stable report id. */
-export function failedLeadTurnFence(since: number): string {
-  return `${FAILED_LEAD_FENCE_PREFIX}${since}`
-}
-
-export function isFailedLeadTurnFence(fence: string | null): fence is string {
-  return fence?.startsWith(FAILED_LEAD_FENCE_PREFIX) === true
-}
-
-/** A stable message id: writing the same report twice is a no-op. */
-export function stopReportId(dispatchId: string, stopKey: string): string {
-  return `msg_stop_${shortHash([dispatchId, stopKey])}`
-}
-
-/** One stable id per rest: writing it twice, here or at a Run home, is a no-op. */
-export function presenceReportId(dispatchId: string, generation: number): string {
-  return `msg_rest_${shortHash([dispatchId, generation])}`
-}
-
-/** Approvals open and close on their own, so each keeps one report whatever the worker does meanwhile. */
-export function approvalReportId(dispatchId: string, approvalId: string): string {
-  return stopReportId(dispatchId, `approval:${approvalId}`)
 }
 
 /** The one closing line for a reported approval; the same stable id makes a second closer a no-op. */

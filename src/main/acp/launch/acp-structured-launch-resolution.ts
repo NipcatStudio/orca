@@ -246,6 +246,7 @@ export function acpStructuredLaunchPart(
       launchedVersion
     })
     const { tools, toolsOff } = mcp
+    const head = agentSessionProviderHandleChainHead(record.providerHandleChain)
     const unloaded = linkedRoot && loaded.includes(linkedRoot) ? [] : linked.projects
     const own = await basis.instructions(linkedSkillsSection(linked.projects, unloaded))
     const delivered = await acpInstructionsWithVisuals(
@@ -256,7 +257,8 @@ export function acpStructuredLaunchPart(
         text: toolsOff ? [own, botToolsOffInstruction(toolsOff)].filter(Boolean).join('\n\n') : own,
         env: skillRoots.childEnvironmentView(afterSkill.env, inherited, afterSkill.envToDelete),
         cwd,
-        version: probedVersion
+        version: probedVersion,
+        resumed: Boolean(head)
       },
       visuals && !skillLoaded ? visuals : null
     )
@@ -269,7 +271,6 @@ export function acpStructuredLaunchPart(
       mcp,
       { cwd, env: launched.env, envToDelete: launched.envToDelete, inherited }
     )
-    const head = agentSessionProviderHandleChainHead(record.providerHandleChain)
     // A load restores the conversation's own model, and a stale role there would stop the agent
     // before it opens; resumed chats apply their model through the session instead.
     const model = spec.launchesWithModel && !head ? record.options?.model : undefined

@@ -113,14 +113,14 @@ function chat() {
 const text = (blocks: AgentJournalMessageItem['blocks']): string =>
   blocks.map((block) => (block.type === 'text' ? block.text : '')).join('\n')
 
-it('mail carries an outside memory change in its own first block, ahead of its own blocks', async () => {
+it('mail carries an outside memory change in a trailing postfix block, after its own blocks', async () => {
   const bot = chat()
   bot.edit()
   const { blocks } = await bot.send(MAIL, 'agent')
 
   expect(blocks).toHaveLength(2)
-  expect(text(blocks.slice(0, 1))).toContain(ADDED)
-  expect(blocks[1]).toEqual(MAIL.blocks[0])
+  expect(blocks[0]).toEqual(MAIL.blocks[0])
+  expect(text(blocks.slice(1))).toContain(ADDED)
 })
 
 it("a taken send writes the change's row, and the next send carries nothing", async () => {
@@ -153,14 +153,14 @@ it('an attachment or an automation run with images carries it; a words-only run 
   const images = botMessageBody('Weekly check', { images: [{ path: '/tmp/chart.png' }] })
   const { blocks } = await run.send(images)
   expect(blocks).toHaveLength(3)
-  expect(text(blocks.slice(0, 1))).toContain(ADDED)
+  expect(text(blocks.slice(-1))).toContain(ADDED)
 
   const wordsOnly = chat()
   wordsOnly.edit()
   const carried = await wordsOnly.send(botMessageBody('Weekly check'))
   expect(carried.blocks).toHaveLength(1)
   expect(text(carried.blocks)).toContain(ADDED)
-  expect(text(carried.blocks)).toMatch(/Weekly check$/)
+  expect(text(carried.blocks)).toMatch(/^Weekly check\n\n/)
 })
 
 it('a command carries nothing, and the next send carries the change', async () => {

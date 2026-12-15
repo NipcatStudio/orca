@@ -94,6 +94,8 @@ describe('bot preamble conditional assembly and skill references', () => {
     expect(text).toContain('gh pr view')
     expect(text).toContain('--reference github-pr')
     expect(text).toContain('automations watch-pr')
+    expect(text).not.toContain('## MEMORY.md')
+    expect(text).not.toContain('Prefer concise updates.')
     expect(text).not.toMatch(FREE_TEXT_IN_DOUBLE_QUOTES)
   })
 })

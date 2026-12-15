@@ -2,9 +2,8 @@ import type { MessageRow } from '../../db/orchestration-records'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { SenderSnapshotResolver } from '../senders/agent-message-sender'
 import type { OrchestrationMessageWaiter } from '../terminal-pointer/mailbox-pointer-eligibility'
-import { BOT_ITEM_MAIL_SENDER } from '../../../../../shared/bots/bot-item-mail-sender'
-import { botItemMailImageBlocks } from '../structured-mail/bot-item-mail-images'
-import { isFyi } from '../structured-mail/structured-mail-coalesce'
+import { hasMailImages } from '../structured-mail/bot-item-mail-images'
+import { isCoalescibleMail } from '../structured-mail/structured-mail-coalesce'
 import type { StructuredMailAdmissionCache } from './structured-mail-admission-cache'
 import type { StructuredPointerTarget } from './structured-mailbox-pointer-delivery'
 import {
@@ -14,9 +13,9 @@ import {
 } from './structured-mail-card-admission'
 import { startItemReads } from './structured-mail-report-items'
 
-/** Item mail and mail with images go as their own card, as the chat shows them. */
+/** Mail with images goes as its own card so attachment blocks stay intact. */
 function solo(message: MessageRow): boolean {
-  return message.from_handle === BOT_ITEM_MAIL_SENDER || botItemMailImageBlocks(message).length > 0
+  return hasMailImages(message)
 }
 
 /** A pass's selected mail, oldest first. Each card goes as soon as its first message is ready, as
@@ -53,11 +52,13 @@ export async function admitStructuredMailBatch<TWaiter extends OrchestrationMess
       await ctx.deps.reportItem?.(db, head)
       // Only into a chat this card would start a turn in; a working chat never waits to fold.
       let fold = first && !solo(head) && at + 1 < batch.length && (await idle().catch(() => false))
-      if (fold && isFyi(head)) {
-        // Behind an FYI, wait for the guidance of what may fold: up to the first message that needs
-        // action, and never past one that goes as its own card.
+      if (fold && isCoalescibleMail(head)) {
+        // Behind coalescible mail, wait for the guidance of what may fold: up to the first urgent
+        // message, and never past one that goes as its own card.
         const solos = batch.findIndex((message, index) => index > at && solo(message))
-        const action = batch.findIndex((message, index) => index > at && !isFyi(message))
+        const action = batch.findIndex(
+          (message, index) => index > at && !isCoalescibleMail(message)
+        )
         const through = Math.min(
           solos === -1 ? batch.length : solos,
           action === -1 ? batch.length : action + 1

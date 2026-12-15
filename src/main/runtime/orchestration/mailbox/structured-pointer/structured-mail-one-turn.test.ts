@@ -281,6 +281,7 @@ describe('structured mail: one turn per wake', () => {
       from: BOT_ITEM_MAIL_SENDER,
       to: MAILBOX,
       subject: 'item changed',
+      payload: JSON.stringify({ images: ['/tmp/shot.png'] }),
       orcaAuthored: 'item-mail'
     }).id
     const ids = [item, send('b', 'question'), send('c')]

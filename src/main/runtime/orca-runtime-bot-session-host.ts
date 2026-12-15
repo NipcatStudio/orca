@@ -6,6 +6,12 @@ import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-work
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
 import { botStructuredSessionWiring, type WiredBot } from '../bots/bot-structured-session-wiring'
+import {
+  botTurnGivenStoreFile,
+  createBotTurnGivenFileIo,
+  createBotTurnGivenStore
+} from '../bots/bot-turn-given-store'
+import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { botChatJournal } from '../bots/bot-chat-reads'
 import { noteBotHomePermissionPicked } from '../bots/bot-home-permission-sync'
 import type { RuntimeStore } from './construction/runtime-store-contract'
@@ -29,6 +35,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   protected assertStructuredQueuedMessageAllowed(_sessionId: string, _messageId: string): void {}
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
+  private readonly botTurnGivenStore = createBotTurnGivenStore(
+    createBotTurnGivenFileIo(() => botTurnGivenStoreFile(getProfileUserDataPath()))
+  )
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -68,7 +77,8 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
         botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
         pairedBotRosters: this.pairedBotRosters.read,
         clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
-        scrubToolSecrets: (bot) => this.scrubBotToolSecrets(bot)
+        scrubToolSecrets: (bot) => this.scrubBotToolSecrets(bot),
+        givenStore: this.botTurnGivenStore
       }),
       assertQueuedMessageAllowed: (sessionId: string, messageId: string) =>
         this.assertStructuredQueuedMessageAllowed(sessionId, messageId),

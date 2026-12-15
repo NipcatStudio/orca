@@ -83,7 +83,8 @@ export async function botSessionInstructions(
           recorded: record.instructionsKey ?? null,
           rebuilt: record.instructionsEachStart
         },
-        record.providerHandleChain.length > 0
+        record.providerHandleChain.length > 0,
+        { memoryDelivered: false }
       )
     },
     lane

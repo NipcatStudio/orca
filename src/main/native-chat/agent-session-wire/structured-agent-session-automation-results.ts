@@ -107,3 +107,14 @@ export function withRideAlong(
   }
   return { ...body, blocks: [{ type: 'text', text: [...parts, messageWords(body)].join('\n\n') }] }
 }
+
+/** A words-only send with dynamic turn context `parts` postfixed after its words. */
+export function withRideAlongPostfix(
+  body: AgentJournalMessageItem,
+  parts: readonly string[]
+): AgentJournalMessageItem {
+  if (parts.length === 0) {
+    return body
+  }
+  return { ...body, blocks: [{ type: 'text', text: [messageWords(body), ...parts].join('\n\n') }] }
+}

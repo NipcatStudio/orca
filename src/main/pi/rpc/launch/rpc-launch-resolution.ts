@@ -214,7 +214,9 @@ export function piRpcLaunchPart(
       linkedSkillsSection(linked.projects, linkedRoot ? [] : linked.projects)
     )
     const instructionsFile = instructions
-      ? await writeAcpInstructionsFile(deps.dataDirectory, identity.sessionId, instructions)
+      ? await writeAcpInstructionsFile(deps.dataDirectory, identity.sessionId, instructions, {
+          reuseExisting: Boolean(sessionFile)
+        })
       : undefined
     const tools = piToolLimit(basis.readOnly, launchVersion)
     // Pi registers each server beside its own; a host-list server named like one of them stays out.
@@ -224,16 +226,14 @@ export function piRpcLaunchPart(
     if (deps.managedExtensionsEnabled?.()) {
       piTitlebarExtensionService.installManagedExtensions(accountHome.path, 'pi')
     }
-    const backgroundWork = await (
-      deps.ensureBackgroundWorkBridge ??
-      (() =>
-        ensurePiBackgroundWorkBridge((error) =>
+    const backgroundWork = deps.ensureBackgroundWorkBridge
+      ? await deps.ensureBackgroundWorkBridge()
+      : await ensurePiBackgroundWorkBridge((error) =>
           deps.logger?.warn('Pi chat starts without its background-work bridge', {
             scope: 'pi-background-work',
             error
           })
-        ))
-    )()
+        )
     return {
       launch: {
         command,

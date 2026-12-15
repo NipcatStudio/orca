@@ -5,6 +5,11 @@ import type {
 import type { BotHomeFiles } from './bot-preamble'
 import type { BotLaunchedRules } from './bot-turn-rules-update'
 
+export type BotTurnLaunchOptions = {
+  /** False when the static system preamble omitted MEMORY.md so Turn 1 attaches an initial snapshot. */
+  memoryDelivered?: boolean
+}
+
 export type BotTurnContext = StructuredAgentSessionTurnContext & {
   /** The session's agent started; `delivered` when its instructions carried these files, `resumed`
    *  when it carries on its earlier conversation. */
@@ -15,7 +20,8 @@ export type BotTurnContext = StructuredAgentSessionTurnContext & {
     files: BotHomeFiles,
     delivered: boolean,
     rules: BotLaunchedRules,
-    resumed: boolean
+    resumed: boolean,
+    options?: BotTurnLaunchOptions
   ) => void
   /** The launch's linked-skills section; `delivered` when its instructions carried it. */
   linkedSkillsLaunched: (sessionId: string, section: string | null, delivered: boolean) => void

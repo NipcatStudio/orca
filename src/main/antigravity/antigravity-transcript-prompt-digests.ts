@@ -34,11 +34,19 @@ export function agyRecordedSlashCommandPrompt(text: string): string | null {
   return rewritten === text ? null : rewritten
 }
 
+function hasTrailingBoundary(
+  transcriptText: string,
+  end: number,
+  allowSingleNewline: boolean
+): boolean {
+  return allowSingleNewline
+    ? end < transcriptText.length && transcriptText[end] === '\n'
+    : transcriptText.startsWith('\n\n', end)
+}
+
 /**
- * Matches an exact normalized prompt or one prefixed with Orca ride-along paragraphs (`\n\n`),
- * such as saved chat history, provider handoff, stopped-history carry, automation notes, or bot context.
- * Attachment sends may join prepended blocks with a single `\n`. Pre-#60026 transcripts may also
- * glue recognized Orca context blocks directly onto the prompt with no separator.
+ * Matches an exact normalized prompt or one wrapped with leading and/or trailing Orca ride-along
+ * paragraphs (`\n\n`), such as saved chat history, provider handoff, automation notes, or postfix bot context.
  */
 export function matchesAntigravityPromptText(
   transcriptText: string,
@@ -56,13 +64,34 @@ export function matchesAntigravityPromptText(
     return digestAntigravityText(transcriptText) === journalDigest
   }
   const offset = transcriptText.length - journalLength
-  const hasBoundary = allowSingleNewline
+  const hasLeadBoundary = allowSingleNewline
     ? offset >= 1 && transcriptText[offset - 1] === '\n'
     : offset >= 2 && transcriptText.startsWith('\n\n', offset - 2)
-  if (!hasBoundary && !isAntigravityReconcileContextPrefix(transcriptText, offset)) {
-    return false
+  if (
+    (hasLeadBoundary || isAntigravityReconcileContextPrefix(transcriptText, offset)) &&
+    digestAntigravityText(transcriptText.slice(offset)) === journalDigest
+  ) {
+    return true
   }
-  return digestAntigravityText(transcriptText.slice(offset)) === journalDigest
+  if (
+    hasTrailingBoundary(transcriptText, journalLength, allowSingleNewline) &&
+    digestAntigravityText(transcriptText.slice(0, journalLength)) === journalDigest
+  ) {
+    return true
+  }
+  let sep = transcriptText.indexOf('\n\n')
+  while (sep !== -1 && sep + 2 + journalLength < transcriptText.length) {
+    const start = sep + 2
+    const end = start + journalLength
+    if (
+      hasTrailingBoundary(transcriptText, end, allowSingleNewline) &&
+      digestAntigravityText(transcriptText.slice(start, end)) === journalDigest
+    ) {
+      return true
+    }
+    sep = transcriptText.indexOf('\n\n', sep + 2)
+  }
+  return false
 }
 
 /**

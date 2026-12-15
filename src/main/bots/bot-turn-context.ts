@@ -32,6 +32,7 @@ import { readBotHomeFiles } from './bot-preamble'
 import { botTurnFirstRunRules } from './bot-turn-first-run'
 import type { BotHomeFilesystem } from './bot-home'
 import { type BotMemoryRecord, createBotMemoryRecord } from './bot-memory-record'
+import type { BotTurnGivenStore } from './bot-turn-given-store'
 
 export { BOT_MEMORY_UPDATED_NOTE } from '../../shared/bots/bot-memory-updated-note'
 
@@ -67,11 +68,24 @@ export function createBotTurnContext(
   /** Current metadata, so a rename also reaches an already-running chat. */
   currentBotName: (botId: string) => string | null = () => null,
   turnEndWaitMs?: number,
-  currentLane: (sessionId: string) => BotLane | undefined = () => undefined
+  currentLane: (sessionId: string) => BotLane | undefined = () => undefined,
+  givenStore?: BotTurnGivenStore
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
-  // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
+  const persistEntry = (sessionId: string, entry: Given): void => {
+    if (!givenStore) {
+      return
+    }
+    if (entry.soul !== null || entry.memory !== null || entry.orcaRules.held !== null) {
+      givenStore.set(sessionId, {
+        soulHash: entry.soul,
+        memoryHash: entry.memory,
+        rulesHash: entry.orcaRules.held,
+        memoryText: entry.memoryText
+      })
+    }
+  }
   const turnEnd = createBotTurnEndWait(given, turnEndWaitMs)
   const firstRunEnd = createBotTurnEndWait(given, turnEndWaitMs)
   const storedAfterTurn = async (sessionId: string) => {
@@ -81,7 +95,16 @@ export function createBotTurnContext(
   const update = (sessionId: string, fields: Partial<Omit<Given, 'botId' | 'folder'>>): void => {
     const entry = given.get(sessionId)
     if (entry) {
-      given.set(sessionId, { ...entry, ...fields })
+      const next = { ...entry, ...fields }
+      given.set(sessionId, next)
+      if (
+        'soul' in fields ||
+        'memory' in fields ||
+        'memoryText' in fields ||
+        'orcaRules' in fields
+      ) {
+        persistEntry(sessionId, next)
+      }
     }
   }
   /** A project linked or unlinked since launch makes the list the agent should have now. */
@@ -102,29 +125,31 @@ export function createBotTurnContext(
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed) => {
+    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, options) => {
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
+        givenStore?.delete(sessionId)
       }
       record.started(botId, files.memory)
-      given.set(
-        sessionId,
-        launchedBotTurnGiven({
-          botId,
-          folder,
-          files,
-          delivered,
-          memoryRecord: record.version(botId),
-          skillProjects: linkedProjectsKey(
-            linkedSkills.launchScanned(sessionId),
-            linkedSkills.launchDisabledSkills?.(sessionId)
-          ),
-          orcaRules,
-          prior: given.get(sessionId),
-          resumed
-        })
-      )
+      const next = launchedBotTurnGiven({
+        botId,
+        folder,
+        files,
+        delivered,
+        memoryDelivered: options?.memoryDelivered,
+        memoryRecord: record.version(botId),
+        skillProjects: linkedProjectsKey(
+          linkedSkills.launchScanned(sessionId),
+          linkedSkills.launchDisabledSkills?.(sessionId)
+        ),
+        orcaRules,
+        prior: given.get(sessionId),
+        persisted: resumed ? givenStore?.get(sessionId) : undefined,
+        resumed
+      })
+      given.set(sessionId, next)
+      persistEntry(sessionId, next)
       // A resumed conversation keeps the memory/ it saw, so its first turn tells what changed since.
       // Otherwise what memory/ held at launch is what the agent can have read; a turn before this lands
       // takes it.
