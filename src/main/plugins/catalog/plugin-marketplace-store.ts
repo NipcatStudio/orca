@@ -66,7 +66,7 @@ const seededDefaultsSchema = lazyZodSchema(() =>
     seeded: z.array(z.string().max(64)).max(16)
   })
 )
-export type PluginMarketplaceDefaultSource = 'community'
+export type PluginMarketplaceDefaultSource = 'community' | 'nipcat'
 
 const SOURCE_FILE_MAX_BYTES = 2 * 1024 * 1024
 const SNAPSHOT_FILE_MAX_BYTES = 16 * 1024 * 1024
@@ -143,13 +143,15 @@ export class PluginMarketplaceStore {
   }
 
   async markDefaultSeeded(name: PluginMarketplaceDefaultSource): Promise<void> {
-    const seeded = await this.readSeededDefaults()
-    if (!seeded.includes(name)) {
-      await writeAtomicJson(this.seededDefaultsPath, {
-        schemaVersion: 1,
-        seeded: [...seeded, name]
-      })
-    }
+    await this.enqueueWrite(async () => {
+      const seeded = await this.readSeededDefaults()
+      if (!seeded.includes(name)) {
+        await writeAtomicJson(this.seededDefaultsPath, {
+          schemaVersion: 1,
+          seeded: [...seeded, name]
+        })
+      }
+    })
   }
 
   private async readSeededDefaults(): Promise<string[]> {
@@ -162,7 +164,7 @@ export class PluginMarketplaceStore {
         return []
       }
       // Why seeded on corruption: re-adding a source the user removed is worse than not adding it.
-      return ['community']
+      return ['community', 'nipcat']
     }
   }
 
@@ -264,19 +266,20 @@ export class PluginMarketplaceStore {
       sources: readonly PluginMarketplaceRegisteredSource[]
     ) => PluginMarketplaceRegisteredSource[]
   ): Promise<void> {
-    const update = this.writeChain
-      .catch(() => undefined)
-      .then(async () => {
-        await this.loadSources()
-        const next = sourceFileSchema.parse({
-          schemaVersion: 1,
-          sources: mutation(this.sources!)
-        }).sources
-        await writeAtomicJson(this.sourcesPath, { schemaVersion: 1, sources: next })
-        this.sources = next
-      })
-    this.writeChain = update
-    await update
+    await this.enqueueWrite(async () => {
+      await this.loadSources()
+      const next = sourceFileSchema.parse({
+        schemaVersion: 1,
+        sources: mutation(this.sources!)
+      }).sources
+      await writeAtomicJson(this.sourcesPath, { schemaVersion: 1, sources: next })
+      this.sources = next
+    })
+  }
+
+  private enqueueWrite(write: () => Promise<void>): Promise<void> {
+    this.writeChain = this.writeChain.catch(() => undefined).then(write)
+    return this.writeChain
   }
 
   private snapshotPath(sourceId: string): string {
