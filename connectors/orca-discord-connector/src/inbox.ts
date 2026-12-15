@@ -60,6 +60,9 @@ export class Inbox {
         if (paths[0]) {
           if (file.mimeType.startsWith('image/')) {
             images.push(paths[0])
+          } else if (file.mimeType.startsWith('audio/')) {
+            const path = paths[0]
+            notes.push(/[\s@"]/.test(path) ? `@"${path.replaceAll('"', '\\"')}"` : `@${path}`)
           } else {
             notes.push(`[file: ${file.name}] ${paths[0]}`)
           }
@@ -153,7 +156,10 @@ export class Inbox {
       externalNotice ? m.content : (lane?.body ?? incoming)
     )
     const { images, notes } = await this.media(parsed.media)
-    const rawBody = [parsed.text, ...notes].join('\n').trim() || '[empty message]'
+    const tail = notes.length ? `\n${notes.join('\n')}` : ''
+    const prose =
+      item || starter ? parsed.text.slice(0, Math.max(0, 8000 - tail.length)) : parsed.text
+    const rawBody = (prose + tail).trim() || '[empty message]'
     const channelLabel = m.channel.name ? `#${safeText(m.channel.name)}` : channel
     const authorLabel = safeText(m.author.displayName || m.author.username || m.author.id)
     const body = externalNotice

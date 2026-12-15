@@ -164,7 +164,7 @@ export function routing(body: string, lanes: Record<string, unknown>[], fallback
     throw new Problem('Unknown or archived Lane.')
   }
   return {
-    body: body.slice(match?.[0].length ?? 0).trim() || '[empty message]',
+    body: body.slice(match?.[0].length ?? 0).trim(),
     laneId: text(lane.id),
     agent: text(record(lane.defaults).agent) || 'codex'
   }
