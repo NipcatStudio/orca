@@ -31,7 +31,11 @@ const legacy = {
 }
 const binding = { botId: 'b', forumChannelId: second }
 const multi = { ...legacy, forumBindings: [binding] }
-const routed = { ...legacy, forumBindings: [{ ...binding, defaultInboundLaneId: 'design' }] }
+const routed = {
+  ...legacy,
+  outboundSync: { enabledHomeByBot: { b: true } },
+  forumBindings: [{ ...binding, defaultInboundLaneId: 'design' }]
+}
 const bot = (id: string, config: Bot['config'] = null): Bot => ({
   id,
   name: id,
@@ -147,7 +151,11 @@ test('one gateway preserves the primary topic, partitions cards, tags, replies a
   const { HOME, USERPROFILE } = process.env
   process.env.HOME = process.env.USERPROFILE = dir
   const retired = bot('retired', { ...legacy, enabled: false })
-  const bots = [bot('a', legacy), bot('b'), retired]
+  const bots = [
+    bot('a', { ...legacy, outboundSync: { enabledHomeByBot: { a: true } } }),
+    bot('b'),
+    retired
+  ]
   const items: Item[] = [
     { ...item, ownerBotId: 'a', uid: 'ua', status: 'working', questionEvent: null, lastEventId: 0 },
     { ...item, uid: 'ub' }

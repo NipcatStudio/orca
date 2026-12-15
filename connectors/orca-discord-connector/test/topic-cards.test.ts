@@ -8,7 +8,7 @@ import { ButtonStyle, MessageFlags } from 'discord.js'
 import { Account } from '../src/account.ts'
 import type { Config } from '../src/config.ts'
 import { syncTopic } from '../src/topics.ts'
-import { testHost } from './host.ts'
+import { testHost, testOverrides } from './host.ts'
 import { item, store } from './topics-fixture.ts'
 
 function cardApi(db: State, log: { sends: unknown[]; edits: unknown[] }) {
@@ -151,7 +151,8 @@ test('Discord button click collapses the decision card to a plain confirmation l
     dir,
     'rev',
     () => {},
-    () => {}
+    () => {},
+    testOverrides()
   )
   t.after(async () => {
     await account.close()

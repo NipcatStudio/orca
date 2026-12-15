@@ -6,7 +6,7 @@ import type { MessageCreateOptions } from 'discord.js'
 import { sendReply } from '../src/actions.ts'
 import { Account } from '../src/account.ts'
 import type { StreamProgress } from '../src/config.ts'
-import { testHost } from './host.ts'
+import { testHost, testOverrides } from './host.ts'
 
 export const T0 = 1_000_000
 
@@ -49,7 +49,8 @@ export async function setup(t: TestContext, streamProgress: StreamProgress = 'st
     dir,
     'test',
     () => {},
-    (line) => logs.push(line)
+    (line) => logs.push(line),
+    testOverrides()
   )
   t.after(async () => {
     await a.close()
