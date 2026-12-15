@@ -125,12 +125,6 @@ export class Progress {
     this.due.clear()
     this.live.clear()
   }
-  async onProgress(p: Params) {
-    if (p.kind !== 'turn-progress') {
-      return
-    }
-    await this.track(p)
-  }
   async event(p: Params) {
     const external = externalOf(p)
     if (!external) {
@@ -145,17 +139,18 @@ export class Progress {
     if (p.kind !== 'activity' && p.kind !== 'turn-progress') {
       return
     }
-    await this.track(p)
+    this.track(p, external)
   }
-  private async track(p: Params) {
-    const external = externalOf(p)
-    if (!external) {
-      return
-    }
+  private track(p: Params, external: string) {
     const state = this.api.state
     const route = state.route(external)
     const notice = state.get(`extnotice:${external}`) === '1'
-    if (!route || notice || this.api.config.streamProgress === 'off') {
+    if (
+      !route ||
+      notice ||
+      state.deleting(route.channel) ||
+      this.api.config.streamProgress === 'off'
+    ) {
       return
     }
     const now = Date.now()
@@ -274,13 +269,16 @@ export class Progress {
       this.after(`${external}:clear`, TIMING.fallback, () => this.clear(external))
     }
   }
-  async clear(external: string) {
+  cancel(external: string) {
     this.stop(`${external}:create`)
     this.stop(`${external}:edit`)
     this.stop(`${external}:clear`)
     this.live.delete(external)
+  }
+  async clear(external: string) {
+    this.cancel(external)
     const row = this.api.state.getProgress(external)
-    if (!row) {
+    if (!row || this.api.state.deleting(row.channel)) {
       return
     }
     try {
@@ -290,7 +288,7 @@ export class Progress {
   }
   async sweep() {
     for (const row of this.api.state.listProgress()) {
-      if (this.live.has(row.external)) {
+      if (this.live.has(row.external) || this.api.state.deleting(row.channel)) {
         continue
       }
       try {

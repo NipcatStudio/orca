@@ -12,6 +12,7 @@ import type { ItemOverrides } from './item-overrides.ts'
 import { openItems } from './open-items.ts'
 import { resolveItemSyncPolicy, syncLanes } from './sync-policy.ts'
 import { syncTopic } from './topics.ts'
+import { deleteItemTopic, clearDeletionWarning } from './topic-binding.ts'
 import { externalOf, type Params } from './actions.ts'
 import { connect } from './gateway.ts'
 import { State, partitionKey } from './state.ts'
@@ -153,22 +154,34 @@ export class Account {
       }
     }
     const overrides = await this.inbox.overrides.read(botId)
-    const apply = async (item: Item) => {
+    const { state } = this.api
+    const apply = async (item: Item, mappedOnly = false) => {
       if (item.ownerBotId !== botId || this.stopped) {
         return
       }
+      const topic = state.topic(item.uid)
       const policy = resolveItemSyncPolicy(
         item,
         this.api.config.outboundSync,
-        !!this.api.state.topic(item.uid),
+        !!topic,
         overrides.get(item.uid),
         lanes
       )
       if (!policy.enabled) {
+        if (policy.reason === 'override_off' && topic) {
+          return deleteItemTopic(this, item, topic)
+        }
         return
       }
-      return syncTopic(
-        this.api.state,
+      if (topic && state.deleting(topic.thread)) {
+        state.set(`deleting:${topic.thread}`, '0')
+        clearDeletionWarning(this, item)
+      }
+      if (mappedOnly && topic?.closed) {
+        return
+      }
+      const synced = await syncTopic(
+        state,
         this.api,
         this.host,
         this.key,
@@ -177,14 +190,11 @@ export class Account {
         (external) => this.inbox.clear(external),
         lanes && (lanes.get(item.laneId ?? '')?.name ?? '')
       )
+      if (!synced && uids?.length === 1) {
+        return diagnostic('item sync', new Problem('This thread is muted or unavailable.'))
+      }
     }
-    const pending = new Set(
-      uids ??
-        this.api.state
-          .topics()
-          .filter((t) => !t.closed)
-          .map((t) => t.uid)
-    )
+    const pending = new Set(uids ?? state.topics().map((t) => t.uid))
     if (!uids) {
       for await (const item of openItems(this.host, botId)) {
         if (this.stopped) {
@@ -204,10 +214,10 @@ export class Account {
       }
       try {
         const { item } = await this.host.call('channel.botItems.get', { itemUid })
-        if (item && item.ownerBotId === botId) {
-          const synced = await apply(item)
-          if (synced === false && uids?.length === 1) {
-            return diagnostic('item sync', new Problem('This thread is muted or unavailable.'))
+        if (item && item.uid === itemUid && item.ownerBotId === botId) {
+          const failure = await apply(item, !uids)
+          if (uids?.length === 1) {
+            return failure
           }
         } else if (uids?.length === 1) {
           return diagnostic('item sync', new Problem('Item unavailable.'))
@@ -223,9 +233,7 @@ export class Account {
   async event(p: Params) {
     const external = externalOf(p)
     const { state } = this.api
-    await (p.kind === 'turn-progress'
-      ? this.api.progress?.onProgress(p)
-      : this.api.progress?.event(p))
+    await this.api.progress?.event(p)
     const route = state.route(external)
     if (!route) {
       return

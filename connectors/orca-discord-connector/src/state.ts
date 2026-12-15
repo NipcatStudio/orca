@@ -14,13 +14,7 @@ export type Topic = {
   closed: number
 }
 export type Route = { channel: string; external: string; thread: number; message: string }
-export type ProgressRow = {
-  external: string
-  turn: number
-  channel: string
-  message: string
-  at: number
-}
+export type ProgressRow = ReturnType<typeof readProgress>
 export type Archive = Record<string, unknown> & { id: string; groupId: string }
 export type Choice = {
   channel: string
@@ -70,7 +64,7 @@ function readArchive(row: Record<string, unknown>): Archive {
   }
   return { ...record(JSON.parse(raw)), id: field(row.id), groupId: field(row.group_id) }
 }
-function readProgress(row: Record<string, unknown>): ProgressRow {
+function readProgress(row: Record<string, unknown>) {
   return {
     ...readMessage(row),
     external: field(row.external),
@@ -140,7 +134,10 @@ export class State {
       )
       .run(t.uid, t.thread, t.root, t.digest, t.cursor, t.closed, t.forumId ?? null)
   }
-  dropTopic({ uid, thread }: Topic) {
+  deleting(thread: string) {
+    return this.get(`deleting:${thread}`) === '1'
+  }
+  deleteTopic({ uid, thread }: Topic) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const removed = this.db
@@ -150,10 +147,13 @@ export class State {
         this.db.prepare('DELETE FROM backfill_cursors WHERE channel=?').run(thread)
         this.db.prepare('DELETE FROM routes WHERE channel=?').run(thread)
         this.db.prepare('DELETE FROM receipts WHERE channel=?').run(thread)
+        this.db.prepare('DELETE FROM progress WHERE channel=?').run(thread)
         this.db
           .prepare("DELETE FROM sent_messages WHERE channel=? AND id LIKE 'event:%'")
           .run(thread)
-        this.db.prepare('DELETE FROM meta WHERE key=?').run(`question:${uid}`)
+        this.db
+          .prepare('DELETE FROM meta WHERE key IN (?,?,?)')
+          .run(`question:${uid}`, `mute:${thread}`, `deleting:${thread}`)
       }
       this.db.exec('COMMIT')
       return !!removed.changes

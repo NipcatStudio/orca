@@ -65,6 +65,46 @@ async function mapped(t: TestContext, status: Item['status'], oldError: Error = 
   return { a, state, delivered, sync: () => a.sync(['u']) }
 }
 
+test('full sync retries off for archived mappings and accepts missing threads at fetch or delete', async (t) => {
+  for (const missingAt of ['fetch', 'delete']) {
+    const { a, state } = await mapped(t, 'done')
+    const previous = { ...state.topic('u')!, closed: 1 }
+    state.save(previous)
+    await a.inbox.overrides.set('bot', 'u', 'off')
+    const host = a.host
+    a.host = testHost(t, {
+      async call(name) {
+        if (name === 'channel.botItems.list') {
+          return { items: [] }
+        }
+        return host.call('channel.botItems.get', { itemUid: 'u' })
+      }
+    })
+    let retry = false
+    t.mock.method(a.api, 'thread', async () => {
+      if (!retry) {
+        throw Object.assign(new Error('unavailable'), { status: 503 })
+      }
+      if (missingAt === 'fetch') {
+        throw Object.assign(new Error('missing'), { code: 10003 })
+      }
+      return {
+        async delete() {
+          throw Object.assign(new Error('missing'), { status: 404 })
+        }
+      }
+    })
+    await a.sync()
+    assert.match(a.lastError ?? '', /delete topic.*503/)
+    assert.deepEqual(state.topic('u'), previous)
+    retry = true
+    await a.sync()
+    assert.equal(state.topic('u'), undefined)
+    assert.deepEqual(state.cursors(), [])
+    assert.equal(a.lastError, undefined)
+  }
+})
+
 test('a deleted thread drops only the closed Item and its cursor without degrading', async (t) => {
   const { a, state, sync } = await mapped(t, 'done')
   state.accept('other', '99')
