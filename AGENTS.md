@@ -61,15 +61,16 @@ If changing code around `git`, `gh`, source-control, or review behavior read [`d
 
 ## Nipcat fork releases
 
-- `NipcatStudio/orca:main` is the only integration and release branch. `WAIXv/orca-integrated-cow-nav` is retired.
-- Validate features and fixes on separate branches before merging into `main`.
-- Run `sync-upstream.yml` on `main` manually or on schedule. It calls `nipcat-release.yml` to publish Windows and macOS builds as `v<upstream>-nipcat.<n>`.
-- All custom changes above the upstream baseline must pass the Privacy Gate in `.github/workflows/sync-upstream.yml`. Keep local paths, private IPs and personal hostnames out of code, examples and fixtures.
-- Use a generic or noreply commit identity.
+- Keep only three workflows on `NipcatStudio/orca:main`. Validate changes on a separate branch with a GitHub noreply identity and run `node config/scripts/release/nipcat-privacy-gate.mjs` before publishing.
+- `sync-upstream.yml` replays custom commits onto stable upstream tags every 12 hours. Resolve open sync blockers before retrying. Scope the fine-grained `NIPCAT_SYNC_TOKEN` to this repository with Contents, Pull requests and Workflows write access.
+- Keep fork history linear. For conflicts or merge commits, use a local worktree to rebase or cherry-pick the custom commits onto `refs/tags/$TARGET_TAG`, preserve prior conflict resolutions, restore the workflow allowlist and verify the result. Update `main` before closing the blocker PR or issue. Never click Merge or Squash on a sync PR in GitHub.
+- `nipcat-release.yml` publishes Windows as Latest and queues an independent macOS backfill by default. Use `dispatch_macos_backfill=false` for Windows only or `force_cloud_macos=true` to bypass private dispatch.
+- `nipcat-macos-backfill.yml` skips complete releases. Set `NIPCAT_MAC_BUILDER_REPO` and `NIPCAT_MAC_BUILDER_TOKEN` for a private repository with Administration read for runner status and Contents write for dispatch. Missing credentials, offline runners or failed dispatch fall back to hosted macOS.
+- Register self-hosted runners only in the isolated private repository. Copy `config/scripts/release/private-mac-runner-workflow.example.yml` into its workflows directory. Restrict `NIPCAT_RELEASE_UPLOAD_TOKEN` to Contents write on the public repository. Set `NIPCAT_MAC_BUILD_DIR` for persistent caches.
 
 ### Release 发版说明规范
 
-发版前优先在 `nipcat-release.yml` 的 `release_notes` 填写润色好的摘要和分组。留空时脚本按上一版 Nipcat 标签以来的主线提交生成，补传时优先保留已有正文。发布前必须通过 `nipcat-release-notes.mjs --validate release-notes.md`，禁止只写平台就绪状态。
+发版前优先在 `nipcat-release.yml` 的 `release_notes` 填写润色好的摘要和分组。留空时脚本按上一版以来的定制提交生成，跨版本时只读取新上游基线之后的定制提交，补传时优先保留已有正文。发布前必须通过 `nipcat-release-notes.mjs --validate release-notes.md`，禁止只写平台就绪状态。
 
 1. 用 1–3 句话置顶说明最值得升级的变化，省去构建套话。
 2. 按需使用 `### ✨ 新增`、`### ⚡ 优化`、`### 🐛 修复`、`### ⚠️ 升级注意`。省略空组，每条用 `- ` 单列一行，先说用户能感受到的结果。升级注意只写默认行为变化、配置迁移或首次运行提示。不得包含内部工单号、内部项目名、本机路径或个人邮箱。

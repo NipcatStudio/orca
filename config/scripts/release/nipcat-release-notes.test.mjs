@@ -1,11 +1,51 @@
 import { expect, it } from 'vitest'
-import { buildNotes, previousRelease, validate } from './nipcat-release-notes.mjs'
+import {
+  buildNotes,
+  macReady,
+  previousRelease,
+  validate,
+  validateUpload
+} from './nipcat-release-notes.mjs'
 
 const release = {
   tag: 'v1.2.3-nipcat.11',
   previous: () => ({ tag: 'v1.2.3-nipcat.10' })
 }
 const ticket = ['Item', '#123'].join(' ')
+const macFiles = [
+  'orca-macos-arm64.dmg',
+  'orca-macos-arm64.dmg.blockmap',
+  'latest-mac.yml',
+  'Orca-1.2.3-nipcat.11-arm64-mac.zip',
+  'Orca-1.2.3-nipcat.11-arm64-mac.zip.blockmap'
+]
+const windowsFiles = [
+  'orca-windows-setup.exe',
+  'orca-windows-setup.exe.blockmap',
+  'latest.yml',
+  'stable.yml'
+]
+
+it('accepts exactly the assets for the requested platform and release before upload', () => {
+  expect(() => validateUpload(macFiles, release.tag, 'macos')).not.toThrow()
+  expect(() => validateUpload(windowsFiles, release.tag, 'windows')).not.toThrow()
+  expect(macReady([...windowsFiles, ...macFiles], release.tag)).toBe(true)
+  expect(macReady(macFiles, 'v1.2.3-nipcat.12')).toBe(false)
+  for (const other of [
+    ...windowsFiles,
+    'extra',
+    'orca-1.2.3-nipcat.11-arm64-mac.zip',
+    'Orca-1.2.3-nipcat.10-arm64-mac.zip',
+    '--help',
+    'latest-mac.yml'
+  ]) {
+    expect(() => validateUpload(macFiles.with(3, other), release.tag, 'macos')).toThrow(/Invalid/)
+  }
+  expect(() => validateUpload([...macFiles, 'latest.yml'], release.tag, 'macos')).toThrow(/Invalid/)
+  expect(() =>
+    validateUpload(windowsFiles.with(0, 'latest-mac.yml'), release.tag, 'windows')
+  ).toThrow(/Invalid/)
+})
 const shell = [
   '## Orca 1.2.3 更新说明',
   '由 NipcatStudio/orca 构建发布（Tag：v1.2.3）。',
@@ -64,8 +104,7 @@ it('refreshes only the marked block and preserves custom copy and line endings b
   const before = '搜索更快了。\r\n\r\n<!-- nipcat-downloads:start -->\r\n'
   const after = '\r\n<!-- nipcat-downloads:end -->\r\n\r\n[使用指南](guide)\r\n'
   const existing = `${before}旧状态${after}`
-  const files = ['orca-macos-arm64.dmg', 'latest-mac.yml', 'orca-mac.zip']
-  const notes = buildNotes({ existing, files })
+  const notes = buildNotes({ ...release, existing, files: macFiles })
   expect(notes).toBe(
     [
       before.trimEnd(),
@@ -74,7 +113,7 @@ it('refreshes only the marked block and preserves custom copy and line endings b
       after.slice(2)
     ].join('\r\n')
   )
-  expect(buildNotes({ existing: notes, files })).toBe(notes)
+  expect(buildNotes({ ...release, existing: notes, files: macFiles })).toBe(notes)
 })
 
 it('migrates unmarked custom highlights without keeping stale platform status', () => {
@@ -85,9 +124,9 @@ it('migrates unmarked custom highlights without keeping stale platform status', 
 
 it('blocks status-only notes with or without a marked download block', () => {
   expect(() => validate(shell)).toThrow(/Missing/)
-  expect(() =>
-    buildNotes({ ...release, subjects: () => ['chore(release): stamp version'] })
-  ).toThrow(/Missing/)
+  const generated = buildNotes({ ...release, subjects: () => ['chore(release): stamp version'] })
+  expect(generated).toContain('同步 stablyai/orca v1.2.3')
+  expect(buildNotes({ ...release, subjects: () => [] })).toBe(generated)
   expect(() => buildNotes({ ...release, input: shell, existing: '启动速度更快。' })).toThrow(
     /Missing/
   )
@@ -105,4 +144,12 @@ it('rejects internal tickets and private data anywhere in the final body', () =>
   ]) {
     expect(() => validate(['- 文件预览更快了。', value].join('\n'))).toThrow(/private data/)
   }
+})
+it('keeps a partial macOS upload pending until the matching ZIP blockmap arrives', () => {
+  const files = macFiles.with(4, 'Orca-1.2.3-nipcat.10-arm64-mac.zip.blockmap')
+  const pending = buildNotes({ ...release, files, input: '搜索更快了。' })
+  expect(pending).toContain('构建补齐中')
+  const complete = buildNotes({ ...release, existing: pending, files: macFiles })
+  expect(complete).not.toContain('构建补齐中')
+  expect(complete.startsWith('搜索更快了。')).toBe(true)
 })
