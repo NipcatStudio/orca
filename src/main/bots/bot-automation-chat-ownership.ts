@@ -16,9 +16,10 @@ export function isExclusiveAutomationChat(
 ): boolean {
   const { sessionId } = record
   if (
-    (!worker && !store.isSessionInBackground(sessionId)) ||
-    store.isSessionTabVisible(sessionId) ||
-    runtime.chatTabPeople(sessionId).some((p) => p !== 'owner')
+    !worker &&
+    (!store.isSessionInBackground(sessionId) ||
+      store.isSessionTabVisible(sessionId) ||
+      runtime.chatTabPeople(sessionId).some((p) => p !== 'owner'))
   ) {
     return false
   }
