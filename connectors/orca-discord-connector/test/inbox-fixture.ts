@@ -8,10 +8,7 @@ import type { Config } from '../src/config.ts'
 import { testHost } from './host.ts'
 import type { Incoming } from '../src/inbox.ts'
 
-export async function setup(
-  t: TestContext,
-  options: { minor?: number; config?: Partial<Config> } = {}
-) {
+export async function setup(t: TestContext, options: { config?: Partial<Config> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'inbound-'))
   const deliveries: Record<string, unknown>[] = []
   const logs: string[] = []
@@ -59,8 +56,7 @@ export async function setup(
     dir,
     'test',
     () => {},
-    (line) => logs.push(line),
-    options.minor ?? 0
+    (line) => logs.push(line)
   )
   t.after(async () => {
     await a.close()
