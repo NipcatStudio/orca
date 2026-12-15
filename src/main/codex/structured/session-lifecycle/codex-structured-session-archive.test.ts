@@ -99,7 +99,8 @@ async function conversation(
     }
   })
   const finish = async (index = 0, beforeRelease?: () => Promise<void>) => {
-    const sent = rig.send('work', undefined, {
+    const prompt = `work-${index}`
+    const sent = rig.send(prompt, undefined, {
       fence: rig.store.getConversation(sessionId)!.currentFence
     })
     expect(await sent.result).toMatchObject({ ok: true })
@@ -115,12 +116,15 @@ async function conversation(
     notify('item/started', { threadId, turnId, item })
     notify('item/completed', { threadId, turnId, item })
     notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
-    await eventually(() => expect(rig.store.getRecord(sessionId)?.lastTurn?.state).toBe('settled'))
+    await eventually(() =>
+      expect(rig.store.getRecord(sessionId)?.lastTurn).toMatchObject({ prompt, state: 'settled' })
+    )
+    await rig.host.flushStreamedEvents(sessionId)
     await beforeRelease?.()
     if (!rig.store.getRecord(sessionId)) {
       return
     }
-    await rig.host.releaseIdleSession(sessionId, true)
+    await rig.host.releaseIdleSession(sessionId)
     expect(rig.store.getRecord(sessionId)?.lease.claimStatus).toBe('released')
   }
   return { ...rig, finish, archives, servers, pool, archived: () => archived }
@@ -158,6 +162,34 @@ it.each([
     }
   }
 )
+
+it('archives a worker with a visible tab only after the viewer leaves', async () => {
+  const botRuntime = asRuntime({
+    chatTabPeople: () => ['owner', 'teammate'],
+    getExternalConversationSeam: () => null,
+    requireStore: () => ({
+      getRepos: () => [],
+      getAllWorktreeMeta: () => ({}),
+      getBots: () => [makeBot()],
+      getBotLanes: () => ({ lanes: [] })
+    })
+  })
+  const rig = await conversation(true, undefined, false, { botRuntime })
+  try {
+    await rig.finish(0, async () => {
+      await rig.host.setSessionTabVisibility(sessionId, true)
+      expect(rig.store.isSessionTabVisible(sessionId)).toBe(true)
+      const unsubscribe = await rig.host.subscribe({ id: 'viewer', sessionId, emit: () => {} })
+      await rig.host.releaseIdleSession(sessionId)
+      expect(rig.store.getRecord(sessionId)?.lease.claimStatus).toBe('live')
+      expect(rig.archives).toEqual([])
+      unsubscribe()
+    })
+    expect(rig.archives).toEqual([{ params: { threadId }, writer: false, closed: false }])
+  } finally {
+    await rig.dispose()
+  }
+})
 
 it.each([false, true])(
   'archives only the released shared thread unless deleting it (delete=%s)',
