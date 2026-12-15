@@ -34,6 +34,10 @@ on:
         type: choice
         default: all
         options: [all, windows, macos]
+      release_notes:
+        description: Optional Markdown highlights and grouped changes. Leave empty to preserve existing notes or generate from commits.
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -581,6 +585,12 @@ jobs:
       WINDOWS_RESULT: ${{ needs.build-windows.result }}
       MACOS_RESULT: ${{ needs.build-macos.result }}
     steps: &publish-steps
+      - name: Check out the release notes script from the workflow revision
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: config/scripts/desktop-distribution/nipcat-release-notes.mjs
+          sparse-checkout-cone-mode: false
+
       - name: Download Windows artifacts
         if: github.job == 'publish-release' && env.WINDOWS_RESULT == 'success'
         uses: actions/download-artifact@v8
@@ -604,6 +614,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
           echo "### $TAG · $GITHUB_JOB · Windows: $WINDOWS_RESULT · macOS: $MACOS_RESULT" >>"$GITHUB_STEP_SUMMARY"
@@ -615,28 +627,20 @@ jobs:
             exit 0
           fi
 
+          notes=config/scripts/desktop-distribution/nipcat-release-notes.mjs
           publish_flags=()
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --json body --template '{{.body}}' >existing.md; then
+            node "$notes" <existing.md >pending.md
             gh release upload "$TAG" "${assets[@]}" --clobber
           else
-            gh release create "$TAG" "${assets[@]}" --draft --title "Orca $VERSION" --notes "正在核对发布产物。"
+            node "$notes" </dev/null >pending.md
+            gh release create "$TAG" "${assets[@]}" --draft --title "Orca $VERSION" --notes-file pending.md
             publish_flags+=(--latest)
           fi
 
           gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
-          has_asset() { grep -Fxq "$1" release-files.txt; }
-          windows='待补跑'
-          macos='待补跑'
-          if has_asset orca-windows-setup.exe && has_asset orca-windows-setup.exe.blockmap && has_asset latest.yml && has_asset stable.yml; then
-            windows='已就绪，`orca-windows-setup.exe` 支持通过 `latest.yml` 和 `stable.yml` 自动静默更新。'
-          fi
-          if has_asset orca-macos-arm64.dmg && has_asset latest-mac.yml && grep -Eq 'mac.*\.zip$' release-files.txt; then
-            macos='已就绪，`orca-macos-arm64.dmg` 与 `latest-mac.yml`（未签名/未公证构建首次打开请右键选择“打开”）。'
-          fi
-          {
-            printf '## Orca %s 更新说明\n\n由 NipcatStudio/orca 自动构建发布（Tag：`%s`）。\n\n### 下载与更新\n' "$VERSION" "$TAG"
-            printf -- '- **Windows (x64 NSIS)**：%s\n- **macOS (Apple Silicon arm64)**：%s\n' "$windows" "$macos"
-          } >release-notes.md
+          node "$notes" --refresh release-files.txt <pending.md >release-notes.md
+          node "$notes" --validate release-notes.md
           gh release edit "$TAG" --title "Orca $VERSION" --notes-file release-notes.md --draft=false --prerelease=false "${publish_flags[@]}"
           cat release-notes.md >>"$GITHUB_STEP_SUMMARY"
 
