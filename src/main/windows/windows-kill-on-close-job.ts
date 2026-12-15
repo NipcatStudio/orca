@@ -49,7 +49,7 @@ export class WindowsKillOnCloseJob {
       : null
   }
 
-  /** Assigns the root before it runs, or the moment it exists, before it can start children. */
+  /** Only suspended assignment guarantees the root cannot start children before joining. */
   readonly spawn: ProviderProcessSpawner = Object.assign(
     (spec: Parameters<ProviderProcessSpawner>[0]) => {
       this.unassigned = false

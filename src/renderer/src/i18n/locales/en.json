@@ -1106,6 +1106,7 @@
   },
   "settings": {
     "windowsCpu": {
+      "lifetime": "Agent processes stay alive between turns. Closing or restarting a session, or a session timeout, stops its process tree even with affinity off. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.",
       "unavailable": "CPU topology unavailable",
       "groups": "Multiple processor groups detected. Affinity is unavailable.",
       "domains": "L3 cache domains detected: {{total}}",
