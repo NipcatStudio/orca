@@ -299,7 +299,7 @@ export function createStructuredAgentSessionConversationLifetime(
     /** Retain history and unsent text; a refused close cuts no handover or start. */
     close: (
       sessionId: string,
-      cause: StructuredAgentSessionCloseCause,
+      cause: StructuredAgentSessionCloseCause | 'delete',
       admit?: (work: StructuredAgentSessionCloseWork) => boolean
     ) => {
       if (!admit) {
@@ -313,7 +313,13 @@ export function createStructuredAgentSessionConversationLifetime(
         if (deps().store.selectWritableRecord(sessionId).kind !== 'unreadable') {
           host.context().runtimeState.acquireAborts.abort(sessionId, 'closed while starting')
         }
-        await holdStopClose(sessionId, () => stopClosedChat(host.context(), sessionId, cause))
+        const child = sessions.get(sessionId)?.child
+        if (child && cause === 'delete') {
+          child.chatGone = true
+        }
+        await holdStopClose(sessionId, () =>
+          stopClosedChat(host.context(), sessionId, cause === 'delete' ? 'evict' : cause)
+        )
       })
     }
   }

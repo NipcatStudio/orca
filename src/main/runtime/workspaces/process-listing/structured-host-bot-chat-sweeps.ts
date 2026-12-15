@@ -1,3 +1,4 @@
+import { isExclusiveAutomationChat } from '../../../bots/bot-automation-chat-ownership'
 import { closeFinishedThenWakeBotChats } from '../../../bots/bot-chat-restart-wake'
 import { syncDefaultBotHomePermissions } from '../../../bots/bot-home-permission-sync'
 import {
@@ -13,10 +14,12 @@ export function structuredHostBotChatSweeps(
   runtime: OrcaRuntimeService
 ): Pick<
   RuntimeStructuredAgentSessionHostBootstrapContext,
-  'closeFinishedBotChatsOnStart' | 'onIdleSweepTick'
+  'closeFinishedBotChatsOnStart' | 'onIdleSweepTick' | 'isExclusiveAutomationChat'
 > {
   const sweep = createDailyQuietBotChatSweep(runtime, QUIET_BOT_CHAT_SWEEP_INTERVAL_MS, Date.now())
   return {
+    isExclusiveAutomationChat: (record, store, worker) =>
+      isExclusiveAutomationChat(runtime, record, store, worker),
     closeFinishedBotChatsOnStart: () =>
       void syncDefaultBotHomePermissions(runtime)
         .catch((error: unknown) =>

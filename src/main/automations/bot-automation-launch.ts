@@ -183,6 +183,7 @@ export function createBotAutomationDispatcher(
     const saved = automation.bot?.resultsTo ?? 'chat'
     const route: ThreadRoute =
       saved === 'thread' ? await threadRoute(threads, run, runsIn) : { kind: 'take' }
+    const ownsChat = route.kind === 'take' && runsIn === 'new'
     // Built once: the chat's admission may hand it to the run before the send returns.
     let launch: AutomationLaunch | undefined
     // The run took the launch's completion, so its turn watch alone reports how the run ends.
@@ -216,6 +217,7 @@ export function createBotAutomationDispatcher(
         workspaceDisplayName: target.bot.name,
         terminalSessionId: null,
         chatSessionId: send.sessionId,
+        ...(ownsChat ? { startedChatSessionId: send.sessionId } : {}),
         // Started once the run takes it, so a send refused after admission ends the run one way.
         get completion() {
           handedOff = true
@@ -254,7 +256,7 @@ export function createBotAutomationDispatcher(
           })
           .finally(() => {
             // Only a conversation the run started is its own to release.
-            if (route.kind === 'take' && runsIn === 'new') {
+            if (ownsChat) {
               const reconcile =
                 resultsTo !== 'thread' &&
                 run.trigger !== 'event' &&

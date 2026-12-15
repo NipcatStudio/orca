@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createAutomationLaunchGate } from './launch/automation-launch-gate'
+import { runAutomationLaunch } from './dispatch/automation-launch-runner'
+import { updateAutomationRun } from '../persistence/scheduling-automations/automation-run-operations'
+import { getDefaultPersistedState } from '../../shared/orca-profiles/constants'
 import type {
   Automation,
   AutomationBotTarget
@@ -127,11 +129,18 @@ async function launch(
     },
     homeOf: (_bot, saved) => (saved ? automationHomeOf(saved, () => 'owner') : 'owner')
   }
-  const dispatch = createBotAutomationDispatcher(sessions, {
-    watch: async () => ({ next: () => new Promise(() => {}), dispose: () => {} }),
-    deliver: async () => ({ status: 'completed', outputSnapshot: null }),
-    couldNotStart: () => {}
-  })
+  const dispatch = createBotAutomationDispatcher(
+    sessions,
+    {
+      watch: async () => ({ next: () => new Promise(() => {}), dispose: () => {} }),
+      deliver: async () => ({ status: 'completed', outputSnapshot: null }),
+      couldNotStart: () => {}
+    },
+    {
+      adopt: () => false,
+      ownerChat: async () => ({ worktreeId: 'w1', sessionId: 's-1', agent: 'codex' })
+    }
+  )
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test run reads only these fields.
   const automation = {
     id: 'a-1',
@@ -144,17 +153,35 @@ async function launch(
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test run reads only these fields.
   const run = {
     id: 'r-1',
+    automationId: automation.id,
+    status: 'dispatching',
     trigger: 'manual',
     title: 'Morning check',
     ...overrides?.run
   } as AutomationRun
-  await dispatch({
+  const state = getDefaultPersistedState('/automation')
+  state.automationRuns = [run]
+  const operations = {
+    state,
+    flush: () => {},
+    recordManualRun: () => {},
+    getWorkspaceDisplayName: () => null
+  }
+  const delivery = await runAutomationLaunch({
     automation,
     run,
     target: { ok: true, cwd: '/', bot, workspaceId: 'w1', runsIn: target.runsIn },
-    gate: createAutomationLaunchGate(() => true)
+    dispatcher: dispatch,
+    isDispatching: () => true,
+    transition: (result) => ({
+      applied: true,
+      run: Promise.resolve(updateAutomationRun(operations, { ...result, runId: run.id }))
+    }),
+    runPrecheck: async () => null,
+    watchRun: () => {},
+    markDispatchResult: async (result) => updateAutomationRun(operations, result)
   })
-  return sent
+  return { ...sent, delivery }
 }
 
 function runMessage(run: AutomationRunMessage, itemId = 'm1'): AgentJournalRenderItem {
@@ -183,6 +210,36 @@ const lookups = (conversationActsFor: readonly BotRequestAsker[]) => ({
   conversationActsFor,
   conversationWorkspaceId: null,
   personName
+})
+
+it('records creation only for the new chat a run took, never an existing delivery target', async () => {
+  const conversation = { source: 'slack', externalId: 'thread' } as const
+  const borrowed = [
+    await launch(TARGET('chat')),
+    await launch({ ...TARGET('chat'), chat: { sessionId: 'gone', homeIfGone: true } }),
+    await launch(
+      { ...TARGET('new'), resultsTo: 'thread' },
+      {
+        run: {
+          trigger: 'event',
+          event: {
+            triggerId: 't',
+            key: 'e',
+            source: 'slack',
+            event: 'message',
+            occurredAt: 1,
+            conversation,
+            threadOwner: { conversation, actsFor: null }
+          }
+        }
+      }
+    )
+  ]
+  for (const { delivery } of borrowed) {
+    expect(delivery.chatSessionId).toBe('s-1')
+    expect(delivery.startedChatSessionId).toBeUndefined()
+  }
+  expect((await launch(TARGET('new'))).delivery.startedChatSessionId).toBe('s-1')
 })
 
 describe('a teammate’s automation acts for the teammate', () => {

@@ -85,7 +85,7 @@ export async function closeStructuredAgentSessionChild(
   try {
     await host.close(
       sessionId,
-      'evict',
+      options.chatGone ? 'delete' : 'evict',
       admitClose
         ? (work) => {
             admitted =

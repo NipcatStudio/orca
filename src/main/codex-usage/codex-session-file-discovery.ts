@@ -5,7 +5,7 @@ import {
   getOrcaManagedCodexHomePath,
   getSystemCodexHomePath
 } from '../codex/configuration/homes/codex-home-paths'
-import { parseCodexRolloutThreadId } from '../codex/history/rollouts/codex-rollout-thread-id'
+import { codexRolloutKey } from '../codex/history/rollouts/codex-rollout-thread-id'
 import {
   getCodexAccountHomeSessionDirectories,
   ownedCodexSessionDirectories
@@ -99,12 +99,11 @@ export async function listCodexSessionFiles(): Promise<string[]> {
     )
   }
   // Prefer live rollouts and preserve split legacy bridge histories.
-  const seen = new Set(files.map((path) => parseCodexRolloutThreadId(path)?.threadId))
+  const live = new Set(files.map(codexRolloutKey))
   for (const path of archived) {
-    const id = parseCodexRolloutThreadId(path)?.threadId
-    if (!id || !seen.has(id)) {
+    const key = codexRolloutKey(path)
+    if (!key || !live.has(key)) {
       files.push(path)
-      seen.add(id)
     }
   }
   return dedupeCodexSessionFileAliases(files, hasLegacyCopiedSessionBridgeMarkers())

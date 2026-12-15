@@ -245,6 +245,7 @@ export function requireLiveCodexSession(
 }
 
 export type CodexAcquisitionAttempt = {
+  threadDisposition?: 'delete'
   window: CodexAcquisitionWindow
   acquisitionGeneration?: string
   open?: StructuredAgentSessionProviderOpen

@@ -329,8 +329,7 @@ export class CodexStructuredSessionAdapter implements SessionAdapter {
     projectCodexSessionOptions(this.sessions.get(sessionId), options)
 
   archiveAutomationThreadOnClose = closing.archiveAutomationThreadOnClose(this.sessions)
-  prepareChatDelete: NonNullable<SessionAdapter['prepareChatDelete']> = (id, roots) =>
-    closing.prepareCodexSessionDelete(this.sessions.get(id), roots, this.deps.requestTimeoutMs)
+  prepareChatDelete = closing.codexChatDelete(this.sessions, this.acquisitions, () => this.deps)
 
   closeSession: NonNullable<SessionAdapter['closeSession']> = (sessionId, observeClose) =>
     this.teardown.close(sessionId, observeClose)

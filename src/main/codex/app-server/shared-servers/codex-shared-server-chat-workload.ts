@@ -68,7 +68,7 @@ export async function unsubscribeCodexThreads(
     const request = () => rpc.request('thread/unsubscribe', { threadId }, { timeoutMs })
     const unsubscribed = closings ? closings.unsubscribe(threadId, request) : request()
     return threadId === archiveThreadId
-      ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId))
+      ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId, !!closings))
       : unsubscribed
   })
   return results.every(
