@@ -4,6 +4,7 @@ import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
 import { syncBinding, missingTopic, type Forum } from './topic-binding.ts'
 import { hash } from './media.ts'
 import { clipText, safeText } from './markdown.ts'
+import { cleanLines, mapProse } from './markdown-blocks.ts'
 import { record, text } from './messages.ts'
 import { rootContent, type Root } from './root.ts'
 import type { State, Topic } from './state.ts'
@@ -15,10 +16,11 @@ export function echo(event: ItemEvent, body = commentText(text(event.data.text))
   if (event.actor.kind !== 'owner') {
     return body
   }
-  const quoted = body
-    .split('\n')
-    .map((line) => (line ? `> ${line}` : '>'))
-    .join('\n')
+  const quoted = mapProse(body, (prose) =>
+    cleanLines(prose)
+      .replace(/^.+$/gm, (line) => `> ${line}`)
+      .replace(/(?<=\n)(?=\n)/g, '>')
+  )
   return `${quoted}\n-# 来自 Orca`
 }
 export function overview(item: Item, lane?: string | readonly Record<string, unknown>[] | null) {

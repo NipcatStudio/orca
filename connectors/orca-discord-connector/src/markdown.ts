@@ -1,4 +1,6 @@
 import { formatLinks, type GuildChannels } from './format-links.ts'
+import { cleanLines, linkText, mapProse } from './markdown-blocks.ts'
+import { chunks } from './markdown-pages.ts'
 export const quiet: { parse: never[]; repliedUser: false } = { parse: [], repliedUser: false }
 
 export function trustedLink(value: string, cdnOnly = false) {
@@ -75,49 +77,19 @@ export function normalizeEmbedText(raw: string, maxChars: number) {
   )
 }
 
-export function chunks(body: string) {
-  const limit = 2000
-  const parts: string[] = []
-  let open = '',
-    part = ''
-  const flush = () => {
-    parts.push(part + (open ? '\n```' : ''))
-    part = open ? `${open}\n` : ''
-  }
-  for (const token of body.match(/```[^`\n]{0,80}(?=\n|$)|```|[^`\n]+\n?|\n|`/g) ?? []) {
-    const fence = token.startsWith('```')
-    const next = fence ? (open ? '' : token) : open
-    const reserve = next ? 4 : 0
-    if (
-      part.length + token.length + reserve > limit &&
-      part.length > (open ? open.length + 1 : 0)
-    ) {
-      flush()
-    }
-    let tail = token
-    while (part.length + tail.length + reserve > limit) {
-      let cut = limit - part.length - reserve
-      if (/[\uD800-\uDBFF]/.test(tail[cut - 1])) {
-        cut--
-      }
-      part += tail.slice(0, cut)
-      tail = tail.slice(cut)
-      flush()
-    }
-    part += tail
-    open = next
-  }
-  if (part) {
-    flush()
-  }
-  return parts
-}
+export { chunks }
 
 export type FilePart = { name: string; attachment: Buffer }
-export function outgoing(text: string, files: FilePart[] = [], channels?: GuildChannels) {
-  const body = formatLinks(safeText(text), channels)
+export function outgoing(
+  text: string,
+  files: FilePart[] = [],
+  channels?: GuildChannels,
+  maxParts = 4
+) {
+  const guild = channels && Array.from(channels)
+  const body = mapProse(text, (prose) => linkText(formatLinks(safeText(cleanLines(prose)), guild)))
   const parts = chunks(body)
-  if (parts.length > 4) {
+  if (parts.length > maxParts || (!parts.length && body.trim())) {
     files = [...files, { name: 'reply.md', attachment: Buffer.from(body) }]
     parts.splice(0, parts.length, 'Full reply attached.')
   }

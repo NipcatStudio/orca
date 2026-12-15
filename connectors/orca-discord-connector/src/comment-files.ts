@@ -2,6 +2,7 @@ import { MessageFlags } from 'discord.js'
 import type { Host, ItemEvent } from './config.ts'
 import { chunks, outgoing, quiet, safeText, type FilePart } from './markdown.ts'
 import { filename, MAX_BYTES } from './media.ts'
+import { inline, localLabel, mapProse } from './markdown-blocks.ts'
 import { record, text } from './messages.ts'
 import type { Route, State } from './state.ts'
 import { missingTopic, type Forum } from './topic-binding.ts'
@@ -9,8 +10,11 @@ import { missingTopic, type Forum } from './topic-binding.ts'
 const store = /[\\/]agent-session-attachments[\\/]/i
 const absolute = /^(?:[a-z]:[\\/]|\/|\\\\)/i
 // Orca emits @path or quoted @ references. Markdown and pasted store paths occur in older comments.
-const reference =
-  /!?\[[^\]\n]{0,512}\]\(<?((?:file:\/\/|[a-z]:[\\/]|\/|\\\\)[^)\n>]+)>?\)|@"([^"\n]+)"|@'([^'\n]+)'|@((?:[a-z]:[\\/]|\/|\\\\)[^\s\x60<>]+)|(?<![\w:/])((?:file:\/\/|[a-z]:[\\/]|\/|\\\\)[^\s\x60<>]{0,4096}?agent-session-attachments[\\/][^\s\x60<>]+)/gi
+const reference = new RegExp(
+  inline.source +
+    String.raw`|@"([^"\n]+)"|@'([^'\n]+)'|@((?:[a-z]:[\\/]|\/|\\\\)[^\s\x60<>]+)|(?<![\w:/])((?:[a-z]:[\\/]|\/|\\\\)[^\s\x60<>]{0,4096}?agent-session-attachments[\\/][^\s\x60<>]+)`,
+  'gi'
+)
 
 function localPath(raw: string) {
   if (!/^file:\/\//i.test(raw)) {
@@ -25,18 +29,27 @@ function localPath(raw: string) {
 }
 
 export function commentText(body: string, paths?: Set<string>) {
-  return body.replace(reference, (match, link, double, single, plain, bare) => {
-    const raw: string = link ?? double ?? single ?? plain ?? bare
-    const suffix = plain || bare ? (raw.match(/[.,;，。；)）]+$/)?.[0] ?? '') : ''
-    const path = localPath(raw.slice(0, raw.length - suffix.length))
-    if (!absolute.test(path) || (!store.test(path) && (link || bare))) {
-      return match
-    }
-    if (store.test(path)) {
-      paths?.add(path)
-    }
-    return filename(path) + suffix
-  })
+  return mapProse(body, (value) =>
+    value.replace(reference, (match, label, link, double, single, plain, bare) => {
+      const raw: string = (link ?? double ?? single ?? plain ?? bare ?? match)
+        .trim()
+        .replace(/^<|>$/g, '')
+      const file = /^file:\/\//i.test(raw)
+      if (!file && !absolute.test(raw)) {
+        return match
+      }
+      const suffix =
+        link === undefined && !double && !single ? (raw.match(/[.,!;，。；)）]+$/)?.[0] ?? '') : ''
+      const url = raw.slice(0, raw.length - suffix.length)
+      const path = localPath(url)
+      if (absolute.test(path) && store.test(path)) {
+        paths?.add(path)
+      } else if (!file && (link || bare)) {
+        return match
+      }
+      return (file ? localLabel(label ?? '', url) : filename(path)) + suffix
+    })
+  )
 }
 
 export function commentOf(event: ItemEvent) {
@@ -112,7 +125,7 @@ export async function sendComment(
     })
     state.bind({ ...route, message })
   }
-  const parts = body ? outgoing(body, [], api.channelsFor?.(route.channel)) : []
+  const parts = body ? outgoing(body, [], api.channelsFor?.(route.channel), Infinity) : []
   const notes: string[] = []
   let batchIndex = 0
   let firstTextSent = false
@@ -145,7 +158,8 @@ export async function sendComment(
         throw error
       }
       // A generated reply.md contains the entire long comment.
-      for (const [i, chunk] of chunks(part.files[0].attachment.toString()).entries()) {
+      const source = part.files[0].attachment.toString().replace(/`(?=``)/g, '`\u200b')
+      for (const [i, chunk] of chunks(`\`\`\`md\n${source}\n\`\`\``).entries()) {
         await post(`${id}:text:${i}`, chunk)
       }
     }

@@ -11,6 +11,10 @@ import { item } from './topics-fixture.ts'
 const root = '/store/agent-session-attachments/12345678-1234-4321-8123-123456789abc/'
 const win = `Q:${root.replaceAll('/', '\\')}`
 type Payload = { content: string; files?: FilePart[]; flags: number }
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+)
 
 async function mirror(t: TestContext, data: Record<string, unknown>, rejectFiles = false) {
   const { a } = await setup(t)
@@ -31,7 +35,12 @@ async function mirror(t: TestContext, data: Record<string, unknown>, rejectFiles
       if (!name || name === 'missing.md' || !(path.startsWith(root) || path.startsWith(win))) {
         throw new Error(path)
       }
-      const bytes = name === 'big.gif' ? Buffer.alloc(8 * 1024 * 1024 + 1) : Buffer.from(name)
+      const bytes =
+        name === 'big.gif'
+          ? Buffer.alloc(8 * 1024 * 1024 + 1)
+          : name === 'proof.png'
+            ? png
+            : Buffer.from(name)
       return { name, bytes: bytes.toString('base64') }
     }
   })
@@ -121,10 +130,52 @@ test('store links respect quoting, file URLs and ordinary links without reading 
     `@'${root}a b.md' [report](file://${root}c%20d.pdf) @/private/other.txt [docs](https://example.org/docs)`,
     paths
   )
-  assert.equal(body, 'a b.md c d.pdf other.txt [docs](https://example.org/docs)')
+  assert.equal(body, 'a b.md `report` other.txt [docs](https://example.org/docs)')
   assert.equal(
     commentText(`See @${win}readme.md, file://${root}more.pdf.`),
-    'See readme.md, more.pdf.'
+    'See readme.md, `more.pdf`.'
   )
   assert.deepEqual([...paths], [`${root}a b.md`, `${root}c d.pdf`])
+})
+
+test('a PNG keeps its preview flag and bytes alongside 16 individually quiet links', async (t) => {
+  const urls = Array.from({ length: 16 }, (_, i) => `https://example.org/${i}/${'a'.repeat(120)}`)
+  const text = urls.map((url) => `[doc](${url})`).join(' · ')
+  const sent = await mirror(t, { text, images: [`${root}proof.png`] })
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0].flags, MessageFlags.SuppressNotifications)
+  assert.ok(sent[1].flags & MessageFlags.SuppressEmbeds)
+  const [file] = sent[0].files ?? []
+  const upload = await MessagePayload.resolveFile(file)
+  assert.equal(upload.name, 'proof.png')
+  assert.deepEqual(upload.data, png)
+  assert.equal(
+    sent.map((m) => m.content).join(''),
+    urls.map((url) => `[doc](<${url}>)`).join(' · ')
+  )
+  for (const msg of sent) {
+    assert.match(msg.content, /^(?:\[doc\]\(<https:\/\/[^>]+>\)|[ ·])+$/)
+  }
+})
+
+test('code samples neither disclose additional files through uploads nor lose their literals', () => {
+  const paths = new Set<string>()
+  const code = [
+    `\`@${win}demo.md\``,
+    '```md',
+    `[demo](file://${root}proof.png)`,
+    `@${win}demo.md`,
+    '```'
+  ].join('\n')
+  assert.equal(commentText(code, paths), code)
+  assert.equal(paths.size, 0)
+})
+
+test('oversized links survive even if the Markdown fallback cannot upload', async (t) => {
+  const url = `https://example.org/${'a'.repeat(2100)}`
+  const sent = await mirror(t, { text: `[doc](${url})` }, true)
+  assert.equal(sent.map((m) => m.content.slice(6, -4)).join(''), `[doc](<${url}>)`)
+  for (const msg of sent) {
+    assert.ok(msg.content.length <= 2000)
+  }
 })
