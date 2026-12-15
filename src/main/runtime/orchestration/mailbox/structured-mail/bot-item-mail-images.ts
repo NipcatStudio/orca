@@ -9,11 +9,8 @@ import { parseAgentSessionAttachmentStorePath } from '../../../../native-chat/ag
 import { getAgentSessionAttachmentStore } from '../../../../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
 import type { MessageRow } from '../../db/orchestration-records'
 
-export function botItemMailImageBlocks(
-  message: Pick<MessageRow, 'from_handle' | 'payload'>
-): { type: 'image-ref'; path: string }[] {
-  const root = getAgentSessionAttachmentStore()?.rootDir
-  if (!message.payload || !root) {
+function rawOrcaMailImagePaths(message: Pick<MessageRow, 'from_handle' | 'payload'>): string[] {
+  if (!message.payload) {
     return []
   }
   let payload: unknown
@@ -28,13 +25,27 @@ export function botItemMailImageBlocks(
   // A bot request's payload is Orca's own, never the sender's.
   const orcas = message.from_handle === BOT_ITEM_MAIL_SENDER || 'botRequest' in payload
   const images = orcas && 'images' in payload ? payload.images : null
-  return (Array.isArray(images) ? images : [])
-    .filter(
-      (path): path is string =>
-        typeof path === 'string' &&
-        isAgentInlineImagePath(path) &&
-        parseAgentSessionAttachmentStorePath(root, path) !== null
-    )
+  return (Array.isArray(images) ? images : []).filter(
+    (path): path is string => typeof path === 'string' && isAgentInlineImagePath(path)
+  )
+}
+
+export function botItemMailImageBlocks(
+  message: Pick<MessageRow, 'from_handle' | 'payload'>
+): { type: 'image-ref'; path: string }[] {
+  const root = getAgentSessionAttachmentStore()?.rootDir
+  if (!root) {
+    return []
+  }
+  return rawOrcaMailImagePaths(message)
+    .filter((path) => parseAgentSessionAttachmentStorePath(root, path) !== null)
     .slice(0, AGENT_SESSION_MESSAGE_IMAGE_MAX_COUNT)
     .map((path) => ({ type: 'image-ref', path }))
+}
+
+export function hasMailImages(message: Pick<MessageRow, 'from_handle' | 'payload'>): boolean {
+  const root = getAgentSessionAttachmentStore()?.rootDir
+  return root
+    ? botItemMailImageBlocks(message).length > 0
+    : rawOrcaMailImagePaths(message).length > 0
 }

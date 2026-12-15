@@ -22,7 +22,8 @@ import {
   carriedAutomationResults,
   markAutomationResultsRead,
   sendCarriesRideAlong,
-  withRideAlong
+  withRideAlong,
+  withRideAlongPostfix
 } from './structured-agent-session-automation-results'
 import {
   markReplacementCaughtUp,
@@ -146,7 +147,7 @@ export function structuredAgentSessionRideAlong(
       catchUp = prepared
     },
     outgoing: (sent, handoff) => {
-      // A plan may only vouch for what the launch gave, with nothing to say.
+      // Dynamic turn context and automation results ride postfix so earlier prefix structure stays stable.
       const text = plan?.text || null
       const source =
         body.origin === 'automation-run'
@@ -160,17 +161,23 @@ export function structuredAgentSessionRideAlong(
         mentions,
         source && !isPromptCommand(body) ? source : null
       ].filter((part): part is string => !!part)
-      if (!carried && text) {
-        // One context block ahead of the words: merging them would glue it on with a single `\n`.
-        return {
-          ...sent,
-          blocks: [{ type: 'text', text: [...ahead, text].join('\n\n') }, ...sent.blocks]
-        }
+      if (!carried) {
+        return ahead.length === 0 && !text
+          ? sent
+          : {
+              ...sent,
+              blocks: [
+                ...ahead.map((part) => ({ type: 'text' as const, text: part })),
+                ...sent.blocks,
+                ...(text ? [{ type: 'text' as const, text }] : [])
+              ]
+            }
       }
-      return prepend(
-        withRideAlong(sent, [...(text ? [text] : []), ...automationResultsRideAlong(results)]),
-        ahead
-      )
+      const withAhead = prepend(sent, ahead)
+      return withRideAlongPostfix(withAhead, [
+        ...(text ? [text] : []),
+        ...automationResultsRideAlong(results)
+      ])
     },
     taken: async (fence) => {
       if (catchUp) {

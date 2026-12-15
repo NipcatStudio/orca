@@ -5,7 +5,7 @@ import type { OrchestrationMessageWaiter } from '../terminal-pointer/mailbox-poi
 import { BOT_ITEM_MAIL_SENDER } from '../../../../../shared/bots/bot-item-mail-sender'
 import { parseBotItemMailOwner } from '../../../../../shared/bots/bot-item-owner'
 import { botItemMailImageBlocks } from '../structured-mail/bot-item-mail-images'
-import { foldsWhileWorking, isFyi } from '../structured-mail/structured-mail-coalesce'
+import { foldsWhileWorking, isCoalescibleMail } from '../structured-mail/structured-mail-coalesce'
 import type { StructuredMailAdmissionCache } from './structured-mail-admission-cache'
 import type { StructuredPointerTarget } from './structured-mailbox-pointer-delivery'
 import {
@@ -25,14 +25,14 @@ function offered(message: MessageRow): boolean {
   return message.whole_offer_operation_id != null
 }
 
-/** Item mail folds only with other non-image item mail of the same owning bot so its item-owner badge and reply note stay intact. */
+/** Preserve owner boundaries when a card carries item mail. */
 function sameFoldGroup(a: MessageRow, b: MessageRow): boolean {
   const aItem = a.from_handle === BOT_ITEM_MAIL_SENDER
   const bItem = b.from_handle === BOT_ITEM_MAIL_SENDER
-  if (offered(a) !== offered(b) || aItem !== bItem) {
+  if (offered(a) !== offered(b)) {
     return false
   }
-  if (!aItem) {
+  if (!aItem || !bItem) {
     return true
   }
   return (
@@ -120,13 +120,13 @@ export async function admitStructuredMailBatch<TWaiter extends OrchestrationMess
           (message, index) => index > at && message.type === 'escalation'
         )
         await settled(batch.slice(at + 1, urgent === -1 ? batch.length : urgent))
-      } else if (fold && !holdMode && isFyi(head)) {
+      } else if (fold && !holdMode && isCoalescibleMail(head)) {
         // Behind an FYI, wait for the guidance of what may fold: up to the first message that needs
         // action, and never past one that goes in another card.
         const boundary = batch.findIndex(
           (message, index) => index > at && (solo(message) || !sameFoldGroup(message, head))
         )
-        const action = batch.findIndex((message, index) => index > at && !isFyi(message))
+        const action = batch.findIndex((message, index) => index > at && !isCoalescibleMail(message))
         const through = Math.min(
           boundary === -1 ? batch.length : boundary,
           action === -1 ? batch.length : action + 1

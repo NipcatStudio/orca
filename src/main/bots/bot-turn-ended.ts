@@ -22,6 +22,7 @@ import { closeFinishedBotChat } from './bot-finished-chat-close'
 import { botOfSession } from './bot-session-tabs'
 import { createBotIdleItemChatRouter } from './bot-idle-item-chat'
 import { botSessionAgent } from './bot-preamble'
+import { botSessionLane } from './bot-session-instructions'
 import { noteBotGroupMemberReply } from './bot-group-latest'
 
 /** A bot session's turn ended, its work too: settle the request it answered. */
@@ -163,7 +164,11 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
         : undefined
     },
     isLookOpening: (botId, sessionId, clientMessageId) =>
-      isRegisteredLookOpening(runtime, botId, sessionId, clientMessageId)
+      isRegisteredLookOpening(runtime, botId, sessionId, clientMessageId),
+    isTopicLane: (sessionId) => {
+      const lane = botSessionLane(runtime.requireStore?.()?.getBotLanes?.(), sessionId)
+      return Boolean(lane && lane.slug !== 'home')
+    }
   })
   return {
     turnEnded: (sessionId, turnId, ended) => botTurnEnded(runtime, sessionId, turnId, ended),

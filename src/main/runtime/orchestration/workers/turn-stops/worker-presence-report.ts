@@ -14,6 +14,7 @@ import {
 import {
   approvalReportId,
   isDeliberateRest,
+  isDispatchSettledByWorkerDone,
   isFailedLeadTurnFence,
   presenceReportId,
   sendWorkerReport,
@@ -258,7 +259,7 @@ function reconcileWorkerReport(
     return keep()
   }
   const rest = parseRest(row.report)
-  if (!rest) {
+  if (!rest || isDispatchSettledByWorkerDone(db, target)) {
     writeWorkerPresence(db, dispatchId, decided(undefined))
     return false
   }
