@@ -54,7 +54,8 @@ it('opens the item’s chat from the pinned bar pill with full title tooltip and
   const pill = screen.getByRole('button')
   expect(pill.textContent).toBe('Side chat')
   expect(pill.className).toContain('rounded-full')
-  expect(pill.className).toContain('min-w-12')
+  expect(pill.classList.contains('w-fit')).toBe(true)
+  expect(pill.classList.contains('flex-1')).toBe(false)
   expect(pill.querySelector('.truncate')?.textContent).toBe('Side chat')
   expect(pill.getAttribute('title')).toBe('Side chat')
 
