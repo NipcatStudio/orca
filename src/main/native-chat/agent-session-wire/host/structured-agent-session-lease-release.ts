@@ -54,20 +54,14 @@ export async function holdsOnlyAgentMail(
 
 // The provider connection is gone by the time we commit the lease release.
 export function isOrcaAutomationCodexSession(
-  deps: Pick<StructuredAgentSessionHostDeps, 'isAutomationSession' | 'isBotHome' | 'store'>,
+  deps: Pick<StructuredAgentSessionHostDeps, 'isAutomationSession' | 'store'>,
   record: AgentSessionRecord
 ): boolean {
   if (record.provider !== 'codex') {
     return false
   }
   try {
-    return (
-      deps.isAutomationSession?.(
-        record,
-        deps.isBotHome?.(record.location.workspaceId) === true &&
-          deps.store.isSessionInBackground(record.sessionId)
-      ) === true
-    )
+    return deps.isAutomationSession?.(record, deps.store) === true
   } catch {
     return false
   }

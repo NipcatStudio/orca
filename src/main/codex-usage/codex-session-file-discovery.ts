@@ -1,15 +1,16 @@
 import { basename, join } from 'node:path'
+import { codexRolloutKey } from '../codex/history/rollouts/codex-rollout-thread-id'
 import { existsSync } from 'node:fs'
 import { realpath, readdir, stat } from 'node:fs/promises'
 import {
   getOrcaManagedCodexHomePath,
   getSystemCodexHomePath
 } from '../codex/configuration/homes/codex-home-paths'
-import { parseCodexRolloutThreadId } from '../codex/history/rollouts/codex-rollout-thread-id'
 import {
-  getCodexAccountHomeSessionDirectories,
-  ownedCodexSessionDirectories
+  getCodexAccountHomeRolloutRoots,
+  ownedCodexRolloutRoots
 } from '../codex/history/rollouts/codex-account-home-discovery'
+import { HISTORY_DIRECTORIES } from '../codex/history/shared-store/codex-account-history-fastpath'
 import { listGuestCodexAccountHomes } from '../codex-accounts/managed-homes/guest-codex-account-homes'
 import { getLegacyCopiedCodexSessionBridgeScanPreference } from '../codex/history/bridges/codex-session-bridge'
 import { normalizeFsPath } from '../usage/worktree-attribution/usage-path-comparison'
@@ -67,23 +68,17 @@ function appendDiscoveredFiles(target: string[], source: readonly string[]): voi
   }
 }
 
-export function getCodexSessionsDirectory(): string {
-  // The primary runtime uses an Orca-owned home regardless of ambient CODEX_HOME.
-  return join(getOrcaManagedCodexHomePath(), 'sessions')
-}
-
 export function getCodexSessionDirectories(): string[] {
   // Include runtime, system and account homes to avoid undercounting multi-account usage.
   // Archiving moves a rollout to archived_sessions, so both roots count toward usage.
   // The primary runtime uses an Orca-owned home regardless of ambient CODEX_HOME.
   return [
-    getCodexSessionsDirectory(),
-    join(getOrcaManagedCodexHomePath(), 'archived_sessions'),
-    join(getSystemCodexHomePath(), 'sessions'),
-    join(getSystemCodexHomePath(), 'archived_sessions'),
-    ...getCodexAccountHomeSessionDirectories(),
+    ...[getOrcaManagedCodexHomePath(), getSystemCodexHomePath()].flatMap((home) =>
+      [...HISTORY_DIRECTORIES].map((name) => join(home, name))
+    ),
+    ...getCodexAccountHomeRolloutRoots(),
     // Homes a paired desktop's chosen Codex accounts run in on this host.
-    ...listGuestCodexAccountHomes().flatMap(ownedCodexSessionDirectories)
+    ...listGuestCodexAccountHomes().flatMap(ownedCodexRolloutRoots)
   ].filter((dirPath, index, allDirPaths) => allDirPaths.indexOf(dirPath) === index)
 }
 
@@ -101,12 +96,11 @@ export async function listCodexSessionFiles(): Promise<string[]> {
     )
   }
   // Prefer live rollouts and preserve split legacy bridge histories.
-  const seen = new Set(files.map((path) => parseCodexRolloutThreadId(path)?.threadId))
+  const live = new Set(files.map(codexRolloutKey))
   for (const path of archived) {
-    const id = parseCodexRolloutThreadId(path)?.threadId
-    if (!id || !seen.has(id)) {
+    const key = codexRolloutKey(path)
+    if (!key || !live.has(key)) {
       files.push(path)
-      seen.add(id)
     }
   }
   return dedupeCodexSessionFileAliases(files, hasLegacyCopiedSessionBridgeMarkers())
