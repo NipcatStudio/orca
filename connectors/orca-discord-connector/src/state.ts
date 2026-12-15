@@ -7,6 +7,7 @@ import { record } from './messages.ts'
 export type Topic = {
   uid: string
   thread: string
+  forumId?: string
   root: string
   digest: string
   cursor: number
@@ -49,6 +50,7 @@ function readTopic(row: Record<string, unknown>): Topic {
   return {
     uid: field(row.uid),
     thread: field(row.thread),
+    forumId: row.forum_id === null ? undefined : field(row.forum_id),
     root: field(row.root),
     digest: field(row.digest),
     cursor: integer(row.cursor),
@@ -101,6 +103,11 @@ export class State {
  CREATE TABLE IF NOT EXISTS progress(external TEXT PRIMARY KEY,turn INTEGER,channel TEXT,message TEXT,at INTEGER);
  CREATE TABLE IF NOT EXISTS card_archives(id TEXT PRIMARY KEY,group_id TEXT,payload TEXT);
  CREATE INDEX IF NOT EXISTS by_archive_group ON card_archives(group_id);`)
+    if (
+      !this.db.prepare("SELECT 1 FROM pragma_table_info('item_topics') WHERE name='forum_id'").get()
+    ) {
+      this.db.exec('ALTER TABLE item_topics ADD COLUMN forum_id TEXT')
+    }
     const cutoff = Date.now() - 30 * 86400000
     this.db.prepare('DELETE FROM delivery_receipts WHERE at<?').run(cutoff)
   }
@@ -128,9 +135,32 @@ export class State {
   save(t: Topic) {
     this.db
       .prepare(
-        `INSERT INTO item_topics VALUES(?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET root=excluded.root,digest=excluded.digest,cursor=excluded.cursor,closed=excluded.closed`
+        `INSERT INTO item_topics(uid,thread,root,digest,cursor,closed,forum_id) VALUES(?,?,?,?,?,?,?)
+         ON CONFLICT(uid) DO UPDATE SET root=excluded.root,digest=excluded.digest,cursor=excluded.cursor,closed=excluded.closed,forum_id=excluded.forum_id`
       )
-      .run(t.uid, t.thread, t.root, t.digest, t.cursor, t.closed)
+      .run(t.uid, t.thread, t.root, t.digest, t.cursor, t.closed, t.forumId ?? null)
+  }
+  dropTopic({ uid, thread }: Topic) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const removed = this.db
+        .prepare('DELETE FROM item_topics WHERE uid=? AND thread=?')
+        .run(uid, thread)
+      if (removed.changes) {
+        this.db.prepare('DELETE FROM backfill_cursors WHERE channel=?').run(thread)
+        this.db.prepare('DELETE FROM routes WHERE channel=?').run(thread)
+        this.db.prepare('DELETE FROM receipts WHERE channel=?').run(thread)
+        this.db
+          .prepare("DELETE FROM sent_messages WHERE channel=? AND id LIKE 'event:%'")
+          .run(thread)
+        this.db.prepare('DELETE FROM meta WHERE key=?').run(`question:${uid}`)
+      }
+      this.db.exec('COMMIT')
+      return !!removed.changes
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
   }
   bind(r: Route) {
     this.db

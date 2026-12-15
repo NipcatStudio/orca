@@ -49,6 +49,7 @@ export class Account {
     this.api = new Discord(config, new State(dir, bot), primary?.api.client)
     this.api.progress = new Progress(this.api, this.serial)
     this.api.onWarn = (op, e) => this.log(`[discord-bot] ${diagnostic(op, e).error}`)
+    this.api.onInfo = (message) => this.log(`[discord-bot] ${message}`)
     this.inbox = new Inbox(
       this.api,
       host,
