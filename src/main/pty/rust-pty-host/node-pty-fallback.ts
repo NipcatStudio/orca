@@ -3,10 +3,7 @@ import type * as pty from 'node-pty'
 import { usesNodePtySpawnHelper } from '../../orcad/native-runtime/node-pty-spawn-helper'
 import { getNodePtySpawnHelperCandidates } from '../../providers/local-pty/local-pty-executable-spawn'
 import { spawnWithSystemConptyFallback } from '../../windows/bundled-conpty-fallback'
-import {
-  getActiveWindowsAgentAffinityMask,
-  mergeWindowsCpuAffinityEnv
-} from '../../windows/windows-cpu-affinity'
+import { getActiveWindowsAgentAffinityMask } from '../../windows/windows-cpu-affinity'
 import { applyWindowsProcessAffinityMask } from '../../windows/windows-process-job'
 import { RustPtyHostClient, type RustPtySpawnOptions } from './rust-pty-host-client'
 import {
@@ -62,10 +59,13 @@ export async function spawnNodePtyFallback(
     file
   )
   if (process.platform === 'win32' && ptyProcess.pid) {
-    applyWindowsProcessAffinityMask(
-      ptyProcess.pid,
-      getActiveWindowsAgentAffinityMask(mergeWindowsCpuAffinityEnv(options.env))
-    )
+    const affinityMask =
+      options.windowsAffinityMask !== undefined
+        ? options.windowsAffinityMask
+        : getActiveWindowsAgentAffinityMask()
+    if (affinityMask) {
+      applyWindowsProcessAffinityMask(ptyProcess.pid, affinityMask)
+    }
   }
   return ptyProcess
 }

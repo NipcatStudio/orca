@@ -78,9 +78,8 @@ function encodeFrame(kind: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload])
 }
 
-export function encodeJsonCommandFrame(command: Record<string, unknown>): Buffer {
-  return encodeFrame(KIND_CMD_JSON, Buffer.from(JSON.stringify(command), 'utf8'))
-}
+export const encodeJsonCommandFrame = (command: Record<string, unknown>): Buffer =>
+  encodeFrame(KIND_CMD_JSON, Buffer.from(JSON.stringify(command), 'utf8'))
 
 export function encodeWriteCommandFrame(ptyId: number, data: string | Buffer): Buffer {
   const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data
@@ -106,7 +105,7 @@ export type RustPtySpawnOptions = {
   meta?: string
   signal?: AbortSignal
   spawnTimeoutMs?: number
-}
+} & { windowsAffinityMask?: string | null }
 
 export function encodeEnvPairs(
   env: Record<string, string | undefined> | undefined
@@ -172,6 +171,7 @@ export function buildRustPtySpawnPayload(params: {
     ...(conptyDllPath ? { conptyDllPath } : {}),
     ...(options.preferSystemConpty ? { preferSystemConpty: true } : {}),
     ...(options.meta !== undefined ? { meta: options.meta } : {}),
+    ...(options.windowsAffinityMask ? { affinityMask: options.windowsAffinityMask } : {}),
     cols,
     rows
   }

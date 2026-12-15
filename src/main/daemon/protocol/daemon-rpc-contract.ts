@@ -64,6 +64,8 @@ export type CreateOrAttachRequest = {
     terminalWindowsWslDistro?: string | null
     /** Preserve the selected PowerShell implementation so daemon and local spawns resolve the same executable. */
     terminalWindowsPowerShellImplementation?: 'auto' | 'powershell.exe' | 'pwsh.exe'
+    /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+    windowsAffinityMask?: string | null
     shellReadySupported?: boolean
     shellReadyTimeoutMs?: number
     /** Server-side fence that prevents a client timeout from publishing an orphan PTY. */

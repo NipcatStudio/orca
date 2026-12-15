@@ -117,26 +117,20 @@ export function readWindowsCpuAffinityConfig(
 ): WindowsCpuAffinityConfig {
   const envMode = normalizeWindowsCpuAffinityMode(env[WINDOWS_CPU_AFFINITY_MODE_ENV]?.trim())
   const envMask = env[WINDOWS_CPU_AFFINITY_MASK_ENV]?.trim()
+  const settingsMode = settings?.windowsAgentCpuAffinityMode
+  const settingsMask = settings?.windowsAgentCpuAffinityMask?.trim()
+  const customMask = envMask || settingsMask
 
   if (envMode) {
     return {
       mode: envMode,
-      ...(envMask
-        ? { customMask: envMask }
-        : settings?.windowsAgentCpuAffinityMask
-          ? { customMask: settings.windowsAgentCpuAffinityMask }
-          : {})
+      ...(envMode === 'custom-mask' && customMask ? { customMask } : {})
     }
   }
-  if (envMask) {
-    return { mode: 'custom-mask', customMask: envMask }
-  }
-  if (settings?.windowsAgentCpuAffinityMode) {
+  if (settingsMode) {
     return {
-      mode: settings.windowsAgentCpuAffinityMode,
-      ...(settings.windowsAgentCpuAffinityMask
-        ? { customMask: settings.windowsAgentCpuAffinityMask }
-        : {})
+      mode: settingsMode,
+      ...(settingsMode === 'custom-mask' && customMask ? { customMask } : {})
     }
   }
   return { mode: 'auto-non-ccd0' }

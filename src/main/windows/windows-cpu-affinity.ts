@@ -3,8 +3,6 @@ import { loadWindowsSecurity } from '../../shared/secure-storage/windows-securit
 import {
   readWindowsCpuAffinityConfig,
   resolveWindowsCpuAffinity,
-  WINDOWS_CPU_AFFINITY_MASK_ENV,
-  WINDOWS_CPU_AFFINITY_MODE_ENV,
   type ResolvedWindowsCpuAffinity,
   type WindowsCpuAffinityMode
 } from './windows-cpu-affinity-policy'
@@ -88,48 +86,6 @@ export function resolveActiveWindowsCpuAffinity(
     }
   }
   return resolveWindowsCpuAffinity(topology, config)
-}
-
-export function buildWindowsCpuAffinityEnvOverrides(
-  settings?: {
-    windowsAgentCpuAffinityMode?: WindowsCpuAffinityMode
-    windowsAgentCpuAffinityMask?: string
-  },
-  baseEnv: NodeJS.ProcessEnv = process.env
-): Record<string, string> {
-  const overrides: Record<string, string> = {}
-  if (!settings) {
-    return overrides
-  }
-  if (settings.windowsAgentCpuAffinityMode && !baseEnv[WINDOWS_CPU_AFFINITY_MODE_ENV]?.trim()) {
-    overrides[WINDOWS_CPU_AFFINITY_MODE_ENV] = settings.windowsAgentCpuAffinityMode
-  }
-  if (
-    settings.windowsAgentCpuAffinityMask?.trim() &&
-    !baseEnv[WINDOWS_CPU_AFFINITY_MASK_ENV]?.trim()
-  ) {
-    overrides[WINDOWS_CPU_AFFINITY_MASK_ENV] = settings.windowsAgentCpuAffinityMask.trim()
-  }
-  return overrides
-}
-
-/** Merges spawn-level env (carrying GlobalSettings across daemon IPC) while keeping host env higher priority. */
-export function mergeWindowsCpuAffinityEnv(
-  spawnEnv: Record<string, string | undefined> | undefined,
-  hostEnv: NodeJS.ProcessEnv = process.env
-): NodeJS.ProcessEnv {
-  if (!spawnEnv) {
-    return hostEnv
-  }
-  return {
-    ...spawnEnv,
-    ...(hostEnv[WINDOWS_CPU_AFFINITY_MODE_ENV]?.trim()
-      ? { [WINDOWS_CPU_AFFINITY_MODE_ENV]: hostEnv[WINDOWS_CPU_AFFINITY_MODE_ENV] }
-      : {}),
-    ...(hostEnv[WINDOWS_CPU_AFFINITY_MASK_ENV]?.trim()
-      ? { [WINDOWS_CPU_AFFINITY_MASK_ENV]: hostEnv[WINDOWS_CPU_AFFINITY_MASK_ENV] }
-      : {})
-  }
 }
 
 export function getActiveWindowsAgentAffinityMask(

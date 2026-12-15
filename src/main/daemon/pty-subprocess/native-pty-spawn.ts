@@ -55,6 +55,8 @@ export async function spawnNativeDaemonPty(args: {
   windowsFallbackAttempts: WindowsShellSpawnAttempt[]
   /** The primary shell's argv is Orca's interactive default, so a respawn cannot repeat a command. */
   primaryArgsRespawnSafe?: boolean
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
   signal?: AbortSignal
   assertCreateAllowed?: () => void
   onMacosTccSpawnStrategy?: (strategy: 'wrapped' | 'direct') => void
@@ -90,6 +92,9 @@ export async function spawnNativeDaemonPty(args: {
         cwd,
         env: wrapped.env,
         preparedRustHost,
+        ...(args.windowsAffinityMask !== undefined
+          ? { windowsAffinityMask: args.windowsAffinityMask }
+          : {}),
         ...(args.signal ? { signal: args.signal } : {})
       })
       // Linux-only, and an older process-host left by a partial update lacks it (#51055).

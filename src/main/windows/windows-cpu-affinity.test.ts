@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { WindowsCpuTopology } from '@orca/windows-security'
 import {
   affinityMaskToCpuIndices,
-  buildWindowsCpuAffinityEnvOverrides,
   detectWindowsCpuTopology,
-  mergeWindowsCpuAffinityEnv,
+  getActiveWindowsAgentAffinityMask,
   parseCpuMaskOrList,
   readWindowsCpuAffinityConfig,
   resolveActiveWindowsCpuAffinity,
@@ -187,48 +186,39 @@ describe('resolveWindowsCpuAffinity', () => {
   })
 })
 
-describe('GlobalSettings & daemon env propagation (P0-3)', () => {
-  it('propagates GlobalSettings via env overrides while keeping host env higher priority', () => {
-    expect(
-      buildWindowsCpuAffinityEnvOverrides(
-        { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' },
-        {}
-      )
-    ).toEqual({
-      [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'custom-mask',
-      [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23'
-    })
-
-    // Host env takes precedence over settings overrides.
-    expect(
-      buildWindowsCpuAffinityEnvOverrides(
-        { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' },
-        { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'disabled' }
-      )
-    ).toEqual({
-      [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23'
-    })
-
-    const merged = mergeWindowsCpuAffinityEnv(
-      { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'custom-mask', [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23' },
-      { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'disabled' }
-    )
-    expect(merged[WINDOWS_CPU_AFFINITY_MODE_ENV]).toBe('disabled')
-    expect(merged[WINDOWS_CPU_AFFINITY_MASK_ENV]).toBe('12-23')
-
+describe('GlobalSettings CPU affinity sync', () => {
+  it('applies configured settings and supports explicit disabled mode', () => {
     resetWindowsCpuAffinityCacheForTests()
     setConfiguredWindowsCpuAffinity({ windowsAgentCpuAffinityMode: 'disabled' })
-    expect(resolveActiveWindowsCpuAffinity({}, 'win32').reason).toBe('disabled')
+    expect(resolveActiveWindowsCpuAffinity({}, 'win32')).toEqual({
+      mode: 'disabled',
+      mask: null,
+      reason: 'disabled',
+      cpuIndices: []
+    })
+    expect(getActiveWindowsAgentAffinityMask({}, 'win32')).toBeNull()
     resetWindowsCpuAffinityCacheForTests()
   })
 })
 
 describe('readWindowsCpuAffinityConfig', () => {
-  it('prioritizes env vars over settings and defaults to auto-non-ccd0', () => {
+  it('defaults to auto-non-ccd0 and ignores leftover masks when mode is undefined', () => {
     expect(readWindowsCpuAffinityConfig({})).toEqual({ mode: 'auto-non-ccd0' })
+    expect(readWindowsCpuAffinityConfig({ [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23' })).toEqual({
+      mode: 'auto-non-ccd0'
+    })
+    expect(readWindowsCpuAffinityConfig({}, { windowsAgentCpuAffinityMask: '12-23' })).toEqual({
+      mode: 'auto-non-ccd0'
+    })
+  })
+
+  it('prioritizes explicit env mode over settings and only carries custom masks in custom-mask mode', () => {
     expect(
       readWindowsCpuAffinityConfig(
-        { [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23' },
+        {
+          [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'custom-mask',
+          [WINDOWS_CPU_AFFINITY_MASK_ENV]: '12-23'
+        },
         { windowsAgentCpuAffinityMode: 'disabled' }
       )
     ).toEqual({ mode: 'custom-mask', customMask: '12-23' })
@@ -237,7 +227,13 @@ describe('readWindowsCpuAffinityConfig', () => {
         { [WINDOWS_CPU_AFFINITY_MODE_ENV]: 'disabled' },
         { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' }
       )
-    ).toEqual({ mode: 'disabled', customMask: '12-23' })
+    ).toEqual({ mode: 'disabled' })
+    expect(
+      readWindowsCpuAffinityConfig(
+        {},
+        { windowsAgentCpuAffinityMode: 'custom-mask', windowsAgentCpuAffinityMask: '12-23' }
+      )
+    ).toEqual({ mode: 'custom-mask', customMask: '12-23' })
   })
 })
 
@@ -252,6 +248,7 @@ describe('non-Windows platform degradation', () => {
         reason: 'non-windows',
         cpuIndices: []
       })
+      expect(getActiveWindowsAgentAffinityMask({}, platform)).toBeNull()
       expect(isWindowsProcessJobAvailable(platform)).toBe(false)
       expect(WindowsProcessJob.create({}, platform)).toBeNull()
       expect(applyWindowsProcessAffinityMask(1234, '0xfff000', platform)).toBe(false)

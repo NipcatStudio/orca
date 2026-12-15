@@ -1,8 +1,5 @@
 import { recordConptySpawnStartedAt } from '../../windows/conpty-spawn-time'
-import {
-  getActiveWindowsAgentAffinityMask,
-  mergeWindowsCpuAffinityEnv
-} from '../../windows/windows-cpu-affinity'
+import { getActiveWindowsAgentAffinityMask } from '../../windows/windows-cpu-affinity'
 import { getPtyActiveProcessLimit } from '../../windows/windows-pty-process-limit'
 import { RustPtyHandle, type RustPtyBridgeTransport } from './rust-pty-handle'
 import type { RustPtyRpcChannel } from './rust-pty-rpc-channel'
@@ -44,21 +41,20 @@ export async function spawnRustPtyOverRpc(params: {
   const startedAt = Date.now()
   const affinityMask =
     process.platform === 'win32'
-      ? getActiveWindowsAgentAffinityMask(mergeWindowsCpuAffinityEnv(options.env))
+      ? options.windowsAffinityMask !== undefined
+        ? options.windowsAffinityMask
+        : getActiveWindowsAgentAffinityMask()
       : null
-  const spawnPayload = {
-    ...buildRustPtySpawnPayload({
-      ptyId,
-      file,
-      args,
-      cols,
-      rows,
-      options,
-      conptyDllPath,
-      activeProcessLimit: process.platform === 'win32' ? getPtyActiveProcessLimit() : null
-    }),
-    ...(affinityMask ? { affinityMask } : {})
-  }
+  const spawnPayload = buildRustPtySpawnPayload({
+    ptyId,
+    file,
+    args,
+    cols,
+    rows,
+    options: { ...options, windowsAffinityMask: affinityMask },
+    conptyDllPath,
+    activeProcessLimit: process.platform === 'win32' ? getPtyActiveProcessLimit() : null
+  })
   earlyEvents.set(ptyId, [])
   const retireCancelled = (): Promise<void> =>
     params.isClosed()

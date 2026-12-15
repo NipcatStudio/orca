@@ -1,4 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
+import { terminateChild } from './spawn-process'
+import { forceTerminateProcessTree } from './process-tree-termination'
 import type { ProcessSpec } from './process-spec'
 
 export type WindowsProcessIsolationHandle = {
@@ -60,12 +62,19 @@ export function createWindowsIsolationGroup(
     handle?.close()
     return undefined
   }
-  if (child.pid === undefined && (!windowsProcessIsolator || spec.windowsIsolation === false)) {
+  if (
+    child.pid === undefined &&
+    ((spec.detached === true && spec.windowsIsolation !== true) ||
+      !windowsProcessIsolator ||
+      spec.windowsIsolation === false)
+  ) {
     return undefined
   }
   let stopped = false
   let closed = false
+  let verified = false
   let reported = false
+  let attempt: Promise<boolean> | undefined
   const reportOnce = (): void => {
     if (!reported) {
       reported = true
@@ -74,6 +83,29 @@ export function createWindowsIsolationGroup(
   }
   const killOnNormalClose =
     typeof spec.windowsIsolation === 'object' && spec.windowsIsolation.killOnClose === true
+  const stopWithFallback = async (): Promise<boolean> => {
+    let terminated = false
+    if (handle) {
+      try {
+        terminated = handle.terminate()
+      } catch {
+        terminated = false
+      }
+    }
+    if (terminated) {
+      verified = true
+      reportOnce()
+      return true
+    }
+    const treeTerminated = await forceTerminateProcessTree(child).catch(() => false)
+    if (treeTerminated && child.pid !== undefined) {
+      verified = true
+      reportOnce()
+      return true
+    }
+    terminateChild(child, 'SIGKILL')
+    return false
+  }
 
   if (child.pid === undefined) {
     child.once('spawn', () => {
@@ -83,22 +115,23 @@ export function createWindowsIsolationGroup(
       const late = isolateWindowsChildProcess(child, spec)
       if (!late?.assigned) {
         late?.close()
+        if (stopped) {
+          void stopWithFallback()
+        }
         return
       }
       handle = late
       if (stopped) {
-        handle.terminate()
-        reportOnce()
+        void stopWithFallback()
       }
     })
   }
 
   return {
-    stop: async () => {
+    stop: () => {
       stopped = true
-      const ok = handle ? handle.terminate() : false
-      reportOnce()
-      return ok
+      attempt ??= stopWithFallback()
+      return attempt
     },
     close: () => {
       closed = true
@@ -109,7 +142,9 @@ export function createWindowsIsolationGroup(
           handle.close()
         }
       }
-      reportOnce()
+      if (!stopped || verified) {
+        reportOnce()
+      }
     }
   }
 }

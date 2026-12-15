@@ -122,6 +122,8 @@ export type ShellSpawnParams = {
   onBeforeFallbackSpawn?: (env: Record<string, string>, fallbackShell: string) => void
   /** Ordered Windows fallbacks; the first entry must match the primary shell/argv. */
   windowsFallbackAttempts?: WindowsShellSpawnAttempt[]
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
 }
 
 export type ShellSpawnResult = {
