@@ -7,15 +7,13 @@ import { hashPluginTree, type PluginTreeHashResult } from './plugin-content-hash
 import { pluginTreeHashMatches } from './plugin-content-integrity'
 import type { ValidDiscoveredPlugin } from '../discovery/plugin-discovery'
 
-/** The bytes approval of declarative points names. A dev folder binds only the manifest (which holds
- *  shortcuts and MCP servers) and its recipe files: its worker and panels are the author's working
- *  copy, and binding them would ask for approval again on every save. */
+// Bundled servers import sibling code, so even dev approvals must bind the full tree.
 export function hashDeclarativePluginContent(
   rootDir: string,
   manifest: PluginManifest,
   isDev: boolean
 ): Promise<PluginTreeHashResult> {
-  if (!isDev) {
+  if (!isDev || manifest.contributes.mcpServers.some((server) => server.entry)) {
     return hashPluginTree(rootDir)
   }
   const bound = [

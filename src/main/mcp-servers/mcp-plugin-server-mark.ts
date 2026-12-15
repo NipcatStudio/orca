@@ -11,7 +11,8 @@ const PluginMarkSchema = lazyZodSchema(() =>
     key: z.string(),
     server: z.string(),
     name: z.string(),
-    unsorted: z.literal(true).optional()
+    unsorted: z.literal(true).optional(),
+    bundled: z.enum(['approved', 'pending']).optional()
   })
 )
 export type PluginMark = z.infer<typeof PluginMarkSchema>
