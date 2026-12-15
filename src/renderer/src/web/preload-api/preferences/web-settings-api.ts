@@ -134,6 +134,7 @@ export function createWebSettingsApi(): Pick<Partial<PreloadApi>, 'agentAwake'> 
         return next
       },
       updatePRBotAuthorOverride: (args) => updateRuntimePRBotAuthorOverride(args),
+      windowsAgentCpu: async () => ({ topology: null }),
       listFonts: () => Promise.resolve([]),
       onChanged: (listener) => {
         settingsListeners.add(listener)

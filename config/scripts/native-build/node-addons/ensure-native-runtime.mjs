@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { windowsSecurityExports } from '../windows/windows-security-contract.mjs'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -351,9 +352,7 @@ function loadNativeModule(moduleName) {
     // currentUserSid loads the addon; a stale build that still loads lacks the newest export.
     if (
       !security.currentUserSid() ||
-      !security.hasNativeExport('tcpClientOwnerAsync') ||
-      !security.hasNativeExport('compareAndWriteGenericCredential') ||
-      !security.hasNativeExport('dpapiUnprotectData')
+      !windowsSecurityExports.every((name) => security.hasNativeExport(name))
     ) {
       throw new Error('stale build without the newest export; rebuild it')
     }

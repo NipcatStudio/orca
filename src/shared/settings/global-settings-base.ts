@@ -157,4 +157,8 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
     computerAwakeMode?: ComputerAwakeMode
     /** While Keep computer awake holds, hold the display too. Off by default; Modern Standby PCs hold it regardless. */
     keepScreenOn?: boolean
+    /** Windows: CPU affinity policy for agent/PTY child processes (ORCA_WINDOWS_CPU_AFFINITY_MODE overrides). */
+    windowsAgentCpuAffinityMode?: 'auto-non-ccd0' | 'custom-mask' | 'disabled'
+    /** Windows: custom CPU affinity mask ('0xFFF000') or CPU list ('12-23') when mode is 'custom-mask'. */
+    windowsAgentCpuAffinityMask?: string
   }

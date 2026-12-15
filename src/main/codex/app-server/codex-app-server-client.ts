@@ -1,6 +1,4 @@
-import type { ChildProcess } from 'node:child_process'
-import type { ProcessSpec } from '@orca/process-host/process-spec'
-import { spawnProcess } from '@orca/process-host'
+import type { CodexAppServerSpawn } from './codex-app-server-process-tree-kill'
 import '../trust/toml/config-toml-trust'
 import { normalizeCodexHookTrustLookupKey as normalizeHookTrustKeyForLookup } from '../trust/identity/codex-trust-identity'
 import { runCodexAppServerSession, type CodexAppServerInvocation } from './codex-app-server-session'
@@ -96,11 +94,7 @@ function collectHookListings(result: unknown): CodexHookListing[] {
 
 export async function runCodexHookTrustGrantSession(
   request: CodexHookTrustGrantRequest,
-  spawnImpl: (program: string, args: string[], options: Record<string, unknown>) => ChildProcess = (
-    program,
-    args,
-    options
-  ) => spawnProcess({ program, args, ...options } as ProcessSpec)
+  spawnImpl?: CodexAppServerSpawn
 ): Promise<CodexHookTrustGrantSessionResult> {
   return runCodexAppServerSession(
     { ...request.invocation, allowHost: false },

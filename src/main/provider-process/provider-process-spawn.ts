@@ -28,7 +28,9 @@ import { spawnWorkerReadyNow } from '../worker-thread-child-process/worker-threa
 
 const WORKER_START_BUDGET_MS = PROVIDER_BOOTSTRAP_DEADLINE_MS - OWNERSHIP_PROOF_WINDOW_MS - 1_000
 
-export type ProviderProcessSpawner = (spec: ProcessSpec) => ChildProcess
+export type ProviderProcessSpawner = ((spec: ProcessSpec) => ChildProcess) & {
+  windowsJobOwner?: 'direct' | 'relay' | 'shared-server'
+}
 
 let hostRoute: ProviderHostRoute | null = null
 
