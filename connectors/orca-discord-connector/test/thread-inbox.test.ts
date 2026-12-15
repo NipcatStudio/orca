@@ -64,6 +64,59 @@ test('an unmentioned owner message continues in a subscribed thread', async (t) 
   assert.equal(deliveries[0].externalId, external)
   assert.equal(deliveries[0].prompt, 'continue')
 })
+test('watched parents never admit thread bots or webhooks, including legacy and subscribed routes', async (t) => {
+  const { a, message, deliveries, external, thread } = await subscribedThread(t)
+  a.api.config.watchedChannelIds = ['other-forum', 'thread2']
+  a.api.config.watchedIncludeBots = true
+  const { state } = a.api
+  const legacy = `${a.inbox.account}:thread2:w`
+  state.bind({ channel: 'thread2', external: legacy, thread: 1, message: '101' })
+  state.set(`extnotice:${legacy}`, '1')
+  state.accept('thread2', '101')
+  const alerts = Array.from({ length: 60 }, (_, i) =>
+    message({
+      ...thread,
+      channelId: `thread${(i % 6) + 1}`,
+      id: String(i + 200),
+      author: { id: 'ci', bot: true },
+      webhookId: i % 2 ? 'hook' : null,
+      mentions: { users: new Set(['self']) }
+    })
+  )
+  for (const alert of alerts) {
+    await a.inbox.receive(alert)
+  }
+  t.mock.method(a.api, 'channel', async () => ({
+    ...thread.channel,
+    messages: {
+      async fetch() {
+        return new Map(alerts.filter((m) => m.channelId === 'thread2').map((m) => [m.id, m]))
+      }
+    }
+  }))
+  await a.inbox.backfill()
+  await a.inbox.receive(
+    message({ ...thread, channelId: 'thread2', id: '301', content: 'unrelated' })
+  )
+  assert.equal(deliveries.length, 0)
+  await a.inbox.receive(message({ ...thread, id: '302', content: 'continue' }))
+  await a.inbox.receive(
+    message({
+      ...thread,
+      channelId: 'thread2',
+      id: '303',
+      content: 'start',
+      mentions: { users: new Set(['self']) }
+    })
+  )
+  assert.deepEqual(
+    deliveries.map((d) => [d.externalId, d.prompt]),
+    [
+      [external, 'continue'],
+      [legacy, 'start']
+    ]
+  )
+})
 test('a subscribed thread message mentioning only someone else is ignored', async (t) => {
   const { a, message, deliveries, thread } = await subscribedThread(t)
   await a.inbox.receive(message({ ...thread, id: '202', content: '<@999999999999999999> hello' }))

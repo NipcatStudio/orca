@@ -1,4 +1,5 @@
 import { ChannelType } from 'discord.js'
+import { backfill, notificationChannel } from './backfill.ts'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { admit, admitWatched, Limiter, Problem, ref, routing, source, type Host } from './config.ts'
@@ -10,6 +11,7 @@ import type { Route } from './state.ts'
 
 import { mentionOf, type Incoming } from './mentions.ts'
 export type { Incoming } from './mentions.ts'
+
 export class Inbox {
   forumOnly = false
   accepts: (m: Incoming) => boolean = () => true
@@ -107,10 +109,9 @@ export class Inbox {
       return
     }
     const watched =
-      !dm &&
-      !forum &&
-      (config.watchedChannelIds.includes(m.channelId) ||
-        (thread && !!m.channel.parentId && config.watchedChannelIds.includes(m.channel.parentId)))
+      !thread &&
+      notificationChannel(m.channel.type) &&
+      config.watchedChannelIds.includes(m.channelId)
     const kind = watched
       ? admitWatched(m.author, m.webhookId, self, config.ownerIds, config.watchedIncludeBots)
       : admit(m.author, m.webhookId, self, config.ownerIds)
@@ -244,6 +245,9 @@ export class Inbox {
         state.set(`reply:${m.id}`, parsed.replyTo)
       }
       state.accept(channel, m.id)
+      if (!watched && notificationChannel(m.channel.type)) {
+        state.set(`watchScope:${channel}`, 'off')
+      }
     } catch (e) {
       if (!externalNotice) {
         await this.clear(external)
@@ -251,38 +255,7 @@ export class Inbox {
       throw e
     }
   }
-  async backfill() {
-    for (const { channel, message } of this.api.state.cursors()) {
-      const onMissing = (error: unknown) => {
-        const { status, code } = record(error)
-        if (status !== 404 || code !== 10003) {
-          throw error
-        }
-        this.api.state.dropCursor(channel, message)
-        return null
-      }
-      try {
-        const c = await this.api.channel(channel).catch(onMissing)
-        if (!c) {
-          continue
-        }
-        let after = message
-        for (let page = 0; page < 4; page++) {
-          const list = await c.messages.fetch({ after, limit: 100 }).catch(onMissing)
-          if (!list) {
-            break
-          }
-          for (const m of [...list.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-            await this.receive(m)
-            after = m.id
-          }
-          if (list.size < 100) {
-            break
-          }
-        }
-      } catch (e) {
-        this.warn('backfill', e)
-      }
-    }
+  backfill() {
+    return backfill(this)
   }
 }
