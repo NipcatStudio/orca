@@ -115,7 +115,7 @@ export function WindowsAgentCpuSetting({ settings, updateSettings }: Props): Rea
       title={t('settings.windowsCpu.title', 'Windows agent CPU affinity')}
       description={t(
         'settings.windowsCpu.lifetime',
-        'Agent processes stay alive between turns. Closing or restarting a session, or a session timeout, stops its process tree even with affinity off. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.'
+        'Ending a turn alone does not trigger session cleanup. When a session closes, restarts, or times out, Orca tries to stop the processes it manages, even with CPU affinity off. Some child processes may keep running. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.'
       )}
     >
       <SettingsRow
