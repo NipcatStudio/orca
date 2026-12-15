@@ -146,6 +146,28 @@ export function createFakeWindowsSecurity(): FakeWindowsSecurity {
     tcpClientOwnerAsync: async () => null,
     dpapiUnprotectData: (blob) => blob,
     dpapiProtectData: (data) => data,
+    detectCpuTopology: () => ({
+      groupCount: 1,
+      totalLogicalProcessors: 1,
+      processAffinityMask: '0x1',
+      systemAffinityMask: '0x1',
+      groups: [{ groupIndex: 0, activeProcessorCount: 1, activeProcessorMask: '0x1' }],
+      l3Domains: [{ group: 0, mask: '0x1', processorCount: 1 }]
+    }),
+    createProcessJob: () => ({ handle: {}, affinityApplied: false, affinityErrorCode: null }),
+    assignProcessToJob: () => ({
+      assigned: true,
+      affinityApplied: false,
+      errorCode: null,
+      affinityErrorCode: null
+    }),
+    isProcessInJob: () => false,
+    terminateProcessJob: () => true,
+    releaseProcessJob: () => true,
+    closeProcessJob: () => true,
+    listProcessJobPids: () => [],
+    getProcessAffinityMask: () => ({ processMask: '0x1', systemMask: '0x1' }),
+    setProcessAffinityMask: () => ({ ok: true, errorCode: null }),
     hasNativeExport: () => true,
     getDaclAces: (addonPath) => {
       const path = record('get', addonPath)

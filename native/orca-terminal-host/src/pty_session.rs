@@ -48,6 +48,12 @@ pub struct SpawnRequest {
     #[serde(default)]
     pub active_process_limit: Option<u32>,
     #[serde(default)]
+    pub affinity_mask: Option<String>,
+    #[serde(default)]
+    pub kill_on_job_close: bool,
+    #[serde(default)]
+    pub allow_breakaway: Option<bool>,
+    #[serde(default)]
     pub conpty_dll_path: Option<String>,
     #[serde(default)]
     pub prefer_system_conpty: bool,
@@ -270,6 +276,9 @@ impl PtySession {
         let (master, pts_name, writer_file, reader_file, wakeup, child, uses_system_conpty) = {
             let _ = (
                 req.active_process_limit,
+                &req.affinity_mask,
+                req.kill_on_job_close,
+                req.allow_breakaway,
                 &req.conpty_dll_path,
                 req.prefer_system_conpty,
             );
@@ -297,6 +306,10 @@ impl PtySession {
 
         #[cfg(windows)]
         let (master, pts_name, writer_file, reader_file, child, job, uses_system_conpty) = {
+            let parsed_affinity = req
+                .affinity_mask
+                .as_deref()
+                .and_then(process_inspect::parse_affinity_mask);
             let spawned = spawn_windows_conpty(WindowsConPtySpawnConfig {
                 file: &req.file,
                 args: &req.args,
@@ -306,6 +319,9 @@ impl PtySession {
                 cols,
                 rows,
                 active_process_limit: req.active_process_limit,
+                affinity_mask: parsed_affinity,
+                kill_on_job_close: req.kill_on_job_close,
+                allow_breakaway: req.allow_breakaway,
                 conpty_dll_path: req.conpty_dll_path.as_deref(),
                 prefer_system_conpty: req.prefer_system_conpty,
             })?;
@@ -1825,6 +1841,9 @@ mod tests {
             cols: 80,
             rows: 24,
             active_process_limit: None,
+            affinity_mask: None,
+            kill_on_job_close: false,
+            allow_breakaway: None,
             conpty_dll_path: None,
             prefer_system_conpty: false,
             meta: None,

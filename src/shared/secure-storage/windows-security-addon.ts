@@ -9,19 +9,24 @@ import { isBunCompiledExecutable } from '../runtime/bun-compiled-executable'
 
 export type WindowsSecurityAddon = typeof WindowsSecurityModule
 /** Raw staged `.node` binaries omit `index.js`'s `hasNativeExport` wrapper, and stale builds may lack newer exports. */
-export type RawWindowsSecurityBinding = Omit<
-  WindowsSecurityAddon,
-  'hasNativeExport' | 'compareAndWriteGenericCredential' | 'dpapiUnprotectData' | 'dpapiProtectData'
-> &
-  Partial<
-    Pick<
-      WindowsSecurityAddon,
-      | 'hasNativeExport'
-      | 'compareAndWriteGenericCredential'
-      | 'dpapiUnprotectData'
-      | 'dpapiProtectData'
-    >
-  >
+type OptionalWindowsSecurityExports =
+  | 'hasNativeExport'
+  | 'compareAndWriteGenericCredential'
+  | 'dpapiUnprotectData'
+  | 'dpapiProtectData'
+  | 'detectCpuTopology'
+  | 'createProcessJob'
+  | 'assignProcessToJob'
+  | 'isProcessInJob'
+  | 'terminateProcessJob'
+  | 'releaseProcessJob'
+  | 'closeProcessJob'
+  | 'listProcessJobPids'
+  | 'getProcessAffinityMask'
+  | 'setProcessAffinityMask'
+
+export type RawWindowsSecurityBinding = Omit<WindowsSecurityAddon, OptionalWindowsSecurityExports> &
+  Partial<Pick<WindowsSecurityAddon, OptionalWindowsSecurityExports>>
 
 /** The addon (every path namespaced, async writes ordered per path) and the token's user SID. */
 export type WindowsSecurity = {
@@ -183,6 +188,15 @@ function prepare(raw: RawWindowsSecurityBinding): WindowsSecurity {
     })
     return next
   }
+  const requireExport = <K extends keyof RawWindowsSecurityBinding>(
+    name: K
+  ): NonNullable<RawWindowsSecurityBinding[K]> => {
+    const fn = raw[name]
+    if (typeof fn !== 'function' || raw.hasNativeExport?.(name) === false) {
+      throw new Error(`${String(name)} is unavailable in windows-security; rebuild the addon`)
+    }
+    return fn as NonNullable<RawWindowsSecurityBinding[K]>
+  }
   return {
     userSid: raw.currentUserSid(),
     addon: {
@@ -214,26 +228,19 @@ function prepare(raw: RawWindowsSecurityBinding): WindowsSecurity {
         raw.tcpClientOwnerAsync(clientHost, clientPort, serverHost, serverPort),
       // hasNativeExport catches a stale PACKAGE binary too: index.js always defines the forwarder,
       // so a plain typeof check would pass and the native call would throw a bare TypeError instead.
-      dpapiUnprotectData: (blob) => {
-        if (
-          typeof raw.dpapiUnprotectData !== 'function' ||
-          raw.hasNativeExport?.('dpapiUnprotectData') === false
-        ) {
-          throw new Error(
-            'dpapiUnprotectData is unavailable in windows-security; rebuild the addon'
-          )
-        }
-        return raw.dpapiUnprotectData(blob)
-      },
-      dpapiProtectData: (data) => {
-        if (
-          typeof raw.dpapiProtectData !== 'function' ||
-          raw.hasNativeExport?.('dpapiProtectData') === false
-        ) {
-          throw new Error('dpapiProtectData is unavailable in windows-security; rebuild the addon')
-        }
-        return raw.dpapiProtectData(data)
-      },
+      dpapiUnprotectData: (blob) => requireExport('dpapiUnprotectData')(blob),
+      dpapiProtectData: (data) => requireExport('dpapiProtectData')(data),
+      detectCpuTopology: () => requireExport('detectCpuTopology')(),
+      createProcessJob: (options) => requireExport('createProcessJob')(options),
+      assignProcessToJob: (job, pid, options) =>
+        requireExport('assignProcessToJob')(job, pid, options),
+      isProcessInJob: (job, pid) => requireExport('isProcessInJob')(job, pid),
+      terminateProcessJob: (job, exitCode) => requireExport('terminateProcessJob')(job, exitCode),
+      releaseProcessJob: (job) => requireExport('releaseProcessJob')(job),
+      closeProcessJob: (job) => requireExport('closeProcessJob')(job),
+      listProcessJobPids: (job) => requireExport('listProcessJobPids')(job),
+      getProcessAffinityMask: (pid) => requireExport('getProcessAffinityMask')(pid),
+      setProcessAffinityMask: (pid, mask) => requireExport('setProcessAffinityMask')(pid, mask),
       // Staged orcad binaries are loaded directly (.node) without index.js's hasNativeExport wrapper.
       hasNativeExport: (name) =>
         typeof raw.hasNativeExport === 'function'

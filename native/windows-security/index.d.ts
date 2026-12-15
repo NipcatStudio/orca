@@ -137,3 +137,75 @@ export declare function hasNativeExport(name: string): boolean
 
 /** True on builds whose isolated spawn requests job breakaway; older binaries lack the export. */
 export declare function isolatedSpawnBreaksAwayFromJob(): boolean
+
+export type WindowsCpuGroupInfo = {
+  groupIndex: number
+  activeProcessorCount: number
+  activeProcessorMask: string
+}
+
+export type WindowsL3CacheDomain = {
+  group: number
+  mask: string
+  processorCount: number
+}
+
+export type WindowsCpuTopology = {
+  groupCount: number
+  totalLogicalProcessors: number
+  processAffinityMask: string
+  systemAffinityMask: string
+  groups: WindowsCpuGroupInfo[]
+  l3Domains: WindowsL3CacheDomain[]
+}
+
+export type WindowsProcessJobOptions = {
+  killOnClose?: boolean
+  allowBreakaway?: boolean
+  affinityMask?: string | null
+  activeProcessLimit?: number | null
+}
+
+export type WindowsProcessJob = {
+  handle: unknown
+  affinityApplied: boolean
+  affinityErrorCode: number | null
+}
+
+export type WindowsJobAssignResult = {
+  assigned: boolean
+  affinityApplied: boolean
+  errorCode: number | null
+  affinityErrorCode: number | null
+}
+
+export type WindowsProcessAffinityMask = {
+  processMask: string
+  systemMask: string
+}
+
+export type WindowsSetAffinityResult = {
+  ok: boolean
+  errorCode: number | null
+}
+
+export declare function detectCpuTopology(): WindowsCpuTopology
+export declare function createProcessJob(options?: WindowsProcessJobOptions): WindowsProcessJob
+export declare function assignProcessToJob(
+  job: WindowsProcessJob | unknown,
+  pid: number,
+  options?: { affinityMask?: string | null }
+): WindowsJobAssignResult
+export declare function isProcessInJob(
+  job: WindowsProcessJob | unknown,
+  pid: number
+): boolean | null
+export declare function terminateProcessJob(
+  job: WindowsProcessJob | unknown,
+  exitCode?: number
+): boolean
+export declare function releaseProcessJob(job: WindowsProcessJob | unknown): boolean
+export declare function closeProcessJob(job: WindowsProcessJob | unknown): boolean
+export declare function listProcessJobPids(job: WindowsProcessJob | unknown): number[] | null
+export declare function getProcessAffinityMask(pid?: number): WindowsProcessAffinityMask | null
+export declare function setProcessAffinityMask(pid: number, mask: string): WindowsSetAffinityResult
