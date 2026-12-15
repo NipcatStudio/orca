@@ -34,6 +34,8 @@ import {
   type ProviderProcessCloseResult,
   type ProviderProcessTree
 } from './provider-process-close'
+import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
+import { attachDirectWindowsProviderJob } from './direct-windows-provider-job'
 
 export { STDERR_TAIL_MAX_CHARS }
 
@@ -135,6 +137,12 @@ export function spawnManagedProviderProcess(
     )
   }
   const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const windowsJob = attachDirectWindowsProviderJob(
+    platform,
+    options.spawnImpl,
+    child.pid,
+    getActiveWindowsAgentAffinityMask(undefined, platform)
+  )
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -188,6 +196,7 @@ export function spawnManagedProviderProcess(
       releaseChildErrorListener()
     }
     retireAgentMemory()
+    windowsJob?.onNaturalExit()
     resolveExit()
     listeners.forEach((listener) => listener(exit))
     listeners.clear()
@@ -238,7 +247,8 @@ export function spawnManagedProviderProcess(
     terminateProviderProcessTree(child, {
       site: options.site,
       platform,
-      supervised: spec.supervised
+      supervised: spec.supervised,
+      ...windowsJob?.terminateOption()
     })
 
   const knownWriterClose = (tree?: ProviderProcessTree): ProviderProcessCloseResult | null => {
@@ -262,6 +272,7 @@ export function spawnManagedProviderProcess(
         lastCloseResult ??= result
         return result
       }
+      windowsJob?.onBeginClose()
       const result = await closeProviderProcess({
         child,
         exitPromise,
@@ -274,6 +285,7 @@ export function spawnManagedProviderProcess(
           ? { briefGraceMs: PROVIDER_BRIEF_SIGTERM_GRACE_MS }
           : {})
       })
+      windowsJob?.finalizeClose()
       lastCloseResult = {
         ...result,
         ...(lastCloseResult?.killDelivered || tree?.killDelivered ? { killDelivered: true } : {})

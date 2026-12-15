@@ -144,4 +144,8 @@ export type GlobalSettingsBase = AntigravityChatAuthSettings &
     skipClaudeRateLimitResetConfirm: boolean
     /** Why: Force Push can overwrite others' commits on the remote; keep this skip separate from local confirmations. */
     skipForcePushConfirm: boolean
+    /** Windows: CPU affinity policy for agent/PTY child processes (ORCA_WINDOWS_CPU_AFFINITY_MODE overrides). */
+    windowsAgentCpuAffinityMode?: 'auto-non-ccd0' | 'custom-mask' | 'disabled'
+    /** Windows: custom CPU affinity mask ('0xFFF000') or CPU list ('12-23') when mode is 'custom-mask'. */
+    windowsAgentCpuAffinityMask?: string
   }

@@ -30,6 +30,7 @@ import type { GlobalSettings } from '../../../../../shared/settings/global-setti
 import { translateLocalExecutionHostLabel } from '../../../runtime/hosts/display/execution-host-label'
 import { AgentAwakeSetting } from './behavior/AgentAwakeSetting'
 import { AgentCacheTimerSection } from './behavior/AgentCacheTimerSection'
+import { WindowsAgentCpuSetting } from './runtime/WindowsAgentCpuSetting'
 import { AgentRuntimeSetting } from './runtime/AgentRuntimeSetting'
 import { CodexTerminalServerIsolationSetting } from './runtime/CodexTerminalServerIsolationSetting'
 import { CodexHistorySharingSetting } from './behavior/CodexHistorySharingSetting'
@@ -156,6 +157,11 @@ export function AgentsPane({
           <AgentAwakeSetting settings={settings} updateSettings={updateSettings} />
         ) : null}
       </SettingsGroup>
+      {hostScope.target.kind === 'local' &&
+      !isPairedWebClientWindow() &&
+      window.api.platform.get().platform === 'win32' ? (
+        <WindowsAgentCpuSetting settings={settings} updateSettings={updateSettings} />
+      ) : null}
       <AgentCacheTimerSection settings={settings} updateSettings={updateSettings} />
     </div>
   )

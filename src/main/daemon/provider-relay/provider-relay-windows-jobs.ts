@@ -1,3 +1,4 @@
+import { releaseWindowsIsolation } from '@orca/process-host/windows-process-isolator'
 import type { ManagedProviderProcess } from '../../provider-process/managed-provider-process'
 import { windowsJobObjectApi } from '../../windows/windows-job-object'
 import { WindowsKillOnCloseJob } from '../../windows/windows-kill-on-close-job'
@@ -50,7 +51,6 @@ export class ProviderRelayWindowsJobs {
   private readonly exitWaiters = new Set<(relayId: string) => void>()
   /** A job refused a root once; this daemon's jobs can't be trusted to hold the next one. */
   private jobsRefused = false
-  /** Jobs whose release failed: kept referenced, since dropping one would end its members. */
   private readonly unreleased = new Set<WindowsKillOnCloseJob>()
   /** Relays whose job held the whole tree and was ended; forgotten with the relay. */
   private readonly ended = new Set<string>()
@@ -75,12 +75,18 @@ export class ProviderRelayWindowsJobs {
   }
 
   /** A fresh job for the next spawn; null off Windows, and 'unavailable' when one can't be made. */
-  create(): WindowsKillOnCloseJob | null | 'unavailable' {
+  create(affinityMask?: string | null): WindowsKillOnCloseJob | null | 'unavailable' {
     if (this.platform !== 'win32') {
       return null
     }
     return (
-      (!this.jobsRefused && WindowsKillOnCloseJob.create(undefined, { outsideCallerJob: true })) ||
+      (!this.jobsRefused &&
+        WindowsKillOnCloseJob.create(undefined, {
+          outsideCallerJob: true,
+          // Persistent tools need a separate owner before launch, outside relay tree cleanup.
+          allowBreakaway: false,
+          ...(affinityMask !== undefined ? { affinityMask } : {})
+        })) ||
       'unavailable'
     )
   }
@@ -348,13 +354,13 @@ export class ProviderRelayWindowsJobs {
     await waitAtMost(Promise.all([closing, ...jobs.map(({ held }) => held.exited)]), waitMs)
     for (const { held, naturalExit } of jobs) {
       if (naturalExit) {
-        held.job.release()
+        releaseWindowsIsolation(held.job)
       } else {
         held.job.terminate()
       }
     }
     for (const job of this.unreleased) {
-      job.release()
+      releaseWindowsIsolation(job)
     }
     this.unreleased.clear()
   }

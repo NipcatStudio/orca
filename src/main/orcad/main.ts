@@ -44,6 +44,7 @@ import { runWindowsBreakawayLaunchIfRequested } from './runtime-launch/windows-b
 import { parseArgs } from './serve-startup/orcad-command-arguments'
 import { ORCAD_RECLAIM_STALE_LOCK_FLAG } from '../../shared/remote-runtime/orcad-lifecycle/orcad-stale-lock-reclaim'
 import { installFatalSignalListenerGuard } from '../crash-reporting/fatal-signal-listener-guard'
+import { prepareWindowsProcessIsolator } from '../startup/windows-startup/windows-process-isolator'
 import { probeRustPtyHostReadiness } from '../pty/rust-pty-host/rust-pty-binary-path'
 import { ORCAD_STARTUP_FAILURE_PREFIX } from '../../shared/remote-runtime/orcad-lifecycle/orcad-startup-failure'
 
@@ -151,6 +152,7 @@ function startOrcadProcess(): void {
           ) {
             forgetBundledOrcadStartupQualification()
           }
+          await prepareWindowsProcessIsolator()
           return main()
         })
         .then(confirmBundledOrcadStartupQualified)
