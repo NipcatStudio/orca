@@ -84,6 +84,7 @@ export async function initializeMainProcessPlugins(core: DesktopCore, store: Sto
     pluginsDataDir,
     userDataPath: app.getPath('userData'),
     hostVersion: pluginHostVersion(app.getVersion()),
+    appVersion: app.getVersion(),
     imageCache: pluginImageCache,
     getPluginBlock
   })
