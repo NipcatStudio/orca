@@ -196,7 +196,7 @@ export class WindowsProcessJob {
   }
 
   terminate(exitCode = 1): boolean {
-    if (this.closed) {
+    if (this.closed || this.releasePending) {
       return this.terminateSucceeded
     }
     this.closed = true
