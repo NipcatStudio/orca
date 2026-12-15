@@ -5,7 +5,13 @@ import type { Params } from './actions.ts'
 import { configOf, diagnostic, keyFor, Problem, Serial, source } from './config.ts'
 import { inspectToken, listForums } from './discovery.ts'
 import { draftKeyFor, readBotExtras, writeDraft } from './draft.ts'
-import { primaryConfig, saveBindings, type Bot } from './bindings.ts'
+import {
+  initialPrimary,
+  ownsConnection,
+  primaryConfig,
+  saveBindings,
+  type Bot
+} from './bindings.ts'
 import { refreshConnections } from './connections.ts'
 import { record, text } from './messages.ts'
 
@@ -31,7 +37,7 @@ export class Runtime {
     return (
       summary ?? {
         configured: !!configured?.config,
-        enabled: !!configured && !configured.paused && configured.config?.enabled !== false,
+        enabled: !!configured && !configured.paused && ownsConnection(configured),
         connected: false,
         state: error ? 'degraded' : 'disconnected',
         ...(error ? { lastError: error } : {})
@@ -91,9 +97,11 @@ export class Runtime {
     if (action === 'list') {
       const { bots } = await this.orca.host.call('channel.bots.list', { source })
       this.bots = bots
+      const primary = initialPrimary(bots, id)
       return Promise.all(
         bots.map(async (b) => ({
           id: b.id,
+          defaultPrimary: b.id === primary,
           name: b.name,
           key: keyFor(b.id),
           ...(await readBotExtras(this.orca, b.id)),

@@ -3,8 +3,30 @@ import type { HostResult } from 'orca/host'
 import { configOf, Problem, source, type Config, type Host } from './config.ts'
 
 export type Bot = HostResult<'channel.bots.list'>['bots'][number]
+export function ownsConnection(bot: Bot) {
+  return bot.config?.enabled === true && !bot.config.forumOnly
+}
+
 export function primaryConfig(bot: Bot) {
-  return bot.config && !bot.config.forumOnly ? configOf(bot.config, bot.id) : null
+  return bot.config && !bot.config.forumOnly
+    ? configOf({ ...bot.config, enabled: ownsConnection(bot) }, bot.id)
+    : null
+}
+
+export function initialPrimary(bots: Bot[], requestedId: string) {
+  const requested = bots.find((bot) => bot.id === requestedId)
+  const owners = bots.filter(ownsConnection)
+  const linked = owners.find((bot) => {
+    const rows = bot.config?.forumBindings
+    return Array.isArray(rows) && rows.some((row) => record(row).botId === requestedId)
+  })
+  if (linked) {
+    return linked.id
+  }
+  if (owners.length === 1 && (!requested || (requested.config && !ownsConnection(requested)))) {
+    return owners[0].id
+  }
+  return requested?.id ?? owners[0]?.id ?? bots[0]?.id
 }
 
 export function validateBindings(bots: Bot[], primary: string, config: Config) {
@@ -29,7 +51,7 @@ export function validateBindings(bots: Bot[], primary: string, config: Config) {
     }
     const other = bot.config
     // A disabled connection keeps its settings but releases its forum for reuse.
-    if (!other || other.forumOnly || other.enabled === false) {
+    if (!other || !ownsConnection(bot)) {
       continue
     }
     if (
