@@ -159,11 +159,11 @@ export function BotItemMoveLane({
                   size="xs"
                   variant="ghost-muted"
                   disabled={pending}
-                  className="ml-auto max-w-1/2"
+                  className="ml-2 shrink-0"
                   aria-label={label}
                 >
                   <ArrowRightLeft className="size-3" />
-                  <span className="truncate @max-[340px]/item-pane:hidden">{label}</span>
+                  <span className="truncate @max-sm/pins:hidden">{label}</span>
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
@@ -205,12 +205,12 @@ export function BotItemMoveLane({
         </DropdownMenu>
       )}
       {error && !(error.handoff && confirmed) && (
-        <p role="alert" className="basis-full text-xs wrap-anywhere text-destructive">
+        <p role="alert" className="col-span-full text-xs wrap-anywhere text-destructive">
           {error.message}
         </p>
       )}
       {receipt && source && (
-        <div className="flex min-w-0 basis-full flex-wrap items-center justify-end gap-1 text-xs wrap-anywhere text-muted-foreground">
+        <div className="col-span-full flex min-w-0 flex-wrap items-center justify-end gap-1 text-xs wrap-anywhere text-muted-foreground">
           {confirmed ? (
             <span role="status">{t('bots.items.moveLane.sent', 'Handoff sent')}</span>
           ) : !movable ? (

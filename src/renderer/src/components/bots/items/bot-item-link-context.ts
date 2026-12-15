@@ -1,3 +1,7 @@
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
+import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
+import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
+import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/actions/native-chat-http-link-source-owner'
 import { useCallback } from 'react'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../../shared/bot-types'
@@ -47,6 +51,31 @@ export function resolveBotItemWebLinkTarget(
     return null
   }
   return { worktreeId: folderWorkspaceId }
+}
+
+export function resolvePinnedPageRoute(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string },
+  url: string,
+  destination: HttpLinkDestination
+) {
+  const target = resolveBotItemWebLinkTarget(state, bot)
+  if (!target) {
+    return null
+  }
+  const sourceOwner = resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
+  if (sourceOwner.kind === 'unknown') {
+    return null
+  }
+  if (
+    sourceOwner.kind === 'local'
+      ? bot.hostId !== 'local'
+      : (destination === 'orca' || isLoopbackBrowserUrl(url)) &&
+        !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner, url)
+  ) {
+    return null
+  }
+  return { ...target, sourceOwner, forceDestination: destination }
 }
 
 /** The item view has no tab of its own, so opens place beside the bot workspace's focused tab. */
