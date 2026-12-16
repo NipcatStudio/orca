@@ -86,7 +86,7 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
             --jq '.[] | [.head.repo.full_name,.head.ref,.number] | @tsv' >"$RUNNER_TEMP/prs"
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=sync-upstream-conflict&per_page=100" \
-            --jq '.[] | select(.pull_request == null) | [.number,.title] | @tsv' >"$RUNNER_TEMP/issues"
+            --jq '.[] | select(.pull_request == null) | [.number,.title] | @tsv' >"$RUNNER_TEMP/issues" 2>/dev/null || true
           pr="$(awk -F'\t' -v repo="$GITHUB_REPOSITORY" -v tag="$TARGET_TAG" '$1==repo && ($2=="nipcat/upstream-"tag || $2=="nipcat/verify-failed-"tag) {print $3;exit}' "$RUNNER_TEMP/prs")"
           issue="$(awk -v tag="$TARGET_TAG" 'index($0,tag) && substr($0,index($0,tag)+length(tag),1) !~ /[0-9]/ {print $1;exit}' "$RUNNER_TEMP/issues")"
           echo "issue=$issue" >>"$GITHUB_OUTPUT"
@@ -96,7 +96,7 @@ jobs:
             exit 0
           fi
           mapfile -t refs < <(sed 's|.*|+refs/tags/&:refs/tags/&|' "$RUNNER_TEMP/stable-tags")
-          git fetch --no-tags upstream "${refs[@]}"
+          git fetch --no-tags upstream "+refs/heads/main:refs/remotes/upstream/main" "${refs[@]}"
           version="${TARGET_TAG#v}-nipcat.$((${existing:-0}+1))"
           echo "nipcat_version=$version" >>"$GITHUB_OUTPUT"
           echo "nipcat_tag=v$version" >>"$GITHUB_OUTPUT"
@@ -109,13 +109,17 @@ jobs:
         run: |
           set -euo pipefail
           status=0
-          node config/scripts/release/nipcat-sync-replay.mjs "$TARGET_TAG" 2>&1 | tee "$RUNNER_TEMP/replay.log" || status=$?
+          node config/scripts/release/nipcat-sync-replay.mjs "$TARGET_TAG" --upstream-main refs/remotes/upstream/main 2>&1 | tee "$RUNNER_TEMP/replay.log" || status=$?
           if [[ "$status" == 2 ]]; then
             echo "conflict=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           if [[ "$status" == 3 ]]; then
             echo "nonlinear=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$status" == 4 ]]; then
+            echo "topology=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           [[ "$status" == 0 ]]
@@ -220,12 +224,14 @@ jobs:
       - name: Record one blocker for this upstream version
         if: >-
           steps.replay.outputs.conflict == 'true' || steps.replay.outputs.nonlinear == 'true' ||
-          steps.verify.outcome == 'failure' || steps.finalize.outputs.push_blocked == 'true'
+          steps.replay.outputs.topology == 'true' || steps.verify.outcome == 'failure' ||
+          steps.finalize.outputs.push_blocked == 'true'
         env:
           TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
           ISSUE: ${{ steps.discover.outputs.issue }}
           CONFLICT: ${{ steps.replay.outputs.conflict }}
           NONLINEAR: ${{ steps.replay.outputs.nonlinear }}
+          TOPOLOGY: ${{ steps.replay.outputs.topology }}
           PUSH_BLOCKED: ${{ steps.finalize.outputs.push_blocked }}
           GH_TOKEN: ${{ secrets.NIPCAT_SYNC_TOKEN || github.token }}
           ISSUE_TOKEN: ${{ github.token }}
@@ -233,42 +239,60 @@ jobs:
           set -euo pipefail
           body="$RUNNER_TEMP/blocker.md"
           echo "Publication blocked for $TARGET_TAG in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >"$body"
-          echo "For conflicts or merges, locally rebase or cherry-pick custom commits onto refs/tags/$TARGET_TAG. Preserve prior resolutions, verify the workflow allowlist and update main before closing this PR or issue. Do not click Merge or Squash on GitHub." >>"$body"
+          echo "**Do NOT click Merge or Squash on GitHub.**" >>"$body"
           if [[ "$PUSH_BLOCKED" == true ]]; then
             echo "Branch push rejected. Check the lease and repository permissions before retrying." >>"$body"
-          elif [[ "$NONLINEAR" == true ]]; then
-            grep '^Non-linear custom history' "$RUNNER_TEMP/replay.log" >>"$body"
-          elif [[ "$CONFLICT" == true ]]; then
+          elif [[ "$CONFLICT" == true || "$NONLINEAR" == true || "$TOPOLOGY" == true ]]; then
             branch="nipcat/upstream-$TARGET_TAG"
             candidate="$(git rev-parse "refs/tags/$TARGET_TAG^{commit}")"
+            if [[ "$TOPOLOGY" == true ]]; then
+              echo "**topology** — Check the target version and both stable tags against upstream/main before retrying." >>"$body"
+            elif [[ "$NONLINEAR" == true ]]; then
+              echo "**nonlinear** — Linearize the custom history locally and preserve all merge resolutions." >>"$body"
+            else
+              echo "**conflict** — Resolve the conflicting files locally and preserve prior resolutions." >>"$body"
+            fi
+            echo "Once the target is verified, rebase or cherry-pick custom commits onto refs/tags/$TARGET_TAG. Verify the workflow allowlist and update $CUSTOM_BRANCH before closing this PR or issue." >>"$body"
             echo '~~~' >>"$body"
-            sed -n '/^Conflict at /,$p' "$RUNNER_TEMP/replay.log" >>"$body"
+            if [[ "$CONFLICT" == true ]]; then
+              sed -n '/^Conflict at /,$p' "$RUNNER_TEMP/replay.log" >>"$body"
+            else
+              tail -n 5 "$RUNNER_TEMP/replay.log" >>"$body"
+            fi
             echo '~~~' >>"$body"
           else
             branch="nipcat/verify-failed-$TARGET_TAG"
             candidate="$(git rev-parse HEAD)"
             echo "Verification failed after replay." >>"$body"
           fi
-          if [[ "$PUSH_BLOCKED" != true && "$NONLINEAR" != true ]] &&
-             git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force-with-lease origin "$candidate:refs/heads/$branch"; then
-            pr="$(gh pr list --head "$branch" --base "$CUSTOM_BRANCH" --state open --json number --jq '.[0].number // empty')"
-            if [[ -n "$pr" ]] || gh pr create --head "$branch" --base "$CUSTOM_BRANCH" \
-                --title "chore(sync): review upstream $TARGET_TAG" --body-file "$body"; then
+          if [[ "$PUSH_BLOCKED" != true ]]; then
+            pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$CUSTOM_BRANCH" --state open --json number --jq '.[0].number // empty' || true)"
+            if [[ -n "$pr" ]]; then
+              echo "Existing PR #$pr tracks $TARGET_TAG." >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force-with-lease origin "$candidate:refs/heads/$branch" &&
+               gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$CUSTOM_BRANCH" \
+                 --title "chore(sync): review upstream $TARGET_TAG" --body-file "$body"; then
               echo "Review $branch before releasing." >>"$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
-          if [[ "$NONLINEAR" == true ]]; then
-            echo "Linearize the custom history before syncing $TARGET_TAG." >>"$GITHUB_STEP_SUMMARY"
-          else
-            echo "Configure NIPCAT_SYNC_TOKEN as a fine-grained PAT scoped to this repository with Contents, Pull requests and Workflows write permissions." | tee -a "$body" "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "Configure NIPCAT_SYNC_TOKEN as a fine-grained PAT scoped to this repository with Contents, Pull requests and Workflows write permissions." >>"$body"
+          cat "$body" >>"$GITHUB_STEP_SUMMARY"
           export GH_TOKEN="$ISSUE_TOKEN"
-          if [[ -z "$ISSUE" ]]; then
-            gh label create sync-upstream-conflict --color D93F0B --force
-            gh issue create --title "Upstream sync blocked for $TARGET_TAG" --label sync-upstream-conflict --body-file "$body"
-          else
+          if [[ -n "$ISSUE" ]]; then
             echo "Existing issue #$ISSUE tracks $TARGET_TAG." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          has_issues="$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues 2>/dev/null || echo false)"
+          if [[ "$has_issues" != true ]]; then
+            echo "::warning::Issues are disabled or unavailable. No sync blocker recorded for $TARGET_TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh label create sync-upstream-conflict --repo "$GITHUB_REPOSITORY" --color D93F0B --force ||
+             ! gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync blocked for $TARGET_TAG" --label sync-upstream-conflict --body-file "$body"; then
+            echo "::warning::Could not record a sync blocker for $TARGET_TAG. Check issue permissions." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
 
