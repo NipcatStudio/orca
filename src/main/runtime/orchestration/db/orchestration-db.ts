@@ -41,6 +41,7 @@ import { WorkerDockSourcePresence } from './worker-dock-source-presence'
 import { registerOrchestrationDbClass } from './orchestration-db-class'
 
 class OrchestrationDbCore {
+  laneWorkRevision = 0
   readonly crewChanges = new CrewChanges()
   db!: Database.Database
   // Keep the 32 MiB page cache warm across active reads and writes; shrink after 60s of idleness.
@@ -178,6 +179,9 @@ class OrchestrationDbCore {
       },
       () => {
         this.armedAutoReleasePaneKeys = null
+      },
+      () => {
+        this.laneWorkRevision++
       }
     )
     hardenOrchestrationDatabaseFiles(dbPath)
@@ -250,6 +254,7 @@ class OrchestrationDbCore {
   }
 
   close(): void {
+    this.laneWorkRevision++
     this.closed = true
     this.db.onActivity(null)
     this.idleShrink.clear()
