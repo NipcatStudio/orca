@@ -146,6 +146,46 @@ describe('LocalChannelReplyOutbox', () => {
     expect(posted.map((reply) => reply.routeKind)).toEqual([undefined, 'thread', 'thread'])
   })
 
+  it('sends only the thread row and clears its silent DM home row for the same turn', async () => {
+    const { journal, sent } = journalOf([
+      filledRow({
+        deliveryId: 'd-1',
+        routeKind: 'default_dm',
+        conversation: { source: 'testchan', externalId: 'app:oc_1:dm' },
+        fill: { outcome: 'unattributed', answerDeliveryId: 'd-1', filledAt: 1_000 }
+      }),
+      filledRow({
+        deliveryId: 'd-2',
+        routeKind: 'thread',
+        conversation: { source: 'testchan', externalId: 'app:oc_1:om_root' },
+        fill: {
+          outcome: 'answered',
+          answerDeliveryId: 'd-2',
+          prose: 'Thread only.',
+          filledAt: 1_000
+        }
+      })
+    ])
+    const posted: LocalChannelSendReplyInput[] = []
+    await outboxOf({
+      journal,
+      sendReply: async (reply) => {
+        posted.push(reply)
+        return { ok: true, status: 'posted' }
+      }
+    }).drain()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({
+      conversation: { source: 'testchan', externalId: 'app:oc_1:om_root' },
+      routeKind: 'thread',
+      text: 'Thread only.'
+    })
+    expect(sent.mock.calls).toEqual([
+      [[{ account: ACCOUNT, deliveryId: 'd-1' }]],
+      [[{ account: ACCOUNT, deliveryId: 'd-2' }]]
+    ])
+  })
+
   it('sends an owed answer once with the channel’s idempotency key, then settles it', async () => {
     const { journal, sent } = journalOf([filledRow()])
     const sendReply = vi.fn(async (_reply: LocalChannelSendReplyInput) => ({

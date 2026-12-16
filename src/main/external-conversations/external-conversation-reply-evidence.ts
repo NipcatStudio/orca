@@ -188,6 +188,7 @@ export async function readReplyEvidence(
     },
     isSupersededEmpty: supersededEmptyChecker(snapshot, turnRowOf, openerIdOf, openerIds),
     // Only turns that could have answered a row still unfilled.
+    cutTurnItemId: (cutTurnId: string) => turnRowOf(cutTurnId)?.itemId,
     turns: () => {
       const placed = rows.map((row) => messageOf(row)?.sequence ?? 0).filter((at) => at > 0)
       const since = placed.length > 0 ? Math.min(...placed) : Number.POSITIVE_INFINITY
