@@ -152,7 +152,8 @@ export function createBotTurnContext(
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, options) => {
+    warmPersisted: async () => givenStore?.load(),
+    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys, options) => {
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
@@ -183,6 +184,7 @@ export function createBotTurnContext(
         orcaRules,
         prior,
         persisted,
+        recordedKeys,
         resumed
       })
       given.set(sessionId, next)
@@ -205,8 +207,9 @@ export function createBotTurnContext(
     // skills replacement must not wait for a person's words.
     launchedInstructions: (sessionId) => {
       const entry = given.get(sessionId)
-      return entry
-        ? { ...botLaunchedInstructions(entry.orcaRules), botContextKeys: entry.launchedHomeKeys }
+      const instructions = entry && botLaunchedInstructions(entry.orcaRules)
+      return entry && instructions
+        ? { ...instructions, botContextKeys: entry.launchedHomeKeys }
         : null
     },
     providerDisconnected: (sessionId) => update(sessionId, { lists: unknownBotLists() }),

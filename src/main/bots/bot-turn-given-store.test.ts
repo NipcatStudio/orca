@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -527,5 +527,64 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
     const cleared = botMemoryUpdateText('## Keep\n- steady fact\n\n## More\n- other', '')
     expect(cleared).not.toBeNull()
     expect(cleared).toContain('(empty)')
+  })
+
+  it('persists atomically via async fs.promises, serializes concurrent pre-load and multi-session writes, and falls back on missing or corrupt JSON', async () => {
+    const nestedDir = join(root, 'async-store', 'nested')
+    const storePath = botTurnGivenStoreFile(nestedDir)
+
+    // 1. Missing parent dir & missing file: pre-load set/delete mutations queue safely and persist atomically without leftover .tmp files.
+    const writer = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storePath))
+    writer.set('sess-drop', { soulHash: 's0', memoryHash: 'm0', rulesHash: 'r0', updatedAt: 10 })
+    writer.set('sess-keep', { soulHash: 's1', memoryHash: 'm1', rulesHash: 'r1', updatedAt: 20 })
+    writer.delete('sess-drop')
+    expect(writer.get('sess-keep')?.soulHash).toBe('s1')
+    expect(writer.get('sess-drop')).toBeUndefined()
+    for (let i = 0; i < 12; i++) {
+      writer.set(`sess-burst-${i}`, {
+        soulHash: `s-${i}`,
+        memoryHash: `m-${i}`,
+        rulesHash: `r-${i}`,
+        memoryText: `note-${i}`,
+        updatedAt: 100 + i
+      })
+    }
+    await writer.flush()
+    expect(readdirSync(nestedDir)).toEqual(['bot-turn-given.json'])
+
+    // 2. Concurrent pre-load mutations on top of an existing disk file merge without losing prior or new entries.
+    const merger = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storePath))
+    merger.set('sess-overlay', {
+      soulHash: 'so',
+      memoryHash: 'mo',
+      rulesHash: 'ro',
+      updatedAt: 500
+    })
+    merger.delete('sess-burst-0')
+    await merger.flush()
+
+    const reader = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storePath))
+    await reader.load()
+    expect(reader.get('sess-keep')?.soulHash).toBe('s1')
+    expect(reader.get('sess-overlay')?.soulHash).toBe('so')
+    expect(reader.get('sess-burst-0')).toBeUndefined()
+    expect(reader.get('sess-burst-11')?.memoryText).toBe('note-11')
+
+    // 3. Corrupt JSON and invalid schema recover cleanly to empty state and allow subsequent writes.
+    writeFileSync(storePath, '{corrupt json', 'utf8')
+    const corrupted = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storePath))
+    await corrupted.load()
+    expect(corrupted.get('sess-keep')).toBeUndefined()
+    corrupted.set('sess-recovered', {
+      soulHash: 'sr',
+      memoryHash: 'mr',
+      rulesHash: 'rr',
+      updatedAt: 900
+    })
+    await corrupted.flush()
+
+    const afterRecovery = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storePath))
+    await afterRecovery.load()
+    expect(afterRecovery.get('sess-recovered')?.soulHash).toBe('sr')
   })
 })

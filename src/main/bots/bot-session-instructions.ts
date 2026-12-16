@@ -89,7 +89,8 @@ export function botTurnChatApps(
 
 /** A bot session's preamble, read from the folder it runs in, recorded as what its agent has. */
 export async function botSessionInstructions(
-  context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
+  context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'> &
+    Partial<Pick<BotTurnContext, 'warmPersisted'>>,
   bots: readonly (Pick<Bot, 'id' | 'name' | 'agent' | 'folderWorkspaceId'> &
     Partial<
       Pick<Bot, 'skillProjects' | 'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'github'>
@@ -101,6 +102,7 @@ export async function botSessionInstructions(
   fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
   lane?: BotLane
 ): Promise<string | null> {
+  await context.warmPersisted?.()
   let neverLinked = false
   const preamble = await botSessionPreamble(
     bots,
@@ -133,6 +135,7 @@ export async function botSessionInstructions(
           rebuilt: record.instructionsEachStart
         },
         record.providerHandleChain.length > 0,
+        record.botContextKeys,
         { memoryDelivered: false }
       )
     },
