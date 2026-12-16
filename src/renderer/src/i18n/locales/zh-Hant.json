@@ -1095,29 +1095,34 @@
     "refreshingDetails": "正在重新整理檢查詳情…"
   },
   "settings": {
-    "windowsCpu": {
-      "lifetime": "單輪結束本身不會觸發工作階段清理。即使關閉 CPU 親和性，工作階段關閉、重新啟動或逾時時，Orca 仍會嘗試停止由工作階段管理的處理程序。部分子程序可能繼續執行。常駐工具請在工作階段外啟動，或交由獨立服務管理。手動開啟的終端機沿用原有 CPU 設定和關閉分頁時的清理方式。",
-      "unavailable": "無法偵測 CPU 拓撲",
-      "groups": "偵測到多個處理器群組，無法設定親和性。",
-      "domains": "偵測到 {{total}} 個 L3 網域",
-      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
-      "unrestricted": "{{domains}} · 不限制 CPU",
-      "single": "偵測到的 L3 網域不足兩個，無法自動避開 CCD0。",
-      "few": "CCD0 以外可用的 CPU 太少，未限制 CPU。",
-      "none": "CCD0 以外沒有可用的 CPU。",
-      "empty": "本機無法使用所選 CPU。",
-      "pending": "{{domains}} · 輸入有效遮罩後生效",
-      "mode": "CPU 分配方式",
-      "mask": "CPU 遮罩",
-      "title": "Windows Agent CPU 親和性",
-      "hint": "僅對新啟動的 Agent 工作階段生效。",
-      "disabled": "關閉（預設）",
-      "auto": "自動避開 CCD0（僅背景 Agent）",
-      "custom": "自訂遮罩",
-      "invalid": "請輸入非零十六進位遮罩，或 0–63 內的 CPU 範圍。",
-      "format": "支援十六進位遮罩或 CPU 清單，例如 0xffff0000 或 16-31。",
-      "loading": "正在偵測 CPU 拓撲…",
-      "override": "環境變數已覆寫此設定。"
+    "pages": {
+      "groups": {
+        "agents": "代理程式",
+        "connections": "連線",
+        "workspace": "工作區",
+        "app": "應用程式"
+      },
+      "general": "一般",
+      "plugins": "外掛",
+      "agents": "代理程式",
+      "chatVoice": "聊天與語音",
+      "bots": "機器人",
+      "orchestration": "編排",
+      "automations": "自動化",
+      "browserComputerUse": "瀏覽器與電腦操控",
+      "skillsMcp": "技能與 MCP",
+      "remoteHosts": "遠端主機",
+      "mobile": "行動裝置",
+      "integrations": "整合",
+      "sharing": "分享",
+      "workspacesInput": "工作區與輸入",
+      "terminal": "終端機",
+      "gitReview": "Git 與審查",
+      "appearance": "外觀",
+      "notifications": "通知",
+      "keyboardShortcuts": "鍵盤快速鍵",
+      "privacySecurity": "隱私權與安全性",
+      "usageAccounts": "用量與帳戶"
     },
     "chat": {
       "permissionsAgentsLink": "設定 → 代理程式",
@@ -3404,6 +3409,30 @@
         "readFailed": "無法讀取設定：{{message}}",
         "readFileFallback": "無法讀取設定檔"
       }
+    },
+    "windowsCpu": {
+      "lifetime": "單輪結束本身不會觸發工作階段清理。即使關閉 CPU 親和性，工作階段關閉、重新啟動或逾時時，Orca 仍會嘗試停止由工作階段管理的處理程序。部分子程序可能繼續執行。常駐工具請在工作階段外啟動，或交由獨立服務管理。手動開啟的終端機沿用原有 CPU 設定和關閉分頁時的清理方式。",
+      "unavailable": "無法偵測 CPU 拓撲",
+      "groups": "偵測到多個處理器群組，無法設定親和性。",
+      "domains": "偵測到 {{total}} 個 L3 網域",
+      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · 不限制 CPU",
+      "single": "偵測到的 L3 網域不足兩個，無法自動避開 CCD0。",
+      "few": "CCD0 以外可用的 CPU 太少，未限制 CPU。",
+      "none": "CCD0 以外沒有可用的 CPU。",
+      "empty": "本機無法使用所選 CPU。",
+      "pending": "{{domains}} · 輸入有效遮罩後生效",
+      "mode": "CPU 分配方式",
+      "mask": "CPU 遮罩",
+      "title": "Windows Agent CPU 親和性",
+      "hint": "僅對新啟動的 Agent 工作階段生效。",
+      "disabled": "關閉（預設）",
+      "auto": "自動避開 CCD0（僅背景 Agent）",
+      "custom": "自訂遮罩",
+      "invalid": "請輸入非零十六進位遮罩，或 0–63 內的 CPU 範圍。",
+      "format": "支援十六進位遮罩或 CPU 清單，例如 0xffff0000 或 16-31。",
+      "loading": "正在偵測 CPU 拓撲…",
+      "override": "環境變數已覆寫此設定。"
     }
   },
   "menu": {
@@ -15092,7 +15121,7 @@
           "title": "開發",
           "remove": "移除",
           "pathLabel": "開發外掛資料夾路徑",
-          "placeholder": "/opt/plugins/my-plugin 或 C:\\plugins\\my-plugin",
+          "placeholder": "/Users/you/plugins/my-plugin 或 C:\\Users\\you\\plugins\\my-plugin",
           "add": "新增路徑",
           "dialogTitle": "開發資料夾",
           "teamDisabled": "你的團隊已關閉開發資料夾。",
@@ -32224,24 +32253,6 @@
         "stale": "已停滯",
         "snoozed": "已推遲"
       },
-      "originalChat": "原始聊天",
-      "viewOriginalChat": "查看原始聊天",
-      "viewOriginalChatNamed": "查看原始聊天: {{title}}",
-      "moveLane": {
-        "busy": "僅可移動尚未關閉且沒有進行中任務的事項。",
-        "continue": "交接並繼續",
-        "deliveryFailed": "事項已移動，但無法確認交接訊息是否送達。請檢查目標專線。",
-        "failed": "無法確認移線結果，請檢查事項和專線。",
-        "label": "移至專線",
-        "moved": "已將 #{{number}} 移至「{{lane}}」，未喚醒機器人。",
-        "openFirst": "請先開啟目標專線，再回到這裡確認交接。",
-        "scope": "僅後續回覆改送到目標專線。原聊天、工作區、租約和執行中的工作執行緒不會移轉。",
-        "sent": "已傳送交接訊息",
-        "unavailable": "專線工作階段無法使用。請還原工作階段，或復原移動後重新選擇專線。",
-        "undo": "復原",
-        "undoFailed": "無法復原，請檢查事項和專線。",
-        "undone": "已復原移線"
-      },
       "homeChat": "Home Chat",
       "link": {
         "fileIsFolder": "{{path}} 是資料夾",
@@ -32373,7 +32384,25 @@
         "pick": "負責人：{{name}}",
         "paused": "已暫停"
       },
-      "commentTextLimit": "留言最多可輸入 {{max}} 個字元。請縮短內容後再試一次。"
+      "commentTextLimit": "留言最多可輸入 {{max}} 個字元。請縮短內容後再試一次。",
+      "originalChat": "原始聊天",
+      "viewOriginalChat": "查看原始聊天",
+      "viewOriginalChatNamed": "查看原始聊天: {{title}}",
+      "moveLane": {
+        "busy": "僅可移動尚未關閉且沒有進行中任務的事項。",
+        "continue": "交接並繼續",
+        "deliveryFailed": "事項已移動，但無法確認交接訊息是否送達。請檢查目標專線。",
+        "failed": "無法確認移線結果，請檢查事項和專線。",
+        "label": "移至專線",
+        "moved": "已將 #{{number}} 移至「{{lane}}」，未喚醒機器人。",
+        "openFirst": "請先開啟目標專線，再回到這裡確認交接。",
+        "scope": "僅後續回覆改送到目標專線。原聊天、工作區、租約和執行中的工作執行緒不會移轉。",
+        "sent": "已傳送交接訊息",
+        "unavailable": "專線工作階段無法使用。請還原工作階段，或復原移動後重新選擇專線。",
+        "undo": "復原",
+        "undoFailed": "無法復原，請檢查事項和專線。",
+        "undone": "已復原移線"
+      }
     },
     "search": {
       "open": "搜尋機器人",
@@ -34774,7 +34803,36 @@
       "copyAddress": "複製地址",
       "prefix": "回覆將以 <code>[{{name}}]</code> 開頭。",
       "loginActive": "保持 {{host}} 喚醒，並維持 {{name}} 的 Mac 登入狀態。",
-      "listens": "在 {{host}} 處於喚醒狀態時監聽。"
+      "listens": "在 {{host}} 處於喚醒狀態時監聽。",
+      "ownerPlaceholder": "+1 415 555 0123 或 maya@example.com",
+      "invalidOwner": "請輸入電子郵件地址，或加上 + 與國碼的電話號碼。",
+      "sameOwner": "請使用與這部 Mac 上帳號不同的地址。"
+    },
+    "homeAgentSwitch": {
+      "title": "要將 {{name}} 切換到 {{agent}} 嗎？",
+      "action": "切換到 {{agent}}",
+      "body": "此聊天、新聊天和自動化將使用 {{agent}}。其他聊天和 Slack 討論串不會變更。"
+    },
+    "followUpsChangeNotice": {
+      "title": "新變化：機器人會更早讀取訊息",
+      "details": "詳情"
+    },
+    "followUpsChangeDialog": {
+      "title": "傳訊息給忙碌中的機器人",
+      "description": "機器人正在工作時，你傳的新訊息會如何處理？",
+      "steerTitle": "在下一步處理",
+      "steerTag": "新的預設方式",
+      "steerDescription": "機器人能更快收到更正，也可能在工作中途改變方向。",
+      "queueTitle": "等工作完成",
+      "queueTag": "原本的方式",
+      "queueDescription": "目前的工作不會中斷，新訊息會排隊等候。",
+      "footnote": "Slack 訊息不受影響。你可以隨時在「設定 › 機器人」中變更此選項。",
+      "usePrevious": "恢復原本的方式",
+      "keepNew": "保留新預設方式"
+    },
+    "chatAgentSwitch": {
+      "thisChatOnly": "僅限此聊天",
+      "defaultStays": "{{name}} 的預設代理程式仍為 {{agent}}。若要變更，請在 Home Chat 中切換。"
     },
     "lanes": {
       "dialog": {
