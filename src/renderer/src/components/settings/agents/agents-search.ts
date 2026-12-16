@@ -40,6 +40,10 @@ import {
   getCodexTerminalServerIsolationTitle
 } from './runtime/codex-terminal-server-isolation-copy'
 import {
+  getWindowsAgentCpuSearchEntries,
+  WINDOWS_AGENT_CPU_SEARCH_ENTRY_ID
+} from './runtime/windows-agent-cpu-search'
+import {
   getCodexHistorySharingDescription,
   getCodexHistorySharingSearchKeywords,
   getCodexHistorySharingTitle
@@ -109,6 +113,7 @@ type AgentsPaneSearchOptions = {
   includeAgentWorkspaceTrust?: boolean
   includeCodexTerminalServerIsolation?: boolean
   includeAgentCacheTimerDuration?: boolean
+  includeWindowsAgentCpu?: boolean
 }
 
 const DELETE_AGENT_HISTORY_SEARCH_ENTRY_ID = 'delete-agent-history'
@@ -266,6 +271,7 @@ const getAllAgentsPaneSearchEntries = createLocalizedCatalog(() => [
       ...translateSearchKeyword('auto.components.settings.agents.search.checks', 'checks')
     ]
   },
+  ...getWindowsAgentCpuSearchEntries(),
   ...getAgentCacheTimerSearchEntries(),
   {
     ...getAgentCacheTimerDurationSearchEntry(),
@@ -280,7 +286,8 @@ export function getAgentsPaneSearchEntries({
   includeAgentRuntime = true,
   includeAgentWorkspaceTrust = true,
   includeCodexTerminalServerIsolation = true,
-  includeAgentCacheTimerDuration = false
+  includeAgentCacheTimerDuration = false,
+  includeWindowsAgentCpu = true
 }: AgentsPaneSearchOptions = {}) {
   const hiddenRules: readonly (readonly [boolean, string])[] = [
     [!includeAgentAwake, AGENT_AWAKE_SEARCH_ENTRY_ID],
@@ -298,6 +305,9 @@ export function getAgentsPaneSearchEntries({
     if (hidden) {
       hiddenIds.add(id)
     }
+  }
+  if (!includeWindowsAgentCpu) {
+    hiddenIds.add(WINDOWS_AGENT_CPU_SEARCH_ENTRY_ID)
   }
   return getAllAgentsPaneSearchEntries().filter(
     (entry) => !('id' in entry) || typeof entry.id !== 'string' || !hiddenIds.has(entry.id)
