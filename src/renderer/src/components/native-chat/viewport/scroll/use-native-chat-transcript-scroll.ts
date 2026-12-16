@@ -38,8 +38,11 @@ export function useNativeChatTranscriptScroll({
   reconcileReaderScroll,
   onLeaveEnd,
   onReturnToEnd,
-  transcriptKey
-}: NativeChatTranscriptScrollOptions): NativeChatTranscriptScroll {
+  transcriptKey,
+  isFollowHeld
+}: NativeChatTranscriptScrollOptions & {
+  isFollowHeld?: () => boolean
+}): NativeChatTranscriptScroll {
   const [showJumpState, setShowJumpState] = useState({ key: transcriptKey, value: false })
   const showJump = showJumpState.key === transcriptKey ? showJumpState.value : false
   const setShowJump = useCallback(
@@ -134,16 +137,19 @@ export function useNativeChatTranscriptScroll({
       const previous = previousGeometryRef.current
       const programmatic = consumeProgrammaticScroll(event.nativeEvent, previous)
       observeForwardedMovement(geometry, programmatic)
+      const held = isFollowHeld?.() ?? false
       const wasFollowing = followingRef.current
       const settling = isAlignPending()
-      followingRef.current = nextFollowingEnd({
-        following: wasFollowing,
-        programmatic,
-        geometry,
-        previous,
-        previousDistanceFromEnd: previousDistanceFromEndRef.current,
-        settling
-      })
+      followingRef.current = held
+        ? wasFollowing
+        : nextFollowingEnd({
+            following: wasFollowing,
+            programmatic,
+            geometry,
+            previous,
+            previousDistanceFromEnd: previousDistanceFromEndRef.current,
+            settling
+          })
       if (wasFollowing && !followingRef.current) {
         clearForwardedScroll()
         onLeaveEnd?.()
@@ -155,6 +161,7 @@ export function useNativeChatTranscriptScroll({
         onReturnToEnd?.()
       }
       if (
+        !held &&
         followingRef.current &&
         previous !== null &&
         !programmatic &&
@@ -168,6 +175,7 @@ export function useNativeChatTranscriptScroll({
       clearForwardedScroll,
       consumeProgrammaticScroll,
       isAlignPending,
+      isFollowHeld,
       observeForwardedMovement,
       onLeaveEnd,
       onReturnToEnd,
@@ -213,9 +221,10 @@ export function useNativeChatTranscriptScroll({
   const committedTranscriptKeyRef = useRef(transcriptKey)
   useLayoutEffect(() => {
     const swapped = committedTranscriptKeyRef.current !== transcriptKey
+    const held = isFollowHeld?.() ?? false
     committedTranscriptKeyRef.current = transcriptKey
     if (swapped) {
-      followingRef.current = true
+      followingRef.current = !held
       detachedScrollTopRef.current = null
       previousGeometryRef.current = null
       previousDistanceFromEndRef.current = Number.POSITIVE_INFINITY
@@ -240,14 +249,19 @@ export function useNativeChatTranscriptScroll({
           const offset = detachedScrollTopRef.current
           performApplicationScroll(() => restoreScrollOffset(offset))
         }
-        followingRef.current = readerAtEnd(NATIVE_CHAT_FOLLOW_REARM_PX)
+        followingRef.current = !held && readerAtEnd(NATIVE_CHAT_FOLLOW_REARM_PX)
       }
+      syncScrollState()
+      return
+    }
+    if (held) {
       syncScrollState()
       return
     }
     scrollToEndWhenMeasurable()
   }, [
     clearForwardedScroll,
+    isFollowHeld,
     isVisible,
     itemCount,
     isWorking,
@@ -269,7 +283,8 @@ export function useNativeChatTranscriptScroll({
     observeResize: readerReturn.observeResize,
     followingRef,
     scrollToEndWhenMeasurable,
-    syncScrollState
+    syncScrollState,
+    isFollowHeld
   })
 
   return {
