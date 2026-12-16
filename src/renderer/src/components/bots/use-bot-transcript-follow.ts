@@ -14,6 +14,7 @@ import {
   useNativeChatMessageRevealAnswer,
   type NativeChatRevealMessage
 } from '../native-chat/composer/reply/native-chat-reply-context'
+import { motionSafeScrollBehavior } from '@/hooks/theme/usePrefersReducedMotion'
 import { useBotTranscriptReaderAnchor } from './use-bot-transcript-reader-anchor'
 import type { BotGroupTranscriptRows } from './bot-group-transcript-rows'
 
@@ -54,10 +55,13 @@ export function useBotTranscriptFollow({
     },
     [marks]
   )
+  const followHoldRef = useRef(false)
+  const isFollowHeld = useCallback(() => followHoldRef.current, [])
   const scroll = useNativeChatTranscriptScroll({
     scrollRef,
     contentRef,
     ...input,
+    isFollowHeld,
     showsTailRow: false,
     alignToViewportTop: useCallback(
       (row: HTMLElement, edge?: 'start' | 'end', inset = 0) => {
@@ -116,7 +120,7 @@ export function useBotTranscriptFollow({
     { markProgrammaticScroll: marks.mark },
     scroll
   )
-  const recordAnchor = useBotTranscriptReaderAnchor({
+  const { record: recordAnchor, holdScrollToTop } = useBotTranscriptReaderAnchor({
     scrollRef,
     contentRef,
     followingEnd: scroll.isFollowingEnd,
@@ -131,9 +135,27 @@ export function useBotTranscriptFollow({
     },
     [followScroll, recordAnchor]
   )
+  const readerLeavesEnd = scroll.readerLeavesEnd
+  const scrollToTop = useCallback(() => {
+    const element = scrollRef.current
+    if (!element) {
+      return
+    }
+    // Leave follow first and hold it off so a drawn row cannot re-arm and pin back to the end.
+    readerLeavesEnd()
+    holdScrollToTop(
+      () => {
+        followHoldRef.current = true
+        element.scrollTo({ top: 0, behavior: motionSafeScrollBehavior() })
+      },
+      () => {
+        followHoldRef.current = false
+      }
+    )
+  }, [holdScrollToTop, readerLeavesEnd, scrollRef])
   const reader = useNativeChatReaderScrollInput(scrollRef, {
     onReaderScroll: noop,
-    onLeaveEnd: scroll.readerLeavesEnd,
+    onLeaveEnd: readerLeavesEnd,
     onScrollGesture: scroll.forwardedGesture
   })
   // Group transcripts render every loaded row, so a reply can jump directly to its original.
@@ -174,7 +196,8 @@ export function useBotTranscriptFollow({
     showJump: scroll.showJump,
     jumpToLatest: scroll.scrollToBottom,
     readerAtEnd: scroll.readerAtEnd,
-    leaveEnd: scroll.readerLeavesEnd,
+    leaveEnd: readerLeavesEnd,
+    scrollToTop,
     forwardedGesture: reader.forwardedGesture,
     transcriptRef,
     scrollMessageToTop,
