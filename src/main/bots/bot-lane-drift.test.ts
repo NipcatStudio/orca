@@ -194,6 +194,7 @@ describe('bot lane engine drift detection and promotion alignment', () => {
           })
         )
       )
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: overrides bots.list on fixture runtime to test pinned bot model drift.
       const runtimePinned = {
         ...runtime,
         bots: { list: () => [pinnedBot] }
@@ -207,6 +208,7 @@ describe('bot lane engine drift detection and promotion alignment', () => {
       expect(promotedOldModel.currentChatId).toBeNull()
 
       // 5. Busy active session on bots.lane.update with resetIfChanged: true saves defaults and defers reset without killing the turn.
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: adds publishedWork seam to fixture host for busy-session detection.
       setStructuredAgentSessionHost({
         ...host,
         publishedWork: (id: string) =>
@@ -214,7 +216,15 @@ describe('bot lane engine drift detection and promotion alignment', () => {
       } as unknown as StructuredAgentSessionHost)
       expect(botLaneView(runtime, bot, cleared).activeSessionBusy).toBe(true)
       const updateMethod = BOT_LANE_METHODS.find((m) => m.name === 'bots.lane.update')!
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: tests RPC handler directly against fixture runtime.
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: fixture RpcContext for direct bots.lane.update handler invocation.
+      const rpcContext = {
+        runtime: {
+          ...runtime,
+          bots: { ...runtime.bots, assertEnabled: () => undefined, enabled: () => true }
+        },
+        caller: { kind: 'localRenderer' }
+      } as unknown as RpcContext
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: narrows RPC handler unknown return to BotLaneUpdateResult fields under test.
       const deferred = (await updateMethod.handler(
         {
           botId: bot.id,
@@ -222,13 +232,7 @@ describe('bot lane engine drift detection and promotion alignment', () => {
           defaults: { agent: 'antigravity', model: 'gemini-3-pro' },
           resetIfChanged: true
         },
-        {
-          runtime: {
-            ...runtime,
-            bots: { ...runtime.bots, assertEnabled: () => undefined, enabled: () => true }
-          },
-          caller: { kind: 'localRenderer' }
-        } as unknown as RpcContext
+        rpcContext
       )) as {
         resetDeferredBusy?: boolean
         defaults?: { model?: string }

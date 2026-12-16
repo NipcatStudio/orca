@@ -221,6 +221,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
     const storeDir = join(storeRoot, AGENT_SESSION_ATTACHMENTS_DIR_NAME)
     const imgPath = join(storeDir, UPLOAD_ID, 'shot.png')
     mkdirAndWritePng(imgPath)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: tests attachment path resolution against minimal rootDir seam.
     setAgentSessionAttachmentStore({
       rootDir: storeDir
     } as Parameters<typeof setAgentSessionAttachmentStore>[0])
@@ -253,6 +254,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
       location: { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) }
     })
     const homeView = agentSessionConversationView(homeRecord)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: read-only conversation store seam for terminal-close wake policy test.
     setStructuredAgentSessionHost({
       deps: {
         store: {
@@ -263,6 +265,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
         }
       }
     } as unknown as Parameters<typeof setStructuredAgentSessionHost>[0])
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: targeted runtime seam for sendBotItemMail wake suppression test.
     const runtime = {
       bots: { list: () => [bot] },
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },

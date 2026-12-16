@@ -8,11 +8,11 @@ import { _setWindowsTaskkillLauncherForTests } from './windows-tree-kill'
 class FakeProcess extends ChildProcess {
   override pid = 4242
   override exitCode: number | null = null
-  override signalCode: NodeJS.Signals | null = null
+  override signalCode: ChildProcess['signalCode'] = null
   override stdin = new PassThrough()
   override stdout = new PassThrough()
   override stderr = new PassThrough()
-  override kill = vi.fn((_signal?: NodeJS.Signals | number) => {
+  override kill = vi.fn((_signal?: Parameters<ChildProcess['kill']>[0]) => {
     this.exitCode = 1
     this.emit('exit', 1, null)
     this.emit('close', 1, null)
