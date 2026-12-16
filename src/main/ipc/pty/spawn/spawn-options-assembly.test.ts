@@ -105,14 +105,14 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const result = await assemble({
       launchCommand: 'claude',
-      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "C:\\Tools\\dev\\bob's plugin" },
+      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "D:\\demo\\bob's plugin" },
       shellOverride: 'git-bash',
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads terminalWindowsShell in this test.
       getSettings: () => ({ terminalWindowsShell: 'git-bash' }) as never
     })
 
     expect(result.spawnOptions.shellOverride).toBe('powershell.exe')
-    expect(result.spawnOptions.command).toBe("claude --plugin-dir 'C:\\Tools\\dev\\bob''s plugin'")
+    expect(result.spawnOptions.command).toBe("claude --plugin-dir 'D:\\demo\\bob''s plugin'")
   })
 
   it('keeps POSIX quoting and git-bash shellOverride when Git Bash is installed', async () => {
@@ -126,7 +126,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const result = await assemble({
       launchCommand: 'claude',
-      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "C:\\Tools\\dev\\bob's plugin" },
+      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "D:\\demo\\bob's plugin" },
       shellOverride: 'git-bash',
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads terminalWindowsShell in this test.
       getSettings: () => ({ terminalWindowsShell: 'git-bash' }) as never
@@ -134,7 +134,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     expect(result.spawnOptions.shellOverride).toBe('git-bash')
     expect(result.spawnOptions.command).toBe(
-      `claude --plugin-dir 'C:'"\\\\"'Tools'"\\\\"'dev'"\\\\"'bob'"'"'s plugin'`
+      `claude --plugin-dir 'D:'"\\\\"'demo'"\\\\"'bob'"'"'s plugin'`
     )
   })
 
@@ -184,7 +184,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const sshRemote = await resolvePtySpawnStartupTarget({
       ...baseArgs,
-      cwd: '/tmp/dev/repo',
+      cwd: '/tmp/project/repo',
       connectionId: 'ssh-host',
       projectRuntimeSource: { kind: 'sent', projectRuntime: undefined }
     })

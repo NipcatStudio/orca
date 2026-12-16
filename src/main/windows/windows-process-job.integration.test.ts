@@ -212,7 +212,7 @@ describeWindows('Windows Job Object & CCD Affinity integration', () => {
         job!,
         `const sec = require(${JSON.stringify(securityModulePath)});
          const cmd = '"' + process.execPath + '" -e "${SLEEP_SCRIPT}"';
-         const env = 'SYSTEMROOT=' + (process.env.SYSTEMROOT || 'C:\\\\Windows') + '\\0\\0';
+         const env = 'SYSTEMROOT=' + (process.env.SYSTEMROOT || process.env.WINDIR || '') + '\\0\\0';
          const res = sec.spawnDetachedIsolated(process.execPath, cmd, '', env, () => {});
          console.log(JSON.stringify(res));
       `

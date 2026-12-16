@@ -14928,7 +14928,7 @@
           "title": "開發",
           "remove": "移除",
           "pathLabel": "開發外掛資料夾路徑",
-          "placeholder": "/opt/plugins/my-plugin 或 C:\\plugins\\my-plugin",
+          "placeholder": "/Users/you/plugins/my-plugin 或 C:\\Users\\you\\plugins\\my-plugin",
           "add": "新增路徑",
           "dialogTitle": "開發資料夾",
           "teamDisabled": "你的團隊已關閉開發資料夾。",
