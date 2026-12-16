@@ -9,6 +9,8 @@ export type SettingsNavigationBuildOptions = {
   isWindows: boolean
   isLocalWindowsHost: boolean
   isWebClient: boolean
+  /** Whether Settings' host scope target is this computer, not a paired environment. */
+  isLocalHostScope: boolean
   /** Settings › Bots › Enable bots. */
   botsEnabled: boolean
   hostQueuesMessages: boolean
