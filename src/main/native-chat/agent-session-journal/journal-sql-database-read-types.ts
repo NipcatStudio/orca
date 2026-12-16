@@ -16,6 +16,8 @@ import type {
 } from '../../../shared/agent-session/journal/journal-connector-reply'
 import type { JournalStoredOutputPreparedRow } from './journal-stored-output-oversized'
 import type { BotMemorySources } from '../../../shared/bots/bot-memory-source'
+import type { AutomationSessionContextBudget } from '../../../shared/automations/automation-context-budget-policy'
+import type { LaneJournalSafetySnapshot } from './journal-domain-automation-rollover'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
   sessionTabs: [tabId: string, sessionId: string][] | null
@@ -73,6 +75,8 @@ export type JournalSqlDatabaseRead =
       kind: 'bot-memory-sources-batch'
       sessions: readonly { sessionId: string; after: number | null }[]
     }
+  | { kind: 'automation-context-budget'; sessionId: string }
+  | { kind: 'lane-journal-safety'; sessionId: string; cutoffMs?: number }
 
 export type JournalSqlDatabaseReadResult =
   | { kind: 'turn-overlaps'; ran: (boolean | null)[] }
@@ -104,3 +108,5 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'running-root-chats'; sessionIds: string[] | null }
   | { kind: 'turns-ran-since'; sessionIds: string[]; unconverted: string[] }
   | { kind: 'bot-memory-sources-batch'; sources: BotMemorySources; unconverted: string[] }
+  | { kind: 'automation-context-budget'; budget: AutomationSessionContextBudget }
+  | { kind: 'lane-journal-safety'; snapshot: LaneJournalSafetySnapshot }

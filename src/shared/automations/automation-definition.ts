@@ -86,6 +86,9 @@ export type Automation = {
   /** Hash of the setup content approved with `run`; a run whose branch content differs skips setup. Older automations omit it. */
   setupTrustHash?: string
   reuseSession: boolean
+  /** Maximum session context tokens before periodic scheduled reuse rolls over to a fresh session;
+   *  absent defaults to 120,000 on periodic scheduled runs, and 0 disables automatic rollover. */
+  maxReuseContextTokens?: number
   timezone: string
   /**
    * The owner named the zone (`--timezone`), so it holds on every host. Otherwise it is the zone
@@ -128,6 +131,7 @@ export type AutomationCreateInput = {
   setupDecision?: SetupDecision
   setupTrustHash?: string
   reuseSession?: boolean
+  maxReuseContextTokens?: number
   timezone: string
   timezoneExplicit?: boolean
   rrule: string
@@ -157,6 +161,7 @@ export type AutomationUpdateInput = { launchSetupPatch?: AutomationLaunchSetupPa
     | 'setupDecision'
     | 'setupTrustHash'
     | 'reuseSession'
+    | 'maxReuseContextTokens'
     | 'timezone'
     | 'timezoneExplicit'
     | 'rrule'

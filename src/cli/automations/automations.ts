@@ -20,6 +20,7 @@ import {
 } from './automation-format'
 import { printResult } from '../output/command-result-output'
 import {
+  getOptionalNonNegativeIntegerFlag,
   getOptionalPositiveIntegerFlag,
   getOptionalPromptFlag,
   getOptionalStringFlag,
@@ -115,6 +116,14 @@ async function resolveAutomationMutationState(
   return result.result
 }
 
+const readStateLimits = (flags: Map<string, string | boolean>) => ({
+  reuseSession: getReuseSessionFlag(flags),
+  ...getTimezoneFlags(flags),
+  enabled: getEnabledFlag(flags),
+  missedRunGraceMinutes: getOptionalPositiveIntegerFlag(flags, 'missed-run-grace-minutes'),
+  maxReuseContextTokens: getOptionalNonNegativeIntegerFlag(flags, 'max-reuse-context-tokens')
+})
+
 export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
   ...AUTOMATION_EVENT_TRIGGER_HANDLERS,
   ...AUTOMATION_RUN_CANCEL_HANDLERS,
@@ -161,10 +170,7 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
       workspace: target.workspace,
       workspaceMode,
       baseBranch: getBaseBranchFlag(flags) ?? undefined,
-      reuseSession: getReuseSessionFlag(flags),
-      ...getTimezoneFlags(flags),
-      enabled: getEnabledFlag(flags),
-      missedRunGraceMinutes: getOptionalPositiveIntegerFlag(flags, 'missed-run-grace-minutes'),
+      ...readStateLimits(flags),
       ...schedule
     } satisfies AutomationCreateParams
     await assertAutomationFieldsSupported(client, create)
@@ -214,10 +220,7 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
       workspace: target.workspace,
       workspaceMode: getWorkspaceModeFlag(flags),
       baseBranch: getBaseBranchFlag(flags),
-      reuseSession: getReuseSessionFlag(flags),
-      ...getTimezoneFlags(flags),
-      enabled: getEnabledFlag(flags),
-      missedRunGraceMinutes: getOptionalPositiveIntegerFlag(flags, 'missed-run-grace-minutes'),
+      ...readStateLimits(flags),
       ...(on ? { on } : {}),
       ...(once ? { once } : {}),
       ...schedule
@@ -293,21 +296,19 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
     const automationId = getPresentStringFlag(flags, 'id')
     const limit = getOptionalPositiveIntegerValueFlag(flags, 'limit')
     const cursor = getPresentStringFlag(flags, 'cursor')
+    const rpc = automationRunsRpc(client)
     if (limit === undefined && cursor === undefined) {
-      printResult(
-        await readAllAutomationRuns(automationRunsRpc(client), automationId),
-        json,
-        formatAutomationRuns
-      )
+      printResult(await readAllAutomationRuns(rpc, automationId), json, formatAutomationRuns)
       return
     }
-    const page = await readAutomationRunsPage(automationRunsRpc(client), {
+    const page = await readAutomationRunsPage(rpc, {
       automationId,
       limit: limit ?? AUTOMATION_RUNS_PAGE_SIZE,
       cursor
     })
+    const nextCursor = page.result.nextCursor ?? null
     printResult(
-      { ...page, result: { runs: page.result.runs, nextCursor: page.result.nextCursor ?? null } },
+      { ...page, result: { runs: page.result.runs, nextCursor } },
       json,
       formatAutomationRunsPage
     )
