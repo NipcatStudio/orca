@@ -4,6 +4,7 @@ import { ownerActor } from './bots-items-owner-person'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
 import { botHomeOpenable, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
+import { isBotLaneReplaceDeferredError } from '../../../bots/bot-lane-idle-guard'
 import type { botHomeOfChat } from '../../../bots/bot-conversation-acts-for'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
 import { botItemPeopleOfChat } from '../../../bots/bot-item-access'
@@ -111,7 +112,20 @@ export const BOT_LANE_METHODS = [
       if (resetIfChanged) {
         const view = botLaneView(context.runtime, bot, updated)
         if (view.currentSessionId && view.matchesDefaults === false) {
-          return resetBotLane(context.runtime, bot, homeOf, params.slug)
+          try {
+            return await resetBotLane(context.runtime, bot, homeOf, params.slug, {
+              requireIdle: true,
+              expectedLaneId: updated.id,
+              expectedVersion: updated.version,
+              expectedChatId: updated.currentChatId,
+              expectedSessionId: view.currentSessionId
+            })
+          } catch (error) {
+            if (isBotLaneReplaceDeferredError(error)) {
+              return { ...updated, resetDeferredBusy: true }
+            }
+            throw error
+          }
         }
       }
       return updated

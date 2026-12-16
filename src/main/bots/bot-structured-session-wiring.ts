@@ -14,7 +14,7 @@ import type { BotTurnGivenStore } from './bot-turn-given-store'
 import type { TurnEndedVerdict } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from './bot-turn-rows'
 import type { BotRecentChatsSection } from './bot-recent-chats'
-import { botSessionAgent } from './bot-preamble'
+import { botPreambleConnectors, botRulesBlock, botSessionAgent } from './bot-preamble'
 import { botFirstRun } from './bot-first-run'
 import { botOwnSkillFolders, linkBotOwnSkills } from './bot-own-skills'
 import { botSessionInstructions, botSessionLane } from './bot-session-instructions'
@@ -105,6 +105,7 @@ export function botStructuredSessionWiring(deps: {
   >()
   /** Chats whose agent loaded the bot's folder and rereads it: a change needs only the names. */
   const liveSkills = new Set<string>()
+  const sessionProviders = new Map<string, string>()
   const turnContext = createBotTurnContext(
     localBotHomeFilesystem,
     botFirstRun(botById, (botId) => deps.bots.endFirstRun(botId)),
@@ -147,7 +148,16 @@ export function botStructuredSessionWiring(deps: {
     (botId) => botById(botId)?.name ?? null,
     undefined,
     sessionLane,
-    deps.givenStore
+    deps.givenStore,
+    (botId, sessionId) => {
+      const bot = botById(botId)
+      return bot
+        ? botRulesBlock(
+            botSessionAgent(bot.agent, sessionProviders.get(sessionId)),
+            botPreambleConnectors(bot)
+          )
+        : null
+    }
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   const scrub = deps.scrubToolSecrets
@@ -188,6 +198,9 @@ export function botStructuredSessionWiring(deps: {
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = botOfRecord(record)
+      if (bot) {
+        sessionProviders.set(record.sessionId, record.provider)
+      }
       const base = await botSessionInstructions(
         turnContext,
         bot ? [bot] : [],

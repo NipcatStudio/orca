@@ -16,6 +16,7 @@ export async function commitBotLaneReplacement(
     save: (lane: BotLane) => Promise<void>
     close: (id: string) => Promise<{ stopped: boolean; reason?: string }>
     carry: (from: string, to: string) => Promise<void>
+    oldAlreadyClosed?: boolean
   }
 ): Promise<BotLane> {
   const oldId = lane.currentChatId
@@ -50,9 +51,11 @@ export async function commitBotLaneReplacement(
     throw error
   }
   if (oldSessionId) {
-    const closed = await operations.close(oldSessionId)
-    if (!closed.stopped) {
-      throw new Error(`bot_chat_close_failed: ${closed.reason ?? 'unknown'}`)
+    if (!operations.oldAlreadyClosed) {
+      const closed = await operations.close(oldSessionId)
+      if (!closed.stopped) {
+        throw new Error(`bot_chat_close_failed: ${closed.reason ?? 'unknown'}`)
+      }
     }
     if (oldId) {
       retireCoordinatorChatRuns(operations.db, oldId)

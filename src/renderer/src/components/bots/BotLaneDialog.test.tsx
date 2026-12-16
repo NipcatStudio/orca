@@ -83,4 +83,57 @@ describe('BotLaneDialog engine drift notice', () => {
     )
     expect(screen.queryByTestId('lane-engine-drift-notice')).toBeNull()
   })
+
+  it('detects drift against inherited Bot pinned model and warns without killing an active busy session', async () => {
+    const pinnedBot = makeTestBot({
+      id: 'bot-1',
+      agent: 'codex',
+      launch: { model: 'gpt-5.4' }
+    })
+    const busyDriftedLane: BotLaneView = {
+      ...baseLane,
+      activeAgent: 'codex',
+      activeModel: 'gpt-5-mini',
+      activeSessionBusy: true,
+      matchesDefaults: false
+    }
+    vi.mocked(updateBotLaneRpc).mockResolvedValueOnce({
+      ...busyDriftedLane,
+      resetDeferredBusy: true
+    })
+
+    const onClose = vi.fn()
+    render(
+      <TooltipProvider>
+        <BotLaneDialog
+          bot={pinnedBot}
+          mode={{ kind: 'edit', lane: busyDriftedLane }}
+          onClose={onClose}
+        />
+      </TooltipProvider>
+    )
+
+    const notice = screen.getByTestId('lane-engine-drift-notice')
+    expect(notice.textContent).toContain('Codex (gpt-5-mini)')
+    expect(notice.textContent).toContain('Codex (gpt-5.4)')
+    expect(screen.getByTestId('lane-engine-drift-busy-hint').textContent).toContain(
+      'currently running'
+    )
+
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: /Start a new session on lane defaults when saving/i
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(updateBotLaneRpc).toHaveBeenCalledWith(
+        pinnedBot,
+        'release-ops',
+        expect.objectContaining({ resetIfChanged: true })
+      )
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })

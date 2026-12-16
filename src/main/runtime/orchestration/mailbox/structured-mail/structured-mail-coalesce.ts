@@ -165,13 +165,15 @@ export class StructuredMailBurstWait {
     }
     const scan = scanUnread(db, mailboxHandle, waiting.through)
     if (scan.action) {
-      this.end(mailboxHandle)
+      clearTimeout(waiting.timer)
+      waiting.fired = true
       return false
     }
     const now = this.clock()
     const remaining = waiting.deadline - now
     if (remaining <= 0) {
-      this.end(mailboxHandle)
+      clearTimeout(waiting.timer)
+      waiting.fired = true
       return false
     }
     if (scan.through > waiting.through) {
@@ -180,7 +182,8 @@ export class StructuredMailBurstWait {
     }
     const stillIdle = (await this.deps.idle(sessionId).catch(() => false)) === true
     if (!stillIdle && this.waiting.get(mailboxHandle) === waiting) {
-      this.end(mailboxHandle)
+      clearTimeout(waiting.timer)
+      waiting.fired = true
       return false
     }
     return stillIdle && this.waiting.get(mailboxHandle) === waiting

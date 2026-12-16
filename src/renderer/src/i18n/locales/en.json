@@ -34279,7 +34279,9 @@
         "charterPlaceholder": "Persistent instructions injected on start and reset",
         "purposePlaceholder": "One-line scope for this lane",
         "engineDriftNotice": "Active session is running on {{active}} (lane default: {{configured}}).",
-        "engineDriftSwitch": "Start a new session on lane defaults when saving"
+        "engineDriftSwitch": "Start a new session on lane defaults when saving",
+        "engineDriftBusyHint": "Active session is currently running; saving keeps the running turn alive and applies the new defaults on the next reset.",
+        "engineDriftSavedDeferred": "Saved lane defaults. The active session is still running and will switch on the next reset."
       }
     },
     "channels": {

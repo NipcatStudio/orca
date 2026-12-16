@@ -34254,7 +34254,9 @@
         "charterPlaceholder": "启动或重置会话时加入的长期指令",
         "purposePlaceholder": "用一句话描述专线的工作范围",
         "engineDriftNotice": "当前活跃会话运行在 {{active}}（专线默认：{{configured}}）。",
-        "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）"
+        "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）",
+        "engineDriftBusyHint": "当前会话正在运行；保存将仅更新默认配置，不会中断在途工作（下次重置时切换）。",
+        "engineDriftSavedDeferred": "已保存专线默认配置；当前会话仍在运行，将在下次重置时切换引擎。"
       }
     },
     "channels": {
