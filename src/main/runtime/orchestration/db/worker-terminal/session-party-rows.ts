@@ -24,7 +24,7 @@ const SESSION_PARTY_ROWS_SQL = `
   LEFT JOIN worker_terminal_resources r ON r.rowid = (
     SELECT rowid FROM worker_terminal_resources
     WHERE process_incarnation = json_extract(s.value, '$[1]')
-    ORDER BY updated_at DESC LIMIT 1
+    ORDER BY updated_at DESC, rowid DESC LIMIT 1
   )`
 
 /** For each session, what `getWorkerTerminalResourceByProcessIncarnation` and

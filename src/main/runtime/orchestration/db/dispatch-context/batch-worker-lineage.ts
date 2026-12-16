@@ -85,7 +85,7 @@ const LATEST_RESOURCES_BY_HANDLE_SQL = `SELECT ${selectColumns(
   JOIN worker_terminal_resources r ON r.rowid = (
     SELECT rowid FROM worker_terminal_resources
      WHERE terminal_handle = h.value
-     ORDER BY updated_at DESC
+     ORDER BY updated_at DESC, rowid DESC
      LIMIT 1
   )`
 
