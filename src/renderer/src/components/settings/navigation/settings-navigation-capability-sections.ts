@@ -34,6 +34,7 @@ export function buildCapabilitySettingsSections(
   {
     isLocalWindowsHost,
     isWebClient,
+    isLocalHostScope,
     isLinearConnected,
     mcpServersAvailable = false
   }: SettingsNavigationBuildOptions,
@@ -55,7 +56,8 @@ export function buildCapabilitySettingsSections(
         includeAgentRuntime: isLocalWindowsHost,
         includeAgentWorkspaceTrust: !isWebClient,
         includeDeleteAgentHistory: !isWebClient,
-        includeCodexTerminalServerIsolation: !isWebClient
+        includeCodexTerminalServerIsolation: !isWebClient,
+        includeWindowsAgentCpu: isLocalWindowsHost && !isWebClient && isLocalHostScope
       }),
       group: 'capabilities'
     },

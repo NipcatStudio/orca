@@ -66,6 +66,7 @@ export function buildSettingsNavigationMetadata(
     isLocalWindowsHost = isWindows,
     isWindowsTerminalHost = isWindows,
     isWebClient,
+    isLocalHostScope = true,
     botsEnabled = true,
     hostQueuesMessages = false,
     typedChatPermissions = false,
@@ -113,6 +114,7 @@ export function buildSettingsNavigationMetadata(
     isWindows,
     isLocalWindowsHost,
     isWebClient,
+    isLocalHostScope,
     botsEnabled,
     hostQueuesMessages,
     typedChatPermissions,
@@ -203,6 +205,7 @@ export function useSettingsNavigationMetadata(
   )
   // Why: navigation is shared with the palette, which has no host picker.
   const runtimeTarget = defaultScopeHost(settings)
+  const isLocalHostScope = (pickedHost ?? runtimeTarget).kind === 'local'
   const mcpServersAvailable = useMcpServersAvailable(
     isWebClient ? { kind: 'local' } : runtimeTarget,
     isWebClient ? undefined : pickedHost
@@ -226,6 +229,7 @@ export function useSettingsNavigationMetadata(
               isLocalWindowsHost,
               isWindowsTerminalHost,
               isWebClient,
+              isLocalHostScope,
               botsEnabled,
               hostQueuesMessages,
               typedChatPermissions,
@@ -262,6 +266,7 @@ export function useSettingsNavigationMetadata(
       isLocalWindowsHost,
       isWindowsTerminalHost,
       isWebClient,
+      isLocalHostScope,
       botsEnabled,
       hostQueuesMessages,
       typedChatPermissions,
