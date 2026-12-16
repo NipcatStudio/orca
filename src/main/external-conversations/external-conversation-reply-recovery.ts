@@ -9,6 +9,7 @@ import type {
   JournalConnectorReplyReader,
   JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
+import { recoveryThreadAnsweredDmHomeMatcher } from '../../shared/agent-session/journal/journal-connector-reply-dm-home'
 import { readAgentJournalTurn } from '../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import { readAgentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
 import type { ConnectorFailure } from '../../shared/connectors/connector-cloud-contract'
@@ -48,8 +49,6 @@ export type ReplyRecoveryChat = {
   observeJournalPublications(sessionId: string, observer: () => void): () => void
 }
 
-type Unfilled = JournalConnectorReplyRow
-
 export class ConnectorReplyRecovery {
   private readonly watches = new Map<string, () => void>()
   private readonly settling = new Map<string, Promise<void>>()
@@ -81,7 +80,7 @@ export class ConnectorReplyRecovery {
       /** Settles once this start continued what the last run cut, or left it to a person. */
       continuationsSettled?: Promise<unknown>
       /** Rows held for an empty turn's retry still being sent: its send settles them. */
-      retrySending?: (row: Unfilled) => boolean
+      retrySending?: (row: JournalConnectorReplyRow) => boolean
     }
   ) {
     this.continuationsSettled = deps.continuationsSettled === undefined
@@ -158,7 +157,7 @@ export class ConnectorReplyRecovery {
     }
     const { retrySending, filled } = this.deps
     const handoff = handoffForPass(this.deps.handoff)
-    const available = (row: Unfilled) => !row.fill && !retrySending?.(row)
+    const available = (row: JournalConnectorReplyRow) => !row.fill && !retrySending?.(row)
     const readOpen = async () =>
       (await journal.read(sessionId, { unfilledOnly: true })).filter(available)
     const unfilled = await readOpen()
@@ -231,10 +230,15 @@ export class ConnectorReplyRecovery {
       queuedConversations: handoff ? undefined : queuedSupersededConversations(left, view),
       rejectionOf
     }
-    const fills: { row: Unfilled; verdict: ReplyRecoveryVerdict }[] = []
+    const answeredDmHome = recoveryThreadAnsweredDmHomeMatcher(left, view)
+    const fills: { row: JournalConnectorReplyRow; verdict: ReplyRecoveryVerdict }[] = []
     for (const row of left) {
       const verdict = rowVerdict(row, facts)
       if (!verdict) {
+        continue
+      }
+      if (answeredDmHome(row)) {
+        fills.push({ row, verdict: { outcome: 'unattributed' } })
         continue
       }
       if (verdict.outcome === 'no_answer' && row.cut) {
