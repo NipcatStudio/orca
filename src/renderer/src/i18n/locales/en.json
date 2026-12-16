@@ -1105,30 +1105,6 @@
     "refreshingDetails": "Refreshing check details…"
   },
   "settings": {
-    "windowsCpu": {
-      "lifetime": "Ending a turn alone does not trigger session cleanup. When a session closes, restarts, or times out, Orca tries to stop the processes it manages, even with CPU affinity off. Some child processes may keep running. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.",
-      "unavailable": "CPU topology unavailable",
-      "groups": "Multiple processor groups detected. Affinity is unavailable.",
-      "domains": "L3 cache domains detected: {{total}}",
-      "effective": "{{domains}} · CPU {{range}} ({{mask}})",
-      "unrestricted": "{{domains}} · No CPU limit",
-      "single": "Fewer than two L3 domains. Automatic affinity is unavailable.",
-      "few": "Too few CPUs available outside CCD0. No CPU limit applied.",
-      "none": "No CPUs available outside CCD0.",
-      "empty": "No selected CPUs are available on this device.",
-      "pending": "{{domains}} · Enter a valid mask to apply a CPU limit.",
-      "mode": "CPU allocation",
-      "mask": "CPU mask",
-      "title": "Windows agent CPU affinity",
-      "hint": "Applies only to new agent sessions.",
-      "disabled": "Off (default)",
-      "auto": "Avoid CCD0 (background agents)",
-      "custom": "Custom mask",
-      "invalid": "Enter a nonzero hex mask or a CPU range from 0 to 63.",
-      "format": "Use a hex mask or CPU list, e.g. 0xffff0000 or 16-31.",
-      "loading": "Detecting CPU topology…",
-      "override": "An environment variable overrides this setting."
-    },
     "chat": {
       "permissionsAgentsLink": "Settings → Agents",
       "permissionsTitle": "Permissions for new chats",
@@ -3419,6 +3395,30 @@
       "keyboardShortcuts": "Keyboard shortcuts",
       "privacySecurity": "Privacy & security",
       "usageAccounts": "Usage & accounts"
+    },
+    "windowsCpu": {
+      "lifetime": "Ending a turn alone does not trigger session cleanup. When a session closes, restarts, or times out, Orca tries to stop the processes it manages, even with CPU affinity off. Some child processes may keep running. Start persistent tools outside the session or use a separate service. Manual terminals keep their CPU settings and normal tab cleanup.",
+      "unavailable": "CPU topology unavailable",
+      "groups": "Multiple processor groups detected. Affinity is unavailable.",
+      "domains": "L3 cache domains detected: {{total}}",
+      "effective": "{{domains}} · CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · No CPU limit",
+      "single": "Fewer than two L3 domains. Automatic affinity is unavailable.",
+      "few": "Too few CPUs available outside CCD0. No CPU limit applied.",
+      "none": "No CPUs available outside CCD0.",
+      "empty": "No selected CPUs are available on this device.",
+      "pending": "{{domains}} · Enter a valid mask to apply a CPU limit.",
+      "mode": "CPU allocation",
+      "mask": "CPU mask",
+      "title": "Windows agent CPU affinity",
+      "hint": "Applies only to new agent sessions.",
+      "disabled": "Off (default)",
+      "auto": "Avoid CCD0 (background agents)",
+      "custom": "Custom mask",
+      "invalid": "Enter a nonzero hex mask or a CPU range from 0 to 63.",
+      "format": "Use a hex mask or CPU list, e.g. 0xffff0000 or 16-31.",
+      "loading": "Detecting CPU topology…",
+      "override": "An environment variable overrides this setting."
     }
   },
   "menu": {
@@ -33860,12 +33860,12 @@
       },
       "field": {
         "chat": "Chat",
-        "lane": "Lane",
         "description": "description",
         "doneMeans": "Done means",
         "doneMeansLower": "done means",
         "title": "title",
-        "assignee": "Assignee"
+        "assignee": "Assignee",
+        "lane": "Lane"
       },
       "filter": {
         "clearAll": "Clear filters",
@@ -33880,21 +33880,6 @@
         "showMore": "Show {{count}} more",
         "stale": "Stale",
         "snoozed": "Snoozed"
-      },
-      "moveLane": {
-        "busy": "Only open items without active work can move.",
-        "continue": "Hand off and continue",
-        "deliveryFailed": "Item moved, but handoff delivery was not confirmed. Check the lane.",
-        "failed": "Move not confirmed. Check the item and lane.",
-        "label": "Move to lane",
-        "moved": "Moved #{{number}} to {{lane}} without waking the bot.",
-        "openFirst": "Open the target lane first, then return here to confirm the handoff.",
-        "scope": "Only future replies move. The original chat, workspace, leases and in-flight workers stay put.",
-        "sent": "Handoff sent",
-        "unavailable": "The lane session is unavailable. Restore it or undo the move and choose a lane again.",
-        "undo": "Undo",
-        "undoFailed": "Could not undo. Check the item and lane.",
-        "undone": "Move undone"
       },
       "homeChat": "Home Chat",
       "link": {
@@ -34046,18 +34031,33 @@
         "confirm": "Set Waiting"
       },
       "chatDeletedFallback": "Original chat was deleted. Opens Home Chat.",
-      "chatDeletedUnavailable": "Original chat was deleted.",
-      "laneArchivedFallback": "Original lane was archived. Opens Home Chat.",
-      "laneArchivedUnavailable": "Original lane was archived.",
-      "viewOriginalChat": "View original chat",
-      "viewOriginalChatNamed": "View original chat: {{title}}",
-      "originalChat": "Original chat",
       "assignee": {
         "you": "You",
         "pick": "Assignee: {{name}}",
         "paused": "Paused"
       },
       "commentTextLimit": "A comment takes up to {{max}} characters. Shorten it and try again.",
+      "moveLane": {
+        "busy": "Only open items without active work can move.",
+        "continue": "Hand off and continue",
+        "deliveryFailed": "Item moved, but handoff delivery was not confirmed. Check the lane.",
+        "failed": "Move not confirmed. Check the item and lane.",
+        "label": "Move to lane",
+        "moved": "Moved #{{number}} to {{lane}} without waking the bot.",
+        "openFirst": "Open the target lane first, then return here to confirm the handoff.",
+        "scope": "Only future replies move. The original chat, workspace, leases and in-flight workers stay put.",
+        "sent": "Handoff sent",
+        "unavailable": "The lane session is unavailable. Restore it or undo the move and choose a lane again.",
+        "undo": "Undo",
+        "undoFailed": "Could not undo. Check the item and lane.",
+        "undone": "Move undone"
+      },
+      "chatDeletedUnavailable": "Original chat was deleted.",
+      "laneArchivedFallback": "Original lane was archived. Opens Home Chat.",
+      "laneArchivedUnavailable": "Original lane was archived.",
+      "viewOriginalChat": "View original chat",
+      "viewOriginalChatNamed": "View original chat: {{title}}",
+      "originalChat": "Original chat",
       "sync": {
         "on": "On",
         "off": "Off",
@@ -34813,6 +34813,32 @@
       "invalidOwner": "Enter an email or a phone number with + and the country code.",
       "sameOwner": "Use a different address from the accounts on this Mac."
     },
+    "homeAgentSwitch": {
+      "title": "Switch {{name}} to {{agent}}?",
+      "action": "Switch to {{agent}}",
+      "body": "This chat, new chats, and automations will use {{agent}}. Other chats and Slack threads won't change."
+    },
+    "chatAgentSwitch": {
+      "thisChatOnly": "This chat only",
+      "defaultStays": "{{name}}’s default stays {{agent}}. Switch in Home Chat to change it."
+    },
+    "followUpsChangeNotice": {
+      "title": "New: bots read follow-ups sooner",
+      "details": "Details"
+    },
+    "followUpsChangeDialog": {
+      "title": "Messages to a busy bot",
+      "description": "What happens when you send a message while a bot is working.",
+      "steerTitle": "Pick up at the next step",
+      "steerTag": "New default",
+      "steerDescription": "Faster, and corrections land sooner. The bot may change course mid-task.",
+      "queueTitle": "Wait until done",
+      "queueTag": "Previous",
+      "queueDescription": "Current work isn’t interrupted, but your message waits its turn.",
+      "footnote": "Slack messages aren’t affected. You can change this anytime in Settings › Bots.",
+      "usePrevious": "Use previous",
+      "keepNew": "Keep new default"
+    },
     "lanes": {
       "actions": "Lane actions",
       "alertFailed": "Has failed worker",
@@ -34867,7 +34893,9 @@
         "charterPlaceholder": "Persistent instructions injected on start and reset",
         "purposePlaceholder": "One-line scope for this lane",
         "engineDriftNotice": "Active session is running on {{active}} (lane default: {{configured}}).",
-        "engineDriftSwitch": "Start a new session on lane defaults when saving"
+        "engineDriftSwitch": "Start a new session on lane defaults when saving",
+        "engineDriftBusyHint": "Active session is currently running; saving keeps the running turn alive and applies the new defaults on the next reset.",
+        "engineDriftSavedDeferred": "Saved lane defaults. The active session is still running and will switch on the next reset."
       }
     },
     "channels": {

@@ -70,9 +70,17 @@ export function botLaunchedTurnRules(launch: BotLaunchedRules): BotTurnRules {
   }
 }
 
-/** What a confirmed open records: the key, and whether any context it opens was given it. */
-export function botLaunchedInstructions(rules: BotTurnRules): { key: string; rebuilt: boolean } {
-  return { key: botRulesKey(rules), rebuilt: rules.rebuilt }
+/** What a confirmed open records: the key actually delivered to the opened context, and whether any
+ *  context it opens was given it. When a resumed launch froze its instructions file (`!rebuilt`), a
+ *  stale or unrecorded `held` key preserves the frozen file's version instead of stamping the new one. */
+export function botLaunchedInstructions(
+  rules: BotTurnRules
+): { key: string; rebuilt: boolean } | null {
+  const currentKey = botRulesKey(rules)
+  if (!rules.rebuilt && rules.held !== currentKey) {
+    return rules.held ? { key: rules.held, rebuilt: false } : null
+  }
+  return { key: currentKey, rebuilt: rules.rebuilt }
 }
 
 /** `plan` with the block put first when the agent may not hold it, or only its receipt owed when the

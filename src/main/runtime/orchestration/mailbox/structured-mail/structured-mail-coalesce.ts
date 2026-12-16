@@ -1,3 +1,4 @@
+import { scheduleMailRecheck, type MailDatabaseOwner } from './structured-mail-recheck'
 import { BOT_ITEM_MAIL_SENDER } from '../../../../../shared/bots/bot-item-mail-sender'
 import type { MessageRow } from '../../db/orchestration-records'
 import type { OrchestrationDb } from '../../db/orchestration-db'
@@ -105,6 +106,10 @@ const COALESCIBLE_SQL = `(
   )
 )`
 
+export function foldsWhileWorking(mailboxHandle: string): boolean {
+  return !mailboxHandle.startsWith('dispatch:')
+}
+
 function scanUnread(
   db: OrchestrationDb,
   mailboxHandle: string,
@@ -128,7 +133,7 @@ type BurstEntry = {
   fired: boolean
   through: number
   deadline: number
-  timer: ReturnType<typeof setTimeout>
+  cancel?: () => void
 }
 
 export class StructuredMailBurstWait {
@@ -138,6 +143,7 @@ export class StructuredMailBurstWait {
     private readonly deps: {
       idle: (sessionId: string) => Promise<boolean>
       redrive: (mailboxHandle: string) => void
+      getDb?: MailDatabaseOwner
       now?: () => number
     }
   ) {}
@@ -147,15 +153,12 @@ export class StructuredMailBurstWait {
   }
 
   private armTimer(mailboxHandle: string, entry: BurstEntry, delayMs: number): void {
-    clearTimeout(entry.timer)
-    entry.timer = setTimeout(
-      () => {
-        entry.fired = true
-        this.deps.redrive(mailboxHandle)
-      },
-      Math.max(0, delayMs)
-    )
-    entry.timer.unref?.()
+    entry.cancel?.()
+    entry.cancel = scheduleMailRecheck(Math.max(0,delayMs), () => {
+      entry.fired = true
+      this.deps.redrive(mailboxHandle)
+    }, () => this.end(mailboxHandle), this.deps.getDb)
+    if (!entry.cancel) this.end(mailboxHandle)
   }
 
   async holding(db: OrchestrationDb, mailboxHandle: string, sessionId: string): Promise<boolean> {
@@ -165,13 +168,15 @@ export class StructuredMailBurstWait {
     }
     const scan = scanUnread(db, mailboxHandle, waiting.through)
     if (scan.action) {
-      this.end(mailboxHandle)
+      waiting.cancel?.()
+      waiting.fired = true
       return false
     }
     const now = this.clock()
     const remaining = waiting.deadline - now
     if (remaining <= 0) {
-      this.end(mailboxHandle)
+      waiting.cancel?.()
+      waiting.fired = true
       return false
     }
     if (scan.through > waiting.through) {
@@ -180,7 +185,8 @@ export class StructuredMailBurstWait {
     }
     const stillIdle = (await this.deps.idle(sessionId).catch(() => false)) === true
     if (!stillIdle && this.waiting.get(mailboxHandle) === waiting) {
-      this.end(mailboxHandle)
+      waiting.cancel?.()
+      waiting.fired = true
       return false
     }
     return stillIdle && this.waiting.get(mailboxHandle) === waiting
@@ -191,14 +197,13 @@ export class StructuredMailBurstWait {
     mailboxHandle: string,
     sessionId: string,
     batch: readonly CoalesceFields[],
-    /** The chat's state as the pass just read it, if it did. */
     idle?: boolean
   ): Promise<boolean> {
     if (this.waiting.has(mailboxHandle) || !coalescesBeforeIdleStart(mailboxHandle, batch)) {
       this.end(mailboxHandle)
       return false
     }
-    if ((await this.deps.idle(sessionId).catch(() => false)) !== true) {
+    if ((idle ?? await this.deps.idle(sessionId).catch(() => false)) !== true) {
       return false
     }
     const scan = scanUnread(db, mailboxHandle, 0)
@@ -210,25 +215,16 @@ export class StructuredMailBurstWait {
       fired: false,
       through: scan.through,
       deadline: now + STRUCTURED_MAIL_COALESCE_MAX_WAIT_MS,
-      timer: setTimeout(() => {
-        entry.fired = true
-        this.deps.redrive(mailboxHandle)
-      },
-      () => this.end(mailboxHandle),
-      this.deps.getDb ?? (() => db)
-    )
-    if (!cancel) {
-      return false
     }
-    const entry = { fired: false, through: scan.through, cancel }
     this.waiting.set(mailboxHandle, entry)
-    return true
+    this.armTimer(mailboxHandle,entry,STRUCTURED_MAIL_COALESCE_MS)
+    return this.waiting.has(mailboxHandle)
   }
 
   end(mailboxHandle: string): void {
     const waiting = this.waiting.get(mailboxHandle)
     if (waiting) {
-      waiting.cancel()
+      waiting.cancel?.()
       this.waiting.delete(mailboxHandle)
     }
   }

@@ -31,7 +31,7 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
           .map((lane) => {
             const drift =
               lane.matchesDefaults === false && lane.activeAgent
-                ? `\tEngine drift: live ${lane.activeAgent}${lane.activeModel ? ` (${lane.activeModel})` : ''} != default ${lane.defaults?.agent ?? 'bot'}`
+                ? `\tEngine drift: live ${lane.activeAgent}${lane.activeModel ? ` (${lane.activeModel})` : ''} != default ${lane.defaults?.agent ?? 'bot'}${lane.defaults?.model ? ` (${lane.defaults.model})` : ''}`
                 : ''
             return `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}${drift}`
           })

@@ -50,6 +50,7 @@ export type StructuredAgentSessionTurnContext = {
    *  any context (an agent that rebuilds its prompt) rather than only a new one. Null: none. */
   launchedInstructions?: (sessionId: string) => AgentSessionLaunchedInstructions | null
   /** The provider compacted this conversation; earlier turn updates may have been summarized away. */
+  instructionsFrozen?: (sessionId: string) => void
   compacted?: (sessionId: string) => void
   /** Monotonic per-session compaction counter; lets an in-flight turn drop stale keys in `taken`. */
   compactionGeneration?: (sessionId: string) => number

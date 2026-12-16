@@ -29,6 +29,7 @@ export function BotLaneDefaultsSection({
   worktreeSelector,
   onWorktreeSelectorChange,
   hasEngineDrift,
+  activeSessionBusy = false,
   activeEngineLabel,
   configuredEngineLabel,
   resetIfChanged,
@@ -44,6 +45,7 @@ export function BotLaneDefaultsSection({
   worktreeSelector: string
   onWorktreeSelectorChange: (value: string) => void
   hasEngineDrift: boolean
+  activeSessionBusy?: boolean
   activeEngineLabel: string | null
   configuredEngineLabel: string
   resetIfChanged: boolean
@@ -149,6 +151,17 @@ export function BotLaneDefaultsSection({
               )}
             </span>
           </label>
+          {activeSessionBusy ? (
+            <p
+              data-testid="lane-engine-drift-busy-hint"
+              className="pl-5.5 text-2xs leading-relaxed text-muted-foreground"
+            >
+              {t(
+                'bots.lanes.dialog.engineDriftBusyHint',
+                'Active session is currently running; saving keeps the running turn alive and applies the new defaults on the next reset.'
+              )}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>

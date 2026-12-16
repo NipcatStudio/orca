@@ -1,6 +1,6 @@
-// What one write changed on a chat's items, when that chat didn't make it: owner and other-agent changes
-// send one orchestration mail to that chat (or Home Chat when it takes no mail) and show a passive chat
-// note; same-bot sibling-chat changes only show the passive chat note without waking the bot.
+// What one write changed on a chat's items, when that chat didn't make it: owner, other-agent, and
+// cross-session changes send one orchestration mail to that chat (or Home Chat when it takes no mail);
+// same-session self-echoes skip waking the chat that made the write.
 import type { Bot } from '../../../../shared/bot-types'
 import { botItemEventId, type BotItemActor } from '../../../../shared/bots/bot-items'
 import type { BotItemDelivery, BotItemMailResult } from '../../../bots/bot-item-owed-mail'
@@ -146,7 +146,7 @@ async function deliver({
   owed,
   id,
   insert,
-  selfEcho,
+  resolveSelfEcho,
   handoff
 }: MailAttempt): Promise<boolean> {
   const laneHandoff = handoff?.cursor
@@ -188,6 +188,7 @@ async function deliver({
     return false
   }
   let sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, bot, owed.chatId))
+  let selfEcho = resolveSelfEcho(sessionId)
   const skipTerminalCloseWake =
     !selfEcho && (await shouldSkipTerminalCloseItemMail(runtime, owed, Boolean(laneHandoff)))
   if (!selfEcho && !skipTerminalCloseWake) {
@@ -231,53 +232,56 @@ async function deliver({
           }
           laneTarget = await resolveLane(current)
           sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, current, owed.chatId))
+          selfEcho = resolveSelfEcho(sessionId)
         }
       }
     }
-    const deliveredChanges = expired.size
-      ? botItemMailWithoutExpiredImages(owed.changes, expired)
-      : owed.changes
-    const images = botItemMailImages(deliveredChanges)
-    const delivered = expired.size ? (botItemChangeMail(deliveredChanges) ?? mail) : mail
-    const asker = answerAskedIn(owed)
-    const needsYouReply = isBotItemNeedsYouReply(owed.changes)
-    const itemOwner = normalizeBotItemOwner(bot.id, bot.name)
-    const payload = JSON.stringify({
-      laneHandoff,
-      botItems: owed.changes.map(({ event, item }) => ({
-        uid: item.uid,
-        number: item.number,
-        eventId: botItemEventId(event.id),
-        kind: event.kind
-      })),
-      ...(itemOwner ? { itemOwner } : {}),
-      ...(images.length > 0 ? { images } : {}),
-      ...(asker ? { askedInConversation: asker } : {}),
-      ...(needsYouReply ? { needsYouReply: true } : {})
-    })
-    if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
-      return false
+    if (!selfEcho) {
+      const deliveredChanges = expired.size
+        ? botItemMailWithoutExpiredImages(owed.changes, expired)
+        : owed.changes
+      const images = botItemMailImages(deliveredChanges)
+      const delivered = expired.size ? (botItemChangeMail(deliveredChanges) ?? mail) : mail
+      const asker = answerAskedIn(owed)
+      const needsYouReply = isBotItemNeedsYouReply(owed.changes)
+      const itemOwner = normalizeBotItemOwner(bot.id, bot.name)
+      const payload = JSON.stringify({
+        laneHandoff,
+        botItems: owed.changes.map(({ event, item }) => ({
+          uid: item.uid,
+          number: item.number,
+          eventId: botItemEventId(event.id),
+          kind: event.kind
+        })),
+        ...(itemOwner ? { itemOwner } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(asker ? { askedInConversation: asker } : {}),
+        ...(needsYouReply ? { needsYouReply: true } : {})
+      })
+      if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
+        return false
+      }
+      const to = `orca_session_id:${sessionId}`
+      insert({
+        id,
+        from: BOT_ITEM_MAIL_SENDER,
+        to,
+        type: 'status',
+        subject: mail.subject,
+        body: [
+          delivered.body,
+          laneHandoff &&
+            `Continue from itemVersion=${laneHandoff.itemVersion}, lastEventId=${laneHandoff.lastEventId}. Read the current item and later events first. Do not replay earlier work or assume workspace, lease or worker ownership.`,
+          laneTarget?.archivedNote,
+          expired.size ? "[Orca: Some of the owner's attachments expired before delivery.]" : null
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        payload,
+        orcaAuthored: 'item-mail'
+      })
+      runtime.notifyMessageArrived(to, 'status')
     }
-    const to = `orca_session_id:${sessionId}`
-    insert({
-      id,
-      from: BOT_ITEM_MAIL_SENDER,
-      to,
-      type: 'status',
-      subject: mail.subject,
-      body: [
-        delivered.body,
-        laneHandoff &&
-          `Continue from itemVersion=${laneHandoff.itemVersion}, lastEventId=${laneHandoff.lastEventId}. Read the current item and later events first. Do not replay earlier work or assume workspace, lease or worker ownership.`,
-        laneTarget?.archivedNote,
-        expired.size ? "[Orca: Some of the owner's attachments expired before delivery.]" : null
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-      payload,
-      orcaAuthored: 'item-mail'
-    })
-    runtime.notifyMessageArrived(to, 'status')
   }
   // Only mailed asks show in the chat; comments and status moves stay in the item's Activity, and
   // Orca's own automated mail (e.g. 3-day check-backs) wakes the bot without an extra chat note card.
@@ -288,7 +292,8 @@ async function deliver({
     by !== 'owner' &&
     (typeof by !== 'object' || by.chatId !== runtime.botItems.chatRootOf(sessionId))
   ) {
-    const owner = selfEcho ? null : normalizeBotItemOwner(bot.id, bot.name)
+    const sameBot = actor?.kind === 'bot' && actor.botId === bot.id
+    const owner = sameBot ? null : normalizeBotItemOwner(bot.id, bot.name)
     const note = botItemNote(`m${owed.id}`, by, owed.changes, owner)
     if (note && nativeChatBotNoteAskedItems(note).length > 0) {
       const noted = await appendBotItemNote(sessionId, note)
