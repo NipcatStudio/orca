@@ -6,6 +6,7 @@ import {
   type JournalConnectorReplyReader,
   type JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
+import { threadAnsweredDmHomeMatcher } from '../../shared/agent-session/journal/journal-connector-reply-dm-home'
 import {
   connectorReplyConversationKey,
   connectorReplyTurnOutcome,
@@ -290,6 +291,7 @@ export function conversationReplyFill(
           (await askedByOwner?.(turn.sessionId, row.messageId).catch(() => false)) === true)
       silencedWhole.set(conversation, legacy && !ownerDm)
     }
+    const threadAnsweredHome = threadAnsweredDmHomeMatcher(rows)
     const fills: JournalConnectorReplyFill[] = []
     for (const row of own) {
       const conversation = groupOf(row)
@@ -304,12 +306,15 @@ export function conversationReplyFill(
           : handled === false && answer.outcome === 'quiet'
             ? 'no_answer'
             : answer.outcome
-      if (baseOutcome === 'no_answer' && pending.has(conversation)) {
+      const suppressed = threadAnsweredHome(row)
+      if (!suppressed && baseOutcome === 'no_answer' && pending.has(conversation)) {
         continue
       }
       const outcome =
-        baseOutcome === 'no_answer' && superseded.has(conversation) ? 'unattributed' : baseOutcome
-      const { prose } = answer
+        suppressed || (baseOutcome === 'no_answer' && superseded.has(conversation))
+          ? 'unattributed'
+          : baseOutcome
+      const prose = suppressed ? undefined : answer.prose
       const answerDeliveryId = answers.get(conversation) ?? row.deliveryId
       // A leave stands on its own; an acknowledgement refused before this write does not.
       const acknowledged =
