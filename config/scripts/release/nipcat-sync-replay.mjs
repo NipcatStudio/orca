@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 
-export const stableTag = /^v\d+\.\d+\.\d+$/
+export const stableTag = /^v(\d+)\.(\d+)\.(\d+)$/
 const cleanup = 'chore(ci): enforce Nipcat workflow allowlist'
 const allowlist = ['nipcat-release.yml', 'nipcat-macos-backfill.yml', 'sync-upstream.yml'].map(
   (name) => `.github/workflows/${name}`
@@ -82,7 +83,48 @@ function enforceAllowlist() {
   console.log(`Removed ${remove.length} workflows outside the allowlist.`)
 }
 
-export function replay(target) {
+function compareStableTag(a, b) {
+  const left = stableTag.exec(a)
+  const right = stableTag.exec(b)
+  if (!left || !right) {
+    throw new Error('Expected stable upstream tag vX.Y.Z')
+  }
+  for (let i = 1; i <= 3; i++) {
+    const difference = BigInt(left[i]) - BigInt(right[i])
+    if (difference !== 0n) {
+      return difference < 0n ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function checkTopology({ tag, sha }, target, to, upstreamMain) {
+  try {
+    const resolveMain = (ref) => git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`)
+    const explicitMain = upstreamMain === undefined ? undefined : resolveMain(upstreamMain)
+    const pairBase = git('merge-base', sha, to)
+    if (pairBase === sha) {
+      return
+    }
+    // Stable releases can fork from the same or successive points on upstream main.
+    const main = explicitMain ?? resolveMain('refs/remotes/upstream/main')
+    const baseAnchor = git('merge-base', sha, main)
+    const targetAnchor = git('merge-base', to, main)
+    if (
+      !baseAnchor ||
+      !targetAnchor ||
+      !pairBase ||
+      git('merge-base', baseAnchor, targetAnchor) !== baseAnchor ||
+      git('merge-base', baseAnchor, pairBase) !== baseAnchor
+    ) {
+      throw new Error(`Unsafe upstream topology from ${tag} to ${target} on ${main}`)
+    }
+  } catch (error) {
+    throw Object.assign(error, { exitCode: 4 })
+  }
+}
+
+export function replay(target, { upstreamMain } = {}) {
   if (!stableTag.test(target)) {
     throw new Error('Expected stable upstream tag vX.Y.Z')
   }
@@ -91,11 +133,15 @@ export function replay(target) {
   }
   const original = git('rev-parse', '--abbrev-ref', 'HEAD')
   const head = git('rev-parse', 'HEAD')
-  const { tag, sha } = upstreamBaseline()
-  const to = git('rev-parse', '--verify', `refs/tags/${target}^{commit}`)
-  if (git('merge-base', sha, to) !== sha) {
-    throw new Error(`Target does not descend from ${tag}`)
+  const baseline = upstreamBaseline()
+  const { tag, sha } = baseline
+  if (compareStableTag(target, tag) < 0) {
+    throw Object.assign(new Error(`Refusing target downgrade from ${tag} to ${target}`), {
+      exitCode: 4
+    })
   }
+  const to = git('rev-parse', '--verify', `refs/tags/${target}^{commit}`)
+  checkTopology(baseline, target, to, upstreamMain)
   const merge = git('rev-list', '--merges', '--max-count=1', `${sha}..${head}`)
   if (merge) {
     throw Object.assign(
@@ -144,9 +190,14 @@ export function replay(target) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    replay(process.argv[2])
+    const { values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: { 'upstream-main': { type: 'string' } }
+    })
+    replay(positionals[0], { upstreamMain: values['upstream-main'] })
   } catch (error) {
     console.error(error.message)
-    process.exitCode = error.exitCode ?? 1
+    process.exitCode =
+      error.exitCode ?? (error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' ? 4 : 1)
   }
 }
