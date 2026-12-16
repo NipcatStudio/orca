@@ -195,6 +195,26 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
     expect(chat.handed()).toEqual([ids])
   })
 
+  it('delivers immediately without re-arming a fresh 5,000ms window when a 5,001ms redrive beats the timer callback', async () => {
+    const delivery = makeLane()
+    const startMs = Date.now()
+    const m1 = insertItemMail('burst-1')
+    delivery.deliverForHandle(MAILBOX)
+    await drain(0)
+    expect(chat.handed()).toEqual([])
+
+    // Jump wall clock straight to 5,001ms BEFORE the 2,500ms setTimeout callback runs, then arrive m2.
+    vi.setSystemTime(startMs + STRUCTURED_MAIL_COALESCE_MAX_WAIT_MS + 1)
+    const m2 = insertItemMail('burst-2-at-5001ms')
+    delivery.deliverForHandle(MAILBOX)
+    for (let i = 0; i < 6; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+
+    // Must flush in the same 5,001ms turn instead of starting another 5s coalescing window!
+    expect(chat.handed()).toEqual([[m1, m2]])
+  })
+
   it('folds image-less orca:items together while keeping image-bearing orca:items on its own card with image blocks', async () => {
     const storeRoot = mkdtempSync(join(tmpdir(), 'orca-mail-img-'))
     dirs.push(storeRoot)

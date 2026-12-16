@@ -34806,7 +34806,9 @@
         "charterPlaceholder": "啟動或重設工作階段時注入的長期指令",
         "purposePlaceholder": "用一句話描述專線的工作範圍",
         "engineDriftNotice": "目前使用中的工作階段執行於 {{active}}（專線預設：{{configured}}）。",
-        "engineDriftSwitch": "儲存時立即切換至新預設工作階段（舊工作階段封存保留）"
+        "engineDriftSwitch": "儲存時立即切換至新預設工作階段（舊工作階段封存保留）",
+        "engineDriftBusyHint": "目前工作階段正在執行；儲存將僅更新預設設定，不會中斷執行中的工作（下次重設時切換）。",
+        "engineDriftSavedDeferred": "已儲存專線預設設定；目前工作階段仍在執行，將於下次重設時切換引擎。"
       }
     },
     "channels": {

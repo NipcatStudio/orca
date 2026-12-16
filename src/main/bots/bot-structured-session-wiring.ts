@@ -21,6 +21,7 @@ import type { TurnEndedVerdict } from '../native-chat/agent-session-wire/structu
 import type { BotChatJournal } from './bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from './bot-own-skills-turn-sync'
 import type { BotRecentChatsSection } from './bot-recent-chats'
+import { botPreambleConnectors, botRulesBlock, botSessionAgent } from './bot-preamble'
 import { botFirstRun } from './bot-first-run'
 import { botOwnSkillFolders } from './bot-own-skills'
 import { botSessionInstructions, botSessionLane } from './bot-session-instructions'
@@ -109,7 +110,7 @@ export function botStructuredSessionWiring(
   >
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
-  const botById = (botId: string): Bot | undefined => lookup.byId(botId)
+  const botById = (botId: string) => lookup.byId(botId)
   const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
     lookup.byHome(r.location.workspaceId)
   const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
@@ -126,15 +127,14 @@ export function botStructuredSessionWiring(
     platform: deps.platform ?? process.platform
   })
   const sessionLane = (id: string) => botSessionLane(deps.store().getBotLanes?.(), id)
-  /** The projects & disabled skills each session's launch scanned, so a later change is detected. */
   const launchScans = new Map<
     string,
     { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
   >()
-  /** Chats whose agent loaded the bot's folder and rereads it: a change needs only the names. */
   const liveSkills = new Set<string>()
   const disabledOf = (bot: Bot | undefined, store = deps.store()) =>
     bot ? getBotProjectDisabledSkills(bot, store) : undefined
+  const sessionProviders = new Map<string, string>()
   const turnContext = createBotTurnContext(
     localBotHomeFilesystem,
     botFirstRun(botById, (botId) => deps.bots.endFirstRun(botId)),
@@ -172,7 +172,16 @@ export function botStructuredSessionWiring(
     (botId) => botById(botId)?.name ?? null,
     undefined,
     sessionLane,
-    deps.givenStore
+    deps.givenStore,
+    (botId, sessionId) => {
+      const bot = botById(botId)
+      return bot
+        ? botRulesBlock(
+            botSessionAgent(bot.agent, sessionProviders.get(sessionId)),
+            botPreambleConnectors(bot)
+          )
+        : null
+    }
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {
@@ -201,6 +210,9 @@ export function botStructuredSessionWiring(
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = ownSkills.noteSession(record)
+      if (bot) {
+        sessionProviders.set(record.sessionId, record.provider)
+      }
       const base = await botSessionInstructions(
         turnContext,
         bot ? [bot] : [],
