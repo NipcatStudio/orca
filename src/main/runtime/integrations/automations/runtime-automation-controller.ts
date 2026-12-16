@@ -180,6 +180,7 @@ export class RuntimeAutomationController {
           setupDecision: input.setupDecision,
           setupTrustHash: input.setupTrustHash,
           reuseSession: input.reuseSession,
+          maxReuseContextTokens: input.maxReuseContextTokens,
           timezone: input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
           timezoneExplicit: input.timezoneExplicit,
           rrule: input.rrule,
@@ -307,12 +308,8 @@ export class RuntimeAutomationController {
     const service = this.requireService()
     const { runAutomationNowFenced } =
       await import('../../../automations/dispatch/refused-manual-run')
-    return await runAutomationNowFenced({
-      automationId: id,
-      service,
-      startedBy,
-      fence: () => this.assertOwner(id, expectedOwner, 'execute')
-    })
+    const fence = () => this.assertOwner(id, expectedOwner, 'execute')
+    return await runAutomationNowFenced({ automationId: id, service, startedBy, fence })
   }
 
   async runForEvent(id: string, event: AutomationRunEvent, gate?: EventRunOptions) {
@@ -324,12 +321,10 @@ export class RuntimeAutomationController {
     expectedOwner: AutomationOwnerPrecondition | undefined,
     operation: AutomationOwnerFenceOperation
   ): void {
-    if (!this.store?.assertAutomationOwnerFence) {
-      if (expectedOwner) {
-        throw new Error('runtime_unavailable')
-      }
-      return
+    if (this.store?.assertAutomationOwnerFence) {
+      this.store.assertAutomationOwnerFence({ id, expectedOwner, operation })
+    } else if (expectedOwner) {
+      throw new Error('runtime_unavailable')
     }
-    this.store.assertAutomationOwnerFence({ id, expectedOwner, operation })
   }
 }

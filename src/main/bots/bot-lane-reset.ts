@@ -7,18 +7,23 @@ import {
   sameBotHome,
   type BotHomeOf
 } from '../../shared/bots/bot-home-of'
+import { AutomationRetryableStartError } from '../automations/launch/automation-launch'
 import { hostOffersNewChatAgent } from '../runtime/rpc/methods/bots-agent-choices'
+import { botChatMailReachNow } from '../runtime/rpc/methods/bots-chats'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { carryQueuedMessages } from './bot-chat-queued-carry'
 import { closeReplacedBotChat } from './bot-chat-replacement'
 import { botOnAgent, requireStructuredHost, startBotSession } from './bot-chat-session'
 import { botHomeOfChat } from './bot-conversation-acts-for'
+import { closeGuardedBotLaneCandidate } from './bot-lane-candidate-cleanup'
 import {
   BotLaneReplaceDeferredError,
-  verifyBotLaneSafeToReplace,
-  type BotLaneReplaceDeferredReason
+  isBotLaneSessionCurrentlyIdle,
+  prepareBotLaneSafeReplacement,
+  type BotLaneReplaceDeferredReason,
+  type LaneSafetyFence
 } from './bot-lane-idle-guard'
-import { withBotLaneLock } from './bot-lane-lock'
+import { beginPendingBotLaneReplacement, withBotLaneLock } from './bot-lane-lock'
 import { commitBotLaneReplacement } from './bot-lane-replacement'
 import { botLaneState, botLaneView, requireBotLane, saveBotLaneRecord } from './bot-lane-reads'
 
@@ -30,8 +35,24 @@ export type ResetBotLaneOptions = {
   expectedChatId?: string | null
   expectedSessionId?: string | null
   requireIdle?: boolean
+  requireJournal?: boolean
+  stateDirectory?: string | null
+  protectManualWindowNow?: number | null
+  shouldProceed?: () => boolean
   startSession?: typeof startBotSession
   closeSession?: typeof closeReplacedBotChat
+}
+
+function drainDeferredLaneItemMail(runtime: OrcaRuntimeService): void {
+  const botItems: unknown = runtime.botItems
+  if (
+    botItems &&
+    typeof botItems === 'object' &&
+    'sendOwedMail' in botItems &&
+    typeof botItems.sendOwedMail === 'function'
+  ) {
+    void Promise.resolve(botItems.sendOwedMail()).catch(() => undefined)
+  }
 }
 
 export async function resetBotLane(
@@ -56,17 +77,42 @@ export async function resetBotLane(
     ) {
       throw new BotLaneReplaceDeferredError('lane_version_conflict')
     }
-    if (options.onlyIfGone && view.currentSessionId) {
-      return lane
+    if (options.shouldProceed && !options.shouldProceed()) {
+      throw new BotLaneReplaceDeferredError('lane_reset_aborted')
     }
-    const checkIdle = (targetLane: BotLane, sessionId: string) =>
-      verifyBotLaneSafeToReplace(runtime, bot, targetLane, botLaneState(runtime), sessionId)
-    if (
-      options.requireIdle &&
-      view.currentSessionId &&
-      !(await checkIdle(lane, view.currentSessionId))
-    ) {
-      throw new BotLaneReplaceDeferredError('lane_session_busy')
+    if (options.onlyIfGone) {
+      if (lane.currentChatId !== null) {
+        const reach = botChatMailReachNow(runtime, bot, lane.currentChatId)
+        if (reach.kind === 'reachable') {
+          return lane
+        }
+        if (reach.kind !== 'closed' || !isBotLaneSessionCurrentlyIdle(lane.currentChatId)) {
+          throw new AutomationRetryableStartError(
+            `Lane ${lane.slug} session ${lane.currentChatId} is temporarily unavailable.`
+          )
+        }
+      }
+    }
+    const prepareSafety = (targetLane: BotLane, sessionId: string) =>
+      prepareBotLaneSafeReplacement(runtime, bot, targetLane, botLaneState(runtime), sessionId, {
+        requireJournal: options.requireJournal,
+        stateDirectory: options.stateDirectory,
+        protectManualWindowNow: options.protectManualWindowNow
+      })
+    if (options.requireIdle) {
+      if (lane.currentChatId !== null && !view.currentSessionId) {
+        const reach = botChatMailReachNow(runtime, bot, lane.currentChatId)
+        if (reach.kind !== 'closed' || !isBotLaneSessionCurrentlyIdle(lane.currentChatId)) {
+          throw new BotLaneReplaceDeferredError('lane_session_busy')
+        }
+      }
+      if (view.currentSessionId) {
+        const initialSafety = await prepareSafety(lane, view.currentSessionId)
+        if (!initialSafety.safe) {
+          throw new BotLaneReplaceDeferredError('lane_session_busy')
+        }
+        initialSafety.fence.dispose()
+      }
     }
     const defaults = lane.defaults
     if (defaults?.agent && !isBotAgent(defaults.agent)) {
@@ -101,61 +147,125 @@ export async function resetBotLane(
         userConversationName: lane.name
       }
     )
-    const oldId = lane.currentChatId
-    const latest = requireBotLane(runtime, bot.id, homeOf, slug)
-    const latestView = botLaneView(runtime, bot, latest)
-    const abortNext = async (code: BotLaneReplaceDeferredReason): Promise<never> => {
-      await closeChat(runtime, nextId).catch(() => undefined)
-      throw new BotLaneReplaceDeferredError(code)
-    }
-    if (
-      latest.id !== lane.id ||
-      latest.version !== lane.version ||
-      latest.currentChatId !== oldId ||
-      (options.expectedSessionId !== undefined &&
-        latestView.currentSessionId !== options.expectedSessionId)
-    ) {
-      return abortNext('lane_version_conflict')
-    }
-    const oldSessionId = latestView.currentSessionId ?? oldId
-    let oldAlreadyClosed = false
-    if (options.requireIdle && oldSessionId) {
-      if (!(await checkIdle(latest, oldSessionId))) {
-        return abortNext('lane_session_busy')
+    const cleanupCandidate = (context: string) =>
+      closeGuardedBotLaneCandidate(runtime, bot, nextId, closeChat, {
+        stateDirectory: options.stateDirectory,
+        context
+      })
+    let commitEntered = false
+    let safetyFence: LaneSafetyFence | null = null
+    let finishPendingReplacement: (() => void) | null = null
+    try {
+      const oldId = lane.currentChatId
+      const latest = requireBotLane(runtime, bot.id, homeOf, slug)
+      const latestView = botLaneView(runtime, bot, latest)
+      const abortNext = (code: BotLaneReplaceDeferredReason): never => {
+        throw new BotLaneReplaceDeferredError(code)
       }
-      if (latestView.currentSessionId) {
-        const closedOld = await closeChat(
-          runtime,
-          oldSessionId,
-          undefined,
-          (work) => work.sessionId === oldSessionId && work.state === 'idle'
-        )
-        if (!closedOld.stopped) {
-          return abortNext('lane_session_busy')
+      if (
+        latest.id !== lane.id ||
+        latest.version !== lane.version ||
+        latest.currentChatId !== oldId ||
+        (options.expectedSessionId !== undefined &&
+          latestView.currentSessionId !== options.expectedSessionId)
+      ) {
+        return abortNext('lane_version_conflict')
+      }
+      if (options.shouldProceed && !options.shouldProceed()) {
+        return abortNext('lane_reset_aborted')
+      }
+      if (options.onlyIfGone && oldId !== null) {
+        const reach = botChatMailReachNow(runtime, bot, oldId)
+        if (reach.kind === 'reachable') {
+          await cleanupCandidate('only-if-gone-reachable')
+          return latest
         }
-        oldAlreadyClosed = true
+        if (reach.kind !== 'closed' || !isBotLaneSessionCurrentlyIdle(oldId)) {
+          throw new AutomationRetryableStartError(
+            `Lane ${lane.slug} session ${oldId} is temporarily unavailable.`
+          )
+        }
       }
-    }
-    const next = await commitBotLaneReplacement(
-      lane,
-      nextId,
-      oldSessionId,
-      options.handover ?? slug !== 'home',
-      {
-        db: runtime.getOrchestrationDb(),
+      if (options.requireIdle) {
+        if (oldId !== null && !latestView.currentSessionId) {
+          const reach = botChatMailReachNow(runtime, bot, oldId)
+          if (reach.kind !== 'closed' || !isBotLaneSessionCurrentlyIdle(oldId)) {
+            return abortNext('lane_session_busy')
+          }
+        }
+        if (latestView.currentSessionId) {
+          const latestSafety = await prepareSafety(latest, latestView.currentSessionId)
+          if (!latestSafety.safe) {
+            return abortNext('lane_session_busy')
+          }
+          safetyFence = latestSafety.fence
+        }
+      }
+      const oldSessionId = options.onlyIfGone
+        ? latestView.currentSessionId
+        : options.requireIdle
+          ? latestView.currentSessionId
+          : (latestView.currentSessionId ?? oldId)
+      const handover =
+        options.handover ?? (options.requireIdle || options.onlyIfGone ? true : slug !== 'home')
+      const db = runtime.getOrchestrationDb()
+      finishPendingReplacement = beginPendingBotLaneReplacement(runtime, lane.id)
+      commitEntered = true
+      const next = await commitBotLaneReplacement(lane, nextId, oldSessionId, handover, {
+        db,
         validate: () => {
           if (oldId && !sameBotHome(botHomeOfChat(runtime, bot, oldId), homeOf)) {
             throw new Error('lane_home_mismatch')
           }
+          if (options.shouldProceed && !options.shouldProceed()) {
+            throw new BotLaneReplaceDeferredError('lane_reset_aborted')
+          }
+          if (safetyFence && !safetyFence.verifySync()) {
+            throw new BotLaneReplaceDeferredError('lane_session_busy')
+          }
         },
-        save: (updated) => saveBotLaneRecord(runtime, updated, lane.version),
+        onBeforeSave: () => {
+          if (safetyFence && !safetyFence.prepareClose(nextId)) {
+            throw new BotLaneReplaceDeferredError('lane_session_busy')
+          }
+        },
+        save: (updated, expectedVersion) =>
+          saveBotLaneRecord(runtime, updated, expectedVersion ?? lane.version),
         close: (id) => closeChat(runtime, id),
+        closeCandidate: () => cleanupCandidate('replacement-rollback'),
+        ...(options.requireIdle
+          ? {
+              rollbackOnRefusedClose: true,
+              closeOld: (id: string) =>
+                closeChat(
+                  runtime,
+                  id,
+                  undefined,
+                  (work) =>
+                    work.sessionId === id &&
+                    work.state === 'idle' &&
+                    (options.shouldProceed ? options.shouldProceed() : true) &&
+                    safetyFence?.verifySync() === true
+                )
+            }
+          : {}),
         carry: async (from, to) =>
-          carryQueuedMessages(await requireStructuredHost(runtime), from, to),
-        oldAlreadyClosed
+          carryQueuedMessages(await requireStructuredHost(runtime), from, to)
+      })
+      runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
+      return next
+    } catch (error) {
+      if (!commitEntered) {
+        await cleanupCandidate('pre-commit-failure')
       }
-    )
-    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
-    return next
+      throw error
+    } finally {
+      const hadPending = finishPendingReplacement !== null
+      finishPendingReplacement?.()
+      safetyFence?.dispose()
+      if (hadPending) {
+        drainDeferredLaneItemMail(runtime)
+      }
+    }
   })
 }

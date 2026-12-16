@@ -8,6 +8,11 @@ import {
   wireRefusalIsTransientStartFailure
 } from '../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
 import { AutomationRetryableStartError } from '../automations/launch/automation-launch'
+import {
+  deliverBotAutomationChat,
+  resolveBotAutomationLaneMailTarget
+} from './bot-lane-automation-delivery'
+import { maybeRollOverBotAutomationChatLane } from '../automations/bot-automation-lane-rollover'
 import type { BotAutomationSessions } from '../automations/bot-automation-launch'
 import type { BotRunSend } from './bot-run-turn-watch'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -191,9 +196,18 @@ export function runtimeBotAutomationSessions(
   runtime: OrcaRuntimeService,
   options: { refuseDuringShutdown?: true } = {}
 ): BotAutomationSessions {
+  const chats = runtimeBotChats(runtime)
+  const sendToGroupRoom = (bot: Bot, sessionId: string, text: string, run?: BotRunFields) =>
+    sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run)
   const sessions = botAutomationSessions({
-    chats: runtimeBotChats(runtime),
-    chatTakingMail: (bot, chatId) => botChatTakingMail(runtime, bot, chatId),
+    chats,
+    chatTakingMail: async (bot, chatId) => {
+      const laneResolved = await resolveBotAutomationLaneMailTarget(runtime, bot, chatId)
+      if (laneResolved.handledByLane) {
+        return laneResolved.target
+      }
+      return botChatTakingMail(runtime, bot, chatId)
+    },
     startSession: (bot, title, message, actsFor, sessionId, gates) =>
       startBotSession(runtime, bot, {
         message,
@@ -204,12 +218,26 @@ export function runtimeBotAutomationSessions(
         ...(sessionId ? { sessionId } : {}),
         ...options
       }),
-    sendToGroupRoom: (bot, sessionId, text, run) =>
-      sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run),
+    sendToGroupRoom,
     homeOf: (bot, target) => automationHome(runtime, bot, target)
   })
   return {
     ...sessions,
+    sendToBotChat: (bot, chatId, text, run, homeIfGone) =>
+      isBotGroupMemberSession(chatId)
+        ? sendToGroupRoom(bot, chatId, text, run)
+        : deliverBotAutomationChat(
+            runtime,
+            chats,
+            chatThatTookIt,
+            bot,
+            chatId,
+            text,
+            run,
+            homeIfGone
+          ),
+    rollOverScheduledChatLane: (bot, automation, run, destination, gateOpen) =>
+      maybeRollOverBotAutomationChatLane(runtime, bot, automation, run, destination, { gateOpen }),
     release: async (sessionId, reconcile) => {
       const host = getStructuredAgentSessionHost()
       if (host && reconcile) {
