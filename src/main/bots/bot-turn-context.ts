@@ -131,6 +131,7 @@ export function createBotTurnContext(
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
+    warmPersisted: async () => givenStore?.load(),
     launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, options) => {
       if (!resumed) {
         turnEnd.clear(sessionId)

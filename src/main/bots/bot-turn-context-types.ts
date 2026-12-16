@@ -25,6 +25,8 @@ export type BotTurnContext = StructuredAgentSessionTurnContext & {
   ) => void
   /** The launch's linked-skills section; `delivered` when its instructions carried it. */
   linkedSkillsLaunched: (sessionId: string, section: string | null, delivered: boolean) => void
+  /** Ensures persisted turn hashes are loaded from disk before a resumed launch inspects them. */
+  warmPersisted?: () => Promise<void>
 }
 
 export type BotFirstRun = {
