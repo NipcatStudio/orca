@@ -21,6 +21,10 @@ import {
 } from './connector-replies/journal-connector-replies-read'
 import { prepareOversizedStoredOutputRow } from './journal-stored-output-oversized'
 import { readJournalSqlUsageLimitChats } from './journal-sql-usage-limit-lookup'
+import {
+  readLaneJournalSafetyFromDb,
+  readSessionContextBudgetFromDb
+} from './journal-domain-automation-rollover'
 import { journalRowSizeExpression } from './journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
 import type {
@@ -236,6 +240,16 @@ function read(
       return {
         kind: 'usage-limit-chats',
         sessionIds: readJournalSqlUsageLimitChats(db, operation.sessionIds)
+      }
+    case 'automation-context-budget':
+      return {
+        kind: 'automation-context-budget',
+        budget: readSessionContextBudgetFromDb(db, operation.sessionId)
+      }
+    case 'lane-journal-safety':
+      return {
+        kind: 'lane-journal-safety',
+        snapshot: readLaneJournalSafetyFromDb(db, operation.sessionId, operation.cutoffMs)
       }
   }
 }

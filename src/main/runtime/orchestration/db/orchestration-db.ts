@@ -37,6 +37,7 @@ import { installOpenBotRequestsSchema } from './bot-requests/bot-request-open-in
 import { WorkerDockSourcePresence } from './worker-dock-source-presence'
 
 class OrchestrationDbCore {
+  laneWorkRevision = 0
   readonly crewChanges = new CrewChanges()
   db: Database.Database
   // Keep the 32 MiB page cache warm across active read-heavy periods; shrink after 5m of write idleness.
@@ -145,6 +146,9 @@ class OrchestrationDbCore {
       },
       () => {
         this.armedAutoReleasePaneKeys = null
+      },
+      () => {
+        this.laneWorkRevision++
       }
     )
     hardenOrchestrationDatabaseFiles(dbPath)
@@ -212,6 +216,7 @@ class OrchestrationDbCore {
   }
 
   close(): void {
+    this.laneWorkRevision++
     this.closed = true
     this.idleShrink.clear()
     for (const listener of this.closeListeners) {

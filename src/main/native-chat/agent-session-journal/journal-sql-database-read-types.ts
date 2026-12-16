@@ -15,6 +15,8 @@ import type {
   JournalConnectorReplyRow
 } from '../../../shared/agent-session/journal/journal-connector-reply'
 import type { JournalStoredOutputPreparedRow } from './journal-stored-output-oversized'
+import type { AutomationSessionContextBudget } from '../../../shared/automations/automation-context-budget-policy'
+import type { LaneJournalSafetySnapshot } from './journal-domain-automation-rollover'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
   sessionTabs: [tabId: string, sessionId: string][] | null
@@ -59,6 +61,8 @@ export type JournalSqlDatabaseRead =
     }
   | { kind: 'stored-output-prepare-oversized'; rowid: number }
   | { kind: 'usage-limit-chats'; sessionIds: readonly string[] }
+  | { kind: 'automation-context-budget'; sessionId: string }
+  | { kind: 'lane-journal-safety'; sessionId: string; cutoffMs?: number }
 
 export type JournalSqlDatabaseReadResult =
   | { kind: 'pr-watch'; value: PRWatchReadValues[PRWatchRead['kind']] }
@@ -86,3 +90,5 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'connector-reply-unsent'; unsent: boolean }
   | JournalStoredOutputPreparedRow
   | { kind: 'usage-limit-chats'; sessionIds: string[] | null }
+  | { kind: 'automation-context-budget'; budget: AutomationSessionContextBudget }
+  | { kind: 'lane-journal-safety'; snapshot: LaneJournalSafetySnapshot }

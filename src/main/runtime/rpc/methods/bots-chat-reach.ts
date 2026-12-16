@@ -36,33 +36,37 @@ export function botChatMailReachNow(
   bot: Pick<Bot, 'folderWorkspaceId'>,
   id: string
 ): BotChatMailReach {
-  const store = readAgentSessionRecordStore()
-  const record = store?.getRecord(id)
-  if (!store || !record || !isOrcaSessionId(id)) {
+  try {
+    const store = readAgentSessionRecordStore()
+    const record = store?.getRecord(id)
+    if (!store || !record || !isOrcaSessionId(id)) {
+      return { kind: 'unavailable' }
+    }
+    const reach = structuredSessionMailReach(store, record, runtime.getOrchestrationDb())
+    const root = createCanonicalOrcaSessionResolver(store)
+    if (reach.kind === 'ended') {
+      // Whichever session of the chat was named: a /clear successor's id closes with its chat too.
+      return botOfHomeWorkspace([bot], record.location.workspaceId) &&
+        !isBotBackgroundRun(runtime.lookAround, record)
+        ? { kind: 'closed' }
+        : { kind: 'unavailable' }
+    }
+    if (reach.kind !== 'reachable') {
+      return { kind: 'unavailable' }
+    }
+    const live = reach.session
+    if (
+      !isOrcaSessionId(live.sessionId) ||
+      root(live.sessionId) !== id ||
+      !botOfHomeWorkspace([bot], live.location.workspaceId) ||
+      isBotBackgroundRun(runtime.lookAround, live)
+    ) {
+      return { kind: 'unavailable' }
+    }
+    return { kind: 'reachable', title: live.conversationName ?? null, sessionId: live.sessionId }
+  } catch {
     return { kind: 'unavailable' }
   }
-  const reach = structuredSessionMailReach(store, record, runtime.getOrchestrationDb())
-  const root = createCanonicalOrcaSessionResolver(store)
-  if (reach.kind === 'ended') {
-    // Whichever session of the chat was named: a /clear successor's id closes with its chat too.
-    return botOfHomeWorkspace([bot], record.location.workspaceId) &&
-      !isBotBackgroundRun(runtime.lookAround, record)
-      ? { kind: 'closed' }
-      : { kind: 'unavailable' }
-  }
-  if (reach.kind !== 'reachable') {
-    return { kind: 'unavailable' }
-  }
-  const live = reach.session
-  if (
-    !isOrcaSessionId(live.sessionId) ||
-    root(live.sessionId) !== id ||
-    !botOfHomeWorkspace([bot], live.location.workspaceId) ||
-    isBotBackgroundRun(runtime.lookAround, live)
-  ) {
-    return { kind: 'unavailable' }
-  }
-  return { kind: 'reachable', title: live.conversationName ?? null, sessionId: live.sessionId }
 }
 
 /** One of a bot's chats that takes mail, by the id `orca bot chats` prints, with the session running
