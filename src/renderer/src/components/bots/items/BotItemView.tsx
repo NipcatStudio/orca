@@ -334,7 +334,11 @@ export function BotItemBody({
                           onStatus={(to) => notes.move([item], to)}
                           snoozing={snoozing}
                         />
-                        <BotItemStickyHeader item={item} headerRef={stickyHeaderRef} />
+                        <BotItemStickyHeader
+                          item={item}
+                          headerRef={stickyHeaderRef}
+                          onJumpToTop={follow.scrollToTop}
+                        />
                         <div ref={contentRef} className={`flex flex-col gap-4 pt-2 ${GUTTER}`}>
                           {item.description ? (
                             <BotItemClampedText

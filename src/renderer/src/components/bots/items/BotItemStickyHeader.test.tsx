@@ -95,6 +95,28 @@ it('observes the header end marker and shows the summary once it scrolls past th
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
 })
 
+it('jumps to the top through the provided handler instead of scrolling the DOM directly', () => {
+  const onJumpToTop = vi.fn()
+  const { container } = render(
+    <div data-bot-item-scroller="">
+      <div data-bot-item-header-end="" />
+      <BotItemStickyHeader item={ITEM} onJumpToTop={onJumpToTop} />
+    </div>
+  )
+  const scroller = container.querySelector<HTMLDivElement>('[data-bot-item-scroller]')
+  const button = container.querySelector<HTMLButtonElement>('[data-bot-item-sticky-header] button')
+  expect(scroller).not.toBeNull()
+  expect(button).not.toBeNull()
+  if (!scroller || !button) {
+    return
+  }
+  const scrollTo = vi.fn()
+  Object.defineProperty(scroller, 'scrollTo', { value: scrollTo, configurable: true })
+  fireEvent.click(button)
+  expect(onJumpToTop).toHaveBeenCalledTimes(1)
+  expect(scrollTo).not.toHaveBeenCalled()
+})
+
 it('measures the 28px sticky bar as the scroller scroll padding', () => {
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     get: () => 28,

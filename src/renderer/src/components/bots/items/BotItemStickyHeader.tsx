@@ -10,10 +10,12 @@ import { BotItemStatusIcon } from './BotItemStatusIcon'
 
 export function BotItemStickyHeader({
   item,
-  headerRef
+  headerRef,
+  onJumpToTop
 }: {
   item: BotItem
   headerRef?: RefObject<HTMLDivElement | null>
+  onJumpToTop?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
   const sticky = useRef<HTMLDivElement | null>(null)
@@ -36,6 +38,10 @@ export function BotItemStickyHeader({
   }, [])
   const workers = botItemOpenWork(item.links).workers.length
   const backToTop = (): void => {
+    if (onJumpToTop) {
+      onJumpToTop()
+      return
+    }
     sticky.current
       ?.closest<HTMLElement>('[data-bot-item-scroller]')
       ?.scrollTo({ top: 0, behavior: motionSafeScrollBehavior() })

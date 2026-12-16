@@ -6,6 +6,10 @@ type Anchor = AnchorPoint & { fallback?: AnchorPoint }
 type TopRowPick = { node: Element; top: number; fallback?: { node: Element; top: number } }
 
 const BINARY_SEARCH_THRESHOLD = 16
+/** Long fallback for a scroll that never starts producing scroll events. */
+const SMOOTH_SCROLL_START_TIMEOUT_MS = 800
+/** A smooth scroll whose scroll events go quiet for this long is treated as finished. */
+const SMOOTH_SCROLL_SETTLE_MS = 300
 
 /** Visual-to-layout Y scale when an ancestor transforms the scroller (e.g. popover zoom-in). */
 function scrollerScale(scroller: HTMLElement, scrollerRect: DOMRect): number {
@@ -79,7 +83,6 @@ function topRow(
       if (found.rect.top >= edge || next.children.length === 0) {
         return { node: next, top: found.rect.top }
       }
-      // Straddling slot: descend for inner growth while keeping the slot as fallback if a leaf disconnects.
       fallback = { node: next, top: found.rect.top }
       node = next
       nodeTop = found.rect.top
@@ -93,7 +96,6 @@ function topRow(
   }
 }
 
-/** Converts a viewport Y coordinate to scroller content coordinates in layout px. */
 function offsetFromTop(
   top: number,
   scrollerRect: DOMRect,
@@ -107,7 +109,6 @@ function isRendered(node: Element): boolean {
   return node.isConnected && node.getClientRects().length > 0
 }
 
-/** Returns the held anchor if still rendered, otherwise its enclosing slot fallback. */
 function liveAnchor(held: Anchor | null): AnchorPoint | null {
   if (!held) {
     return null
@@ -118,7 +119,6 @@ function liveAnchor(held: Anchor | null): AnchorPoint | null {
   return held.fallback && isRendered(held.fallback.node) ? held.fallback : null
 }
 
-/** Where a node sits in the scroller's content: a scroll leaves it, a layout change above moves it. */
 function contentOffset(
   scroller: HTMLElement,
   node: Element,
@@ -126,6 +126,29 @@ function contentOffset(
   scale: number
 ): number {
   return offsetFromTop(node.getBoundingClientRect().top, scrollerRect, scroller.scrollTop, scale)
+}
+
+function captureAnchor(
+  scroller: HTMLElement,
+  content: HTMLElement,
+  scrollerRect: DOMRect,
+  scale: number
+): Anchor {
+  const picked = topRow(scroller, content, scrollerRect, scale)
+  const scrollTop = scroller.scrollTop
+  return {
+    node: picked.node,
+    offset: offsetFromTop(picked.top, scrollerRect, scrollTop, scale),
+    scrollTop,
+    fallback:
+      picked.fallback && picked.fallback.node !== picked.node
+        ? {
+            node: picked.fallback.node,
+            offset: offsetFromTop(picked.fallback.top, scrollerRect, scrollTop, scale),
+            scrollTop
+          }
+        : undefined
+  }
 }
 
 /** Keeps a reader who left the end on the row they were reading while content above it changes
@@ -142,12 +165,32 @@ export function useBotTranscriptReaderAnchor({
   followingEnd: () => boolean
   scrollTo: (offset: number) => void
   enabled?: boolean
-}): () => void {
+}): {
+  record: () => void
+  /** Runs a scroll-to-top without anchor compensation: writing scrollTop would cancel it. */
+  holdScrollToTop: (start: () => void, onRelease?: () => void) => void
+} {
   const anchor = useRef<Anchor | null>(null)
-  // A layout change can land in the same frame as a scroll event, so both hold the anchor before
-  // taking a new one.
+  const holding = useRef(false)
+  const stopHold = useRef<(() => void) | null>(null)
+  const onReleaseRef = useRef<(() => void) | null>(null)
+
+  const recordOnly = useCallback(() => {
+    const scroller = scrollRef.current
+    const content = contentRef.current
+    if (!enabled || !scroller || !content || scroller.clientHeight === 0) {
+      anchor.current = null
+      return
+    }
+    const scrollerRect = scroller.getBoundingClientRect()
+    anchor.current = captureAnchor(scroller, content, scrollerRect, scrollerScale(scroller, scrollerRect))
+  }, [contentRef, enabled, scrollRef])
+
   const hold = useCallback(
     (source: 'scroll' | 'resize') => {
+      if (holding.current) {
+        return
+      }
       const scroller = scrollRef.current
       const content = contentRef.current
       if (!enabled || !scroller || !content || scroller.clientHeight === 0) {
@@ -177,25 +220,96 @@ export function useBotTranscriptReaderAnchor({
           }
         }
       }
-      const picked = topRow(scroller, content, scrollerRect, scale)
-      const currentScrollTop = scroller.scrollTop
-      anchor.current = {
-        node: picked.node,
-        offset: offsetFromTop(picked.top, scrollerRect, currentScrollTop, scale),
-        scrollTop: currentScrollTop,
-        fallback:
-          picked.fallback && picked.fallback.node !== picked.node
-            ? {
-                node: picked.fallback.node,
-                offset: offsetFromTop(picked.fallback.top, scrollerRect, currentScrollTop, scale),
-                scrollTop: currentScrollTop
-              }
-            : undefined
-      }
+      anchor.current = captureAnchor(scroller, content, scrollerRect, scale)
     },
     [contentRef, enabled, followingEnd, scrollRef, scrollTo]
   )
   const holdOnScroll = useCallback(() => hold('scroll'), [hold])
+
+  const endHold = useCallback(
+    (restore: boolean) => {
+      stopHold.current?.()
+      stopHold.current = null
+      holding.current = false
+      const onRelease = onReleaseRef.current
+      onReleaseRef.current = null
+      onRelease?.()
+      if (restore) {
+        recordOnly()
+      }
+    },
+    [recordOnly]
+  )
+
+  const holdScrollToTop = useCallback(
+    (start: () => void, onRelease?: () => void) => {
+      endHold(false)
+      const scroller = scrollRef.current
+      if (!scroller) {
+        try {
+          start()
+        } finally {
+          onRelease?.()
+        }
+        return
+      }
+      holding.current = true
+      onReleaseRef.current = onRelease ?? null
+      let idle = 0
+      const listeners: { type: string; handler: (event: Event) => void; capture: boolean }[] = []
+      const listen = (type: string, handler: (event: Event) => void, capture: boolean): void => {
+        scroller.addEventListener(type, handler, capture ? { capture: true, passive: true } : { passive: true })
+        listeners.push({ type, handler, capture })
+      }
+      const release = (): void => {
+        if (holding.current) {
+          endHold(true)
+        }
+      }
+      const armIdle = (delay: number): void => {
+        window.clearTimeout(idle)
+        idle = window.setTimeout(release, delay)
+      }
+      const onScroll = (event: Event): void => {
+        if (event.target !== scroller) {
+          return
+        }
+        if (scroller.scrollTop <= 0) {
+          release()
+          return
+        }
+        armIdle(SMOOTH_SCROLL_SETTLE_MS)
+      }
+      const onScrollEnd = (event: Event): void => {
+        if (event.target === scroller) {
+          release()
+        }
+      }
+      listen('scroll', onScroll, false)
+      listen('scrollend', onScrollEnd, false)
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+        listen(type, release, true)
+      }
+      armIdle(SMOOTH_SCROLL_START_TIMEOUT_MS)
+      stopHold.current = () => {
+        window.clearTimeout(idle)
+        for (const { type, handler, capture } of listeners) {
+          scroller.removeEventListener(type, handler, capture ? { capture: true } : undefined)
+        }
+      }
+      try {
+        start()
+      } catch (error) {
+        endHold(false)
+        throw error
+      }
+      if (scroller.scrollTop <= 0) {
+        release()
+      }
+    },
+    [endHold, scrollRef]
+  )
+  useEffect(() => () => endHold(false), [endHold])
   useEffect(() => {
     if (!enabled) {
       anchor.current = null
@@ -210,5 +324,5 @@ export function useBotTranscriptReaderAnchor({
     observer.observe(content)
     return () => observer.disconnect()
   }, [contentRef, enabled, hold, scrollRef])
-  return holdOnScroll
+  return { record: holdOnScroll, holdScrollToTop }
 }
