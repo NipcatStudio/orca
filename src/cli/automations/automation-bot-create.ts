@@ -15,6 +15,7 @@ import { botAutomationSetup, chatRunAgentSetupRefusal } from '../../shared/bots/
 import { botEventTriggerRefusal } from '../../shared/bot-event-sources'
 import type { HandlerContext } from '../dispatch/dispatch'
 import {
+  getOptionalNonNegativeIntegerFlag,
   getOptionalPositiveIntegerFlag,
   getOptionalStringFlag,
   getOptionalStringFlagAllowingEmpty,
@@ -295,6 +296,7 @@ export async function createBotAutomation(
     ...getTimezoneFlags(flags),
     enabled: getEnabledFlag(flags),
     missedRunGraceMinutes: getOptionalPositiveIntegerFlag(flags, 'missed-run-grace-minutes'),
+    maxReuseContextTokens: getOptionalNonNegativeIntegerFlag(flags, 'max-reuse-context-tokens'),
     ...schedule,
     ...(on?.length ? { on } : {}),
     ...(once ? { once } : {}),

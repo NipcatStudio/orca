@@ -7,7 +7,11 @@ import type { BotItemDelivery, BotItemMailResult } from '../../../bots/bot-item-
 import { nativeChatBotNoteAskedItems } from '../../../../shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
 import { BOT_ITEM_MAIL_SENDER } from '../../../../shared/bots/bot-item-mail-sender'
 import { botMailSession, botMailSessionStillCurrent } from '../../../bots/bot-mail-chat'
-import { laneMailTarget, laneMailStillCurrent } from '../../../bots/bot-lane-mail'
+import {
+  isLaneMailReplacementPending,
+  laneMailStillCurrent,
+  laneMailTarget
+} from '../../../bots/bot-lane-mail'
 import { attemptBotItemMail, type MailAttempt, type LaneHandoff } from './bots-items-mail-attempt'
 import { botItemMailAdmission } from '../../../bots/bot-item-mail-admission'
 import { ownerCommentAttachmentBody } from '../../../bots/bot-item-comment-attachment-body'
@@ -167,6 +171,11 @@ async function deliver({
     }
   }
   const laneItem = owed.changes[0]?.item
+  const replacementPending = (chatId: string | null) =>
+    !laneHandoff && isLaneMailReplacementPending(runtime, bot, laneItem?.laneId, chatId)
+  if (replacementPending(laneItem?.laneId ? null : owed.chatId)) {
+    return false
+  }
   const itemStillCurrent = await botItemMailAdmission(runtime.botItems, owed, Boolean(laneHandoff))
   if (!itemStillCurrent()) {
     return false
@@ -188,6 +197,14 @@ async function deliver({
     return false
   }
   let sessionId = laneTarget?.sessionId ?? (await botMailSession(runtime, bot, owed.chatId))
+  const recipientStillCurrent = () =>
+    laneTarget
+      ? laneMailStillCurrent(runtime, bot, laneTarget)
+      : !replacementPending(sessionId) &&
+        botMailSessionStillCurrent(runtime, bot.id, owed.chatId, sessionId)
+  if (replacementPending(sessionId)) {
+    return false
+  }
   let selfEcho = resolveSelfEcho(sessionId)
   const skipTerminalCloseWake =
     !selfEcho && (await shouldSkipTerminalCloseItemMail(runtime, owed, Boolean(laneHandoff)))
@@ -216,11 +233,7 @@ async function deliver({
           ) {
             await claimItemMailUploads(claim, store.rootDir, sessionId, attachment, expired)
           }
-          if (
-            laneTarget
-              ? laneMailStillCurrent(runtime, bot, laneTarget)
-              : botMailSessionStillCurrent(runtime, bot.id, owed.chatId, sessionId)
-          ) {
+          if (recipientStillCurrent()) {
             break
           }
           const current = runtime.bots.list().find((entry) => entry.id === bot.id)
@@ -258,7 +271,7 @@ async function deliver({
         ...(asker ? { askedInConversation: asker } : {}),
         ...(needsYouReply ? { needsYouReply: true } : {})
       })
-      if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
+      if (!itemStillCurrent() || !recipientStillCurrent()) {
         return false
       }
       const to = `orca_session_id:${sessionId}`

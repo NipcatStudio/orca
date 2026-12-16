@@ -26,6 +26,10 @@ import {
   readJournalSqlUsageLimitChats
 } from './journal-sql-usage-limit-lookup'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
+import {
+  readLaneJournalSafetyFromDb,
+  readSessionContextBudgetFromDb
+} from './journal-domain-automation-rollover'
 import { journalRowSizeExpression } from './journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
 import type {
@@ -248,6 +252,16 @@ function read(
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':
       return readJournalSqlBotPeer(db, operation)
+    case 'automation-context-budget':
+      return {
+        kind: 'automation-context-budget',
+        budget: readSessionContextBudgetFromDb(db, operation.sessionId)
+      }
+    case 'lane-journal-safety':
+      return {
+        kind: 'lane-journal-safety',
+        snapshot: readLaneJournalSafetyFromDb(db, operation.sessionId, operation.cutoffMs)
+      }
   }
 }
 

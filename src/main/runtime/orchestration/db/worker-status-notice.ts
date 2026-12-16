@@ -3,6 +3,28 @@ import { sharedTaskResultSql } from './dispatch-context/dispatch-worker-result'
 
 const NOTICE_FUNCTION = 'orca_worker_status_changed'
 const ARMED_AUTO_RELEASE_FUNCTION = 'orca_armed_auto_release_changed'
+// A late write can invalidate an idle Lane even when it has no Dispatch to notify.
+const LANE_WORK_TRIGGERS = [
+  'runs',
+  'tasks',
+  'messages',
+  'open_bot_requests',
+  'question_threads',
+  'decision_gates',
+  'remote_owned_questions',
+  'remote_run_links',
+  'remote_placements'
+]
+  .flatMap((table) =>
+    ['INSERT', 'UPDATE', 'DELETE'].map(
+      (event) => `
+  CREATE TEMP TRIGGER IF NOT EXISTS orca_lane_work_${table}_${event}
+  AFTER ${event} ON main.${table}
+  BEGIN SELECT orca_lane_work_changed(); END;`
+    )
+  )
+  .join('\n')
+
 const SHARED_RESULT_CHANGED = `(${sharedTaskResultSql('OLD.result')}) IS NOT (${sharedTaskResultSql('NEW.result')})`
 const TASK_DISPLAY_CHANGED = `OLD.spec IS NOT NEW.spec OR OLD.task_title IS NOT NEW.task_title
   OR OLD.display_name IS NOT NEW.display_name OR (${SHARED_RESULT_CHANGED})`
@@ -19,10 +41,16 @@ export type DispatchRowChange = 'inserted' | 'written' | 'progress' | 'deleted'
 export function installWorkerStatusNotice(
   db: Database.Database,
   notice: (dispatchId: string | null, change: DispatchRowChange) => void,
-  onArmedAutoReleaseChanged?: () => void
+  onArmedAutoReleaseChanged: () => void,
+  onLaneWorkChanged: () => void
 ): void {
+  db.function('orca_lane_work_changed', () => {
+    onLaneWorkChanged()
+    return null
+  })
   db.function(NOTICE_FUNCTION, (dispatchId: unknown, change: unknown) => {
     try {
+      onLaneWorkChanged()
       notice(
         typeof dispatchId === 'string' ? dispatchId : null,
         change === 'inserted' || change === 'deleted' ? change : 'written'
@@ -35,13 +63,14 @@ export function installWorkerStatusNotice(
   })
   db.function(ARMED_AUTO_RELEASE_FUNCTION, () => {
     try {
-      onArmedAutoReleaseChanged?.()
+      onArmedAutoReleaseChanged()
     } catch (error) {
       console.warn('[orchestration] armed auto-release cache notice failed', error)
     }
     return null
   })
   db.exec(`
+    ${LANE_WORK_TRIGGERS}
     CREATE TEMP TRIGGER IF NOT EXISTS orca_dispatch_insert_notice
     AFTER INSERT ON main.dispatch_contexts
     BEGIN SELECT ${NOTICE_FUNCTION}(NEW.id, 'inserted'); END;
