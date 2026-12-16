@@ -295,20 +295,17 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
       createdAt: 1,
       updatedAt: 1
     }
-    const topicRecent = await readBotRecentChats(
-      {
-        bots: { list: () => [makeTestBot({ id: 'bot-1' })] },
-        requireStore: () => ({
-          getBotLanes: () => ({
-            lanes: [topicLane],
-            memberships: [{ chatId: 'chat-ops', laneId: 'lane-ops' }]
-          })
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal store seam for Topic Lane membership suppression check.
+    const topicRuntime = {
+      bots: { list: () => [makeTestBot({ id: 'bot-1' })] },
+      requireStore: () => ({
+        getBotLanes: () => ({
+          lanes: [topicLane],
+          memberships: [{ chatId: 'chat-ops', laneId: 'lane-ops' }]
         })
-      } as unknown as Parameters<typeof readBotRecentChats>[0],
-      'bot-1',
-      'chat-ops',
-      'antigravity'
-    )
+      })
+    } as unknown as Parameters<typeof readBotRecentChats>[0]
+    const topicRecent = await readBotRecentChats(topicRuntime, 'bot-1', 'chat-ops', 'antigravity')
     expect(topicRecent).toBeNull()
 
     // 3. MCP filter: project-bound bot orchestration chat skips repo-1 dev MCPs while worktree worker mounts them.
