@@ -104,10 +104,13 @@ export function ensureRuntimeIndexesAndTriggers(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_worker_terminal_resources_worktree
       ON worker_terminal_resources(worktree_id) WHERE worktree_id IS NOT NULL;
     DROP INDEX IF EXISTS idx_worker_terminal_resources_handle;
-    CREATE INDEX IF NOT EXISTS idx_worker_terminal_resources_handle_updated
-      ON worker_terminal_resources(terminal_handle, updated_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_worker_terminal_resources_incarnation_updated
-      ON worker_terminal_resources(process_incarnation, updated_at DESC)
+    -- A reverse scan breaks same-second release/reopen ties by descending implicit rowid.
+    DROP INDEX IF EXISTS idx_worker_terminal_resources_handle_updated;
+    DROP INDEX IF EXISTS idx_worker_terminal_resources_incarnation_updated;
+    CREATE INDEX IF NOT EXISTS idx_worker_terminal_resources_handle_chronology
+      ON worker_terminal_resources(terminal_handle, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_worker_terminal_resources_incarnation_chronology
+      ON worker_terminal_resources(process_incarnation, updated_at)
       WHERE process_incarnation IS NOT NULL;
     -- Named by INDEXED BY in the dispatch-link joins, so they must exist however the file was made.
     CREATE INDEX IF NOT EXISTS idx_tasks_id_title

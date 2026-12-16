@@ -8,12 +8,12 @@ import {
 } from '../../terminal-authority/release/worker-terminal-ownership'
 import { OrchestrationError } from '../../orchestration-error'
 import { generateId } from '../generated-id'
+import { parseWorkerTerminalPriorOwnerIds } from '../pane-key-match'
+import { writtenRow } from '../remote-owned/written-row'
 import type { OrchestrationDb, OrchestrationDbConnection } from '../orchestration-db'
 import { WORKER_TERMINAL_RESOURCE_COLUMN_LIST } from '../row-column-lists'
 import { formerlyOwnedResourceIdSql } from './worker-terminal-prior-owner-index'
 import { workerTerminalProcessBootId } from '../../terminal-authority/release/worker-terminal-boot-exit-proof'
-
-// Pre-v23 input and reuse cannot be proven; historical terminals remain external.
 
 // Historical renderer input and reuse cannot be proven, so pre-v23 terminals stay external.
 export function backfillWorkerTerminalResources(this: OrchestrationDb): void {
@@ -29,13 +29,7 @@ export function backfillWorkerTerminalResources(this: OrchestrationDb): void {
             SELECT 1 FROM worker_terminal_resources r WHERE r.owner_dispatch_id = w.dispatch_id
           )`
     )
-    .all() as {
-    dispatch_id: string
-    worktree_id: string | null
-    agent_terminal_handle: string
-    assignee_pane_key: string | null
-    process_incarnation: string | null
-  }[]
+    .all()
   const insert = this.db.prepare(
     `INSERT INTO worker_terminal_resources (
        id, origin_dispatch_id, owner_dispatch_id, worktree_id, terminal_handle,
@@ -97,7 +91,7 @@ export function createWorkerTerminalResourceStatement(
       params.ownership,
       params.ownership === 'external' ? 'external_terminal' : null
     )
-  return this.getWorkerTerminalResource(id) as WorkerTerminalResourceRow
+  return writtenRow(this.getWorkerTerminalResource(id), `Worker terminal ${id}`)
 }
 
 export function getWorkerTerminalResource(
@@ -134,7 +128,7 @@ export function getWorkerTerminalResourceByHandle(
   return this.db
     .prepare(
       `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST} FROM worker_terminal_resources
-        WHERE terminal_handle = ? ORDER BY updated_at DESC LIMIT 1`
+        WHERE terminal_handle = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1`
     )
     .get(terminalHandle) as WorkerTerminalResourceRow | undefined
 }
@@ -147,7 +141,7 @@ export function getWorkerTerminalResourceByProcessIncarnation(
   const row = this.db
     .prepare(
       `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST} FROM worker_terminal_resources
-        WHERE process_incarnation = ? ORDER BY updated_at DESC LIMIT 1`
+        WHERE process_incarnation = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1`
     )
     .get(processIncarnation)
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the column list is checked against WorkerTerminalResourceRow, and projected-row-getters.test.ts verifies the returned row.
@@ -209,7 +203,10 @@ export function transferWorkerTerminalResourceStatement(
       `Worker terminal resource ${params.resourceId} was not found.`
     )
   }
-  const priorOwners = JSON.parse(resource.prior_owner_dispatch_ids) as string[]
+  const priorOwners = parseWorkerTerminalPriorOwnerIds(resource.prior_owner_dispatch_ids)
+  if (!priorOwners) {
+    throw new Error(`Invalid prior owners for worker terminal ${resource.id}`)
+  }
   priorOwners.push(resource.owner_dispatch_id)
   // Keep open, from the user or the coordinator, belongs to the worker until it is released.
   this.db
@@ -239,7 +236,7 @@ export function transferWorkerTerminalResourceStatement(
       params.hostScope,
       params.resourceId
     )
-  return this.getWorkerTerminalResource(params.resourceId) as WorkerTerminalResourceRow
+  return writtenRow(this.getWorkerTerminalResource(resource.id), `Worker terminal ${resource.id}`)
 }
 
 // A new process in the same pane is ordinary user work, not the settled Dispatch's resource.
