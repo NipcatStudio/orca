@@ -221,7 +221,8 @@ export function piRpcLaunchPart(
     )
     const instructionsFile = instructions
       ? await writeAcpInstructionsFile(deps.dataDirectory, identity.sessionId, instructions, {
-          reuseExisting: Boolean(sessionFile)
+          reuseExisting: Boolean(sessionFile && basis.freezeInstructions),
+          onReused: basis.instructionsFrozen
         })
       : undefined
     const tools = piToolLimit(basis.readOnly, launchVersion)
@@ -249,6 +250,16 @@ export function piRpcLaunchPart(
       prefixArgs,
       logger: deps.logger
     })
+    const shrinksImages =
+      launchVersion.status === 'ready' &&
+      hasReachedAppVersion(launchVersion.version, PI_SHRINKS_EVERY_IMAGE_VERSION)
+    const extension = botServers
+      ? await writePiExtensionFile(
+          deps.dataDirectory,
+          PI_BOT_TOOLS_EXTENSION_FILE,
+          PI_BOT_TOOLS_EXTENSION_SOURCE
+        )
+      : null
     return {
       launch: {
         command,
@@ -266,22 +277,8 @@ export function piRpcLaunchPart(
         ...(instructionsFile ? { instructionsFile } : {}),
         ...(skillDirs.length > 0 ? { skillDirs } : {}),
         ...(tools ? { tools } : {}),
-        ...(botServers
-          ? {
-              botTools: {
-                extension: await writePiExtensionFile(
-                  deps.dataDirectory,
-                  PI_BOT_TOOLS_EXTENSION_FILE,
-                  PI_BOT_TOOLS_EXTENSION_SOURCE
-                ),
-                servers: botServers
-              }
-            }
-          : {}),
-        ...(launchVersion.status === 'ready' &&
-        hasReachedAppVersion(launchVersion.version, PI_SHRINKS_EVERY_IMAGE_VERSION)
-          ? { shrinksImages: true as const }
-          : {})
+        ...(botServers && extension ? { botTools: { extension, servers: botServers } } : {}),
+        ...(shrinksImages ? { shrinksImages: true as const } : {})
       },
       ...withPiVisualsEnv(withSessionMcpToolsEnv(withoutPiCallerEnv(env), botTools), visuals)
     }

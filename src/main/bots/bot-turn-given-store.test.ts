@@ -10,6 +10,7 @@ import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-sc
 import { writeAcpInstructionsFile } from '../acp/launch/acp-instructions'
 import { agentSessionRecordFixture } from '../native-chat/testing/agent-session-record-test-fixture'
 import { localBotHomeFilesystem } from './bot-home'
+import { botPreambleConnectors, botRulesBlock } from './bot-preamble'
 import { readBotRecentChats } from './bot-recent-chats'
 import { botSessionInstructions } from './bot-session-instructions'
 import { createBotSessionMcpWiring } from './bot-session-mcp-filter'
@@ -24,6 +25,7 @@ import {
 import { botMemoryUpdateText } from './bot-turn-memory-update'
 import { joinedTurnSections, type TurnSectionsMemo } from './bot-turn-notes'
 import { TAKEN } from './bot-turn-rules.test-fixture'
+import { withOpenedAgentSessionInstructionsKey } from '../runtime/agent-session/records/agent-session-instructions-receipt'
 
 const USER_MSG: AgentJournalMessageItem = {
   kind: 'message',
@@ -367,5 +369,163 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
     expect(botTools.servers.map((s) => s.name)).toEqual(['own-comm-tool', 'bot-home-helper'])
     expect(botTools.servers.map((s) => s.name)).not.toContain('heavy-repo-ide')
     expect(workerTools.servers.map((s) => s.name)).toContain('heavy-repo-ide')
+  })
+
+  it('[P1-7] keeps launch receipt synced to frozen <sessionId>.md on Pi resume, delivers newly connected GitHub rules on next turn, and does not freeze non-Bot files', async () => {
+    const dataDir = join(root, 'data-p1-7')
+    const botHome = join(root, 'bot-p1-7')
+    mkdirSync(dataDir, { recursive: true })
+    mkdirSync(botHome, { recursive: true })
+    writeFileSync(join(botHome, 'SOUL.md'), '# Release Bot\nKeep builds green.\n')
+
+    let currentBot = makeTestBot({
+      id: 'bot-pi-gh',
+      name: 'Release Bot',
+      agent: 'pi',
+      folderWorkspaceId: 'home-pi-gh',
+      github: null
+    })
+    const givenStore = createBotTurnGivenStore(
+      createBotTurnGivenFileIo(() => botTurnGivenStoreFile(dataDir))
+    )
+    const ctx = createBotTurnContext(
+      localBotHomeFilesystem,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => currentBot.name,
+      undefined,
+      undefined,
+      givenStore,
+      () => botRulesBlock('pi', botPreambleConnectors(currentBot))
+    )
+
+    // 1. Initial fresh Pi launch WITHOUT GitHub.
+    const sessionId = 'sess-pi-gh-sync'
+    let record = agentSessionRecordFixture({
+      sessionId,
+      provider: 'pi',
+      location: { workspaceId: folderWorkspaceKey('home-pi-gh') }
+    })
+    const freshText = await botSessionInstructions(
+      ctx,
+      [currentBot],
+      {
+        sessionId,
+        provider: 'pi',
+        instructionsKey: record.instructionsKey,
+        forkedFrom: undefined,
+        location: record.location,
+        providerHandleChain: [],
+        instructionsEachStart: true
+      },
+      botHome
+    )
+    expect(freshText).not.toContain('github-pr')
+    const frozenPath = await writeAcpInstructionsFile(dataDir, sessionId, freshText!, {
+      reuseExisting: false,
+      onReused: () => ctx.instructionsFrozen?.(sessionId)
+    })
+    record = withOpenedAgentSessionInstructionsKey(record, ctx.launchedInstructions?.(sessionId), {
+      linkId: 'l1',
+      handle: { transport: 'jsonl-rpc', agent: 'pi', nativeId: '/sessions/pi-1.jsonl' },
+      origin: 'created',
+      mintedAtFence: 1,
+      observedAt: 1_000
+    })
+    const initialKey = record.instructionsKey
+    expect(initialKey).toBeTruthy()
+    await givenStore.flush()
+
+    // 2. Connect GitHub to the Bot, then resume Pi session with frozen <sessionId>.md (`reuseExisting: true`).
+    currentBot = {
+      ...currentBot,
+      github: { ownerUserId: 'gh-owner-1' }
+    }
+    const resumedText = await botSessionInstructions(
+      ctx,
+      [currentBot],
+      {
+        sessionId,
+        provider: 'pi',
+        instructionsKey: record.instructionsKey,
+        forkedFrom: undefined,
+        location: record.location,
+        providerHandleChain: [
+          {
+            linkId: 'l1',
+            handle: { transport: 'jsonl-rpc', agent: 'pi', nativeId: '/sessions/pi-1.jsonl' },
+            origin: 'created',
+            mintedAtFence: 1,
+            observedAt: 1_000
+          }
+        ],
+        instructionsEachStart: true
+      },
+      botHome
+    )
+    expect(resumedText).toContain('github-pr')
+    await writeAcpInstructionsFile(dataDir, sessionId, resumedText!, {
+      reuseExisting: true,
+      onReused: () => ctx.instructionsFrozen?.(sessionId)
+    })
+    // Disk file remains frozen WITHOUT github-pr, AND receipt stays pinned to initialKey (NOT overwritten!).
+    expect(readFileSync(frozenPath, 'utf8')).not.toContain('github-pr')
+    record = withOpenedAgentSessionInstructionsKey(record, ctx.launchedInstructions?.(sessionId), {
+      linkId: 'l2',
+      handle: { transport: 'jsonl-rpc', agent: 'pi', nativeId: '/sessions/pi-1.jsonl' },
+      origin: 'resumed',
+      mintedAtFence: 2,
+      observedAt: 2_000
+    })
+    expect(record.instructionsKey).toBe(initialKey)
+
+    // 3. Next turn detects initialKey !== newKey and delivers the incremental GitHub connector rules!
+    const nextTurn = await ctx.plan(sessionId, USER_MSG, record.instructionsKey)
+    expect(nextTurn?.text).toContain('[Orca rules update:')
+    expect(nextTurn?.text).toContain('github-pr')
+    nextTurn?.given({ ...TAKEN, instructionsRecorded: true })
+
+    // 4. Non-Bot session (`freezeInstructions === false` -> `reuseExisting: false`) rewrites on resume.
+    const nonBotPath = await writeAcpInstructionsFile(dataDir, 'non-bot-pi', 'v1 instructions', {
+      reuseExisting: false
+    })
+    await writeAcpInstructionsFile(dataDir, 'non-bot-pi', 'v2 instructions', {
+      reuseExisting: false
+    })
+    expect(readFileSync(nonBotPath, 'utf8')).toBe('v2 instructions')
+  })
+
+  it('[P2-9] preserves MEMORY.md changes across one-sided ## headings, preamble deletion, and full file clear', () => {
+    // (a) Only one side has ## headings -> falls back to full bounded text without dropping non-## prose.
+    const h2ToPlain = botMemoryUpdateText(
+      '## Old Section\n- item one',
+      'Plain replacement note without any h2 heading.'
+    )
+    expect(h2ToPlain).toContain('Plain replacement note without any h2 heading.')
+
+    const plainToH2 = botMemoryUpdateText(
+      'Plain intro paragraph before organizing.',
+      '## Organized\nParagraph inside section.'
+    )
+    expect(plainToH2).toContain('## Organized')
+    expect(plainToH2).toContain('Paragraph inside section.')
+
+    // (b) Preamble before first ## edited or deleted -> explicitly emits change instead of returning null.
+    const preambleDeleted = botMemoryUpdateText(
+      '# Archive\nLegacy top-level banner\n\n## Keep\n- steady fact',
+      '## Keep\n- steady fact'
+    )
+    expect(preambleDeleted).not.toBeNull()
+    expect(preambleDeleted).toContain('# Archive')
+
+    // (c) File cleared to empty string -> explicitly notifies cleared/empty instead of null or partial heading removal.
+    const cleared = botMemoryUpdateText('## Keep\n- steady fact\n\n## More\n- other', '')
+    expect(cleared).not.toBeNull()
+    expect(cleared).toContain('(empty)')
   })
 })

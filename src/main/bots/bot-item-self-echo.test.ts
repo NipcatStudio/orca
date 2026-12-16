@@ -182,7 +182,89 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     expect(rendered?.body).toContain('Summary above includes the full change')
     expect(rendered?.body).not.toContain('Check with `orca bot item show <n>` before acting:')
     expect(await sendBotItemMail(runtime, ownerOwed!)).toBe(true)
+    items.markMailSent(ownerOwed!.changes.map(({ event }) => event.id))
     expect(db.getMessageById(botItemMailId(ownerOwed!.id))?.to_handle).toBe(
+      `orca_session_id:${CLEAR}`
+    )
+
+    // 4. [P1-1] Cross-session ordinary item updates by the SAME bot (Home commenting, changing status,
+    // and linking on Lane A's item without reassigning) MUST deliver mail and wake Lane A (CLEAR).
+    woke.length = 0
+    items.comment(crossUid, 'Home follow-up context for Lane A.', homeActor, [], 5_100, laneRoot)
+    const [commentOwed] = items.owedMail(0).mails
+    expect(commentOwed).toBeDefined()
+    expect(await sendBotItemMail(runtime, commentOwed!)).toBe(true)
+    items.markMailSent(commentOwed!.changes.map(({ event }) => event.id))
+    expect(db.getMessageById(botItemMailId(commentOwed!.id))?.to_handle).toBe(
+      `orca_session_id:${CLEAR}`
+    )
+    expect(woke).toEqual([`orca_session_id:${CLEAR}`])
+
+    woke.length = 0
+    items.set(
+      crossUid,
+      { status: 'waiting', note: 'Waiting on CI checks', targetChatId: laneRoot },
+      homeActor,
+      5_200
+    )
+    const [statusOwed] = items.owedMail(0).mails
+    expect(statusOwed).toBeDefined()
+    expect(await sendBotItemMail(runtime, statusOwed!)).toBe(true)
+    items.markMailSent(statusOwed!.changes.map(({ event }) => event.id))
+    expect(db.getMessageById(botItemMailId(statusOwed!.id))?.to_handle).toBe(
+      `orca_session_id:${CLEAR}`
+    )
+    expect(woke).toEqual([`orca_session_id:${CLEAR}`])
+
+    woke.length = 0
+    items.link(
+      crossUid,
+      [{ kind: 'pr', ref: 'example-org/sample-repo#88' }],
+      homeActor,
+      {},
+      5_300,
+      [],
+      laneRoot
+    )
+    const [linkOwed] = items.owedMail(0).mails
+    expect(linkOwed).toBeDefined()
+    expect(await sendBotItemMail(runtime, linkOwed!)).toBe(true)
+    items.markMailSent(linkOwed!.changes.map(({ event }) => event.id))
+    expect(db.getMessageById(botItemMailId(linkOwed!.id))?.to_handle).toBe(
+      `orca_session_id:${CLEAR}`
+    )
+    expect(woke).toEqual([`orca_session_id:${CLEAR}`])
+
+    // 5. Same-root rotated /clear child session (CLEAR -> chatRootOf === laneRoot) still suppresses self-echo,
+    // while an unresolvable actor root conservatively preserves delivery.
+    woke.length = 0
+    const rotatedLaneActor = { kind: 'bot' as const, botId: 'bot-1', chatId: CLEAR }
+    items.comment(crossUid, 'Legacy outbox row from rotated session', rotatedLaneActor, [], 5_400)
+    const [sameRootOwed] = items.owedMail(0).mails
+    expect(await sendBotItemMail(runtime, sameRootOwed!)).toBe(true)
+    items.markMailSent(sameRootOwed!.changes.map(({ event }) => event.id))
+    expect(db.getMessageById(botItemMailId(sameRootOwed!.id))).toBeUndefined()
+    expect(woke).toEqual([])
+
+    const originalChatRootOf = runtime.botItems.chatRootOf
+    runtime.botItems.chatRootOf = (id: string) => {
+      if (id === 'unresolvable-chat') {
+        throw new Error('lineage lookup failed')
+      }
+      return originalChatRootOf(id)
+    }
+    items.comment(
+      crossUid,
+      'Conservative delivery when actor root fails lookup',
+      { kind: 'bot', botId: 'bot-1', chatId: 'unresolvable-chat' },
+      [],
+      5_500,
+      laneRoot
+    )
+    const [fallbackOwed] = items.owedMail(0).mails
+    expect(await sendBotItemMail(runtime, fallbackOwed!)).toBe(true)
+    items.markMailSent(fallbackOwed!.changes.map(({ event }) => event.id))
+    expect(db.getMessageById(botItemMailId(fallbackOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
   })

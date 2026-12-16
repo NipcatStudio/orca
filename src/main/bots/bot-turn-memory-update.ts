@@ -140,30 +140,30 @@ function splitMemorySections(text: string): MemorySection[] | null {
 function sectionMemoryDiff(before: string, after: string): string | null {
   const hadSections = splitMemorySections(before)
   const nowSections = splitMemorySections(after)
-  if (!hadSections && !nowSections) {
+  if (!hadSections || !nowSections) {
     return null
   }
-  const hadMap = new Map((hadSections ?? []).map((s) => [s.key, s]))
-  const nowKeys = new Set((nowSections ?? []).map((s) => s.key))
+  const hadMap = new Map(hadSections.map((s) => [s.key, s]))
+  const nowKeys = new Set(nowSections.map((s) => s.key))
   const addedBlocks: string[] = []
-  for (const section of nowSections ?? []) {
+  for (const section of nowSections) {
     const prev = hadMap.get(section.key)
     if (!prev || prev.content !== section.content) {
       addedBlocks.push(section.content)
     }
   }
-  const removedHeadings = (hadSections ?? [])
-    .filter((s) => s.heading && !nowKeys.has(s.key))
-    .map((s) => s.heading!)
-  if (addedBlocks.length === 0 && removedHeadings.length === 0) {
-    return ''
+  const removedBlocks = hadSections
+    .filter((s) => !nowKeys.has(s.key))
+    .map((s) => s.heading ?? s.content)
+  if (addedBlocks.length === 0 && removedBlocks.length === 0) {
+    return before.trim() === after.trim() ? '' : null
   }
   const parts: string[] = []
   if (addedBlocks.length > 0) {
     parts.push('Added:', fenceQuotedText(addedBlocks.join('\n\n')))
   }
-  if (removedHeadings.length > 0) {
-    parts.push('Removed:', fenceQuotedText(removedHeadings.join('\n')))
+  if (removedBlocks.length > 0) {
+    parts.push('Removed:', fenceQuotedText(removedBlocks.join('\n')))
   }
   return `${COPY.memoryChange}\n${parts.join('\n')}`
 }
@@ -182,6 +182,9 @@ export function botMemoryUpdateText(
   }
   const { lines, omitted } = loadedBotMemoryLines(current)
   const loaded = lines.join('\n')
+  if (had !== null && !loaded) {
+    return had.trim() ? `${COPY.memory}\n\n${quotedBotMemory('')}` : null
+  }
   const facts = had !== null && onlyBotMemoryFactsChanged(had, loaded)
   const told = facts && {
     added: botMemoryChange(had, loaded).added,

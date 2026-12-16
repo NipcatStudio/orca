@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { parseArgs } from '../arguments/args'
+import { FLAG_HELP_TEXT } from '../discovery/flag-help-text'
 import { main } from '../index'
+import { BOT_LANE_COMMAND_SPECS } from '../specs/bot-lanes'
 
 async function runSkillReference(name: string): Promise<string> {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
@@ -33,5 +36,51 @@ describe('orca-cli bot skill references', () => {
         expect(output).toContain(snippet)
       }
     }
+  })
+
+  it('registers --keep-chat-agent on bot lane create and --reset-if-changed on bot lane update as boolean flags', () => {
+    const createSpec = BOT_LANE_COMMAND_SPECS.find(
+      (spec) => spec.path.join(' ') === 'bot lane create'
+    )
+    const updateSpec = BOT_LANE_COMMAND_SPECS.find(
+      (spec) => spec.path.join(' ') === 'bot lane update'
+    )
+    expect(createSpec?.allowedFlags).toContain('keep-chat-agent')
+    expect(createSpec?.booleanFlags).toContain('keep-chat-agent')
+    expect(updateSpec?.allowedFlags).toContain('reset-if-changed')
+    expect(updateSpec?.booleanFlags).toContain('reset-if-changed')
+    expect(FLAG_HELP_TEXT['keep-chat-agent']).toContain('--keep-chat-agent')
+    expect(FLAG_HELP_TEXT['reset-if-changed']).toContain('--reset-if-changed')
+
+    const commandPaths = BOT_LANE_COMMAND_SPECS.map((spec) => [...spec.path])
+    const parsedCreate = parseArgs(
+      [
+        'bot',
+        'lane',
+        'create',
+        '--slug',
+        'ops',
+        '--name',
+        'Ops',
+        '--purpose',
+        'Run ops',
+        '--keep-chat-agent',
+        '--from-chat',
+        'chat-1'
+      ],
+      commandPaths,
+      BOT_LANE_COMMAND_SPECS
+    )
+    expect(parsedCreate.flags.get('keep-chat-agent')).toBe(true)
+    expect(parsedCreate.flags.get('from-chat')).toBe('chat-1')
+
+    const parsedUpdate = parseArgs(
+      ['bot', 'lane', 'update', '--reset-if-changed', 'ops', '--agent', 'codex'],
+      commandPaths,
+      BOT_LANE_COMMAND_SPECS
+    )
+    expect(parsedUpdate.commandPath).toEqual(['bot', 'lane', 'update', 'ops'])
+    expect(parsedUpdate.flags.get('reset-if-changed')).toBe(true)
+    expect(parsedUpdate.flags.get('agent')).toBe('codex')
   })
 })

@@ -143,7 +143,7 @@ export function BotLaneDialog({
                 worktreeSelector: worktreeSelector.trim()
               }
             : undefined
-        await updateBotLaneRpc(bot, mode.lane.slug, {
+        const updated = await updateBotLaneRpc(bot, mode.lane.slug, {
           name: trimmedName,
           purpose: trimmedPurpose,
           ...(supported ? { externalSyncDefault } : {}),
@@ -151,6 +151,14 @@ export function BotLaneDialog({
           ...(editDefaults ? { defaults: editDefaults } : {}),
           ...(hasEngineDrift && resetIfChanged ? { resetIfChanged: true } : {})
         })
+        if (updated.resetDeferredBusy) {
+          toast.info(
+            t(
+              'bots.lanes.dialog.engineDriftSavedDeferred',
+              'Saved lane defaults. The active session is still running and will switch on the next reset.'
+            )
+          )
+        }
       } else {
         const created = await createBotLaneRpc(bot, {
           slug: trimmedSlug,
@@ -279,6 +287,7 @@ export function BotLaneDialog({
               worktreeSelector={worktreeSelector}
               onWorktreeSelectorChange={setWorktreeSelector}
               hasEngineDrift={hasEngineDrift}
+              activeSessionBusy={Boolean(editLane?.activeSessionBusy)}
               activeEngineLabel={activeEngineLabel}
               configuredEngineLabel={configuredEngineLabel}
               resetIfChanged={resetIfChanged}

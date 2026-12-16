@@ -12,6 +12,8 @@ import {
 } from '../persistence/loading-store/bot-state/bot-lane-state'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { RpcContext } from '../runtime/rpc/core'
+import { BOT_LANE_METHODS } from '../runtime/rpc/methods/bot-lanes'
 import { BotItemsStore } from './bot-items-store'
 import { botLaneView, createBotLane, editBotLane } from './bot-lanes'
 
@@ -156,6 +158,85 @@ describe('bot lane engine drift detection and promotion alignment', () => {
           { agent: 'antigravity', model: 'gemini-3-flash' }
         )
       ).toBe(false)
+
+      // 4. [P2-14] Inherited Bot pinned model: when Bot pins codex/gpt-5.4 and Lane leaves defaults empty,
+      // an active session on codex/gpt-5-mini MUST report matchesDefaults: false and align on fromChat promotion;
+      // only when neither Bot nor Lane pins a model is a model difference ignored.
+      const pinnedBot = makeTestBot({
+        id: 'bot-drift',
+        agent: 'codex',
+        launch: { model: 'gpt-5.4' },
+        folderWorkspaceId: 'ws-drift',
+        chatSessionId: CHAT_CODEX_1
+      })
+      expect(
+        botLaneMatchesDefaults(pinnedBot, undefined, { agent: 'codex', model: 'gpt-5-mini' })
+      ).toBe(false)
+      expect(
+        botLaneMatchesDefaults(pinnedBot, undefined, { agent: 'codex', model: 'gpt-5.4' })
+      ).toBe(true)
+      expect(
+        botLaneMatchesDefaults(makeTestBot({ id: 'bot-unpinned', agent: 'codex' }), undefined, {
+          agent: 'codex',
+          model: 'gpt-5-mini'
+        })
+      ).toBe(true)
+
+      const CHAT_OLD_MODEL = '00000000-0000-4000-8000-000000000104'
+      conversations.set(
+        CHAT_OLD_MODEL,
+        agentSessionConversationView(
+          agentSessionRecordFixture({
+            sessionId: CHAT_OLD_MODEL,
+            provider: 'codex',
+            options: { model: 'gpt-5-mini' },
+            location: { workspaceId: folderWorkspaceKey(pinnedBot.folderWorkspaceId) }
+          })
+        )
+      )
+      const runtimePinned = {
+        ...runtime,
+        bots: { list: () => [pinnedBot] }
+      } as unknown as OrcaRuntimeService
+      const promotedOldModel = await createBotLane(runtimePinned, pinnedBot, 'owner', {
+        slug: 'inherited-model-drift',
+        name: 'Inherited Model Drift',
+        purpose: 'Detects inherited bot model mismatch',
+        fromChat: CHAT_OLD_MODEL
+      })
+      expect(promotedOldModel.currentChatId).toBeNull()
+
+      // 5. Busy active session on bots.lane.update with resetIfChanged: true saves defaults and defers reset without killing the turn.
+      setStructuredAgentSessionHost({
+        ...host,
+        publishedWork: (id: string) =>
+          id === CHAT_CODEX_2 ? { working: true, actionablePrompts: [] } : null
+      } as unknown as StructuredAgentSessionHost)
+      expect(botLaneView(runtime, bot, cleared).activeSessionBusy).toBe(true)
+      const updateMethod = BOT_LANE_METHODS.find((m) => m.name === 'bots.lane.update')!
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: tests RPC handler directly against fixture runtime.
+      const deferred = (await updateMethod.handler(
+        {
+          botId: bot.id,
+          slug: 'drifting',
+          defaults: { agent: 'antigravity', model: 'gemini-3-pro' },
+          resetIfChanged: true
+        },
+        {
+          runtime: {
+            ...runtime,
+            bots: { ...runtime.bots, assertEnabled: () => undefined, enabled: () => true }
+          },
+          caller: { kind: 'localRenderer' }
+        } as unknown as RpcContext
+      )) as {
+        resetDeferredBusy?: boolean
+        defaults?: { model?: string }
+        currentChatId: string | null
+      }
+      expect(deferred.resetDeferredBusy).toBe(true)
+      expect(deferred.defaults?.model).toBe('gemini-3-pro')
+      expect(deferred.currentChatId).toBe(CHAT_CODEX_2)
     } finally {
       setStructuredAgentSessionHost(null)
       db.close()

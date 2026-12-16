@@ -7,6 +7,7 @@ import type {
   BotLane,
   BotLaneDefaults,
   BotLaneEdit,
+  BotLaneUpdateResult,
   BotLaneView
 } from '../../../../shared/bots/bot-lanes'
 import { reuseEqualJson } from '../../../../shared/reuse-equal-json'
@@ -118,8 +119,8 @@ export async function updateBotLaneRpc(
   bot: BotRef,
   slug: string,
   input: BotLaneUpdateInput
-): Promise<BotLane> {
-  const lane = await callBotRpc<BotLane>(bot, 'bots.lane.update', {
+): Promise<BotLaneUpdateResult> {
+  const lane = await callBotRpc<BotLaneUpdateResult>(bot, 'bots.lane.update', {
     botId: bot.id,
     slug,
     ...input
