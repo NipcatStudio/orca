@@ -20,7 +20,7 @@ import {
 } from './bot-lane-idle-guard'
 import { withBotLaneLock } from './bot-lane-lock'
 import { commitBotLaneReplacement } from './bot-lane-replacement'
-import { botLaneState, botLaneView, requireBotLane, saveBotLaneRecord } from './bot-lanes'
+import { botLaneState, botLaneView, requireBotLane, saveBotLaneRecord } from './bot-lane-reads'
 
 export type ResetBotLaneOptions = {
   handover?: boolean

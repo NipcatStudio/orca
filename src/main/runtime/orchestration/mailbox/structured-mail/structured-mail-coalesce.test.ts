@@ -221,6 +221,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
     const storeDir = join(storeRoot, AGENT_SESSION_ATTACHMENTS_DIR_NAME)
     const imgPath = join(storeDir, UPLOAD_ID, 'shot.png')
     mkdirAndWritePng(imgPath)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: tests attachment path resolution against minimal rootDir seam.
     setAgentSessionAttachmentStore({
       rootDir: storeDir
     } as Parameters<typeof setAgentSessionAttachmentStore>[0])
@@ -253,6 +254,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
       location: { workspaceId: folderWorkspaceKey(bot.folderWorkspaceId) }
     })
     const homeView = agentSessionConversationView(homeRecord)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: read-only conversation store seam for terminal-close wake policy test.
     setStructuredAgentSessionHost({
       deps: {
         store: {
@@ -263,10 +265,11 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
         }
       }
     } as unknown as Parameters<typeof setStructuredAgentSessionHost>[0])
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: targeted runtime seam for sendBotItemMail wake suppression test.
     const runtime = {
       bots: { list: () => [bot] },
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
-      getOrchestrationDb: () => db,
+      getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
       ensureStructuredAgentSessionHost: async () => {},
       notifyMessageArrived: (to: string) => wakes.push(to),
       requireStore: () => ({
@@ -325,9 +328,7 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
         actor
       )
       items.ownerStatus({ uids: [idleItem.uid], to: 'canceled' }, { kind: 'owner' })
-      const [idleCloseMail] = items.owedMail(0).mails
-      expect(await sendBotItemMail(runtime, idleCloseMail!)).toBe(true)
-      items.markMailSent(idleCloseMail!.changes.map((c) => c.event.id))
+      expect(items.owedMail(0).mails).toEqual([])
       expect(wakes).toEqual([])
 
       // Now attach a live running worker to a second item and have the owner cancel it -> MUST wake!
