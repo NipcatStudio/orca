@@ -44,16 +44,8 @@ type SettledTarget =
 export function isDispatchSettledByWorkerDone(db: OrchestrationDb, target: SettledTarget): boolean {
   const dispatchId = target.kind === 'local' ? target.dispatch.id : target.attachment.dispatch_id
   if (target.kind === 'remote') {
-    if (db.hasPendingFederatedWorkerReport(dispatchId)) {
-      return true
-    }
-    return (
-      db.db
-        .prepare(
-          "SELECT 1 FROM federation_relay_items WHERE dispatch_id = ? AND direction = 'to_home' AND kind = 'worker_done' LIMIT 1"
-        )
-        .get(dispatchId) !== undefined
-    )
+    const state = db.getRemoteDispatchAttachment(dispatchId)?.state
+    return state === 'succeeded' || state === 'failed'
   }
   const current = db.getDispatchContextById(dispatchId)
   if (current?.status === 'completed') {

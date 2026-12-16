@@ -48,11 +48,16 @@ export type BotLaneView = {
   readonly activeAgent?: string | null
   readonly activeModel?: string | null
   readonly matchesDefaults?: boolean
+  readonly activeSessionBusy?: boolean
   readonly activeWorkerCount?: number
   readonly openItemCount?: number
   readonly itemCounts?: BotLaneItemCounts
   readonly memberships?: readonly BotLaneChatMembership[]
 } & BotLane
+
+export type BotLaneUpdateResult = BotLane & {
+  readonly resetDeferredBusy?: boolean
+}
 
 export type BotLaneStore = {
   lanes: BotLane[]
@@ -89,8 +94,7 @@ export function botLaneMatchesDefaults(
   if (active.agent !== expected.agent) {
     return false
   }
-  const pinnedModel = defaults?.model?.trim()
-  if (pinnedModel && (active.model?.trim() || null) !== pinnedModel) {
+  if (expected.model && (active.model?.trim() || null) !== expected.model) {
     return false
   }
   return true

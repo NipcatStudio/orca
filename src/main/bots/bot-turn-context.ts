@@ -74,10 +74,17 @@ export function createBotTurnContext(
   currentBotName: (botId: string) => string | null = () => null,
   turnEndWaitMs?: number,
   currentLane: (sessionId: string) => BotLane | undefined = () => undefined,
-  givenStore?: BotTurnGivenStore
+  givenStore?: BotTurnGivenStore,
+  currentRulesBlock?: (botId: string, sessionId: string) => string | null
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   const given = new Map<string, Given>()
+  const compactions = new Map<string, number>()
+  const compactionGeneration = (sessionId: string) => compactions.get(sessionId) ?? 0
+  const preLaunch = new Map<
+    string,
+    { soul: string | null; rules: string | null; skills: string | null }
+  >()
   const persistEntry = (sessionId: string, entry: Given): void => {
     if (!givenStore) {
       return
@@ -133,9 +140,11 @@ export function createBotTurnContext(
   const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) => {
     const known = {
       ...entry.orcaRules,
-      ...(entry.orcaRules.agent
-        ? { block: botRulesBlock(entry.orcaRules.agent, entry.orcaRules.connectors) }
-        : {}),
+      block:
+        currentRulesBlock?.(entry.botId, sessionId) ??
+        (entry.orcaRules.agent
+          ? botRulesBlock(entry.orcaRules.agent, entry.orcaRules.connectors)
+          : entry.orcaRules.block),
       lane: currentLane(sessionId),
       name: currentBotName(entry.botId) ?? entry.orcaRules.name
     }
@@ -147,6 +156,16 @@ export function createBotTurnContext(
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
         givenStore?.delete(sessionId)
+        preLaunch.delete(sessionId)
+      }
+      const prior = given.get(sessionId)
+      const persisted = resumed ? givenStore?.get(sessionId) : undefined
+      if (resumed) {
+        preLaunch.set(sessionId, {
+          soul: persisted?.soulHash ?? prior?.soul ?? null,
+          rules: persisted?.rulesHash ?? orcaRules.recorded ?? prior?.orcaRules.held ?? null,
+          skills: prior?.skills ?? null
+        })
       }
       record.started(botId, files.memory)
       const next = launchedBotTurnGiven({
@@ -161,8 +180,8 @@ export function createBotTurnContext(
           linkedSkills.launchDisabledSkills?.(sessionId)
         ),
         orcaRules,
-        prior: given.get(sessionId),
-        persisted: resumed ? givenStore?.get(sessionId) : undefined,
+        prior,
+        persisted,
         resumed
       })
       given.set(sessionId, next)
@@ -197,6 +216,19 @@ export function createBotTurnContext(
       }
     },
     compactionGeneration,
+    instructionsFrozen: (sessionId) => {
+      const entry = given.get(sessionId)
+      if (!entry) {
+        return
+      }
+      const frozen = preLaunch.get(sessionId)
+      const rules = frozen?.rules ?? entry.orcaRules.recorded
+      update(sessionId, {
+        soul: frozen?.soul ?? null,
+        ...(frozen ? { skills: frozen.skills } : {}),
+        orcaRules: { ...entry.orcaRules, held: rules, recorded: rules, rebuilt: false }
+      })
+    },
     launchUpdate: async (sessionId, message, held) => {
       const stored = await storedAfterTurn(sessionId)
       if (!stored) {

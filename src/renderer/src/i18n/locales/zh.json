@@ -40,29 +40,34 @@
     "refreshingDetails": "正在刷新检查详情…"
   },
   "settings": {
-    "windowsCpu": {
-      "lifetime": "单轮结束本身不会触发会话清理。即使关闭 CPU 亲和性，关闭、重启会话或会话超时时，Orca 仍会尝试停止会话管理的进程。部分子进程可能继续运行。需常驻的工具请在会话外启动，或交给独立服务托管。手动终端沿用原有 CPU 设置和关标签清理方式。",
-      "unavailable": "无法检测 CPU 拓扑",
-      "groups": "检测到多个处理器组，无法设置亲和性。",
-      "domains": "检测到 {{total}} 个 L3 域",
-      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
-      "unrestricted": "{{domains}} · 不限制 CPU",
-      "single": "检测到的 L3 域不足两个，无法自动避开 CCD0。",
-      "few": "CCD0 之外可用的 CPU 太少，未限制 CPU。",
-      "none": "CCD0 之外没有可用的 CPU。",
-      "empty": "本机无法使用所选 CPU。",
-      "pending": "{{domains}} · 输入有效掩码后生效",
-      "mode": "CPU 分配方式",
-      "mask": "CPU 掩码",
-      "title": "Windows Agent CPU 亲和性",
-      "hint": "仅对新启动的 Agent 会话生效。",
-      "disabled": "关闭（默认）",
-      "auto": "自动避开 CCD0（仅后台 Agent）",
-      "custom": "自定义掩码",
-      "invalid": "请输入非零十六进制掩码，或 0–63 内的 CPU 范围。",
-      "format": "支持十六进制掩码或 CPU 列表，如 0xffff0000 或 16-31。",
-      "loading": "正在检测 CPU 拓扑…",
-      "override": "环境变量已覆盖此设置。"
+    "pages": {
+      "groups": {
+        "agents": "智能体",
+        "connections": "连接",
+        "workspace": "工作区",
+        "app": "应用"
+      },
+      "general": "通用",
+      "plugins": "插件",
+      "agents": "智能体",
+      "chatVoice": "聊天与语音",
+      "bots": "机器人",
+      "orchestration": "编排",
+      "automations": "自动化",
+      "browserComputerUse": "浏览器与电脑操控",
+      "skillsMcp": "技能与 MCP",
+      "remoteHosts": "远程主机",
+      "mobile": "移动端",
+      "integrations": "集成",
+      "sharing": "共享",
+      "workspacesInput": "工作区与输入",
+      "terminal": "终端",
+      "gitReview": "Git 与代码审查",
+      "appearance": "外观",
+      "notifications": "通知",
+      "keyboardShortcuts": "键盘快捷键",
+      "privacySecurity": "隐私与安全",
+      "usageAccounts": "用量与账户"
     },
     "chat": {
       "permissionsAgentsLink": "设置 → 智能体",
@@ -2353,6 +2358,30 @@
     "openIn": {
       "labelRequired": "请输入菜单标签以保存此应用。",
       "commandRequired": "请输入终端命令以保存此应用。"
+    },
+    "windowsCpu": {
+      "lifetime": "单轮结束本身不会触发会话清理。即使关闭 CPU 亲和性，关闭、重启会话或会话超时时，Orca 仍会尝试停止会话管理的进程。部分子进程可能继续运行。需常驻的工具请在会话外启动，或交给独立服务托管。手动终端沿用原有 CPU 设置和关标签清理方式。",
+      "unavailable": "无法检测 CPU 拓扑",
+      "groups": "检测到多个处理器组，无法设置亲和性。",
+      "domains": "检测到 {{total}} 个 L3 域",
+      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · 不限制 CPU",
+      "single": "检测到的 L3 域不足两个，无法自动避开 CCD0。",
+      "few": "CCD0 之外可用的 CPU 太少，未限制 CPU。",
+      "none": "CCD0 之外没有可用的 CPU。",
+      "empty": "本机无法使用所选 CPU。",
+      "pending": "{{domains}} · 输入有效掩码后生效",
+      "mode": "CPU 分配方式",
+      "mask": "CPU 掩码",
+      "title": "Windows Agent CPU 亲和性",
+      "hint": "仅对新启动的 Agent 会话生效。",
+      "disabled": "关闭（默认）",
+      "auto": "自动避开 CCD0（仅后台 Agent）",
+      "custom": "自定义掩码",
+      "invalid": "请输入非零十六进制掩码，或 0–63 内的 CPU 范围。",
+      "format": "支持十六进制掩码或 CPU 列表，如 0xffff0000 或 16-31。",
+      "loading": "正在检测 CPU 拓扑…",
+      "override": "环境变量已覆盖此设置。"
     }
   },
   "menu": {
@@ -32092,11 +32121,11 @@
       },
       "field": {
         "chat": "聊天",
-        "lane": "Lane",
         "description": "描述",
         "doneMeans": "完成标准",
         "title": "标题",
-        "assignee": "负责人"
+        "assignee": "负责人",
+        "lane": "Lane"
       },
       "filter": {
         "clearAll": "清除筛选",
@@ -32111,21 +32140,6 @@
         "showMore": "再显示 {{count}} 项",
         "stale": "长期无活动",
         "snoozed": "已暂缓"
-      },
-      "moveLane": {
-        "busy": "仅可移动尚未关闭且没有活跃任务的事项。",
-        "continue": "交接并继续",
-        "deliveryFailed": "事项已移动，但无法确认交接消息是否送达。请检查目标专线。",
-        "failed": "无法确认移线结果，请检查事项和专线。",
-        "label": "移至专线",
-        "moved": "已将 #{{number}} 移至「{{lane}}」，未唤醒机器人。",
-        "openFirst": "请先打开目标专线，再回到这里确认交接。",
-        "scope": "仅后续回信改发到目标专线。原聊天、工作区、租约和在途工作线程不会迁移。",
-        "sent": "已发送交接消息",
-        "unavailable": "专线会话不可用。请恢复会话，或撤销移动后重新选择专线。",
-        "undo": "撤销",
-        "undoFailed": "无法撤销，请检查事项和专线。",
-        "undone": "已撤销移线"
       },
       "homeChat": "主聊天",
       "link": {
@@ -32252,12 +32266,6 @@
         "titleMany": "{{count}} 个事项在等待什么？",
         "title": "此事项在等待什么？"
       },
-      "chatDeletedUnavailable": "原始聊天已被删除。",
-      "laneArchivedFallback": "原 Lane 已归档。将打开主聊天。",
-      "laneArchivedUnavailable": "原 Lane 已归档。",
-      "viewOriginalChat": "查看原始聊天",
-      "viewOriginalChatNamed": "查看原始聊天：{{title}}",
-      "originalChat": "原始聊天",
       "chatDeletedFallback": "原聊天已删除。将打开主聊天。",
       "assignee": {
         "you": "你",
@@ -32265,6 +32273,27 @@
         "paused": "已暂停"
       },
       "commentTextLimit": "评论最多可包含 {{max}} 个字符。请精简后重试。",
+      "moveLane": {
+        "busy": "仅可移动尚未关闭且没有活跃任务的事项。",
+        "continue": "交接并继续",
+        "deliveryFailed": "事项已移动，但无法确认交接消息是否送达。请检查目标专线。",
+        "failed": "无法确认移线结果，请检查事项和专线。",
+        "label": "移至专线",
+        "moved": "已将 #{{number}} 移至「{{lane}}」，未唤醒机器人。",
+        "openFirst": "请先打开目标专线，再回到这里确认交接。",
+        "scope": "仅后续回信改发到目标专线。原聊天、工作区、租约和在途工作线程不会迁移。",
+        "sent": "已发送交接消息",
+        "unavailable": "专线会话不可用。请恢复会话，或撤销移动后重新选择专线。",
+        "undo": "撤销",
+        "undoFailed": "无法撤销，请检查事项和专线。",
+        "undone": "已撤销移线"
+      },
+      "chatDeletedUnavailable": "原始聊天已被删除。",
+      "laneArchivedFallback": "原 Lane 已归档。将打开主聊天。",
+      "laneArchivedUnavailable": "原 Lane 已归档。",
+      "viewOriginalChat": "查看原始聊天",
+      "viewOriginalChatNamed": "查看原始聊天：{{title}}",
+      "originalChat": "原始聊天",
       "sync": {
         "on": "开启",
         "off": "已关闭",
@@ -34866,8 +34895,37 @@
       "address": "<code>{{address}}</code>",
       "copyAddress": "复制地址",
       "prefix": "回复将以 <code>[{{name}}]</code> 开头。",
-      "loginActive": "保持 {{host}} 处于唤醒状态，并使 {{name}} 的 Mac 登录保持活跃。",
-      "listens": "在 {{host}} 处于唤醒状态时监听。"
+      "loginActive": "保持 {{host}} 处于唤醒状态，并维持 {{name}} 的 Mac 登录状态。",
+      "listens": "在 {{host}} 处于唤醒状态时监听。",
+      "ownerPlaceholder": "+1 415 555 0123 或 maya@example.com",
+      "invalidOwner": "请输入电子邮件地址，或带 + 和国家/地区代码的电话号码。",
+      "sameOwner": "请使用与这台 Mac 上账户不同的地址。"
+    },
+    "homeAgentSwitch": {
+      "title": "将 {{name}} 切换到 {{agent}}？",
+      "action": "切换到 {{agent}}",
+      "body": "此聊天、新聊天和自动化将使用 {{agent}}。其他聊天和 Slack 话题不会改变。"
+    },
+    "followUpsChangeNotice": {
+      "title": "新变化：机器人会更早读取消息",
+      "details": "详情"
+    },
+    "followUpsChangeDialog": {
+      "title": "给正在工作的机器人发消息",
+      "description": "机器人正在工作时，你发的新消息会如何处理？",
+      "steerTitle": "在下一步处理",
+      "steerTag": "新的默认方式",
+      "steerDescription": "机器人能更快收到更正，也可能在任务中途改变方向。",
+      "queueTitle": "等待任务完成",
+      "queueTag": "原来的方式",
+      "queueDescription": "当前任务不会中断，新消息会排队等待。",
+      "footnote": "Slack 消息不受影响。你可以随时在「设置 › 机器人」中更改此选项。",
+      "usePrevious": "恢复原来的方式",
+      "keepNew": "保留新默认方式"
+    },
+    "chatAgentSwitch": {
+      "thisChatOnly": "仅限此聊天",
+      "defaultStays": "{{name}} 的默认智能体仍为 {{agent}}。如需更改，请在主聊天中切换。"
     },
     "lanes": {
       "actions": "Lane 操作",
@@ -34923,7 +34981,9 @@
         "charterPlaceholder": "启动或重置会话时加入的长期指令",
         "purposePlaceholder": "用一句话描述专线的工作范围",
         "engineDriftNotice": "当前活跃会话运行在 {{active}}（专线默认：{{configured}}）。",
-        "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）"
+        "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）",
+        "engineDriftBusyHint": "当前会话正在运行；保存将仅更新默认配置，不会中断在途工作（下次重置时切换）。",
+        "engineDriftSavedDeferred": "已保存专线默认配置；当前会话仍在运行，将在下次重置时切换引擎。"
       }
     },
     "channels": {
