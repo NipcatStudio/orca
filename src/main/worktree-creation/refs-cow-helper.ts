@@ -1,6 +1,5 @@
 import { spawnProcess } from '@orca/process-host'
-import { existsSync } from 'node:fs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -33,25 +32,23 @@ export type CloneResult = {
   extentSamples: ExtentEvidence[]
 }
 
-export function refsCowHelperPath(): string {
-  const packaged =
-    process.resourcesPath && join(process.resourcesPath, 'bin', 'orca-refs-cow-helper.exe')
-  if (packaged && existsSync(packaged)) {
-    return packaged
-  }
-  const development = resolve(
-    __dirname,
-    '../../native/windows-refs-cow-helper/.build/orca-refs-cow-helper.exe'
-  )
-  if (existsSync(development)) {
-    return development
-  }
-  const source = resolve(
-    __dirname,
-    '../../../native/windows-refs-cow-helper/.build/orca-refs-cow-helper.exe'
-  )
-  if (existsSync(source)) {
-    return source
+export async function refsCowHelperPath(): Promise<string> {
+  const executable = 'orca-refs-cow-helper.exe'
+  const candidates = [
+    process.resourcesPath && join(process.resourcesPath, 'bin', executable),
+    resolve(__dirname, '../../native/windows-refs-cow-helper/.build', executable),
+    resolve(__dirname, '../../../native/windows-refs-cow-helper/.build', executable)
+  ]
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue
+    }
+    try {
+      await access(candidate)
+      return candidate
+    } catch {
+      continue
+    }
   }
   throw new WorktreeCreatorError(
     'creator_unavailable',
@@ -72,7 +69,8 @@ export async function runRefsHelper<T>(
   if (process.platform !== 'win32') {
     throw new WorktreeCreatorError('creator_host_unsupported', 'ReFS CoW requires native Windows')
   }
-  const executable = refsCowHelperPath()
+  const executable = await refsCowHelperPath()
+  options.signal?.throwIfAborted()
   const directory = await mkdtemp(join(tmpdir(), 'orca-refs-request-'))
   try {
     const requestFile = join(directory, 'request.json')

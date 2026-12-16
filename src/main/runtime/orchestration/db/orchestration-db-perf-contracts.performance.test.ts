@@ -82,10 +82,14 @@ describe('orchestration db perf contracts', () => {
 
     const first = new OrchestrationDb(filename)
     expect(Number(first.db.pragma('cache_size', { simple: true }))).toBe(-32768)
-    // Simulate a legacy DB that still has the old index, then reopen to confirm upgrade drops it.
-    first.db.exec(
-      'CREATE INDEX idx_worker_terminal_resources_handle ON worker_terminal_resources(terminal_handle);'
-    )
+    first.db.exec(`
+      DROP INDEX idx_worker_terminal_resources_handle_chronology;
+      DROP INDEX idx_worker_terminal_resources_incarnation_chronology;
+      CREATE INDEX idx_worker_terminal_resources_handle ON worker_terminal_resources(terminal_handle);
+      CREATE INDEX idx_worker_terminal_resources_handle_updated ON worker_terminal_resources(terminal_handle, updated_at DESC);
+      CREATE INDEX idx_worker_terminal_resources_incarnation_updated ON worker_terminal_resources(process_incarnation, updated_at DESC)
+        WHERE process_incarnation IS NOT NULL;
+    `)
     first.close()
 
     const reopened = new OrchestrationDb(filename)
@@ -97,8 +101,11 @@ describe('orchestration db perf contracts', () => {
       )
       .all()
       .map((row) => String(row.name))
-    expect(indexes).toContain('idx_worker_terminal_resources_handle_updated')
+    expect(indexes).toContain('idx_worker_terminal_resources_handle_chronology')
+    expect(indexes).toContain('idx_worker_terminal_resources_incarnation_chronology')
     expect(indexes).not.toContain('idx_worker_terminal_resources_handle')
+    expect(indexes).not.toContain('idx_worker_terminal_resources_handle_updated')
+    expect(indexes).not.toContain('idx_worker_terminal_resources_incarnation_updated')
   })
 
   it('reads recent open approval reports via idx_messages_stop_reports_type_seq without TEMP B-TREE', () => {
