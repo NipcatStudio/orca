@@ -75,6 +75,8 @@ export function createBotTurnContext(
 ): BotTurnContext {
   const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
   const given = new Map<string, Given>()
+  const compactions = new Map<string, number>()
+  const compactionGeneration = (sessionId: string) => compactions.get(sessionId) ?? 0
   const preLaunch = new Map<
     string,
     { soul: string | null; rules: string | null; skills: string | null }
@@ -141,7 +143,8 @@ export function createBotTurnContext(
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, options) => {
+    warmPersisted: async () => givenStore?.load(),
+    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys, options) => {
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
@@ -172,6 +175,7 @@ export function createBotTurnContext(
         orcaRules,
         prior,
         persisted,
+        recordedKeys,
         resumed
       })
       given.set(sessionId, next)
@@ -194,10 +198,19 @@ export function createBotTurnContext(
     // skills replacement must not wait for a person's words.
     launchedInstructions: (sessionId) => {
       const entry = given.get(sessionId)
-      return entry
-        ? { ...botLaunchedInstructions(entry.orcaRules), botContextKeys: entry.launchedHomeKeys }
+      const instructions = entry && botLaunchedInstructions(entry.orcaRules)
+      return entry && instructions
+        ? { ...instructions, botContextKeys: entry.launchedHomeKeys }
         : null
     },
+    compacted: (sessionId) => {
+      compactions.set(sessionId, (compactions.get(sessionId) ?? 0) + 1)
+      const entry = given.get(sessionId)
+      if (entry) {
+        update(sessionId, clearedBotTurnFiles(entry))
+      }
+    },
+    compactionGeneration,
     instructionsFrozen: (sessionId) => {
       const entry = given.get(sessionId)
       if (!entry) {
