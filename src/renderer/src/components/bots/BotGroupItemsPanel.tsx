@@ -33,6 +33,7 @@ import { BotItemOwnerCheck } from './items/use-bot-item-view'
 import { useGroupItemOwnerCheck, type GroupItemOwner } from './bot-group-items-scope'
 import { useBotItemOpenRequest } from './items/bot-item-open'
 import { botItemWalkReturnRow } from '../../../../shared/bots/bot-item-walk'
+import { botPanelHistory } from './bot-panel-history'
 import { useBotItemWalk } from './items/use-bot-item-walk'
 import { useBotItemBackFocus } from './items/use-bot-item-back-focus'
 import { useBotGroupItems } from './use-bot-group-items'
@@ -118,7 +119,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     setOpenOwner(ownerBotId ? { uid, botId: ownerBotId, hostId: ownerHostId } : null)
     walk.open(uid)
   }
-  useBotItemOpenRequest(group, openItem)
+  useBotItemOpenRequest(group, openItem, walkKey)
   const back = (): void => {
     facePictures.retryFailed()
     setOpenOwner(null)
@@ -175,7 +176,16 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   const ownerAsked = owner !== null
   // Read through effect events: `close` and `members` change on unrelated renders, and re-running
   // the effect on those would cancel and repeat every ask.
-  const closeItem = useEffectEvent(() => void close())
+  const closeItem = useEffectEvent(() => {
+    if (openUid) {
+      botPanelHistory.missing(
+        walkKey,
+        { tab: 'bot-activity', itemUid: openUid },
+        { tab: 'bot-activity' }
+      )
+    }
+    close()
+  })
   const memberHosts = useEffectEvent(() => [
     ...new Map(members.map((bot) => [bot.hostId, bot])).values()
   ])

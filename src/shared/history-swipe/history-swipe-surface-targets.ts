@@ -5,6 +5,12 @@
 // rendered by third-party widgets (xterm, Monaco) that we do not own, so the attribute cannot ride on
 // their root element.
 
+export const BOT_PANEL_SELECTOR = '[data-orca-history-surface="bot-panel"]'
+
+export function isBotPanelTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(BOT_PANEL_SELECTOR) !== null
+}
+
 /** Surfaces that consume a horizontal two-finger swipe themselves: typing, editing and board panning. */
 export const HISTORY_SWIPE_EXCLUDED_SURFACE_SELECTOR = [
   '.xterm',

@@ -22,8 +22,9 @@ export type BotSettingsHost = 'panel' | 'page'
 /** The bot the host shows; `page` null is the root. `memoryTab` opens Memory on its History. */
 export type BotSettingsPlace = {
   botId: string
+  hostId?: string
   page: BotSettingsPage | null
-  memoryTab?: 'history'
+  memoryTab?: 'memory' | 'history'
 }
 
 let places: Record<BotSettingsHost, BotSettingsPlace | null> = { panel: null, page: null }
@@ -45,9 +46,13 @@ export function readBotSettingsPlace(host: BotSettingsHost): BotSettingsPlace | 
 }
 
 /** The place `host` shows for this bot; null when it shows another bot or none. */
-export function useBotSettingsPlace(host: BotSettingsHost, botId: string): BotSettingsPlace | null {
+export function useBotSettingsPlace(
+  host: BotSettingsHost,
+  botId: string,
+  hostId?: string
+): BotSettingsPlace | null {
   const place = useSyncExternalStore(subscribe, () => places[host])
-  return place?.botId === botId ? place : null
+  return place?.botId === botId && (!place.hostId || place.hostId === hostId) ? place : null
 }
 
 export function botSettingsPageTitle(page: BotSettingsPage): string {

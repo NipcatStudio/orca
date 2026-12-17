@@ -1,3 +1,5 @@
+import { navigateBotPanel } from '@/components/bots/bot-panel-input'
+import { isBotPanelTarget } from '../../../../shared/history-swipe/history-swipe-surface-targets'
 import { useEffect } from 'react'
 import { BROWSER_ANNOTATE_SURFACE_ATTRIBUTE } from '@/components/browser-pane/annotate/palette/annotate-esc-ownership'
 import { canNavigateWorktreeHistory } from '@/app-shell/chrome/titlebar-worktree-history-controls'
@@ -37,6 +39,15 @@ export function installMouseHistoryButtons(
   targetWindow: Window,
   onNavigate: (direction: MouseHistoryDirection) => void
 ): () => void {
+  let armedPanel = false
+  function claimPanel(event: MouseEvent): boolean {
+    if (!isBotPanelTarget(event.target)) {
+      return false
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    return true
+  }
   let armedDirection: MouseHistoryDirection | null = null
 
   const onMouseDown = (event: MouseEvent): void => {
@@ -44,6 +55,7 @@ export function installMouseHistoryButtons(
     if (!direction) {
       return
     }
+    armedPanel = claimPanel(event)
     if (hasAnyModifier(event) || isBrowserPageSurfaceTarget(event.target)) {
       armedDirection = null
       return
@@ -57,13 +69,14 @@ export function installMouseHistoryButtons(
     if (!direction) {
       return
     }
+    const panel = claimPanel(event)
     const armed = armedDirection
     armedDirection = null
     if (hasAnyModifier(event) || isBrowserPageSurfaceTarget(event.target)) {
       return
     }
     event.preventDefault()
-    if (armed !== direction) {
+    if (armed !== direction || panel !== armedPanel) {
       return
     }
     if (
@@ -72,14 +85,18 @@ export function installMouseHistoryButtons(
     ) {
       return
     }
-    onNavigate(direction)
+    if (panel) {
+      navigateBotPanel(direction)
+    } else {
+      onNavigate(direction)
+    }
   }
 
   const onAuxClick = (event: MouseEvent): void => {
     if (mouseHistoryDirectionForButton(event.button) === null) {
       return
     }
-    if (hasAnyModifier(event) || isBrowserPageSurfaceTarget(event.target)) {
+    if (claimPanel(event) || hasAnyModifier(event) || isBrowserPageSurfaceTarget(event.target)) {
       return
     }
     event.preventDefault()

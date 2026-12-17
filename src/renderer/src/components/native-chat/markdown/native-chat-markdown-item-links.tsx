@@ -3,6 +3,7 @@
 import type { ComponentPropsWithoutRef, ElementType, KeyboardEvent } from 'react'
 import type { Components, ExtraProps } from 'react-markdown'
 import type { CommentMarkdownExtension } from '@/components/comment-markdown/CommentMarkdown'
+import { isBotPanelTarget } from '../../../../../shared/history-swipe/history-swipe-surface-targets'
 import { openBotItemNumber, runBotItemLinkOpen } from '@/components/bots/items/bot-item-open'
 import { useBotForChat } from '@/components/bots/bot-workspace'
 import { useBotsEnabled } from '@/lib/bot-catalog'
@@ -49,12 +50,17 @@ function chatGroup(
   return botOfHomeWorkspace(onHost, workspaceId)
 }
 
-function openChatItem(home: { bot: BotRef; group: boolean }, number: number): void {
+function openChatItem(
+  home: { bot: BotRef; group: boolean },
+  number: number,
+  panelOnly: boolean
+): void {
+  // A newer click or navigation cancels it, so a slower read can't replace the item shown.
   void runBotItemLinkOpen(
     [home.bot.hostId, home.bot.id, 'item', number],
     async (signal, openPage) =>
       sayBotItemNotOpened(
-        await openBotItemNumber(home, number, openPage, { signal }),
+        await openBotItemNumber(home, number, openPage, { signal,panelOnly }),
         home.bot.hostId
       )
   )
@@ -86,7 +92,8 @@ export function createNativeChatItemLinkExtension(
     if (!home) {
       return <>{children}</>
     }
-    const open = (): void => openChatItem(home, number)
+    const open = (event: React.SyntheticEvent): void =>
+      openChatItem(home, number, isBotPanelTarget(event.currentTarget))
     return (
       <a
         role="link"
@@ -95,7 +102,7 @@ export function createNativeChatItemLinkExtension(
         onClick={open}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === 'Enter') {
-            open()
+            open(event)
           }
         }}
       >
