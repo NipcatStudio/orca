@@ -283,7 +283,7 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       listAutomationRuns: () => [],
       ensureStructuredAgentSessionHost: async () => undefined,
-      getOrchestrationDb: () => localOrch,
+      getExistingOrchestrationDb: () => localOrch, getOrchestrationDb: () => localOrch,
       requireStore: () => ({
         getBotLanes: () => laneState,
         saveBotLane: async (lane: BotLane, expectedVersion: number | null) => {
@@ -732,6 +732,68 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       const fixture = await mountRetiredGen1IntoCurrentGen2(stateDir)
       addDirectChatDebt(fixture.orchDb, GEN1, 'open-request', `msg-retired-${kind}`)
       addDirectChatDebt(fixture.orchDb, GEN2, kind, `msg-current-${kind}`)
+      const auto = makePatrolAutomation({
+        bot: {
+          botId: fixture.bot.id,
+          runsIn: 'chat',
+          resultsTo: 'chat',
+          chat: { sessionId: GEN2, title: 'Patrol' }
+        }
+      })
+
+      const rolled = await maybeRollOverBotAutomationChatLane(
+        fixture.runtime,
+        fixture.bot,
+        auto,
+        { trigger: 'scheduled' },
+        { chosenChat: GEN2, home: 'owner' },
+        { now: NOW, stateDirectory: stateDir, resetLane: fixture.resetWithSeams }
+      )
+
+      expect(rolled).toBeNull()
+      expect(fixture.getLaneState().lanes[0]?.currentChatId).toBe(GEN2)
+      expect(fixture.closedSessions).toEqual([])
+    }
+  })
+
+  function addRetiredActiveWork(orchDb: OrchestrationDb, kind: 'coordinator-run' | 'worker'): void {
+    const run = orchDb.createRun({
+      objective: 'Unsettled retired patrol work',
+      coordinatorHandle: null,
+      coordinatorPaneKey: null,
+      ...(kind === 'coordinator-run' ? { coordinatorOrcaSessionId: GEN1 } : {})
+    })
+    const task = orchDb.createTask({ runId: run.id, spec: 'Unsettled legacy task' })
+    if (kind === 'coordinator-run') {
+      return
+    }
+    const { dispatch } = orchDb.createStartingWorkerDispatch({
+      creator: { kind: 'session', orcaSessionId: GEN1 },
+      maxDepth: 5,
+      taskId: task.id,
+      startOptions: {}
+    })
+    orchDb.prepareStartingWorkerAuthority({
+      dispatchId: dispatch.id,
+      handle: 'term_retired_w1',
+      paneKey: 'tab_w:00000000-0000-4000-8000-000000000709',
+      processIncarnation: 'inc-retired-1',
+      hostScope: JSON.stringify({ kind: 'local', hostId: 'local' }),
+      worktreeId: 'repo-1::/wt',
+      terminalOwnership: 'created',
+      effects: [],
+      setupState: 'not_applicable'
+    })
+    orchDb.markWorkerDispatchReady(dispatch.id)
+  }
+
+  it('[retired-active-work] still defers rollover when retired Gen-1 holds an open Run or Worker', async () => {
+    for (const kind of ['coordinator-run', 'worker'] as const) {
+      const stateDir = join(root, `state-retired-active-${kind}`)
+      const fixture = await mountRetiredGen1IntoCurrentGen2(stateDir)
+      addDirectChatDebt(fixture.orchDb, GEN1, 'open-request', `msg-retired-open-${kind}`)
+      addDirectChatDebt(fixture.orchDb, GEN1, 'unread-mail', `msg-retired-unread-${kind}`)
+      addRetiredActiveWork(fixture.orchDb, kind)
       const auto = makePatrolAutomation({
         bot: {
           botId: fixture.bot.id,
