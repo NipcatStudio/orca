@@ -5,6 +5,7 @@ import {
   type HistorySwipeWheel
 } from '../../shared/history-swipe/history-swipe-gesture'
 import {
+  BOT_PANEL_SELECTOR,
   swipeLandingIsExcluded,
   swipeLandingRemotePageId
 } from '../../shared/history-swipe/history-swipe-surface-targets'
@@ -184,11 +185,25 @@ type Frozen = {
   nextScrollbarGutter: string | null
 }
 
+export function historySwipeLanding(
+  path: EventTarget[]
+): Pick<HistorySwipeWheel, 'remotePageId' | 'surface'> {
+  if (path.some((target) => target instanceof Element && target.matches(BOT_PANEL_SELECTOR))) {
+    return { surface: 'bot-panel' }
+  }
+  const remotePageId = swipeLandingRemotePageId(path)
+  return remotePageId ? { remotePageId } : {}
+}
+
+export function blocksHistorySwipe(path: EventTarget[], deltaX: number): boolean {
+  return isHistorySwipeIgnored(path) || (deltaX !== 0 && ownsHorizontalScroll(path, deltaX))
+}
+
 /** Reports wheel samples of the native gesture main is tracking for this frame (macOS only). */
 export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
   let activeId: number | null = null
   let lastPath: EventTarget[] = []
-  let remotePageId: string | null = null
+  let landing: Pick<HistorySwipeWheel, 'surface' | 'remotePageId'> | null = null
   let frozen: Frozen[] | null = null
 
   // Why: leave a property alone if the page changed it during the lock (e.g. a modal locking scroll).
@@ -216,7 +231,7 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
     }
     frozen = null
     lastPath = []
-    remotePageId = null
+    landing = null
   }
 
   ipc.on(HISTORY_SWIPE_GESTURE_CHANNEL, (gestureId) => {
@@ -288,12 +303,8 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
         event.stopImmediatePropagation()
       } else {
         lastPath = event.composedPath()
-        // Why: a streamed page steps the history on its own host, so name it for main's routing.
-        remotePageId = swipeLandingRemotePageId(lastPath)
-        blocked =
-          nonSwipeWheel ||
-          isHistorySwipeIgnored(lastPath) ||
-          (deltaX !== 0 && ownsHorizontalScroll(lastPath, deltaX))
+        landing ??= historySwipeLanding(lastPath)
+        blocked = nonSwipeWheel || blocksHistorySwipe(lastPath, deltaX)
       }
       // Why: a microtask runs between native listeners; a task sees page cancellation and keeps sample order.
       setTimeout(() => {
@@ -303,7 +314,7 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
             deltaX,
             deltaY,
             blocked: blocked || event.defaultPrevented,
-            ...(remotePageId ? { remotePageId } : {})
+            ...landing
           })
         }
       })

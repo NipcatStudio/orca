@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { Components, ExtraProps } from 'react-markdown'
 import type { CommentMarkdownExtension } from '@/components/comment-markdown/CommentMarkdown'
+import { isBotPanelTarget } from '../../../../../shared/history-swipe/history-swipe-surface-targets'
 import { openBotItemNumber, runBotItemLinkOpen } from '@/components/bots/items/bot-item-open'
 import { useBotForChat } from '@/components/bots/bot-workspace'
 import { useBotsEnabled } from '@/lib/bot-catalog'
@@ -59,12 +60,18 @@ function chatGroup(
 // Activity floats over an unrelated workspace, even when the item belongs to another computer.
 export const ActivityItemLinkBotContext = createContext<Bot | null>(null)
 
-function openChatItem(home: { bot: BotRef; group: boolean }, number: number, always?: Bot): void {
+function openChatItem(
+  home: { bot: BotRef; group: boolean },
+  number: number,
+  panelOnly: boolean,
+  always?: Bot
+): void {
+  // A newer click or navigation cancels it, so a slower read can't replace the item shown.
   void runBotItemLinkOpen(
     [home.bot.hostId, home.bot.id, 'item', number],
     async (signal, openPage) =>
       sayBotItemNotOpened(
-        await openBotItemNumber(home, number, openPage, { signal, always }),
+        await openBotItemNumber(home, number, openPage, { signal, always, panelOnly }),
         home.bot.hostId
       )
   )
@@ -98,7 +105,8 @@ export function createNativeChatItemLinkExtension(
     if (!home) {
       return <>{children}</>
     }
-    const open = (): void => openChatItem(home, number, activityBot ?? undefined)
+    const open = (event: React.SyntheticEvent): void =>
+      openChatItem(home, number, isBotPanelTarget(event.currentTarget), activityBot ?? undefined)
     return (
       <a
         role="link"
@@ -107,7 +115,7 @@ export function createNativeChatItemLinkExtension(
         onClick={open}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === 'Enter') {
-            open()
+            open(event)
           }
         }}
       >
