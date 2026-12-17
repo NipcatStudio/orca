@@ -13,7 +13,7 @@ import type { BotChatOrigin, BotChatTreeChat } from '../../shared/bots/bot-chat-
 import { HOME_CHAT_TITLE } from '../../shared/bots/bot-chat-tree-model'
 import { botHomeRoots, botHomes, type BotHomeOf } from '../../shared/bots/bot-home-of'
 import {
-  CONNECTOR_SOURCE_NAMES,
+  isBuiltInConnectorSource,
   type ExternalConversationLink
 } from '../../shared/connectors/external-conversation-link'
 import {
@@ -240,7 +240,7 @@ export function buildBotChatBase(
     }
   }
   for (const link of inputs.links) {
-    const origin: BotChatOrigin = Object.hasOwn(CONNECTOR_SOURCE_NAMES, link.source)
+    const origin: BotChatOrigin = isBuiltInConnectorSource(link.source)
       ? link.source
       : 'side'
     originBySessionId.set(rootOf(link.sessionId), {
