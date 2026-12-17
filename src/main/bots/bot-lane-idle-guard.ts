@@ -86,36 +86,46 @@ export const isBotLaneSessionCurrentlyIdle = (sessionId: string): boolean =>
 
 export function hasActiveLaneOrchestrationDebtSync(
   orchDb: OrchestrationDb,
-  roots: ReadonlySet<string>,
-  orcaIds: readonly OrcaSessionId[],
-  rootOf: (id: string) => string
+  activeRoots: ReadonlySet<string>,
+  activeOrcaIds: readonly OrcaSessionId[],
+  rootOf: (id: string) => string,
+  directDebtRoots: ReadonlySet<string> = activeRoots,
+  directDebtOrcaIds: readonly OrcaSessionId[] = activeOrcaIds
 ): boolean {
-  const coordIds = new Set<OrcaSessionId>(orcaIds)
   const boundRows = orchDb.db
     .prepare(
       'SELECT DISTINCT coordinator_orca_session_id AS id FROM runs WHERE coordinator_orca_session_id IS NOT NULL'
     )
     .all()
-  for (const row of boundRows) {
-    const id = typeof row.id === 'string' ? row.id : null
-    if (id && isOrcaSessionId(id) && roots.has(rootOf(id))) {
-      coordIds.add(id)
+  const coordinatorIdsFor = (
+    roots: ReadonlySet<string>,
+    orcaIds: readonly OrcaSessionId[]
+  ): OrcaSessionId[] => {
+    const ids = new Set<OrcaSessionId>(orcaIds)
+    for (const row of boundRows) {
+      const id = typeof row.id === 'string' ? row.id : null
+      if (id && isOrcaSessionId(id) && roots.has(rootOf(id))) {
+        ids.add(id)
+      }
     }
+    return [...ids]
   }
-  if (coordIds.size > 0) {
-    const checkIds = [...coordIds]
-    if (readSideChatRuns(orchDb, checkIds, false).runIds.length > 0) {
-      return true
-    }
-    const directStmt = orchDb.db.prepare(DIRECT_CHAT_DEBT_SQL)
-    if (checkIds.some((id) => directStmt.get(formatOrcaSessionAddress(id)) !== undefined)) {
-      return true
-    }
+  const activeCoordIds = coordinatorIdsFor(activeRoots, activeOrcaIds)
+  if (readSideChatRuns(orchDb, activeCoordIds, false).runIds.length > 0) {
+    return true
+  }
+  const directStmt = orchDb.db.prepare(DIRECT_CHAT_DEBT_SQL)
+  if (
+    coordinatorIdsFor(directDebtRoots, directDebtOrcaIds).some(
+      (id) => directStmt.get(formatOrcaSessionAddress(id)) !== undefined
+    )
+  ) {
+    return true
   }
   return new BotDispatchPlacement(
-    (id) => (roots.has(rootOf(id)) ? rootOf(id) : null),
+    (id) => (activeRoots.has(rootOf(id)) ? rootOf(id) : null),
     () => null,
-    { orcaSessionIds: [...roots], paneKeys: [] }
+    { orcaSessionIds: [...activeRoots], paneKeys: [] }
   )
     .walk(orchDb)
     .dispatches()
@@ -179,21 +189,33 @@ export async function prepareBotLaneSafeReplacement(
       }
     }
     const rootOf = (id: string) => runtime.botItems?.chatRootOf?.(id) ?? id
-    // Retired generations' leftover debt must not block replacing the current generation.
-    const currentMembers = laneState.memberships.filter(
-      (m) => m.laneId === lane.id && m.status === 'current'
-    )
-    const roots = new Set<string>()
-    for (const id of [sessionId, lane.currentChatId, ...currentMembers.map((m) => m.chatId)]) {
+    const addRoot = (roots: Set<string>, id: string | null | undefined): void => {
       if (!id) {
-        continue
+        return
       }
       roots.add(rootOf(id))
       roots.add(id)
     }
+    // Retired generations keep active-work protection but not stale direct-chat debt.
+    const directDebtRoots = new Set<string>()
+    const activeWorkRoots = new Set<string>()
+    for (const id of [sessionId, lane.currentChatId]) {
+      addRoot(directDebtRoots, id)
+      addRoot(activeWorkRoots, id)
+    }
+    for (const member of laneState.memberships) {
+      if (member.laneId !== lane.id) {
+        continue
+      }
+      addRoot(activeWorkRoots, member.chatId)
+      if (member.status === 'current') {
+        addRoot(directDebtRoots, member.chatId)
+      }
+    }
     const homeId = lane.slug === 'home' ? botHome(bot, lane.homeOf) : null
     if (homeId) {
-      roots.add(rootOf(homeId))
+      addRoot(directDebtRoots, homeId)
+      addRoot(activeWorkRoots, homeId)
     }
     const initialItemWritesRev = runtime.botItems?.itemWrites?.value
     const itemStore = runtime.botItems?.openedStore?.() ?? runtime.botItems?.store?.()
@@ -209,7 +231,7 @@ export async function prepareBotLaneSafeReplacement(
       }),
       itemStore.list({
         botId: bot.id,
-        chatIds: [...roots],
+        chatIds: [...directDebtRoots],
         statuses: ACTIVE_ITEM_STATUSES,
         limit: 1
       })
@@ -221,8 +243,18 @@ export async function prepareBotLaneSafeReplacement(
     if (!orchDb) {
       return fail()
     }
-    const baseOrcaIds = [...new Set([...roots, sessionId].filter(isOrcaSessionId))]
-    if (hasActiveLaneOrchestrationDebtSync(orchDb, roots, baseOrcaIds, rootOf)) {
+    const directDebtOrcaIds = [...directDebtRoots].filter(isOrcaSessionId)
+    const activeWorkOrcaIds = [...activeWorkRoots].filter(isOrcaSessionId)
+    if (
+      hasActiveLaneOrchestrationDebtSync(
+        orchDb,
+        activeWorkRoots,
+        activeWorkOrcaIds,
+        rootOf,
+        directDebtRoots,
+        directDebtOrcaIds
+      )
+    ) {
       return fail()
     }
     if (!journalWitness.verifyStillUnchanged()) {
@@ -236,9 +268,24 @@ export async function prepareBotLaneSafeReplacement(
       journalWitness.verifyStillUnchanged()
     const prepareClose = (nextId: string): boolean => {
       // The handover may have moved finished Runs. Recheck both generations before publishing.
-      const allRoots = new Set([...roots, nextId, rootOf(nextId)])
-      const ids = [...new Set([...baseOrcaIds, ...allRoots].filter(isOrcaSessionId))]
-      if (hasActiveLaneOrchestrationDebtSync(orchDb, allRoots, ids, rootOf)) {
+      const allActiveRoots = new Set([...activeWorkRoots, nextId, rootOf(nextId)])
+      const allDirectDebtRoots = new Set([...directDebtRoots, nextId, rootOf(nextId)])
+      const activeIds = [
+        ...new Set([...activeWorkOrcaIds, ...allActiveRoots].filter(isOrcaSessionId))
+      ]
+      const directIds = [
+        ...new Set([...directDebtOrcaIds, ...allDirectDebtRoots].filter(isOrcaSessionId))
+      ]
+      if (
+        hasActiveLaneOrchestrationDebtSync(
+          orchDb,
+          allActiveRoots,
+          activeIds,
+          rootOf,
+          allDirectDebtRoots,
+          directIds
+        )
+      ) {
         return false
       }
       revision = orchDb.laneWorkRevision
