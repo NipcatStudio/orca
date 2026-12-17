@@ -100,7 +100,7 @@ function RightSidebarInner(): React.JSX.Element {
     pluginFetchStatus,
     installedPluginTabKeys,
     isBotPage,
-    botBadgeSource
+    botBadgeSource, panelOwner
   } = useRightSidebarBotActivityItems({ rightSidebarOpen })
   const { effectiveTab, selectActivityTab } = useRightSidebarTabRouting({
     visibleItems: availableItems,
@@ -108,6 +108,7 @@ function RightSidebarInner(): React.JSX.Element {
     pluginSystemEnabled,
     pluginFetchStatus,
     installedPluginTabKeys,
+    panelOwner,
     isBotPage
   })
 
@@ -332,6 +333,8 @@ function RightSidebarInner(): React.JSX.Element {
       <div
         ref={containerRef}
         // main.css [data-shell-card] lets the open panel reach the window's right edge.
+        data-orca-history-surface={panelOwner && rightSidebarOpen ? 'bot-panel' : undefined}
+        tabIndex={panelOwner && rightSidebarOpen ? -1 : undefined}
         data-right-sidebar-open={rightSidebarOpen ? '' : undefined}
         className={cn(
           'relative flex-shrink-0 flex flex-row',
