@@ -1,6 +1,18 @@
 // A key the page can name must reach its catalog, or that string falls back to English on the page.
-import { describe, expect, it } from 'vitest'
-import { catalogKeyFilter, scopeLocaleCatalog } from './mobile-web-locale-catalog-scope.mjs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  catalogKeyFilter,
+  pageCatalogKeyEvidence,
+  scopeLocaleCatalog
+} from './mobile-web-locale-catalog-scope.mjs'
+
+const tempDirs = []
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
 
 const CATALOG = {
   home: { title: 'Startseite', unused: 'Nie gezeigt' },
@@ -38,5 +50,25 @@ describe('scopeLocaleCatalog', () => {
     expect(scopeLocaleCatalog(CATALOG, keepFor([], ['bots.status.']))).toEqual({
       bots: CATALOG.bots
     })
+  })
+})
+
+describe('pageCatalogKeyEvidence', () => {
+  it('reads source modules in sorted order regardless of metafile input key order', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'orca-mobile-web-catalog-scope-'))
+    tempDirs.push(dir)
+    await writeFile(join(dir, 'a.ts'), "t('alpha.one')\nt(`alpha.${name}`)\n")
+    await writeFile(join(dir, 'b.ts'), "t('beta.two')\nt(`beta.${name}`)\n")
+    const evidenceFor = (inputs) =>
+      pageCatalogKeyEvidence(
+        { inputs: Object.fromEntries(inputs.map((input) => [input, {}])) },
+        dir
+      )
+    const forward = await evidenceFor(['a.ts', 'b.ts'])
+    const reversed = await evidenceFor(['b.ts', 'a.ts'])
+    expect([...forward.literals]).toEqual(['alpha.one', 'beta.two'])
+    expect([...forward.dynamicPrefixes]).toEqual(['alpha.', 'beta.'])
+    expect([...reversed.literals]).toEqual([...forward.literals])
+    expect([...reversed.dynamicPrefixes]).toEqual([...forward.dynamicPrefixes])
   })
 })

@@ -1,3 +1,4 @@
+import { itemTopicChannels } from '../../../../shared/bots/bot-item-topic-channels'
 import { SHARE_SCOPED } from '../../../../shared/bots/bot-share-rpc-methods'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
 import { botShareScopedView } from '../../../bots/team-share/bot-share-scoped-view'
@@ -38,7 +39,7 @@ export const BOT_LIST_METHOD = defineMethod({
         ...(await listedNeedsYouFacts(runtime, { legacy, teammate: scope }))
       }
     }
-    const ui = runtime.getUIState()
+    const catalog = runtime.getLocalChannelRegistry?.()?.catalog() ?? []
     const viewer = itemsViewerOf(context)
     const webhooks = runtime.getWebhooks()
     const signInServer = orcaSignInServer(runtime)
@@ -47,6 +48,7 @@ export const BOT_LIST_METHOD = defineMethod({
       // An empty map, not an absent one, says this host keeps item marks: clients tell it from an older host.
       bots: listing.bots.map((bot) => ({
         ...bot,
+        itemTopicChannels: itemTopicChannels(bot, catalog),
         itemsSeen: itemsSeenForViewer(viewer, bot),
         itemActivityMarks: bot.itemActivityMarks ?? {}
       })),

@@ -18,12 +18,14 @@ const VIRTUAL_INPUT_RE = /^[\w-]{2,}:/
 /** Key evidence from every source module in `metafile`, read from `absWorkingDir`. */
 export async function pageCatalogKeyEvidence(metafile, absWorkingDir) {
   const evidence = { literals: new Set(), dynamicPrefixes: new Set() }
-  const sources = Object.keys(metafile.inputs).filter(
-    (input) =>
-      !input.includes('node_modules') &&
-      !VIRTUAL_INPUT_RE.test(input) &&
-      SOURCE_INPUT_RE.test(input)
-  )
+  const sources = Object.keys(metafile.inputs)
+    .filter(
+      (input) =>
+        !input.includes('node_modules') &&
+        !VIRTUAL_INPUT_RE.test(input) &&
+        SOURCE_INPUT_RE.test(input)
+    )
+    .sort()
   for (const input of sources) {
     collectKeyLiterals(await readFile(resolve(absWorkingDir, input), 'utf8'), evidence)
   }
