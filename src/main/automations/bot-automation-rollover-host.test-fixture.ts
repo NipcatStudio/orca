@@ -44,7 +44,10 @@ export type RolloverTestHostConfig = {
   isRetiredTab?: (sessionId: string) => boolean
   isVisibleTab?: (sessionId: string) => boolean
   isBusy?: (sessionId: string) => boolean
+  currentWorkBusy?: (sessionId: string) => boolean
+  coldCurrentWork?: (sessionId: string) => boolean
   rejectCurrentWork?: (sessionId: string) => boolean
+  useRealClose?: boolean
   unreadableRecordFor?: (sessionId: string) => boolean
   throwOnGetRecordFor?: (sessionId: string) => boolean
   beforeAdmitClose?: (sessionId: string) => void
@@ -147,22 +150,43 @@ export async function createRolloverTestHost(config: RolloverTestHostConfig) {
     if (config.rejectCurrentWork?.(id)) {
       throw new Error('journal currentWork failed')
     }
+    if (config.coldCurrentWork?.(id)) {
+      return null
+    }
     if (!config.records.has(id)) {
       return origCurrentWork(id)
     }
     const busy = busyFor(id)
+    const workBusy = busy || config.currentWorkBusy?.(id) === true
     return {
-      working: () => busy,
+      working: () => workBusy,
       hasActionablePrompt: () => false,
       prompts: () => [],
-      owedWork: () => busy
+      owedWork: () => workBusy
     }
   }
+  const nativeClose = host.close.bind(host)
   host.close = async (
     sessionId: string,
-    _cause,
+    cause,
     admit?: (work: StructuredAgentSessionCloseWork) => boolean
   ) => {
+    if (config.useRealClose) {
+      if (!admit) {
+        unconditionalCloseCalls.push(sessionId)
+        return nativeClose(sessionId, cause)
+      }
+      guardedCloseCalls.push(sessionId)
+      const wrapped = (work: StructuredAgentSessionCloseWork) => {
+        config.beforeAdmitClose?.(sessionId)
+        const ok = admit(work)
+        if (ok) {
+          config.onCloseRecorded?.(sessionId, true)
+        }
+        return ok
+      }
+      return nativeClose(sessionId, cause, wrapped)
+    }
     if (admit) {
       guardedCloseCalls.push(sessionId)
       config.beforeAdmitClose?.(sessionId)

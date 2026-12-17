@@ -58,7 +58,7 @@ export async function closeGuardedBotLaneCandidate(
   if (typeof host.currentWork === 'function') {
     try {
       const work = await host.currentWork(candidateId)
-      if (work.working() || work.hasActionablePrompt()) {
+      if (work?.working() || work?.hasActionablePrompt()) {
         recordCandidateCleanupDeferred(candidateId, context, 'candidate_working')
         return { stopped: false, reason: 'candidate_working' }
       }
