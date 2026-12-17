@@ -82,7 +82,7 @@ export default function BotActivityPanel(): React.JSX.Element | null {
   if (!bot) {
     return <ChatWorkersActivity />
   }
-  return <BotActivityForBot key={bot.id} bot={bot} />
+  return <BotActivityForBot key={botRefKey(bot)} bot={bot} />
 }
 
 /** A shared agent shows a teammate their own Activity, read-only: its settings stay its owner's. */
@@ -98,7 +98,7 @@ function BotActivityForBot({ bot }: { bot: Bot }): React.JSX.Element {
 }
 
 function BotActivityOrSettings({ bot }: { bot: Bot }): React.JSX.Element {
-  const settings = useBotSettingsPlace('panel', bot.id)
+  const settings = useBotSettingsPlace('panel', bot.id, bot.hostId)
   const panel = React.useRef<HTMLDivElement | null>(null)
   if (!settings) {
     return (
@@ -202,7 +202,7 @@ function BotActivityTab({
     walk.open(uid)
   }
   // A chat's item chip asks for an item: open it here when it is this bot's.
-  useBotItemOpenRequest(bot, openItem)
+  useBotItemOpenRequest(bot, openItem, botRefKey(bot))
   const back = (): void => {
     const left = walk.close()
     const listed = BOT_ITEM_GROUP_IDS.flatMap((id) => list.groups[id].map((item) => item.uid))
@@ -323,7 +323,9 @@ function BotActivityTab({
         <BotProjectContextChip
           bot={bot}
           readOnly={readOnly || offline}
-          onOpenBotSettings={() => setBotSettingsPlace('panel', { botId: bot.id, page: null })}
+          onOpenBotSettings={() =>
+            setBotSettingsPlace('panel', { botId: bot.id, hostId: bot.hostId, page: null })
+          }
         />
         <BotUpcomingSection
           bot={bot}

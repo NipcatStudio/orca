@@ -24,6 +24,7 @@ vi.mock('./macos-trackpad-lift', () => ({
   }
 }))
 import {
+  canAppHistorySwipe,
   canHistorySwipeNavigate,
   routeHistorySwipe,
   trackAppHistorySwipeAvailability,
@@ -89,7 +90,10 @@ function fixture(options?: { canGoBack?: boolean; canGoForward?: boolean; withPa
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: fixture implements every WebContents member used.
     contents: contents as unknown as Electron.WebContents,
     isSuppressed: () => suppressed,
-    canNavigate: (direction) => canHistorySwipeNavigate(rendererWc, direction, page),
+    canNavigate: (direction, surface) =>
+      surface
+        ? canAppHistorySwipe(rendererWc, direction, surface)
+        : canHistorySwipeNavigate(rendererWc, direction, page),
     onUpdate: (update) => routeHistorySwipe(rendererWc, update, page)
   })
   return {
@@ -103,7 +107,11 @@ function fixture(options?: { canGoBack?: boolean; canGoForward?: boolean; withPa
       cleanupSwipe()
       cleanupAvailability()
     },
-    setAppAvailability: (availability: { back: boolean; forward: boolean }) =>
+    setAppAvailability: (availability: {
+      back: boolean
+      forward: boolean
+      botPanel?: { back: boolean; forward: boolean }
+    }) =>
       rendererEmitter.emit(
         'ipc-message',
         { senderFrame: frame },
@@ -141,6 +149,37 @@ describe('history swipe tracking', () => {
     vi.stubGlobal('process', { ...process, platform: 'darwin' })
     enabled.mockReturnValue(true)
     phaseAvailable = true
+  })
+
+  it('latches the first surface, never locking or falling through at a panel boundary', () => {
+    const f = fixture({ withPage: false })
+    f.setAppAvailability({ back: true, forward: true })
+    f.beginTrackpadGesture()
+    f.wheel({ surface: 'bot-panel', deltaX: -3 })
+    f.wheel()
+    emitPhase('lift')
+    expect(f.lockedIds).toEqual([])
+    expect(f.sent).toEqual([])
+    f.setAppAvailability({ back: false, forward: false, botPanel: { back: true, forward: false } })
+    f.beginTrackpadGesture()
+    f.wheel({ deltaX: -3 })
+    f.wheel({ surface: 'bot-panel' })
+    emitPhase('lift')
+    expect(f.lockedIds).toEqual([])
+    expect(f.sent).toEqual([])
+    f.beginTrackpadGesture()
+    f.wheel({ surface: 'bot-panel' })
+    emitPhase('lift')
+    expect(f.lockedIds).toHaveLength(1)
+    expect(f.sent).toEqual([
+      [
+        'ui:historySwipe',
+        { surface: 'bot-panel', direction: 'back', browserPageId: null, progress: 1 }
+      ],
+      ['ui:historySwipe', null],
+      ['ui:botPanelHistoryNavigate', 'back']
+    ])
+    f.cleanup()
   })
 
   it('arms only after a native trackpad begin and stays off when the native monitor is unavailable', () => {
@@ -230,7 +269,7 @@ describe('history swipe tracking', () => {
     emitPhase('lift')
     f.wheel({ deltaX: -200 })
     f.input('gestureScrollEnd')
-    expect(f.navigations()).toEqual([['ui:worktreeHistoryNavigate', 'back']])
+    expect(f.navigations()).toEqual([['ui:worktreeHistoryNavigate', 'back', 'swipe']])
 
     f.sent.length = 0
     f.beginTrackpadGesture()
