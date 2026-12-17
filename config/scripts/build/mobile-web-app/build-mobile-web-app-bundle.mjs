@@ -175,18 +175,19 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Routes import the entry's imports first, so esbuild keeps those modules in one chunk instead of one per route subset.
 // Routes also import every module in sharedModules, which esbuild then puts in one chunk all routes load.
 // Lazy modules in anchoredLazyModules (path to export names) get the same imports, so they don't split those chunks either.
-function routeManifestPlugin(manifestSource, routes, sharedModules, anchoredLazyModules) {
-  let anchors
-  const anchoredImports = async () => {
-    anchors ??= entryImportAnchors()
+function routeManifestPlugin(manifest, routes, sharedModules, anchoredLazyModules, anchors = null) {
+  const anchoredImports = () => {
+    if (typeof anchors !== 'string') {
+      throw new Error('[build-mobile-web-app-bundle] route requires precomputed anchors')
+    }
     const shared = sharedModules.map((module) => `import ${JSON.stringify(module)}\n`).join('')
-    return `${await anchors}${shared}`
+    return `${String(anchors)}${shared}`
   }
   return {
     name: ROUTE_MANIFEST_PLUGIN_NAME,
     setup(build) {
       build.onLoad({ filter: ROUTE_MANIFEST_MODULE }, () => ({
-        contents: manifestSource,
+        contents: manifest,
         loader: 'js',
         resolveDir: mobileDir
       }))
@@ -199,8 +200,8 @@ function routeManifestPlugin(manifestSource, routes, sharedModules, anchoredLazy
             ? { path: args.path, namespace: ROUTE_ENTRY_NAMESPACE }
             : undefined
         )
-        build.onLoad({ filter: /.*/, namespace: ROUTE_ENTRY_NAMESPACE }, async (args) => ({
-          contents: `${await anchoredImports()}export { default } from ${JSON.stringify(args.path)}\n`,
+        build.onLoad({ filter: /.*/, namespace: ROUTE_ENTRY_NAMESPACE }, (args) => ({
+          contents: `${anchoredImports()}export { default } from ${JSON.stringify(args.path)}\n`,
           loader: 'js',
           resolveDir: dirname(entryPoint)
         }))
@@ -222,8 +223,8 @@ function routeManifestPlugin(manifestSource, routes, sharedModules, anchoredLazy
           ? { path, namespace: LAZY_ENTRY_NAMESPACE }
           : undefined
       })
-      build.onLoad({ filter: /.*/, namespace: LAZY_ENTRY_NAMESPACE }, async (args) => ({
-        contents: `${await anchoredImports()}export { ${anchoredLazyModules.get(args.path).join(', ')} } from ${JSON.stringify(args.path)}\n`,
+      build.onLoad({ filter: /.*/, namespace: LAZY_ENTRY_NAMESPACE }, (args) => ({
+        contents: `${anchoredImports()}export { ${anchoredLazyModules.get(args.path).join(', ')} } from ${JSON.stringify(args.path)}\n`,
         loader: 'js',
         resolveDir: dirname(entryPoint)
       }))
@@ -278,7 +279,8 @@ export function mobileWebAppBuildOptions(
   routes,
   sharedModules = [],
   anchoredLazyModules = new Map(),
-  catalogKeep = null
+  catalogKeep = null,
+  anchors = null
 ) {
   return {
     // Fixed so no absolute path of this checkout can reach the output.
@@ -324,7 +326,8 @@ export function mobileWebAppBuildOptions(
         renderMobileWebAppRouteManifest(routes),
         routes,
         sharedModules,
-        anchoredLazyModules
+        anchoredLazyModules,
+        anchors
       ),
       lucideBarrelPlugin,
       reactNativeSvgWebPlugin,
@@ -381,7 +384,11 @@ export function renameOutputsByContent(metafile, outputFiles) {
   const importsOf = new Map(
     Object.entries(metafile.outputs).map(([output, { imports }]) => [
       basename(output),
-      (imports ?? []).map((entry) => basename(entry.path)).filter((name) => emitted.has(name))
+      [
+        ...new Set(
+          (imports ?? []).map((entry) => basename(entry.path)).filter((name) => emitted.has(name))
+        )
+      ].sort()
     ])
   )
   const renamed = new Map()
@@ -533,13 +540,15 @@ function entryOutput(metafile) {
 // page's modules can name (catalog contents never steer the module graph); a second merges those
 // chunks and scopes each locale catalog to those keys. `catalogKeep` is that scope.
 export async function buildMobileWebAppScripts(routes) {
-  const split = await esbuild.build(mobileWebAppBuildOptions(routes))
+  // Scan once before both builds so route/lazy onLoad hooks never start a nested build.
+  const anchors = await entryImportAnchors()
+  const split = await esbuild.build(mobileWebAppBuildOptions(routes, [], new Map(), null, anchors))
   const entryOutputPath = entryOutput(split.metafile)
   const sharedModules = sharedModulesToMerge(split.metafile, entryOutputPath)
   const anchoredLazyModules = lazyModulesToAnchor(split.metafile, entryOutputPath)
   const catalogKeep = catalogKeyFilter(await pageCatalogKeyEvidence(split.metafile, mobileDir))
   const result = await esbuild.build(
-    mobileWebAppBuildOptions(routes, sharedModules, anchoredLazyModules, catalogKeep)
+    mobileWebAppBuildOptions(routes, sharedModules, anchoredLazyModules, catalogKeep, anchors)
   )
   return { ...result, catalogKeep }
 }
@@ -574,7 +583,9 @@ export async function bundleMobileWebApp({ appDir = defaultAppDir } = {}) {
       0
     ),
     // The scripts that run before any route, which old phones must still run to hear they are too old.
-    entryStaticAssets: [...closure].map((path) => `assets/${renamed.get(basename(path)).name}`),
+    entryStaticAssets: [...closure]
+      .map((path) => `assets/${renamed.get(basename(path)).name}`)
+      .sort(),
     chunkCount: pageScriptCount(result.metafile),
     routeKeys: routes.map((route) => route.key),
     routeChunks: routeChunkNames(result.metafile, routes, renamed),

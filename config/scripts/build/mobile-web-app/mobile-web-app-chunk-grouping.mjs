@@ -19,7 +19,7 @@ export function entryStaticClosure(metafile, entryOutputPath) {
       reached.add(imported.path)
     }
   }
-  return reached
+  return new Set([...reached].sort())
 }
 
 // esbuild cuts a chunk per set of routes sharing a module; one this small costs more as a request than as code every route loads.
@@ -111,6 +111,10 @@ export function lazyModulesToAnchor(metafile, entryOutputPath) {
           !bootLoadsLazily.has(path) &&
           sharesBootModules(output)
       )
-      .map(([, output]) => [realpathSync(resolve(mobileDir, output.entryPoint)), output.exports])
+      .map(([, output]) => [
+        realpathSync(resolve(mobileDir, output.entryPoint)),
+        [...(output.exports ?? [])].sort()
+      ])
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
   )
 }
