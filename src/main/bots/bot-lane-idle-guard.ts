@@ -179,12 +179,17 @@ export async function prepareBotLaneSafeReplacement(
       }
     }
     const rootOf = (id: string) => runtime.botItems?.chatRootOf?.(id) ?? id
-    const roots = new Set(
-      laneState.memberships.filter((m) => m.laneId === lane.id).map((m) => m.chatId)
+    // Retired generations' leftover debt must not block replacing the current generation.
+    const currentMembers = laneState.memberships.filter(
+      (m) => m.laneId === lane.id && m.status === 'current'
     )
-    roots.add(rootOf(sessionId))
-    if (lane.currentChatId) {
-      roots.add(rootOf(lane.currentChatId))
+    const roots = new Set<string>()
+    for (const id of [sessionId, lane.currentChatId, ...currentMembers.map((m) => m.chatId)]) {
+      if (!id) {
+        continue
+      }
+      roots.add(rootOf(id))
+      roots.add(id)
     }
     const homeId = lane.slug === 'home' ? botHome(bot, lane.homeOf) : null
     if (homeId) {
