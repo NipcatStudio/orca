@@ -1,7 +1,8 @@
 // A bot's settings: one view with a root and drill-in subpages, shown by two hosts, the bot's right panel
 // (its header gear) and Settings › Bots. Hosts differ only in width, scrolling and where Back goes from the root.
 import { openBotConnectorPage, useResetOtherBotConnectorPage } from '../bot-connector-page'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
+import { botPanelHistory } from '../bot-panel-history'
+import { useCallback, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { ChevronLeft, CloudOff } from 'lucide-react'
 import { BreadcrumbButton } from '@/components/ui/breadcrumb-button'
 import { Button } from '@/components/ui/button'
@@ -147,7 +148,7 @@ export function BotSettingsView({
   onDeleted: () => void
 }): React.JSX.Element {
   useResetOtherBotConnectorPage(bot)
-  const place = useBotSettingsPlace(host, bot.id)
+  const place = useBotSettingsPlace(host, bot.id, bot.hostId)
   const page = place?.page ?? null
   const home = useBotHome(bot)
   const offline = useBotHostOffline(bot.hostId)
@@ -159,6 +160,10 @@ export function BotSettingsView({
     [bot]
   )
   const guards = useMemo(() => createBotSettingsLeaveGuards(), [])
+  useLayoutEffect(
+    () => (host === 'panel' ? botPanelHistory.registerGuards(guards) : undefined),
+    [guards, host]
+  )
   // The subpage Back left, whose row takes focus on the root, and the root scroll position to restore.
   const cameFrom = useRef<BotSettingsPage | null>(null)
   const screenRef = useRef<HTMLElement | null>(null)
@@ -172,7 +177,11 @@ export function BotSettingsView({
       }
     }
     cameFrom.current = null
-    setBotSettingsPlace(host, { botId: bot.id, page: next })
+    setBotSettingsPlace(host, {
+      botId: bot.id,
+      ...(host === 'panel' ? { hostId: bot.hostId } : {}),
+      page: next
+    })
   }
   // Resolves false when the open subpage's guard kept the view where it is.
   const go = useCallback(
@@ -185,10 +194,14 @@ export function BotSettingsView({
         return true
       }
       cameFrom.current = page
-      setBotSettingsPlace(host, { botId: bot.id, page: null })
+      setBotSettingsPlace(host, {
+        botId: bot.id,
+        ...(host === 'panel' ? { hostId: bot.hostId } : {}),
+        page: null
+      })
       return true
     },
-    [bot.id, guards, host, onExit, page]
+    [bot.id, bot.hostId, guards, host, onExit, page]
   )
   const back = useCallback(() => go(page ? 'root' : 'exit'), [go, page])
 
@@ -317,6 +330,7 @@ export function BotSettingsView({
                 )}
               >
                 <BotSettingsSubpage
+                  host={host}
                   bot={bot}
                   home={home}
                   place={{ ...place, page: place.page }}

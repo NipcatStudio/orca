@@ -78,6 +78,8 @@ import type {
   RemoteCliBrowserScopeReply
 } from '../../../shared/browser/client-hosting/desktop-browser-bridge-protocol'
 
+type HistoryListener = (direction: 'back' | 'forward', source?: 'swipe') => void
+
 export type CloseActiveTabPayload = { sourceId: string }
 
 export type UiCommandEventApi = {
@@ -132,7 +134,7 @@ export type UiCommandEventApi = {
   onToggleAgentDashboard: (callback: () => void) => () => void
   onJumpToWorktreeIndex: (callback: (index: number) => void) => () => void
   onJumpToTabIndex: (callback: (index: number) => void) => () => void
-  onWorktreeHistoryNavigate: (callback: (direction: 'back' | 'forward') => void) => () => void
+  onWorktreeHistoryNavigate: (callback: HistoryListener) => () => void
   onRequestTabCreate: (callback: (data: BrowserTabCreateRequest) => void) => () => void
   replyTabCreate: (reply: { requestId: string; browserPageId?: string; error?: string }) => void
   /** Tells main this window can take browser tab requests: listening, with its workspaces restored. */

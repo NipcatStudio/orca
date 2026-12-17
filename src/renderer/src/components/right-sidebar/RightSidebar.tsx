@@ -93,22 +93,9 @@ function RightSidebarInner(): React.JSX.Element {
   const activityBarPosition = useAppStore((s) => s.activityBarPosition)
   const setActivityBarPosition = appStoreActions.setActivityBarPosition
   const [topActivityStripWidth, setTopActivityStripWidth] = useState<number | null>(null)
-  const {
-    visibleItems: availableItems,
-    activeFolderWorkspaceKey,
-    pluginSystemEnabled,
-    pluginFetchStatus,
-    installedPluginTabKeys,
-    isBotPage
-  } = useRightSidebarActivityItems({ rightSidebarOpen })
-  const { effectiveTab, selectActivityTab } = useRightSidebarTabRouting({
-    visibleItems: availableItems,
-    activeFolderWorkspaceKey,
-    pluginSystemEnabled,
-    pluginFetchStatus,
-    installedPluginTabKeys,
-    isBotPage
-  })
+  const activityItems = useRightSidebarActivityItems({ rightSidebarOpen })
+  const { visibleItems: availableItems, isBotPage, panelOwner } = activityItems
+  const { effectiveTab, selectActivityTab } = useRightSidebarTabRouting(activityItems)
 
   const { order, botOrder, hidden } = useAppStore(
     useShallow((s) => ({
@@ -331,6 +318,8 @@ function RightSidebarInner(): React.JSX.Element {
       <div
         ref={containerRef}
         // main.css [data-shell-card] lets the open panel reach the window's right edge.
+        data-orca-history-surface={panelOwner && rightSidebarOpen ? 'bot-panel' : undefined}
+        tabIndex={panelOwner && rightSidebarOpen ? -1 : undefined}
         data-right-sidebar-open={rightSidebarOpen ? '' : undefined}
         className={cn(
           'relative flex-shrink-0 flex flex-row',

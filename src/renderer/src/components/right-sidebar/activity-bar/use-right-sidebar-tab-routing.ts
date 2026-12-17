@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useBotPanelHistory, type PanelOwner } from '../../bots/use-bot-panel-history'
+import { botPanelHistory } from '../../bots/bot-panel-history'
+import { useEffect, useState } from 'react'
 import { useAppStore } from '@/store/index'
 import type { ActiveRightSidebarTab } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import type { PluginPanelsFetchStatus } from '@/store/plugins/catalog/plugin-contribution-catalog'
@@ -25,8 +27,10 @@ export function useRightSidebarTabRouting({
   pluginSystemEnabled,
   pluginFetchStatus,
   installedPluginTabKeys,
-  isBotPage
+  isBotPage,
+  panelOwner = null
 }: {
+  panelOwner?: PanelOwner | null
   visibleItems: ActivityBarItem[]
   isBotPage: boolean
   activeFolderWorkspaceKey: string | null
@@ -40,8 +44,12 @@ export function useRightSidebarTabRouting({
   const showRightSidebarFiles = appStoreActions.showRightSidebarFiles
   const setRightSidebarEffectiveTab = appStoreActions.setRightSidebarEffectiveTab
 
-  const rememberedFolderTabByWorkspaceKeyRef = useRef<Record<string, ActiveRightSidebarTab>>({})
-  const lastRightSidebarRouteRequestIdRef = useRef(seenRouteRequestId ?? rightSidebarRouteRequestId)
+  const [rememberedFolderTabs, setRememberedFolderTabs] = useState<
+    Record<string, ActiveRightSidebarTab>
+  >({})
+  const [lastRouteRequestId, setLastRouteRequestId] = useState(
+    seenRouteRequestId ?? rightSidebarRouteRequestId
+  )
 
   // Preserve stored routes when hidden; folder effective-tab memory keeps parent overviews, while authoritative installed-panel keys discard uninstalled plugin routes.
   const normalizedActiveTab = normalizeRightSidebarRoute(rightSidebarTab, {
@@ -49,20 +57,24 @@ export function useRightSidebarTabRouting({
       pluginSystemEnabled && pluginFetchStatus === 'ready' ? installedPluginTabKeys : undefined
   }).rightSidebarTab
   const rememberedFolderTab = activeFolderWorkspaceKey
-    ? rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey]
+    ? rememberedFolderTabs[activeFolderWorkspaceKey]
     : null
   const requestedFolderTab =
-    activeFolderWorkspaceKey &&
-    rightSidebarRouteRequestId !== lastRightSidebarRouteRequestIdRef.current
+    activeFolderWorkspaceKey && rightSidebarRouteRequestId !== lastRouteRequestId
       ? normalizedActiveTab
       : null
   const effectiveTab = resolveRightSidebarEffectiveTab({
     normalizedActiveTab,
     visibleItems,
     activeFolderWorkspaceKey,
-    rememberedFolderTab: requestedFolderTab ?? rememberedFolderTab,
+    rememberedFolderTab:
+      requestedFolderTab ??
+      rememberedFolderTab ??
+      (panelOwner ? botPanelHistory.current(panelOwner.key)?.tab : null),
     leadWithFirstTab: isBotPage
   })
+
+  useBotPanelHistory(panelOwner, effectiveTab, requestedFolderTab !== null)
 
   useInstalledPluginRouteReconciliation({
     pluginSystemEnabled,
@@ -79,7 +91,7 @@ export function useRightSidebarTabRouting({
   useEffect(() => () => setRightSidebarEffectiveTab(null), [setRightSidebarEffectiveTab])
 
   useEffect(() => {
-    lastRightSidebarRouteRequestIdRef.current = rightSidebarRouteRequestId
+    setLastRouteRequestId(rightSidebarRouteRequestId)
     seenRouteRequestId = rightSidebarRouteRequestId
   }, [rightSidebarRouteRequestId])
 
@@ -87,7 +99,11 @@ export function useRightSidebarTabRouting({
     if (!activeFolderWorkspaceKey || !visibleItems.some((item) => item.id === effectiveTab)) {
       return
     }
-    rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey] = effectiveTab
+    setRememberedFolderTabs((tabs) =>
+      tabs[activeFolderWorkspaceKey] === effectiveTab
+        ? tabs
+        : { ...tabs, [activeFolderWorkspaceKey]: effectiveTab }
+    )
   }, [activeFolderWorkspaceKey, effectiveTab, visibleItems])
   const selectActivityTab = (tab: ActiveRightSidebarTab, fromKeyboard: boolean): void => {
     // The user picked another panel: a remembered shared-agent click no longer holds this one.
@@ -95,7 +111,7 @@ export function useRightSidebarTabRouting({
       endSharedBotPendingOpen()
     }
     if (activeFolderWorkspaceKey) {
-      rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey] = tab
+      setRememberedFolderTabs((tabs) => ({ ...tabs, [activeFolderWorkspaceKey]: tab }))
     }
     if (tab === 'explorer') {
       showRightSidebarFiles()

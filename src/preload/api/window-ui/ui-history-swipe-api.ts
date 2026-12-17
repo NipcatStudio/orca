@@ -6,6 +6,7 @@ import {
 } from '../../../shared/history-swipe/history-swipe-gesture'
 
 export type HistorySwipeUiApi = {
+  onBotPanelHistoryNavigate: (callback: (direction: 'back' | 'forward') => void) => () => void
   /** Two-finger history swipe progress for the back/forward indicator; null hides it. */
   onHistorySwipe: (callback: (indicator: HistorySwipeIndicatorState | null) => void) => () => void
   /** Reports whether Orca app history can navigate back/forward so main avoids locking unavailable swipes. */
@@ -13,6 +14,12 @@ export type HistorySwipeUiApi = {
 }
 
 export const historySwipeUiApi = {
+  onBotPanelHistoryNavigate: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, direction: 'back' | 'forward') =>
+      callback(direction)
+    ipcRenderer.on('ui:botPanelHistoryNavigate', listener)
+    return () => ipcRenderer.removeListener('ui:botPanelHistoryNavigate', listener)
+  },
   onHistorySwipe: (callback) => {
     const listener = (
       _event: Electron.IpcRendererEvent,

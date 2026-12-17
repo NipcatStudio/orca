@@ -12,6 +12,7 @@ import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace
 import { toggleAgentDashboardFromShortcut } from './agent-dashboard-command'
 import { openNewWorkspaceFromShortcut } from './new-workspace-command'
 import { selectWorktreeCreationSurfaceShown } from '@/lib/workspace/creation/worktree-creation-surface'
+import { handlePanelShortcut, navigateBotPanel } from '@/components/bots/bot-panel-input'
 import { canNavigateWorktreeHistory } from '../../app-shell/chrome/titlebar-worktree-history-controls'
 import { isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
 
@@ -114,7 +115,11 @@ export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void
   )
 
   unsubs.push(
-    window.api.ui.onWorktreeHistoryNavigate((direction) => {
+    window.api.ui.onBotPanelHistoryNavigate(navigateBotPanel),
+    window.api.ui.onWorktreeHistoryNavigate((direction, source) => {
+      if (source !== 'swipe' && handlePanelShortcut(direction)) {
+        return
+      }
       const store = useAppStore.getState()
       // Why: mirror the title-bar arrows and in-renderer shortcut availability across all platforms.
       if (selectWorktreeCreationSurfaceShown(store) || !canNavigateWorktreeHistory(store)) {

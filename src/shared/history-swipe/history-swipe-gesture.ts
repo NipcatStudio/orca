@@ -6,9 +6,12 @@ export const HISTORY_SWIPE_LOCK_CHANNEL = 'history-swipe:lock'
 export const HISTORY_SWIPE_AVAILABILITY_CHANNEL = 'history-swipe:availability'
 
 export type HistorySwipeDirection = 'back' | 'forward'
-export type HistorySwipeAvailability = { back: boolean; forward: boolean }
+type Directions = Record<HistorySwipeDirection, boolean>
+export type HistorySwipeAvailability = Directions & { botPanel?: Directions }
+export type HistorySwipeSurface = 'bot-panel'
 
 export type HistorySwipeWheel = {
+  surface?: HistorySwipeSurface
   gestureId: number
   deltaX: number
   deltaY: number
@@ -20,6 +23,7 @@ export type HistorySwipeWheel = {
 
 /** What the indicator shows; null hides it. */
 export type HistorySwipeIndicatorState = {
+  surface?: HistorySwipeSurface
   direction: HistorySwipeDirection
   /** Travel divided by trigger distance (0..2.5); >= 1 means releasing navigates. */
   progress: number
@@ -28,8 +32,18 @@ export type HistorySwipeIndicatorState = {
 }
 
 export type HistorySwipeUpdate =
-  | { kind: 'progress'; direction: HistorySwipeDirection; progress: number }
-  | { kind: 'commit'; direction: HistorySwipeDirection; remotePageId?: string }
+  | {
+      kind: 'progress'
+      surface?: HistorySwipeSurface
+      direction: HistorySwipeDirection
+      progress: number
+    }
+  | {
+      kind: 'commit'
+      surface?: HistorySwipeSurface
+      direction: HistorySwipeDirection
+      remotePageId?: string
+    }
   | { kind: 'cancel' }
 
 // Tuning in CSS px of trackpad travel (close to Safari's feel).
@@ -162,6 +176,7 @@ export function readHistorySwipeWheel(value: unknown): HistorySwipeWheel | null 
       ? value.remotePageId
       : undefined
   return {
+    ...('surface' in value && value.surface === 'bot-panel' ? { surface: value.surface } : {}),
     gestureId: value.gestureId,
     deltaX: value.deltaX,
     deltaY: value.deltaY,
@@ -171,6 +186,18 @@ export function readHistorySwipeWheel(value: unknown): HistorySwipeWheel | null 
 }
 
 export function readHistorySwipeAvailability(value: unknown): HistorySwipeAvailability | null {
+  const app = readDirections(value)
+  if (!app) {
+    return null
+  }
+  const botPanel =
+    typeof value === 'object' && value && 'botPanel' in value
+      ? readDirections(value.botPanel)
+      : null
+  return botPanel ? { ...app, botPanel } : app
+}
+
+function readDirections(value: unknown): Directions | null {
   if (
     typeof value !== 'object' ||
     value === null ||

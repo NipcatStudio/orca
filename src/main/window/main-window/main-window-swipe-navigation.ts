@@ -1,5 +1,6 @@
 import { webContents, type BrowserWindow } from 'electron'
 import {
+  BOT_PANEL_SELECTOR,
   HISTORY_SWIPE_EXCLUDED_SURFACE_SELECTOR,
   REMOTE_BROWSER_FRAME_SELECTOR,
   REMOTE_BROWSER_PAGE_ID_ATTRIBUTE
@@ -18,6 +19,9 @@ import {
 const HOVERED_PAGE_PROBE = `(() => {
   const hovered = Array.from(document.querySelectorAll(':hover')).pop()
   if (hovered && hovered.closest(${JSON.stringify(HISTORY_SWIPE_EXCLUDED_SURFACE_SELECTOR)})) return 'skip'
+  if (hovered?.closest(${JSON.stringify(BOT_PANEL_SELECTOR)})) {
+    return hovered.closest('[data-orca-history-swipe-ignore]:not([data-orca-history-swipe-ignore="false"])') ? 'skip' : {surface:'bot-panel'}
+  }
   const frame = document.querySelector(${JSON.stringify(`${REMOTE_BROWSER_FRAME_SELECTOR}:hover`)})
   if (frame) return frame.closest('[' + ${JSON.stringify(REMOTE_BROWSER_PAGE_ID_ATTRIBUTE)} + ']')?.getAttribute(${JSON.stringify(REMOTE_BROWSER_PAGE_ID_ATTRIBUTE)}) ?? 'skip'
   const page = document.querySelector('webview:hover')
@@ -38,7 +42,7 @@ export function installMainWindowSwipeNavigation(mainWindow: BrowserWindow): voi
   const cleanupSwipe = trackHistorySwipe({
     contents: host,
     isSuppressed: () => false,
-    canNavigate: (direction) => canAppHistorySwipe(host, direction),
+    canNavigate: (direction, surface) => canAppHistorySwipe(host, direction, surface),
     onUpdate: (update) => routeHistorySwipe(host, update)
   })
   mainWindow.once('closed', () => {
@@ -56,6 +60,17 @@ export function installMainWindowSwipeNavigation(mainWindow: BrowserWindow): voi
     const direction = swipe === 'left' ? 'back' : 'forward'
     host.executeJavaScript(HOVERED_PAGE_PROBE).then(
       (hovered: unknown) => {
+        if (
+          typeof hovered === 'object' &&
+          hovered &&
+          'surface' in hovered &&
+          hovered.surface === 'bot-panel'
+        ) {
+          if (!host.isDestroyed() && canAppHistorySwipe(host, direction, 'bot-panel')) {
+            host.send('ui:botPanelHistoryNavigate', direction)
+          }
+          return
+        }
         if (hovered === null) {
           sendHistoryNavigation(host, direction)
           return

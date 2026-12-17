@@ -7,6 +7,7 @@ import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
 import { activateAndRevealWorkspaceWithOutcome } from '@/lib/workspace/activation/worktree-activation'
+import { botPanelHistory } from '../bot-panel-history'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import {
@@ -84,10 +85,10 @@ export function openBotItem(
   bot: BotRef,
   uid: string,
   ownerBotId?: string,
-  options?: { historyIndex?: number }
+  options?: { historyIndex?: number; panelOnly?: boolean }
 ): void {
   const state = useAppStore.getState()
-  if (!state.isNavigatingHistory) {
+  if (!state.isNavigatingHistory && !options?.panelOnly) {
     // Why: the item detail is a page Back/Forward steps through, like a workspace's list.
     state.recordViewVisit({
       kind: 'bot-item',
@@ -166,7 +167,7 @@ export async function openBotItemNumber(
   home: { bot: BotRef; group: boolean },
   number: number,
   openPage: (bot: Bot) => boolean,
-  options: { always?: Bot; signal?: AbortSignal } = {}
+  options: { always?: Bot; signal?: AbortSignal; panelOnly?: boolean } = {}
 ): Promise<BotItemNumberOpen> {
   const shown = await callBotRpc<{ item: BotItem }>(home.bot, 'bots.items.owner.show', {
     item: String(number),
@@ -188,7 +189,9 @@ export async function openBotItemNumber(
   if (page && !openPage(page)) {
     return 'missing'
   }
-  openBotItem(target.panel, shown.item.uid, shown.item.owner.botId)
+  openBotItem(target.panel, shown.item.uid, shown.item.owner.botId, {
+    panelOnly: options.panelOnly && !page
+  })
   return 'opened'
 }
 
@@ -221,7 +224,8 @@ export function declineBotItemOpenRequest(ask: BotItemOpenRequest): void {
 /** Takes the ask for an item of `bot`, once, and hands its uid to `open`. */
 export function useBotItemOpenRequest(
   bot: BotRef,
-  open: (uid: string, ownerBotId?: string) => void
+  open: (uid: string, ownerBotId?: string) => void,
+  panelKey?: string
 ): void {
   const pending = usePendingBotItemOpenRequest(bot)
   useEffect(() => {
@@ -232,6 +236,9 @@ export function useBotItemOpenRequest(
     announce()
     if (isCurrentNavigation(pending)) {
       open(pending.uid, pending.ownerBotId)
+      if (panelKey) {
+        botPanelHistory.visit(panelKey, { tab: 'bot-activity', itemUid: pending.uid })
+      }
     }
-  }, [pending, open])
+  }, [pending, open, panelKey])
 }

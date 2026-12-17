@@ -1,7 +1,8 @@
 // The open item and the walk it steps through: the section it opened from. Stepping onto a Closed item not
 // paged in yet reads the next page first; the current item stays up meanwhile, and a failed read keeps the
 // place for Retry.
-import { useEffect, useRef, useState } from 'react'
+import { botPanelHistory } from '../bot-panel-history'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   botItemWalkDrop,
   botItemWalkExtend,
@@ -25,6 +26,36 @@ type Open = {
 // Each bot's open item for the app session, like the panel's settings place: a workspace switch
 // unmounts the panel, and coming back reopens it.
 const openByBot = new Map<string, Open>()
+const listeners = new Set<() => void>()
+const mounted = new Map<string, (next: Open | null) => void>()
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function usePanelItemUid(key: string): string | undefined {
+  return useSyncExternalStore(subscribe, () => openByBot.get(key)?.uid)
+}
+
+function remember(key: string, next: Open | null): void {
+  if (next) {
+    openByBot.set(key, next)
+  } else {
+    openByBot.delete(key)
+  }
+  listeners.forEach((listener) => listener())
+}
+
+export function restorePanelItem(key: string, uid: string | undefined): void {
+  const kept = openByBot.get(key)
+  if (kept?.uid === uid && !kept?.gone) {
+    return
+  }
+  const next: Open | null = uid ? { uid, walk: null, gone: false, restored: true } : null
+  remember(key, next)
+  mounted.get(key)?.(next)
+}
 
 export type BotItemWalkState = {
   uid: string | null
@@ -58,13 +89,21 @@ export function useBotItemWalk(list: BotItemWalkList, botKey: string): BotItemWa
   const [failed, setFailed] = useState<1 | -1 | null>(null)
   // A page read that lands after Back or another open is dropped.
   const generation = useRef(0)
-  useEffect(() => {
-    if (current) {
-      openByBot.set(botKey, current)
-    } else {
-      openByBot.delete(botKey)
-    }
+  useLayoutEffect(() => {
+    remember(botKey, current)
   }, [botKey, current])
+
+  useLayoutEffect(() => {
+    mounted.set(botKey, (next) => {
+      generation.current++
+      setCurrent(next)
+      setPending(false)
+      setFailed(null)
+    })
+    return () => {
+      mounted.delete(botKey)
+    }
+  }, [botKey])
 
   const settle = (next: Open | null): void => {
     generation.current++
@@ -169,10 +208,18 @@ export function useBotItemWalk(list: BotItemWalkList, botKey: string): BotItemWa
     },
     // A functional update, like a step's page landing: the two apply in order over one state, whichever
     // comes first.
-    markGone: (uid) =>
+    markGone: (uid) => {
+      if (current?.restored && current.uid === uid) {
+        botPanelHistory.missing(
+          botKey,
+          { tab: 'bot-activity', itemUid: uid },
+          { tab: 'bot-activity' }
+        )
+      }
       setCurrent((prev) =>
         prev?.uid !== uid ? prev : prev.restored ? null : prev.gone ? prev : { ...prev, gone: true }
-      ),
+      )
+    },
     close: () => {
       const left = current ? { uid: current.uid, walk: current.walk } : null
       settle(null)
