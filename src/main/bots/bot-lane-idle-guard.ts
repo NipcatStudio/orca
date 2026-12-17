@@ -147,7 +147,7 @@ export async function prepareBotLaneSafeReplacement(
   if (typeof host.currentWork === 'function') {
     try {
       const liveWork = await host.currentWork(sessionId)
-      if (liveWork.working() || liveWork.hasActionablePrompt()) {
+      if (liveWork?.working() || liveWork?.hasActionablePrompt()) {
         return { safe: false }
       }
     } catch {
