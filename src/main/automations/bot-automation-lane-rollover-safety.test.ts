@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentSessionConversationView } from '../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
+import {
+  formatOrcaSessionAddress,
+  type OrcaSessionId
+} from '../../shared/agent-session/identity/orca-session-address'
 import { testOrcaSessionId } from '../../shared/agent-session/identity/orca-session-address-test-fixture'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { Automation } from '../../shared/automations/automation-definition'
@@ -183,6 +187,7 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       busy?: (sessionId: string) => boolean
       rejectWork?: boolean
       onSend?: (sessionId: string) => void
+      nextMinted?: readonly string[]
     }
   ) {
     const bot = makeTestBot({ id: 'bot-1', agent: 'antigravity', folderWorkspaceId: 'ws-1' })
@@ -232,7 +237,7 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       ]
     }
     const closedSessions: string[] = []
-    const nextMinted = [GEN2, GEN3]
+    const nextMinted = [...(options?.nextMinted ?? [GEN2, GEN3])]
     let onCreatingSession: (() => void) | null = null
 
     const isBusy = (sessionId: string) => options?.busy?.(sessionId) === true
@@ -301,6 +306,7 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
     return {
       bot,
       runtime,
+      orchDb: localOrch,
       resetWithSeams,
       getLaneState: () => laneState,
       setLaneState: (next: BotLaneStore) => {
@@ -624,5 +630,129 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       })
     ).rejects.toThrow('simulated send failure')
     expect(activeWatchers).toBe(0)
+  })
+
+  type DirectChatDebtKind = 'open-request' | 'unread-mail'
+
+  function addDirectChatDebt(
+    orchDb: OrchestrationDb,
+    sessionId: OrcaSessionId,
+    kind: DirectChatDebtKind,
+    id: string
+  ): void {
+    const address = formatOrcaSessionAddress(sessionId)
+    if (kind === 'unread-mail') {
+      orchDb.insertMessage({
+        id,
+        from: 'run:peer',
+        to: address,
+        subject: 'Unread direct mail',
+        body: 'Still unread'
+      })
+      expect(
+        orchDb.db.prepare('SELECT 1 FROM messages WHERE id = ? AND read = 0').get(id)
+      ).toBeDefined()
+      return
+    }
+    const admitted = orchDb.admitBotRequest({
+      rootKey: id,
+      fromBotId: 'bot-1',
+      toBotId: 'bot-peer',
+      purpose: 'handoff',
+      depth: 1,
+      record: '{}',
+      message: {
+        id,
+        from: address,
+        to: 'bot:bot-peer',
+        subject: 'Open handoff',
+        body: 'Still unsettled',
+        type: 'handoff'
+      }
+    })
+    expect(admitted.kind).toBe('sent')
+    expect(
+      orchDb.db.prepare('SELECT 1 FROM open_bot_requests WHERE from_handle = ?').get(address)
+    ).toBeDefined()
+  }
+
+  async function mountRetiredGen1IntoCurrentGen2(stateDir: string) {
+    mkdirSync(stateDir, { recursive: true })
+    openOverBudgetDb(journalDomainDatabasePath(stateDir), GEN2).close()
+    const fixture = await mountFixture(stateDir, { nextMinted: [GEN3] })
+    fixture.setLaneState({
+      lanes: [{ ...fixture.getLaneState().lanes[0]!, currentChatId: GEN2, version: 2 }],
+      memberships: [
+        {
+          laneId: 'lane-patrol',
+          chatId: GEN1,
+          generation: 1,
+          status: 'retired',
+          startedAt: 1,
+          retiredAt: 2
+        },
+        { laneId: 'lane-patrol', chatId: GEN2, generation: 2, status: 'current', startedAt: 2 }
+      ]
+    })
+    return fixture
+  }
+
+  it('[retired-debt] rolls over current Gen-2 despite stale direct debt on retired Gen-1', async () => {
+    const stateDir = join(root, 'state-retired-debt')
+    const fixture = await mountRetiredGen1IntoCurrentGen2(stateDir)
+    addDirectChatDebt(fixture.orchDb, GEN1, 'open-request', 'msg-retired-open-request')
+    addDirectChatDebt(fixture.orchDb, GEN1, 'unread-mail', 'msg-retired-unread-mail')
+    const auto = makePatrolAutomation({
+      bot: {
+        botId: fixture.bot.id,
+        runsIn: 'chat',
+        resultsTo: 'chat',
+        chat: { sessionId: GEN2, title: 'Patrol' }
+      }
+    })
+
+    const rolled = await maybeRollOverBotAutomationChatLane(
+      fixture.runtime,
+      fixture.bot,
+      auto,
+      { trigger: 'scheduled' },
+      { chosenChat: GEN2, home: 'owner' },
+      { now: NOW, stateDirectory: stateDir, resetLane: fixture.resetWithSeams }
+    )
+
+    expect(rolled?.chatId).toBe(GEN3)
+    expect(fixture.getLaneState().lanes[0]?.currentChatId).toBe(GEN3)
+    expect(fixture.closedSessions).toContain(GEN2)
+    expect(fixture.closedSessions).not.toContain(GEN1)
+  })
+
+  it('[current-debt] still defers current Gen-2 rollover on its own open request or unread mail', async () => {
+    for (const kind of ['open-request', 'unread-mail'] as const) {
+      const stateDir = join(root, `state-current-debt-${kind}`)
+      const fixture = await mountRetiredGen1IntoCurrentGen2(stateDir)
+      addDirectChatDebt(fixture.orchDb, GEN1, 'open-request', `msg-retired-${kind}`)
+      addDirectChatDebt(fixture.orchDb, GEN2, kind, `msg-current-${kind}`)
+      const auto = makePatrolAutomation({
+        bot: {
+          botId: fixture.bot.id,
+          runsIn: 'chat',
+          resultsTo: 'chat',
+          chat: { sessionId: GEN2, title: 'Patrol' }
+        }
+      })
+
+      const rolled = await maybeRollOverBotAutomationChatLane(
+        fixture.runtime,
+        fixture.bot,
+        auto,
+        { trigger: 'scheduled' },
+        { chosenChat: GEN2, home: 'owner' },
+        { now: NOW, stateDirectory: stateDir, resetLane: fixture.resetWithSeams }
+      )
+
+      expect(rolled).toBeNull()
+      expect(fixture.getLaneState().lanes[0]?.currentChatId).toBe(GEN2)
+      expect(fixture.closedSessions).toEqual([])
+    }
   })
 })

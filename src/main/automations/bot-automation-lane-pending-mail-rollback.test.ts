@@ -272,7 +272,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       listAutomationRuns: () => [],
       ensureStructuredAgentSessionHost: async () => testHost.host,
-      getOrchestrationDb: () => orchDb,
+      getExistingOrchestrationDb: () => orchDb, getOrchestrationDb: () => orchDb,
       linkStore: () => null,
       notifyMessageArrived: (to: string) => {
         woke.push(to)
@@ -478,7 +478,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
     }
   })
 
-  it('[P1-1 Probes 2 & 3] never issues unconditional close against busy or unread-mail-holding G2 on rollback, keeps G2 serviceable, and rolls over once debt clears', async () => {
+  it('[P1-1 Probes 2 & 3] never issues unconditional close against busy or unread-mail-holding G2 on rollback, keeps G2 serviceable, and rolls over once current G1 debt clears', async () => {
     // Probe 2: G2 becomes busy (`publishedWork` / `currentWork` working) while G1 also refuses admitClose.
     const stateDirBusy = join(root, 'p1-1-probe2-busy-g2')
     mkdirSync(stateDirBusy, { recursive: true })
@@ -577,31 +577,20 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
     expect(fixMail.testHost.unconditionalCloseCalls).toEqual([])
     expect(fixMail.closedOrHidden).toEqual([])
 
-    // While G2 still holds unread msg_direct_to_g2, even after G1's working item finishes, lane debt guard protects G2!
+    // Retired G2 keeps its unread mail and is not force-closed, but its debt no longer blocks replacing current G1.
     fixMail.items.ownerStatus({ uids: [g1BlockerUid], to: 'done' }, { kind: 'owner' }, NOW + 30)
-    expect(
-      await maybeRollOverBotAutomationChatLane(
-        fixMail.runtime,
-        fixMail.bot,
-        makePatrolAutomation({ maxReuseContextTokens: 80_000 }),
-        { trigger: 'scheduled' },
-        { chosenChat: GEN1, home: 'owner' },
-        { now: NOW + 40, stateDirectory: stateDirMail, resetLane: fixMail.resetWithRealClose }
-      )
-    ).toBeNull()
-
-    // Once G2 settles its unread message, rollover succeeds cleanly (minting GEN3 since Call 2 rejected pre-mint)!
-    fixMail.orchDb.db.prepare("UPDATE messages SET read = 1 WHERE id = 'msg_direct_to_g2'").run()
-    const rolledClean = await maybeRollOverBotAutomationChatLane(
+    const rolledWhileG2Unread = await maybeRollOverBotAutomationChatLane(
       fixMail.runtime,
       fixMail.bot,
       makePatrolAutomation({ maxReuseContextTokens: 80_000 }),
       { trigger: 'scheduled' },
       { chosenChat: GEN1, home: 'owner' },
-      { now: NOW + 50, stateDirectory: stateDirMail, resetLane: fixMail.resetWithRealClose }
+      { now: NOW + 40, stateDirectory: stateDirMail, resetLane: fixMail.resetWithRealClose }
     )
-    expect(rolledClean?.chatId).toBe(GEN3)
+    expect(rolledWhileG2Unread?.chatId).toBe(GEN3)
     expect(fixMail.getLaneState().lanes[0]?.currentChatId).toBe(GEN3)
+    expect(fixMail.closedOrHidden).not.toContain(GEN2)
+    expect(fixMail.testHost.unconditionalCloseCalls).toEqual([])
   })
 
   it('[P2-1] cleans up unowned candidate G2 immediately when a read fails after G2 creation and before saveBotLane, recording cleanup deferrals', async () => {
