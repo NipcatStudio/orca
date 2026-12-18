@@ -127,7 +127,9 @@ export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void
   unsubs.push(
     window.api.ui.onBotPanelHistoryNavigate(navigateBotPanel),
     window.api.ui.onWorktreeHistoryNavigate((direction, source) => {
-      if (source !== 'swipe' && handlePanelShortcut(direction)) return
+      if (source !== 'swipe' && handlePanelShortcut(direction)) {
+        return
+      }
       navigateWorktreeHistoryFromShortcut(direction)
     })
   )

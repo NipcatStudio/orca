@@ -11,6 +11,14 @@ const SMOOTH_SCROLL_START_TIMEOUT_MS = 800
 /** A smooth scroll whose scroll events go quiet for this long is treated as finished. */
 const SMOOTH_SCROLL_SETTLE_MS = 300
 
+function startWithRelease(start: () => void, onRelease?: () => void): void {
+  try {
+    start()
+  } finally {
+    onRelease?.()
+  }
+}
+
 /** Visual-to-layout Y scale when an ancestor transforms the scroller (e.g. popover zoom-in). */
 function scrollerScale(scroller: HTMLElement, scrollerRect: DOMRect): number {
   const scale = scroller.offsetHeight > 0 ? scrollerRect.height / scroller.offsetHeight : 1
@@ -246,11 +254,7 @@ export function useBotTranscriptReaderAnchor({
       endHold(false)
       const scroller = scrollRef.current
       if (!scroller) {
-        try {
-          start()
-        } finally {
-          onRelease?.()
-        }
+        startWithRelease(start, onRelease)
         return
       }
       holding.current = true

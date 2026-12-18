@@ -106,6 +106,7 @@ describe.skipIf(process.platform !== 'win32' || !refsRoot)('opt-in real ReFS CoW
     }
     expect(await readdir(outside)).toEqual([])
   })
+  // Integration: real Git worktrees on loaded CI need more than the default timeout.
   it('clones only clean tracked nested repositories and preserves write isolation and removal', async () => {
     const value = await setup(refsRoot)
     const probe = await probeRefsVolume(value.source, value.target)
@@ -154,7 +155,9 @@ describe.skipIf(process.platform !== 'win32' || !refsRoot)('opt-in real ReFS CoW
     expect(await readdir(value.target)).not.toContain('untracked-generated.bin')
     expect(await readdir(value.target)).not.toContain('ignored.bin')
     expect(await readdir(join(value.target, 'middle'))).not.toContain('untracked-generated.bin')
-    expect(await readFile(join(value.target, 'large.bin'))).toEqual(big)
+    const largeCopy = await readFile(join(value.target, 'large.bin'))
+    expect(largeCopy.length).toBe(big.length)
+    expect(largeCopy.equals(big)).toBe(true)
     const inspect = () =>
       runRefsHelper<ExtentEvidence>('inspect', {
         sourcePath: join(value.source, 'large.bin'),
@@ -175,7 +178,9 @@ describe.skipIf(process.platform !== 'win32' || !refsRoot)('opt-in real ReFS CoW
     } finally {
       await targetFile.close()
     }
-    expect(await readFile(join(value.target, 'large.bin'))).toEqual(rewritten)
+    const rewrittenCopy = await readFile(join(value.target, 'large.bin'))
+    expect(rewrittenCopy.length).toBe(rewritten.length)
+    expect(rewrittenCopy.equals(rewritten)).toBe(true)
     const changed = await inspect()
     expect(changed.sharedBytes).toBeLessThan(shared.sharedBytes)
     expect(hash(await readFile(join(value.source, 'large.bin')))).toBe(originalHash)

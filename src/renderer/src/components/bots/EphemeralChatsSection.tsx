@@ -13,6 +13,18 @@ import { botChatTreeStepIsPartial } from '../../../../shared/bots/bot-chat-tree-
 import { BotChatPaging } from './BotChatRowControls'
 import { BotChatTreeGroup } from './BotChatTreeGroup'
 
+async function withClearing(
+  setClearing: (clearing: boolean) => void,
+  clear: () => Promise<unknown>
+): Promise<void> {
+  setClearing(true)
+  try {
+    await clear()
+  } finally {
+    setClearing(false)
+  }
+}
+
 /** The Temp chats group under the pinned Home and lanes: folds on its own (never the pinned rows) and
  *  clears its settled chats in one confirmed step. */
 export function EphemeralChatsSection({
@@ -62,10 +74,9 @@ export function EphemeralChatsSection({
   const [clearing, setClearing] = useState(false)
   const deleteChats = useDeleteOrcaChats()
   const hostReason = useOrcaChatDeleteHostReason(bot.hostId)
-  const clear = async (): Promise<void> => {
-    setClearing(true)
-    try {
-      await deleteChats(
+  const clear = async (): Promise<void> =>
+    withClearing(setClearing, () =>
+      deleteChats(
         bot.hostId,
         clearable.map((chat) => chat.chatId),
         {
@@ -80,10 +91,7 @@ export function EphemeralChatsSection({
           confirmLabel: t('bots.lanes.clearTempConfirm', 'Clear')
         }
       )
-    } finally {
-      setClearing(false)
-    }
-  }
+    )
   const Chevron = open ? ChevronDown : ChevronRight
 
   return (

@@ -24,7 +24,6 @@ import { cleanupLocalOrphanedWorktreeDirectory } from '../../../workspaces/remov
 import { recoverPartialLocalWorktreeRemoval } from '../../../workspaces/removal/local-worktree-removal-recovery'
 import { withWorktreeRemoveStageSpan } from '../../../observability/instrumentation'
 import { assertNestedWorktreeRemovalApproval } from '../../../workspaces/removal/nested-worktree-removal-plan'
-import { cleanupUnusedWorktreePushTargetRemote } from '../worktree-remote'
 import {
   runOrcaWorktreeMutation,
   WORKTREE_REMOVE_MUTATION_MAX_HOLD_MS
@@ -38,14 +37,11 @@ import {
 } from './preserved-branch-cleanup'
 import { stopPtysForDestructiveWorktreeRemoval } from './worktree-removal-ownership'
 import * as backgroundRemoval from '../../../workspaces/removal/worktree-background-removal'
-import {
-  clearFailedWorktreeRemovalRecord,
-  recordWorktreeTrashPath
-} from '../../../workspaces/removal/worktree-removal-table'
+import { recordWorktreeTrashPath } from '../../../workspaces/removal/worktree-removal-table'
 import { finishAlreadyRemovedLocalWorktree } from '../../../workspaces/removal/already-removed-local-worktree'
 import { worktreeHostIdentity } from '../../../persistence/worktree-meta-host-identity'
 import { assertStoredWorktreeCompanionsClean } from '../../../runtime/workspaces/task-folder/project-worktree-companion-cleanup'
-import { purgeRemovedLocalWorktree } from './registered-local-worktree-purge'
+import { createRegisteredLocalWorktreePurge } from './registered-local-worktree-purge-binding'
 
 export async function removeRegisteredLocalWorktree(
   context: WorktreeIpcContext,
@@ -91,27 +87,17 @@ export async function removeRegisteredLocalWorktree(
       }
     }
   })
-  const cleanupPushTarget = () =>
-    cleanupUnusedWorktreePushTargetRemote(
-      repo.path,
-      args.worktreeId,
-      removedPushTarget,
-      context.store,
-      localWorktreeGitOptions
-    )
-  const purgeRemoved = (withStageSpans: boolean): Promise<void> => {
-    clearFailedWorktreeRemovalRecord(args.worktreeId)
-    return purgeRemovedLocalWorktree({
-      context,
-      args,
-      repoId,
-      canonicalWorktreePath,
-      removalHostId,
-      deleteBranch,
-      cleanupPushTarget,
-      withStageSpans
-    })
-  }
+  const { purgeRemoved } = createRegisteredLocalWorktreePurge({
+    context,
+    args,
+    repoPath: repo.path,
+    repoId,
+    canonicalWorktreePath,
+    removalHostId,
+    deleteBranch,
+    removedPushTarget,
+    localWorktreeGitOptions
+  })
   if (!prepared) {
     const result = await finishAlreadyRemovedLocalWorktree({
       repoId,

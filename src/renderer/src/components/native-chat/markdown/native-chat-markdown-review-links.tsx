@@ -51,6 +51,44 @@ type ReviewLinkCommandResult = {
   message?: string
 }
 
+type ReviewLinkInvoker = (args: {
+  pluginKey: string
+  commandId: string
+  args?: unknown
+  timeoutMs?: number
+}) => Promise<unknown>
+
+async function runReviewLinkCommand(
+  invokeCommand: ReviewLinkInvoker,
+  target: ReviewViewerTarget,
+  link: ParsedReviewLink,
+  workspaceId: string | undefined,
+  setPending: (pending: boolean) => void
+): Promise<void> {
+  setPending(true)
+  try {
+    const outcome = (await invokeCommand({
+      pluginKey: target.pluginKey,
+      commandId: target.commandId,
+      args: {
+        ...link,
+        workspaceId
+      }
+    })) as ReviewLinkCommandResult | undefined
+    if (outcome && typeof outcome === 'object' && outcome.ok === false && outcome.message) {
+      if (outcome.status === 'trust_required') {
+        toast.info(outcome.message)
+      } else {
+        toast.error(outcome.message)
+      }
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  } finally {
+    setPending(false)
+  }
+}
+
 function markReviewLinks(node: MarkdownNode): void {
   for (const child of node.children ?? []) {
     const parsed = child.type === 'link' ? parseNativeChatReviewLink(child.url) : null
@@ -137,28 +175,13 @@ function ReviewLinkChip({
     if (!invokeCommand) {
       return
     }
-    setPending(true)
-    try {
-      const outcome = (await invokeCommand({
-        pluginKey: target.pluginKey,
-        commandId: target.commandId,
-        args: {
-          ...link,
-          workspaceId: appState.activeWorktreeId ?? undefined
-        }
-      })) as ReviewLinkCommandResult | undefined
-      if (outcome && typeof outcome === 'object' && outcome.ok === false && outcome.message) {
-        if (outcome.status === 'trust_required') {
-          toast.info(outcome.message)
-        } else {
-          toast.error(outcome.message)
-        }
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setPending(false)
-    }
+    await runReviewLinkCommand(
+      invokeCommand,
+      target,
+      link,
+      appState.activeWorktreeId ?? undefined,
+      setPending
+    )
   }
 
   return (

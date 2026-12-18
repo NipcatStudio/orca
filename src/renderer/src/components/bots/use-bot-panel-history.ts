@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { BotRef } from '@/lib/bot-hosts'
 import type { ActiveRightSidebarTab } from '../../../../shared/ui-chrome/ui-chrome-types'
 import { BOT_PANEL_SELECTOR } from '../../../../shared/history-swipe/history-swipe-surface-targets'
@@ -47,9 +48,11 @@ export function useBotPanelHistory(
   requested: boolean
 ): void {
   const key = owner?.key ?? ''
-  const workspace = useAppStore((s) => (key ? s.activeWorktreeId : null))
-  const root = useAppStore((s) =>
-    workspace && tab === 'explorer' ? s.explorerDisplayRootByWorktree[workspace] : undefined
+  const workspace = useAppStoreKey('activeWorktreeId', (activeWorktreeId) =>
+    key ? activeWorktreeId : null
+  )
+  const root = useAppStoreKey('explorerDisplayRootByWorktree', (roots) =>
+    workspace && tab === 'explorer' ? roots[workspace] : undefined
   )
   const settings = useBotSettingsPlace('panel', owner?.ref.id ?? '', owner?.ref.hostId)
   const connector = useSelectedConnector()

@@ -137,6 +137,10 @@ export abstract class UpdaterState {
   protected downloadInFlight = false
   /** Guards the macOS `activate` handler from reopening the old version while ShipIt replaces the .app bundle. */
   protected quittingForUpdate = false
+
+  protected isQuittingForUpdate(): boolean {
+    return this.quittingForUpdate
+  }
   protected autoUpdater: ElectronAutoUpdater | null = null
   protected activeUpdateSource: 'release' | UpdateSource = 'release'
   protected activeLocalBuildFeed: LocalBuildFeed | null = null

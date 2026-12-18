@@ -379,7 +379,7 @@ describe('review-viewer manifest, trust gate, and providers', () => {
       version: '1.0',
       binaryPath: outsideExe,
       provider: 'cli',
-      updatedAt: Date.now(),
+      updatedAt: 1_700_000_000_000,
       running: false,
       trackedByViewer: false
     })
@@ -394,7 +394,7 @@ describe('review-viewer manifest, trust gate, and providers', () => {
       version: '1.0',
       binaryPath: allowedExe,
       provider: 'cli',
-      updatedAt: Date.now(),
+      updatedAt: 1_700_000_000_001,
       running: false,
       trackedByViewer: false
     })

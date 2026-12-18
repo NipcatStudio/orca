@@ -1,0 +1,45 @@
+import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
+import { searchKeywords, uniqueKeywords } from '../search/settings-search-keywords'
+
+export function buildAgentSettingsKeywords(): string[] {
+  const keywords = searchKeywords([
+    { key: 'auto.components.settings.agents.search.96ba2373b6', fallback: 'agent' },
+    { key: 'auto.components.settings.agents.search.d8f3a8b8a0', fallback: 'default' },
+    { key: 'auto.components.settings.agents.search.167daeb5e9', fallback: 'command' },
+    { key: 'auto.components.settings.agents.search.be59907510', fallback: 'override' },
+    { key: 'auto.components.settings.agents.search.a6d594c17d', fallback: 'install' },
+    { key: 'auto.components.settings.agents.search.f2932bf22b', fallback: 'detected' },
+    { key: 'auto.components.settings.agents.search.2afd3b5858', fallback: 'enable' },
+    { key: 'auto.components.settings.agents.search.60393e1b17', fallback: 'disable' },
+    { key: 'auto.components.settings.agents.search.2e188c771c', fallback: 'hide' },
+    { key: 'auto.components.settings.agents.search.87fffe6c20', fallback: 'show' },
+    { key: 'auto.components.settings.agents.search.permission', fallback: 'permission' },
+    { key: 'auto.components.settings.agents.search.permissions', fallback: 'permissions' },
+    { key: 'auto.components.settings.agents.search.yolo', fallback: 'yolo', englishOnly: true },
+    { key: 'auto.components.settings.agents.search.manual', fallback: 'manual' },
+    { key: 'settings.agents.permissionEachOwn', fallback: "Each agent's own settings" },
+    { key: 'components.native-chat.composer.permissionFullAccess', fallback: 'Full access' },
+    { key: 'settings.agents.approveForMe', fallback: 'approve for me' },
+    {
+      key: 'auto.components.settings.agents.search.e2b7c0dcd7',
+      fallback: 'github',
+      englishOnly: true
+    }
+  ])
+
+  for (const agent of getAgentCatalog()) {
+    keywords.push(...expandAgentSearchText(agent.id), ...expandAgentSearchText(agent.label))
+    keywords.push(...expandAgentSearchText(agent.cmd))
+  }
+
+  return uniqueKeywords(keywords)
+}
+
+function expandAgentSearchText(value: string): string[] {
+  const spaced = value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+
+  return spaced === value ? [value] : [value, spaced]
+}

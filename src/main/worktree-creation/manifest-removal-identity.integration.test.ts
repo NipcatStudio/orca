@@ -13,6 +13,7 @@ afterEach(async () => {
   )
 })
 
+// Integration: real Git worktrees on loaded CI need more than the default timeout.
 it('leaves a replacement directory intact when the accepted checkout moves during admission', async () => {
   const f = await setup()
   const result = await f.run()
@@ -36,5 +37,7 @@ it('leaves a replacement directory intact when the accepted checkout moves durin
     })
   ).rejects.toThrow(/different|changed|confirm/i)
   expect(await readFile(join(f.target, 'replacement.txt'), 'utf8')).toBe('keep')
-  expect(await readFile(join(original, 'tracked.txt'))).toEqual(originalContent)
+  const replaced = await readFile(join(original, 'tracked.txt'))
+  expect(replaced.length).toBe(originalContent.length)
+  expect(replaced.equals(originalContent)).toBe(true)
 }, 120_000)

@@ -8,6 +8,7 @@ import { folderWorkspaceKey } from '../../../../shared/workspace/identity/worksp
 import { installSharedBotHostCatalog } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { publishBots } from '@/lib/bot-catalog-snapshot'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { HistorySwipeIndicator } from '@/app-shell/chrome/HistorySwipeIndicator'
 import { useMouseHistoryButtons } from '@/hooks/app-commands/mouse-history-buttons'
 import { useWorktreeHistoryMouseButtons } from '@/hooks/app-commands/use-worktree-history-mouse-buttons'
@@ -181,10 +182,10 @@ function Split(): React.JSX.Element {
     cleanups.push(() => window.removeEventListener('keydown', onKeyDown))
     return () => cleanups.forEach((cleanup) => cleanup())
   }, [])
-  const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen)
+  const rightSidebarOpen = useAppStoreKey('rightSidebarOpen')
   const items = useRightSidebarBotActivityItems({ rightSidebarOpen })
   const { effectiveTab: tab, selectActivityTab } = useRightSidebarTabRouting(items)
-  const active = useAppStore((s) => s.activeWorktreeId)
+  const active = useAppStoreKey('activeWorktreeId')
   return (
     <div className="flex h-[728px] bg-background text-foreground">
       <div data-app-page-column="" className="flex w-52 flex-col">
@@ -245,7 +246,8 @@ function Split(): React.JSX.Element {
             ))}
           </div>
           <RightSidebarPanelContent
-            effectiveTab={tab} tabTitle={undefined}
+            effectiveTab={tab}
+            tabTitle={undefined}
             rightSidebarOpen={rightSidebarOpen}
             focusVaultSearch={false}
             onVaultSearchFocusHandled={() => {}}
