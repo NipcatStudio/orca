@@ -7,6 +7,8 @@ const targets = [
   '.github/workflows/nipcat-*.yml',
   '.github/workflows/sync-upstream.yml',
   'config/scripts/release/nipcat-*.mjs',
+  'config/scripts/release/nipcat-mac-source.sh',
+  'config/scripts/release/workflow-contracts/nipcat-*.mjs',
   'config/scripts/release/private-mac-runner-workflow.example.yml',
   'config/scripts/desktop-distribution/nipcat-*.mjs',
   'connectors/orca-discord-connector',

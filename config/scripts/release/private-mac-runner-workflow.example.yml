@@ -1,4 +1,5 @@
 name: Private Nipcat macOS builder
+run-name: Private macOS Build ${{ github.event.client_payload.tag || inputs.tag }}
 on:
   repository_dispatch:
     types: [nipcat-macos-backfill]
@@ -24,18 +25,12 @@ env:
   TAG: ${{ github.event.client_payload.tag || inputs.tag }}
 
 jobs:
-  build:
+  preflight:
     if: github.event.repository.private && github.ref_name == github.event.repository.default_branch
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 95
+    runs-on: ubuntu-latest
     outputs:
-      commit_sha: ${{ steps.verify.outputs.commit_sha }}
-      skip: ${{ steps.verify.outputs.skip }}
-      pipeline: ${{ steps.verify.outputs.pipeline }}
-    env:
-      ORCA_BACKGROUND_LAUNCH: '1'
-      ORCA_PUBLISH_OWNER: NipcatStudio
-      NODE_OPTIONS: --max-old-space-size=4096
+      pipeline: ${{ steps.pipeline.outputs.commit }}
+      skip: ${{ steps.check.outputs.skip }}
     steps:
       - name: Enforce the public source and dispatch contract
         shell: bash
@@ -48,47 +43,61 @@ jobs:
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]
 
       - uses: actions/checkout@v6
+        id: pipeline
         with:
           repository: NipcatStudio/orca
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
           persist-credentials: false
+      - name: Check published release readiness on hosted runner
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --preflight
 
-      - name: Verify tag, release and privacy before building
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.skip != 'true'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 95
+    outputs:
+      commit_sha: ${{ steps.verify.outputs.commit_sha }}
+      already_ready: ${{ steps.ready.outputs.already_ready }}
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_PUBLISH_OWNER: NipcatStudio
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: NipcatStudio/orca
+          ref: ${{ needs.preflight.outputs.pipeline }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Check public assets before packaging
+        id: ready
+        run: node config/scripts/release/nipcat-mac-race.mjs --check
+      - name: Verify tag and privacy before building
         id: verify
-        shell: bash
+        if: steps.ready.outputs.already_ready != 'true'
         env:
           EXPECTED: ${{ github.event.client_payload.commit_sha }}
+        run: bash config/scripts/release/nipcat-mac-source.sh
+
+      - name: Check out verified source
+        if: steps.ready.outputs.already_ready != 'true'
+        env:
+          COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nipcat\.[0-9]+$ ]]
-          curl -fsSL "https://api.github.com/repos/NipcatStudio/orca/releases/tags/$TAG" >"$RUNNER_TEMP/release.json"
-          node -e '
-            const release = require(process.argv[1])
-            if (release.draft !== false || release.tag_name !== process.env.TAG) throw new Error("Expected a published release")
-            for (const asset of release.assets) {
-              if (asset.state === "uploaded" && asset.size > 0) console.log(asset.name)
-            }
-          ' "$RUNNER_TEMP/release.json" >"$RUNNER_TEMP/assets.txt"
-          if [[ "$(node config/scripts/release/nipcat-release-notes.mjs --mac-ready "$RUNNER_TEMP/assets.txt")" == true ]]; then
-            echo "skip=true" >>"$GITHUB_OUTPUT"
-            echo "All five macOS assets are already available." >>"$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          sha="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$sha" == "$EXPECTED" ]]
-          echo "pipeline=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-          echo "commit_sha=$sha" >>"$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
-          baseline="${TAG%%-*}"
-          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
-          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$sha"
-          node config/scripts/release/nipcat-privacy-gate.mjs --base "refs/tags/$baseline" --ref "$sha"
-          git switch --detach "$sha"
-          [[ "$(git rev-parse HEAD)" == "$sha" ]]
+          git switch --detach "$COMMIT_SHA"
+          git sparse-checkout disable
+          [[ "$(git rev-parse HEAD)" == "$COMMIT_SHA" ]]
 
       - name: Configure persistent native build caches
-        if: steps.verify.outputs.skip != 'true'
+        if: steps.ready.outputs.already_ready != 'true'
         shell: bash
         env:
           CACHE_DIR: ${{ vars.NIPCAT_MAC_BUILD_DIR }}
@@ -104,16 +113,16 @@ jobs:
           fi
 
       - uses: actions/checkout@v6
-        if: steps.verify.outputs.skip != 'true'
+        if: steps.ready.outputs.already_ready != 'true'
         with:
           repository: NipcatStudio/orca
-          ref: ${{ steps.verify.outputs.pipeline }}
+          ref: ${{ needs.preflight.outputs.pipeline }}
           path: .pipeline
           sparse-checkout: .github/actions/nipcat-build-macos
           persist-credentials: false
 
       - uses: ./.pipeline/.github/actions/nipcat-build-macos
-        if: steps.verify.outputs.skip != 'true'
+        if: steps.ready.outputs.already_ready != 'true'
         env:
           ORCA_BUILD_COMMIT: ${{ steps.verify.outputs.commit_sha }}
           ORCA_NIPCAT_BUILD_VERSION: ${{ steps.verify.outputs.version }}
@@ -125,42 +134,33 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
   upload:
-    needs: build
-    if: needs.build.outputs.skip != 'true'
+    needs: [preflight, build]
+    if: needs.preflight.outputs.skip != 'true' && needs.build.outputs.already_ready != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           repository: NipcatStudio/orca
-          ref: ${{ needs.build.outputs.pipeline }}
-          fetch-depth: 0
+          ref: ${{ needs.preflight.outputs.pipeline }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
           persist-credentials: false
+      - name: Verify tagged source
+        env:
+          EXPECTED: ${{ needs.build.outputs.commit_sha }}
+        run: bash config/scripts/release/nipcat-mac-source.sh
       - uses: actions/download-artifact@v8
         with:
           name: nipcat-macos-arm64-${{ env.TAG }}
           path: release-assets
-      - name: Publish verified assets with a public-repository-only token
+      - name: Upload missing assets and refresh downloads
+        id: upload
         env:
           GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
-          COMMIT_SHA: ${{ needs.build.outputs.commit_sha }}
-        run: |
-          set -euo pipefail
-          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$COMMIT_SHA" ]]
-          baseline="${TAG%%-*}"
-          git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
-          git merge-base --is-ancestor "refs/tags/$baseline^{commit}" "$COMMIT_SHA"
-          notes=config/scripts/release/nipcat-release-notes.mjs
-          shopt -s nullglob dotglob
-          assets=(release-assets/*)
-          for file in "${assets[@]}"; do
-            [[ -f "$file" && -s "$file" && ! -L "$file" ]]
-          done
-          node "$notes" --validate-assets macos "${assets[@]##*/}" >local-assets.txt
-          [[ "$(node "$notes" --mac-ready local-assets.txt)" == true ]]
-          gh release upload "$TAG" --clobber -- "${assets[@]}"
-          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
-          for file in "${assets[@]}"; do grep -Fxq "${file##*/}" release-files.txt; done
-          [[ "$(node "$notes" --mac-ready release-files.txt)" == true ]]
-          gh release view "$TAG" --json body --template '{{.body}}' >existing.md
-          node "$notes" --refresh release-files.txt <existing.md >release-notes.md
-          gh release edit "$TAG" --notes-file release-notes.md
+        run: node config/scripts/release/nipcat-mac-race.mjs --publish
+      - name: Cancel redundant public runs
+        if: steps.upload.outputs.published == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.NIPCAT_PUBLIC_ACTIONS_CANCEL_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --cancel-public
