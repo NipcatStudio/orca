@@ -101,7 +101,7 @@ describe('durable lane invariants', () => {
     ).not.toThrow()
   })
 
-  it('keeps charter below soul and above bot rules without modifying source text', () => {
+  it('keeps charter below soul and above name line without modifying source text', () => {
     const soul = 'A permanent identity.'
     const text = buildBotPreamble({
       name: 'Bot',
@@ -113,7 +113,9 @@ describe('durable lane invariants', () => {
     expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeGreaterThan(
       text.indexOf('## SOUL.md')
     )
-    expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeLessThan(text.indexOf('## Rules'))
+    expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeLessThan(
+      text.indexOf('Your name is Bot.')
+    )
     expect(text).toContain('Keep work in this lane.')
     expect(text).toContain('Default repository: repo-1')
     expect(text).toContain('Default workspace: wt-tools')

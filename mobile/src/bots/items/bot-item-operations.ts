@@ -1,7 +1,6 @@
 // The owner's item calls from the phone: the host the route reaches (a paired server's too) reads and
 // changes the bot's items. Only a comment carries a request id (where the host takes one), so only a
 // comment's Retry is safe after a dropped reply.
-import { botFailureMessage } from '../bot-failure-message'
 import * as z from 'zod'
 import {
   BotItemShowReadSchema,
@@ -9,19 +8,18 @@ import {
   type BotItemShowRead,
   type BotItemsListRead
 } from '../../../../src/shared/bots/bot-item-schema'
-import type {
-  BotItem,
-  BotItemCommentSkill,
-  BotItemExternalSync,
-  BotItemStatus
-} from '../../../../src/shared/bots/bot-items'
-import { botItemStatusFields } from '../../../../src/shared/bots/bot-item-status-fields'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
-import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
-import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
+
+export {
+  commentOnBotItem,
+  setBotItemExternalSync,
+  setBotItemsStatus,
+  snoozeBotItems,
+  type BotItemWriteOutcome
+} from './bot-item-write-operations'
 
 const itemsList = bindDeferredRpcOperation(
   defineRpcOperation({
@@ -63,70 +61,6 @@ const itemsMark = bindDeferredRpcOperation(
       'bot-items-marked',
       z.object({ marks: z.record(z.string(), z.object({ cleared: z.number().optional() })) })
     )
-  })
-)
-
-const itemComment = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'bots.items.owner.comment',
-    method: 'bots.items.owner.comment',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('bot-item-commented', z.unknown())
-  })
-)
-
-const itemExternalSync = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'bots.items.owner.externalSync',
-    method: 'bots.items.owner.externalSync',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('bot-item-sync', z.unknown())
-  })
-)
-
-export function setBotItemExternalSync(
-  client: RpcClient,
-  item: BotItem,
-  externalSync: BotItemExternalSync
-): Promise<BotItemWriteOutcome> {
-  return write(async () => {
-    const reply = await itemExternalSync.request(
-      client,
-      {
-        botId: item.owner.botId,
-        item: item.uid,
-        expectedVersion: item.version,
-        externalSync
-      },
-      { failWhenDisconnected: true }
-    )
-    try {
-      return itemExternalSync.interpret(reply)
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
-    }
-  })
-}
-
-const itemsStatus = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'bots.items.owner.status',
-    method: 'bots.items.owner.status',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('bot-items-moved', z.unknown())
-  })
-)
-
-const itemsSnooze = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'bots.items.owner.snooze',
-    method: 'bots.items.owner.snooze',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('bot-items-snoozed', z.unknown())
   })
 )
 
@@ -238,117 +172,4 @@ export async function clearBotItemOnHost(
   } catch {
     return false
   }
-}
-
-/** How an owner write went: `unknown` when the connection dropped after sending, so it may have landed. */
-export type BotItemWriteOutcome =
-  | { kind: 'done'; result?: unknown }
-  | { kind: 'refused'; message: string; code?: string }
-  | { kind: 'unknown' }
-  | { kind: 'not-sent' }
-
-async function write(send: () => Promise<unknown>): Promise<BotItemWriteOutcome> {
-  let reply: unknown
-  try {
-    reply = await send()
-  } catch (error) {
-    return isRpcDeliveryUnknown(error) ? { kind: 'unknown' } : { kind: 'not-sent' }
-  }
-  return reply instanceof Error
-    ? {
-        kind: 'refused',
-        message: botFailureMessage(reply) ?? reply.message,
-        ...(reply instanceof RpcRefusedError ? { code: reply.code } : {})
-      }
-    : { kind: 'done', result: reply }
-}
-
-/** `images`: committed attachment store paths on the bot's host; `requestId` only to a host that
- *  takes one. Done carries the host's answer, `{ eventId }`. */
-export function commentOnBotItem(
-  client: RpcClient,
-  uid: string,
-  text: string,
-  extra: {
-    images?: readonly string[]
-    requestId?: string
-    skills?: readonly BotItemCommentSkill[]
-    /** The ask the comment answers; `plain`: it answers none. */
-    questionId?: string
-    plain?: boolean
-    /** The ask's lines this answer skips. */
-    skipped?: readonly number[]
-  } = {}
-): Promise<BotItemWriteOutcome> {
-  return write(async () => {
-    const reply = await itemComment.request(
-      client,
-      {
-        item: uid,
-        text,
-        ...(extra.images?.length ? { images: [...extra.images] } : {}),
-        ...(extra.requestId ? { requestId: extra.requestId } : {}),
-        ...(extra.skills?.length ? { skills: [...extra.skills] } : {}),
-        ...(extra.questionId ? { questionId: extra.questionId } : {}),
-        ...(extra.plain ? { plain: true } : {}),
-        ...(extra.skipped?.length ? { skipped: [...extra.skipped] } : {})
-      },
-      { failWhenDisconnected: true }
-    )
-    try {
-      return itemComment.interpret(reply)
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
-    }
-  })
-}
-
-/** One status for any number of items: one mail per chat, so one turn for the bot. `note`: Cancel's
- *  reason, or what Waiting waits on. */
-export function setBotItemsStatus(
-  client: RpcClient,
-  uids: readonly string[],
-  status: BotItemStatus,
-  note: string | undefined,
-  /** The host advertises BOTS_ITEM_CANCEL_NO_REASON_CAPABILITY. */
-  cancelTakesNoReason: boolean
-): Promise<BotItemWriteOutcome> {
-  return write(async () => {
-    const reply = await itemsStatus.request(
-      client,
-      { items: [...uids], ...botItemStatusFields(status, note, cancelTakesNoReason) },
-      { failWhenDisconnected: true }
-    )
-    try {
-      itemsStatus.interpret(reply)
-      return null
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
-    }
-  })
-}
-
-/** Snoozes items until `until`, or brings them back with null; no mail. Each carries the newest change
- *  by the bot this phone showed, so the host refuses a snooze over something new. */
-export function snoozeBotItems(
-  client: RpcClient,
-  items: readonly Pick<BotItem, 'uid' | 'othersLastEventId'>[],
-  until: number | null
-): Promise<BotItemWriteOutcome> {
-  return write(async () => {
-    const reply = await itemsSnooze.request(
-      client,
-      {
-        items: items.map((item) => ({ item: item.uid, othersLastEventId: item.othersLastEventId })),
-        until
-      },
-      { failWhenDisconnected: true }
-    )
-    try {
-      itemsSnooze.interpret(reply)
-      return null
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
-    }
-  })
 }

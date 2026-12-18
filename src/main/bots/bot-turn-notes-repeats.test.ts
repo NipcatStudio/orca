@@ -48,12 +48,12 @@ let db: OrchestrationDb | undefined
 let items: BotItemsStore | undefined
 
 afterEach(async () => {
-  await rig?.dispose()
-  rig = undefined
   items?.dispose()
   items = undefined
   db?.close()
   db = undefined
+  await rig?.dispose()
+  rig = undefined
 })
 
 const sentText = (message: AgentJournalMessageItem): string =>

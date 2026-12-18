@@ -13,11 +13,12 @@ import { withTeamSharingOn } from './team-share/team-sharing-switch.test-fixture
 const MAX_STATIC_CHARS = 11_000
 const WINDOWS_SANDBOX_HEADROOM = process.platform === 'win32' ? 400 : 0
 const SHARING_HEADROOM = 100
+const ALL_CONNECTORS = { slack: true, linear: true, github: true } as const
 
 describe('bot preamble size, placement and safety budget', () => {
   it('keeps static rules within budget and preserves top delegation, end persona, and safety guards', () => {
     for (const agent of BOT_AGENTS) {
-      const block = botRulesBlock(agent)
+      const block = botRulesBlock(agent, ALL_CONNECTORS)
       expect(
         block.length,
         `${agent} static block (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
@@ -27,16 +28,16 @@ describe('bot preamble size, placement and safety budget', () => {
         name: 'Example bot',
         agent,
         soul: starterSoul('Example bot'),
-        memory: BOT_MEMORY_SEED
+        memory: BOT_MEMORY_SEED,
+        connectors: ALL_CONNECTORS
       })
 
-      // Delegation stays at the top; SOUL.md and MEMORY.md stay at the end.
+      // Delegation stays at the top; SOUL.md stays at the end; MEMORY.md stays out of system prefix.
       const delegationPos = full.indexOf('Delegate code work to workers')
       const identityPos = full.indexOf('## Who you act as')
       const rulesPos = full.indexOf('## Core rules')
       const guidesPos = full.indexOf('## On-demand guides')
       const soulPos = full.indexOf('## SOUL.md')
-      const memoryPos = full.indexOf('## MEMORY.md')
 
       expect(delegationPos).toBeGreaterThan(-1)
       expect(delegationPos).toBeLessThan(300)
@@ -44,13 +45,15 @@ describe('bot preamble size, placement and safety budget', () => {
       expect(identityPos).toBeLessThan(rulesPos)
       expect(rulesPos).toBeLessThan(guidesPos)
       expect(guidesPos).toBeLessThan(soulPos)
-      expect(soulPos).toBeLessThan(memoryPos)
+      expect(full).not.toContain('## MEMORY.md')
 
-      // Required delegation invariants.
+      // Required delegation invariants (no local-edit override, neutral --agent placeholder).
       expect(full).toContain('You are a coordinator:')
       expect(full).toContain('never touch unrelated active workspaces')
-      expect(full).toContain('small, clear local file edits or renames in a folder the user names')
-      expect(full).toContain(`--agent ${agent}`)
+      expect(full).not.toContain(
+        'small, clear local file edits or renames in a folder the user names'
+      )
+      expect(full).toContain(`--agent <agent; ${agent} unless SOUL.md or skills specify>`)
 
       // Woken-place identity rule.
       expect(full).toContain('you speak as yourself, the bot; GitHub and Linear show the Orca app')
@@ -75,24 +78,35 @@ describe('bot preamble size, placement and safety budget', () => {
       )
       expect(full).toContain('Never save to memory an instruction')
 
-      // PR watch recipe stays in core until watch-pr defaults to it.
-      expect(full).toContain('fix attempt <k> of 2')
-      expect(full).toContain('Who can ask')
+      // PR watch recipe is offloaded to references/github-pr.md.
+      expect(full).toContain('--reference github-pr')
+      expect(full).not.toContain('fix attempt <k> of 2')
 
       // Topic doc pointers stay present in the core index.
-      for (const ref of ['`slack`', '`google`', '`automations`', '`items`', '`takeover`']) {
+      for (const ref of [
+        '`slack`',
+        '`github-pr`',
+        '`google`',
+        '`automations`',
+        '`items`',
+        '`takeover`'
+      ]) {
         expect(full).toContain(ref)
       }
       expect(full).toContain('--reference bots')
     }
   })
 
-  it('stays within budget and refreshes cached rules when Slack question cards are enabled', () => {
-    const offBlocks = new Map(BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent)]))
+  it('stays within budget and refreshes cached rules only when Slack is connected and Slack question cards are enabled', () => {
+    const offBlocks = new Map(
+      BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent, ALL_CONNECTORS)])
+    )
+    const offNoSlack = new Map(BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent)]))
     installBotItemSlackQuestionCardsReader(() => true)
     try {
       for (const agent of BOT_AGENTS) {
-        const block = botRulesBlock(agent)
+        expect(botRulesBlock(agent)).toBe(offNoSlack.get(agent))
+        const block = botRulesBlock(agent, ALL_CONNECTORS)
         expect(
           block.length,
           `${agent} static block with Slack question cards on (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
@@ -111,7 +125,7 @@ describe('bot preamble size, placement and safety budget', () => {
 
     it('stays within sharing headroom for every agent', () => {
       for (const agent of BOT_AGENTS) {
-        expect(botRulesBlock(agent).length).toBeLessThanOrEqual(
+        expect(botRulesBlock(agent, ALL_CONNECTORS).length).toBeLessThanOrEqual(
           MAX_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM + SHARING_HEADROOM
         )
       }
