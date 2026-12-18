@@ -9,7 +9,7 @@ import { hash } from './media.ts'
 import { outgoing, quiet } from './markdown.ts'
 import type { State, Choice, Route } from './state.ts'
 import type { Discord } from './discord.ts'
-import { archiveQuestion, cleanContext, defaultForm, saveCard } from './cards.ts'
+import { archiveQuestion, askPrompt, cleanContext, defaultForm, saveCard } from './cards.ts'
 import type { AskDetails, Decision, Option } from './cards.ts'
 import { buttonLabels, contextText, longContext } from './card-format.ts'
 import { askView, formRows } from './card-view.ts'
@@ -48,22 +48,18 @@ export async function ask(
     return
   }
   const questions = details?.questions?.length ? details.questions : []
+  const context = cleanContext(details?.context ?? (questions.length ? '' : body), questions)
   const prompt =
-    (
-      details?.prompt ||
-      questions[0]?.prompt ||
-      body.split('\n').find((line) => line.trim()) ||
-      body
-    ).trim() || '需要你拍板'
+    (details?.prompt?.trim() || askPrompt(questions, body, context, '')).trim() || '需要你拍板'
   const single = questions.length === 1 ? questions[0] : undefined
   const options = choices.length ? choices : (single?.options ?? [])
   const direct = !!single && !single.multi && options.length > 0 && options.length <= 5
   const buttonChoices = direct ? options : []
   const form = !direct && questions.some((question) => question.options.length > 0)
-  const context = cleanContext(details?.context ?? (questions.length ? '' : body), questions)
   const mention = owners.map((id) => `<@${id}>`).join(' ')
   const built = direct ? buttons(groupId, buttonChoices) : { entries: [], rows: [] }
   const asked = questions.filter((q) => q.options.length > 0).map(archiveQuestion)
+  const open = questions.filter((q) => !q.options.length && q.prompt.trim()).map((q) => q.prompt)
   const card = {
     groupId,
     decision,
@@ -101,14 +97,15 @@ export async function ask(
     allowedMentions: { ...quiet, users: owners }
   }
   const modern =
-    discord.config?.cardStyle === 'v2'
+    discord.config?.cardStyle !== 'classic'
       ? askV2({
           mention,
           prompt,
           context,
           card,
           form: form ? formState : null,
-          choices: built.entries
+          choices: built.entries,
+          open
         })
       : null
   let message: string

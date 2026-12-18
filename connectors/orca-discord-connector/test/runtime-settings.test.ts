@@ -104,10 +104,16 @@ test('legacy topic defaults load inert without errors and are dropped from draft
     [garbage.defaultTopicAgent, garbage.defaultTopicModel, garbage.defaultTopicEffort],
     ['', '', '']
   )
-  assert.equal(configOf(base).cardStyle, undefined, 'classic must not change existing revisions')
+  assert.equal(
+    configOf(base).cardStyle,
+    undefined,
+    'default style must not change existing revisions'
+  )
   assert.equal(configOf({ ...base, cardStyle: 'v2' }).cardStyle, 'v2')
+  assert.equal(configOf({ ...base, cardStyle: 'classic' }).cardStyle, 'classic')
   assert.equal(configOf({ ...base, cardStyle: 'fancy' }).cardStyle, undefined)
-  assert.equal(sanitizeDraft({ ...base, cardStyle: 'v2' })?.cardStyle, 'v2')
+  assert.equal(sanitizeDraft(base)?.cardStyle, 'v2')
+  assert.equal(sanitizeDraft({ ...base, cardStyle: 'classic' })?.cardStyle, 'classic')
   const saved = sanitizeDraft({
     ...base,
     defaultTopicAgent: 'pi',

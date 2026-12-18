@@ -711,8 +711,8 @@
           <label class="field">
             Decision card style
             <select id="cardStyle">
-              <option value="classic">Classic — compact embed card (recommended)</option>
-              <option value="v2">Components V2 — modern native container (preview)</option>
+              <option value="v2">Components V2 — controls under each question (recommended)</option>
+              <option value="classic">Classic — per-question embed cards</option>
             </select>
           </label>
         </div>
@@ -864,8 +864,9 @@
           '含思考尾文（需主机支持）',
         'Off — never post a temporary progress message': '关闭',
         'Decision card style': '决策卡片样式',
-        'Classic — compact embed card (recommended)': '经典卡片（推荐）',
-        'Components V2 — modern native container (preview)': 'Components V2（现代原生容器）',
+        'Components V2 — controls under each question (recommended)':
+          'Components V2 — 每题下方就近交互（推荐）',
+        'Classic — per-question embed cards': '经典卡片 — 每题独立分卡',
         'Save settings': '保存设置',
         'Sync Items': '立即同步工单',
         'Disconnect and forget token': '解绑',
@@ -1997,7 +1998,7 @@
           source?.streamProgress === 'off' || source?.streamProgress === 'thinking'
             ? source.streamProgress
             : 'status'
-        el('cardStyle').value = source?.cardStyle === 'v2' ? 'v2' : 'classic'
+        el('cardStyle').value = source?.cardStyle === 'classic' ? 'classic' : 'v2'
 
         el('tokenState').textContent = !bot
           ? L('Create an Orca Bot first.', '请先创建 Orca Bot。')

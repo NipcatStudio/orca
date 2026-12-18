@@ -92,30 +92,34 @@ test('topic sync silences ordinary comments and builds a compact decision card w
   assert.equal(comment.flags, MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications)
   assert.ok(comment.content?.includes('https://github.com/x/y'))
   const ask = log.sends[1] as {
-    content?: string
-    embeds?: {
-      color?: number
-      title?: string
-      author?: { name?: string }
-      description?: string
-      fields?: { name: string; value: string; inline?: boolean }[]
-      footer?: { text?: string }
+    flags?: number
+    components?: {
+      type: number
+      content?: string
+      accent_color?: number
+      components?: {
+        type: number
+        content?: string
+        components?: { type: number; content?: string }[]
+        accessory?: { style: number; label: string }
+      }[]
     }[]
-    components?: { toJSON(): { components: { style: number; label: string }[] } }[]
   }
-  assert.equal(ask.content, '<@owner> 需要你拍板：用哪个方案？')
   assert.equal(log.sends.length, 2)
-  assert.deepEqual(ask.embeds, [
-    {
-      color: 0xf97316,
-      description:
-        '### 背景\n请选择方案\n\n**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥',
-      footer: { text: '也可以直接回复本帖' }
-    }
-  ])
-  const button = ask.components?.[0]?.toJSON().components[0]
-  assert.equal(button?.style, ButtonStyle.Primary)
-  assert.equal(button?.label, '1. 方案 A（推荐）')
+  assert.equal(ask.flags, MessageFlags.IsComponentsV2)
+  assert.equal(ask.components?.[0]?.content, '<@owner> 需要你拍板')
+  const container = ask.components?.[1]
+  assert.equal(container?.accent_color, 0xf97316)
+  assert.equal(
+    container?.components?.[0]?.content,
+    '### 用哪个方案？\n### 背景\n请选择方案\n-# 也可以直接回复本帖'
+  )
+  assert.equal(
+    container?.components?.[2]?.components?.[0]?.content,
+    '**A.** 方案 A — 快速上线 · `★推荐`'
+  )
+  assert.equal(container?.components?.[2]?.accessory?.style, ButtonStyle.Primary)
+  assert.equal(container?.components?.[2]?.accessory?.label, '选 A')
   const choice = db.db.prepare('SELECT id FROM buttons LIMIT 1').get() as { id: string } | undefined
   assert.equal(db.choice(choice!.id)?.prompt, '用哪个方案？')
 })

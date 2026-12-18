@@ -14,36 +14,39 @@ import {
   harness
 } from './cards-v2-fixture.ts'
 
-test('a V2 form puts each question directly above its own select, inside one orange container', async (t) => {
+test('a V2 form puts each question directly above its own select with separators inside one orange container', async (t) => {
   const { sent, ask } = await harness(t, { context: '设计背景', questions: threeQuestions })
   const { id } = await ask()
   const body = sent[0]
   assertV2(body)
-  assert.deepEqual(body.components[0], { type: CT.TextDisplay, content: `<@${OWNER}> 需要你拍板` })
+  assert.deepEqual(body.components[0], {
+    type: CT.TextDisplay,
+    content: `<@${OWNER}> 需要你拍板 · 共 3 题`
+  })
   const box = body.components[1]!
   assert.equal(box.type, CT.Container)
   assert.equal(box.accent_color, 0xf97316)
   const inner = box.components!
   assert.deepEqual(
     inner.map((node) => node.type),
-    [10, 14, 10, 1, 10, 1, 10, 1, 14, 1]
+    [10, 14, 10, 1, 14, 10, 1, 14, 10, 1, 14, 1]
   )
   assert.equal(inner[0]!.content, '### 请帮我拍板\n设计背景\n-# 也可以直接回复本帖')
   assert.equal(
     inner[2]!.content,
-    '**用哪个方案？**\n\n**1.** 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥'
+    '**Q1 · 用哪个方案？**\n**A.** 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
   )
   const menu = inner[3]!.components![0]!
   assert.equal(menu.custom_id, `orca:sel:${id}:0`)
   assert.deepEqual(
     menu.options!.map((o) => [o.label, o.description, o.default === true]),
     [
-      ['1. 方案 A', '推荐 · 快速上线', true],
-      ['2. 方案 B', '更稳妥', false]
+      ['Q1 · A. 方案 A', '★推荐 · 快速上线', true],
+      ['Q1 · B. 方案 B', '更稳妥', false]
     ]
   )
-  assert.equal(inner[4]!.content, '**什么时候发布？**\n\n**1.** 今天\n\n**2.** 明天 · `推荐`')
-  const submit = inner[9]!.components![0]!
+  assert.equal(inner[5]!.content, '**Q2 · 什么时候发布？**\n**A.** 今天\n**B.** 明天 · `★推荐`')
+  const submit = inner[11]!.components![0]!
   assert.deepEqual(
     [submit.label, submit.style, submit.custom_id],
     ['按推荐提交', ButtonStyle.Primary, `orca:rec:${id}`]
@@ -63,9 +66,9 @@ test('V2 select, submit, expand and collapse each stay V2 with a single round tr
   const refreshed = select.updates[0]
   assertV2(refreshed)
   const inner = refreshed.components[1]!.components!
-  assert.equal(inner[5]!.components![0]!.options![0]!.default, true)
-  assert.equal(inner[9]!.components![0]!.label, '提交选择')
-  assert.equal(inner[9]!.components![0]!.style, ButtonStyle.Primary)
+  assert.equal(inner[6]!.components![0]!.options![0]!.default, true)
+  assert.equal(inner[11]!.components![0]!.label, '提交选择')
+  assert.equal(inner[11]!.components![0]!.style, ButtonStyle.Primary)
 
   const submit = click(`orca:sub:${id}`, message, true)
   await account.click(submit.body as never)
@@ -104,16 +107,16 @@ test('V2 select, submit, expand and collapse each stay V2 with a single round tr
   assert.equal(box.accent_color, 0x4e5058)
   assert.deepEqual(
     box.components!.map((node) => node.type),
-    [10, 14, 10, 10, 10, 10, 1]
+    [10, 14, 10, 14, 10, 14, 10, 14, 10, 1]
   )
   assert.equal(box.components![0]!.content, summary)
   assert.equal(box.components![2]!.content, '设计背景')
   assert.equal(
-    box.components![3]!.content,
-    '**1 · 用哪个方案？**\n**1.** ✓ 方案 A — 快速上线 · `推荐`\n\n**2.** 方案 B — 更稳妥'
+    box.components![4]!.content,
+    '**Q1 · 用哪个方案？**\n**A.** ✓ 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
   )
   assert.deepEqual(
-    [box.components![6]!.components![0]!.label, box.components![6]!.components![0]!.custom_id],
+    [box.components![9]!.components![0]!.label, box.components![9]!.components![0]!.custom_id],
     ['收起', `orca:exp:${id}:0`]
   )
 
@@ -155,8 +158,8 @@ test('a V2 single question lists options as sections with a select button and co
         node.accessory!.style
       ]),
     [
-      [CT.Section, '**1.** 方案 A — 快速上线 · `推荐`', '选择', ButtonStyle.Primary],
-      [CT.Section, '**2.** 方案 B — 更稳妥', '选择', ButtonStyle.Secondary]
+      [CT.Section, '**A.** 方案 A — 快速上线 · `★推荐`', '选 A', ButtonStyle.Primary],
+      [CT.Section, '**B.** 方案 B — 更稳妥', '选 B', ButtonStyle.Secondary]
     ]
   )
   const choose = click(inner[2]!.accessory!.custom_id!, message, true)
@@ -191,7 +194,7 @@ test('an Orca-side answer settles V2 cards as V2 and classic cards as classic', 
   assert.equal(legacy.flags, undefined)
 })
 
-test('a large list uses one V2 select and falls back to bounded classic fields if the text cannot fit', async (t) => {
+test('a large list uses one V2 select and falls back to bounded classic embed if the text cannot fit', async (t) => {
   const many = Array.from({ length: 20 }, (_, i) => ({ label: `选项 ${i + 1}` }))
   const wide = Array.from({ length: 10 }, (_, i) => ({
     label: `${i}${'长'.repeat(199)}`,
@@ -202,8 +205,8 @@ test('a large list uses one V2 select and falls back to bounded classic fields i
   const card = normal.sent[0]
   assertV2(card)
   const inner = card.components[1]!.components!
-  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.label, '20. 选项 20')
-  assert.ok(inner[2]?.content?.endsWith('\n\n**20.** 选项 20'))
+  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.label, 'T. 选项 20')
+  assert.ok(inner[2]?.content?.endsWith('\n**T.** 选项 20'))
   assert.ok(budget(card.components).count <= 40)
   const { sent, ask } = await harness(t, { questions: [{ prompt: '选哪个？', options: wide }] })
   await ask()
@@ -211,11 +214,9 @@ test('a large list uses one V2 select and falls back to bounded classic fields i
   assert.equal(body.flags, undefined)
   assert.equal(typeof body.content, 'string')
   assert.ok(Array.isArray(body.embeds))
-  const fields = record(body.embeds[0]).fields
-  assert.ok(Array.isArray(fields))
-  const list = String(record(fields[0]).value)
-  assert.ok(list.length <= 1024)
-  assert.equal(list.split('\n\n').length, 10)
+  const list = String(record(body.embeds[0]).description)
+  assert.ok(list.length <= 4096)
+  assert.equal(list.split('\n').length, 10)
   const sections = Array.from({ length: 13 }, () => ({
     type: CT.Section,
     components: [{ type: CT.TextDisplay, content: 'x' }],
@@ -234,7 +235,7 @@ test('Discord 50035 on a V2 card resends the classic card under the same key and
   assert.equal(sent.length, 1)
   const body = sent[0] as Payload
   assert.equal(body.flags, undefined)
-  assert.equal(body.content, `<@${OWNER}> 需要你拍板：请帮我拍板`)
+  assert.equal(body.content, `<@${OWNER}> 需要你拍板（共 3 题）：请帮我拍板`)
   assert.ok(logs.some((line) => line.includes('card v2 fallback') && line.includes('50035')))
   assert.ok(logs.every((line) => !line.includes('secret-token')))
 
@@ -253,8 +254,8 @@ test('legacy classic cards keep classic edits under the V2 setting, and V2 cards
   await modern.account.click(legacy.body as never)
   const update = legacy.updates[0] as Payload
   assert.equal(update.flags, undefined)
-  assert.equal(update.content, `<@${OWNER}> 需要你拍板：请帮我拍板`)
-  assert.equal((update.embeds as unknown[]).length, 1)
+  assert.equal(update.content, `<@${OWNER}> 需要你拍板（共 3 题）：请帮我拍板\n设计背景`)
+  assert.equal((update.embeds as unknown[]).length, 3)
 
   const classic = await harness(t, { style: 'classic', questions: threeQuestions })
   const card = await classic.ask()
