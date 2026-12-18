@@ -38,6 +38,7 @@ import { structuredMailMessage } from '../runtime/orchestration/mailbox/structur
 import Database from '../sqlite/sync-database'
 import { chatPaneKey } from './external-conversation-chat'
 import { chatMailPlace, type ExternalConversationLinkStore } from './external-conversation-links'
+import { NOW, RESETS_AT } from './external-conversation-report-item-fixtures.test-fixture'
 
 export const SESSION_ID = testOrcaSessionId('00000001')
 export const PANE_KEY = chatPaneKey(SESSION_ID)
@@ -51,8 +52,7 @@ export const OTHER_THREAD = {
   source: 'slack' as const,
   externalId: 'T00000000:C00000000:1700000000.000200:U00000000'
 }
-export const NOW = 1_700_000_100_000
-export const RESETS_AT = NOW + 3_600_000
+export { NOW, RESETS_AT }
 export const REPLY_TEXT = 'PR #123 is ready for review. All checks passed on head `abc1234`.'
 export const RESTART_ACTIVITY = { state: 'working' as const, prompts: [], tasks: [] }
 
