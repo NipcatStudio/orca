@@ -2,7 +2,9 @@ import { agentSessionFailureFact } from '../../shared/agent-session/failures/age
 import { agentSessionFailureWords } from '../../shared/agent-session/failures/agent-session-failure-words'
 import type { AgentJournalTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { RESETS_AT } from './external-conversation-report-continuation.test-fixture'
+
+export const NOW = 1_700_000_100_000
+export const RESETS_AT = NOW + 3_600_000
 
 export function assistantMessageItem(
   turnItemId: string,
