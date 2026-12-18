@@ -12,13 +12,11 @@ import { LinearIcon } from '../icons/LinearIcon'
 import { SlackIcon } from '../icons/SlackIcon'
 import { TelegramIcon } from '../icons/TelegramIcon'
 import { connectorAskerTagView } from '../../../../shared/connectors/connector-message-asker-view'
+import type { ConnectorSource } from '../../../../shared/connectors/external-conversation-link'
 import type { ConnectorMessageAsker } from '../../../../shared/connector-message-asker'
 
 export const CONNECTOR_SOURCE_ICONS: Record<string, ComponentType<{ className?: string }>> &
-  Record<
-    import('../../../../shared/connectors/external-conversation-link').ConnectorSource,
-    ComponentType<{ className?: string }>
-  > = {
+  Record<ConnectorSource, ComponentType<{ className?: string }>> = {
   telegram: TelegramIcon,
   imessage: IMessageIcon,
   lark: LarkIcon,

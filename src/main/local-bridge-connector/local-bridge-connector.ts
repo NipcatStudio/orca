@@ -15,7 +15,11 @@ import { applyBridgeSeamEvent } from './local-bridge-seam-events'
 import type { BridgeItemsProvider, BridgeLanesProvider } from './local-bridge-targets'
 import { type BridgeMachineInfo, BridgeTicketStore } from './local-bridge-tickets'
 
-export type { BridgeMachineInfo, BridgeTicketRecord, BridgeTicketStatus } from './local-bridge-tickets'
+export type {
+  BridgeMachineInfo,
+  BridgeTicketRecord,
+  BridgeTicketStatus
+} from './local-bridge-tickets'
 
 export type LocalBridgeConnectorDeps = {
   socketPath?: string

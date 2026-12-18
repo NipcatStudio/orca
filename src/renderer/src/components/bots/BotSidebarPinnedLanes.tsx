@@ -3,7 +3,7 @@ import { CircleX, House } from 'lucide-react'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
 import type { Bot } from '../../../../shared/bot-types'
 import { botChatFoldKey, type BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
@@ -157,7 +157,7 @@ function SidebarPinnedLaneRow({
   const t = useTranslate()
   const foldId = `lane:${lane.id}`
   const foldKey = botChatFoldKey(bot.hostId, bot.id, foldId)
-  const storedFold = useAppStore((s) => s.botChatFolds[foldKey])
+  const storedFold = useAppStoreKey('botChatFolds', (folds) => folds[foldKey])
   const setBotChatFold = appStoreActions.setBotChatFold
   const { highlight } = useBotChatPress(bot, lane.currentSessionId ?? lane.currentChatId ?? '')
   const workerSummary = useMemo(

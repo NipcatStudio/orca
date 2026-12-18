@@ -182,10 +182,9 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   }
 
   private canDownloadAutomatically(version: string): boolean {
-    if (process.platform === 'darwin' && this.macDeveloperIdSigned !== true) {
-      return false
-    }
+    const signed = process.platform !== 'darwin' || this.macDeveloperIdSigned === true
     return (
+      signed &&
       app.isPackaged &&
       this.isAutomaticDownloadAndInstallEnabled() &&
       this.implicitInstallOnQuit &&
@@ -314,10 +313,6 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     } else {
       void startDownload()
     }
-  }
-
-  protected isQuittingForUpdate(): boolean {
-    return this.quittingForUpdate
   }
 
   /** True once the native updater is closing windows to install; false during preflight, cleanup or deferred staging. */

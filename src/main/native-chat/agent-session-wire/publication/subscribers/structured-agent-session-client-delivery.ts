@@ -7,7 +7,6 @@ import { StructuredAgentSessionSavedStatus } from '../../observations/structured
 import { createStructuredAgentSessionHostRequestFailures } from '../../observations/structured-agent-session-host-request-failures'
 import { createStructuredAgentSessionCommandReads } from '../../options/structured-agent-session-command-reads'
 import type { AgentJournalRenderItem } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
-import { AgentSessionRefusalError } from '../../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import type { AgentChildWorkEvidence } from '../../../../../shared/agent-status/child-work/agent-status-child-work-evidence'
 import type { AgentChildWorkView } from '../../../../../shared/agent-status/child-work/agent-status-child-work-view'
 import type { SqlAgentSessionJournal as AgentSessionJournal } from '../../../agent-session-journal/journal-sql-store'
@@ -22,12 +21,7 @@ import type {
   StructuredAgentSessionHostSession
 } from '../../host/structured-agent-session-host-types'
 import '../../operations/structured-agent-session-mutation-admission'
-import { AGENT_SESSION_NOT_ATTACHED } from '../../operations/structured-agent-session-mutation-refusals'
-import {
-  StructuredAgentSessionSendSettlement,
-  sendSettlementReading
-} from '../../delivery/structured-agent-session-send-settlement'
-import { readHostStructuredAgentSessionWork } from '../../observations/structured-agent-session-read-work'
+import { StructuredAgentSessionSendSettlement } from '../../delivery/structured-agent-session-send-settlement'
 import { structuredAgentSessionConversationFence } from '../../host/structured-agent-session-provider-child'
 import type { StructuredAgentSessionStatusFeed } from '../../observations/structured-agent-session-status-feed'
 import type { StructuredAgentSessionStatusSubscriber as StatusSubscriber } from '../../observations/structured-agent-session-status-feed-deps'
@@ -38,6 +32,7 @@ import {
   StructuredAgentSessionTurnCompletionFeed,
   type StructuredAgentSessionTurnCompletionSubscriber as TurnCompletionSubscriber
 } from '../../observations/structured-agent-session-turn-completion-feed'
+import { requireJournal, settlementReadingFor } from './structured-agent-session-settlement-reading'
 
 export class StructuredAgentSessionClientDelivery {
   readonly subscribers: AgentSessionSubscribers
@@ -104,7 +99,12 @@ export class StructuredAgentSessionClientDelivery {
       switchHoldsEnd: usageLimit?.holdsEnd
     })
     this.sendSettlement = new StructuredAgentSessionSendSettlement((sessionId) =>
-      this.settlementReading(sessionId, this.requireJournal(sessionId))
+      settlementReadingFor(
+        this.sessions,
+        this.deps,
+        sessionId,
+        requireJournal(this.sessions, sessionId)
+      )
     )
     this.waitForSendSettlement = this.sendSettlement.wait
     this.subscribers = new AgentSessionSubscribers({
@@ -199,7 +199,10 @@ export class StructuredAgentSessionClientDelivery {
     this.statusFeed.publish(sessionId)
     const journal = this.sessions.get(sessionId)?.journal
     if (journal) {
-      this.sendSettlement.publish(sessionId, this.settlementReading(sessionId, journal))
+      this.sendSettlement.publish(
+        sessionId,
+        settlementReadingFor(this.sessions, this.deps, sessionId, journal)
+      )
       this.queue.onJournalActivity(sessionId, false)
     }
   }
@@ -310,7 +313,10 @@ export class StructuredAgentSessionClientDelivery {
     inputChanged = true
   ): void {
     this.statusFeed.publish(sessionId, journal, undefined, this.observeTurnCompletion)
-    this.sendSettlement.publish(sessionId, this.settlementReading(sessionId, journal))
+    this.sendSettlement.publish(
+      sessionId,
+      settlementReadingFor(this.sessions, this.deps, sessionId, journal)
+    )
     this.queue.onJournalActivity(sessionId, activity, inputChanged)
     this.journalObservers.publish(sessionId, journal)
   }
@@ -323,20 +329,5 @@ export class StructuredAgentSessionClientDelivery {
   // Called inside queue admission too: misses must use direct readers, never admit/readInOrder.
   private currentWork(sessionId: string, journal: AgentSessionJournal, signal?: AbortSignal) {
     return this.statusFeed.journalProjection.work(sessionId, journal, signal)
-  }
-
-  private settlementReading(sessionId: string, journal: AgentSessionJournal) {
-    const host = { store: this.deps().store, sessions: this.sessions }
-    return sendSettlementReading(journal, (operation) =>
-      readHostStructuredAgentSessionWork(host, sessionId, operation)
-    )
-  }
-
-  private requireJournal(id: string): AgentSessionJournal {
-    const journal = this.sessions.get(id)?.journal
-    if (!journal) {
-      throw new AgentSessionRefusalError(AGENT_SESSION_NOT_ATTACHED)
-    }
-    return journal
   }
 }

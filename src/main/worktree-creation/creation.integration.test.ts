@@ -16,6 +16,7 @@ afterEach(async () => {
 })
 
 describe('custom creator real Git contract', () => {
+  // Integration: real Git submodules on loaded CI need more than the default timeout.
   it('creates, verifies and removes a multi-level submodule tree without source pollution or stale registrations', async () => {
     const f = await setup(true)
     const before = await captureSourceRepositories(f.source)
@@ -119,6 +120,7 @@ describe('custom creator real Git contract', () => {
     expect((await readdir(f.manifests)).some((name) => name.endsWith('.request.json'))).toBe(false)
   })
 
+  // Integration: real Git worktrees on loaded CI need more than the default timeout.
   it('removes a clean nested tree without force and blocks locked descendants', async () => {
     const f = await setup(true)
     const before = await captureSourceRepositories(f.source)

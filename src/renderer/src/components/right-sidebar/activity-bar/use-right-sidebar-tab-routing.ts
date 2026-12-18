@@ -3,7 +3,6 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useBotPanelHistory, type PanelOwner } from '../../bots/use-bot-panel-history'
 import { botPanelHistory } from '../../bots/bot-panel-history'
 import { useEffect, useState } from 'react'
-import { useAppStore } from '@/store/index'
 import type { ActiveRightSidebarTab } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import type { PluginPanelsFetchStatus } from '@/store/plugins/catalog/plugin-contribution-catalog'
 import { normalizeRightSidebarRoute } from '@/store/slices/right-sidebar/right-sidebar-route'
@@ -75,8 +74,8 @@ export function useRightSidebarTabRouting({
   pluginFetchStatus: PluginPanelsFetchStatus
   installedPluginTabKeys: Set<string>
 }): RightSidebarTabRouting {
-  const rightSidebarTab = useAppStore((s) => s.rightSidebarTab)
-  const rightSidebarRouteRequestId = useAppStore((s) => s.rightSidebarRouteRequestId)
+  const rightSidebarTab = useAppStoreKey('rightSidebarTab')
+  const rightSidebarRouteRequestId = useAppStoreKey('rightSidebarRouteRequestId')
   const setRightSidebarTab = appStoreActions.setRightSidebarTab
   const showRightSidebarFiles = appStoreActions.showRightSidebarFiles
   const setRightSidebarEffectiveTab = appStoreActions.setRightSidebarEffectiveTab

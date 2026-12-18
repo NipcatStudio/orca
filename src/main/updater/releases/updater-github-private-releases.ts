@@ -72,11 +72,7 @@ function pruneReleaseCache(now: number): void {
   }
 }
 
-function parseReleaseObject(
-  repo: string,
-  entry: unknown,
-  now: number
-): CachedReleaseRecord | null {
+function parseReleaseObject(repo: string, entry: unknown, now: number): CachedReleaseRecord | null {
   if (!isPlainRecord(entry) || entry.draft === true || typeof entry.tag_name !== 'string') {
     return null
   }

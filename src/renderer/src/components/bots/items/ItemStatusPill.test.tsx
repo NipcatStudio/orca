@@ -17,6 +17,9 @@ vi.mock('./use-bot-items', () => ({
 vi.mock('@/store', () => ({
   useAppStore: (selector: (state: unknown) => unknown) => selector({})
 }))
+vi.mock('@/store/use-app-store-keys', () => ({
+  useAppStoreKey: () => storeDispatchId.current
+}))
 vi.mock('@/runtime/agent-orchestration/visible-agent-orchestration', () => ({
   selectVisibleAgentOrchestration: () =>
     storeDispatchId.current

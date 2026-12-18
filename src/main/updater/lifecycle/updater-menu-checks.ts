@@ -1,10 +1,7 @@
 import { app } from 'electron'
 import { isMacInstallRequested } from '../mac-install/updater-mac-install'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
-import {
-  MAIN_RELEASE_REPO,
-  type ReleaseChannel
-} from '../../../shared/updater/release-channel'
+import { MAIN_RELEASE_REPO, type ReleaseChannel } from '../../../shared/updater/release-channel'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { isTeamUpdatesDisabled, managesUpdates } from '../releases/updater-release-policy'
 import { resolveHostPinnedRemoteTarget } from '../releases/updater-pinned-remote-target'

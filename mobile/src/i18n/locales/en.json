@@ -7704,7 +7704,6 @@
       },
       "tab": "Items",
       "field": {
-        "doneMeansLower": "done means",
         "description": "description",
         "title": "title",
         "status": "Status",

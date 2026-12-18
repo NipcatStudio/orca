@@ -163,7 +163,9 @@ export class StructuredMailBurstWait {
       () => this.end(mailboxHandle),
       this.deps.getDb
     )
-    if (!entry.cancel) this.end(mailboxHandle)
+    if (!entry.cancel) {
+      this.end(mailboxHandle)
+    }
   }
 
   async holding(db: OrchestrationDb, mailboxHandle: string, sessionId: string): Promise<boolean> {

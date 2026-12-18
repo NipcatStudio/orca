@@ -17,8 +17,7 @@ import {
   botItemsLinkedToSession
 } from '../../../../../shared/bots/bot-item-session-links'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
-import { useAppStore } from '@/store'
-import { selectVisibleAgentOrchestration } from '@/runtime/agent-orchestration/visible-agent-orchestration'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { openBotItem } from './bot-item-open'
 import { useBotItems } from './use-bot-items'
@@ -67,8 +66,10 @@ export function useSessionBotItems(
   sessionId: string,
   lane?: { id: string; status: 'current' | 'retired' } | null
 ): readonly BotItem[] {
-  const dispatchId = useAppStore(
-    (state) => selectVisibleAgentOrchestration(state)[chatPaneKey(sessionId)]?.dispatchId ?? null
+  const dispatchId = useAppStoreKey(
+    'agentStatusByPaneKey',
+    (statusByPaneKey) =>
+      statusByPaneKey.get(chatPaneKey(sessionId))?.orchestration?.dispatchId ?? null
   )
   const items = useBotItems(bot).read?.items ?? NO_ITEMS
   const laneId = lane?.status === 'current' ? lane.id : null

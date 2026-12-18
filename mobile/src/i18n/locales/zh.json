@@ -8114,7 +8114,6 @@
       },
       "tab": "事项",
       "field": {
-        "doneMeansLower": "完成标准",
         "description": "描述",
         "title": "标题",
         "status": "状态",

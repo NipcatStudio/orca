@@ -99,12 +99,9 @@ export class GeminiWebConnector {
       return Boolean(this.server)
     }
     this.secretKey = await loadOrCreateGeminiWebSecretKey(this.deps.stateDir)
-    this.machine = await loadOrCreateGeminiWebMachineInfo(
-      this.deps.stateDir,
-      this.deps.machineName
-    )
+    this.machine = await loadOrCreateGeminiWebMachineInfo(this.deps.stateDir, this.deps.machineName)
     const envPort = process.env.ORCA_GEMINI_WEB_PORT?.trim()
-    const parsedEnvPort = envPort ? Number(envPort) : NaN
+    const parsedEnvPort = envPort ? Number(envPort) : Number.NaN
     const desiredPort =
       this.deps.port ??
       (Number.isInteger(parsedEnvPort) && parsedEnvPort >= 0 && parsedEnvPort <= 65535

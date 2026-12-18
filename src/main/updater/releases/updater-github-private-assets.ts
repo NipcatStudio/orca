@@ -148,7 +148,11 @@ export async function fetchAuthenticatedReleaseManifestAndAssets(
     notePrivateReleaseAuthMissing(true)
     return { kind: 'unavailable' }
   }
-  const location = await requestAssetDownloadLocation(manifestAsset.apiUrl, credential.token, signal)
+  const location = await requestAssetDownloadLocation(
+    manifestAsset.apiUrl,
+    credential.token,
+    signal
+  )
   if (location.kind === 'direct') {
     return { kind: 'ok', manifestText: location.body.toString('utf8'), assets }
   }

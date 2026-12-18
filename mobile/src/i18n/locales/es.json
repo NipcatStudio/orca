@@ -8319,7 +8319,6 @@
       },
       "tab": "Elementos",
       "field": {
-        "doneMeansLower": "criterio de finalización",
         "description": "descripción",
         "title": "título",
         "status": "Estado",

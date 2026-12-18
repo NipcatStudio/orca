@@ -5,7 +5,7 @@ import { useFocusedChatWorkers } from '@/lib/focused-chat-workers'
 import { openOrchestrationWorker } from '@/lib/open-orchestration-worker'
 import { canStopOrchestrationWorker } from '@/lib/stop-orchestration-worker'
 import { sessionWorkerLook } from '@/lib/orchestration-session-worker-status'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { botItemsByDispatch } from '../../../../shared/bots/bot-item-groups'
 import { formatBotItemNumber, type BotItem } from '../../../../shared/bots/bot-items'
 import { resolveSessionBotLane } from '../../../../shared/bots/bot-lane-chat-membership'
@@ -35,7 +35,7 @@ type WorkerGroup = {
 export function ChatWorkersActivity(): React.JSX.Element | null {
   const t = useTranslate()
   const { tab, target, workers } = useFocusedChatWorkers(true)
-  const workspaceId = useAppStore((s) => s.activeWorktreeId)
+  const workspaceId = useAppStoreKey('activeWorktreeId')
   const bot = useBotForWorkspace(workspaceId)
   const { lanes } = useBotLanes(bot, false)
   const items = useBotItems(bot, undefined, false).read?.items ?? NO_ITEMS

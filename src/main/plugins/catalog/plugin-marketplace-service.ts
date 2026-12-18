@@ -36,10 +36,7 @@ import {
   type PluginMarketplaceListing,
   type PluginMarketplaceSourceState
 } from './plugin-marketplace-projection'
-export type {
-  PluginMarketplaceListing,
-  PluginMarketplaceSourceState
-} from './plugin-marketplace-projection'
+export type { PluginMarketplaceListing, PluginMarketplaceSourceState }
 
 type MarketplaceFetcher = (
   source: PluginMarketplaceRegisteredSource,

@@ -10,10 +10,6 @@ import {
 import type { AgentSessionStartFailure } from '../startup/structured-agent-session-start-failure'
 // Open conversations at rest; never start agents for reads. Acquire serialization once because the queue is nonreentrant.
 
-import {
-  AgentSessionRefusalError,
-  agentSessionRefusalError
-} from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import { createJournalOpenReadRefusals } from '../../agent-session-journal/replay/journal-open-failure'
 import { releaseLeaseOfEndedStructuredAgentSessionChild } from './structured-agent-session-child-close'
 import {
@@ -34,6 +30,7 @@ import type {
 } from '../host/structured-agent-session-host-types'
 import { StructuredAgentSessionIdleSweep } from './structured-agent-session-idle-sweep'
 import '../operations/structured-agent-session-mutation-admission'
+import { AgentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import { AGENT_SESSION_NOT_ATTACHED } from '../operations/structured-agent-session-mutation-refusals'
 import { deferredStructuredAgentSessionLogger } from '../host/structured-agent-session-logger'
 import { sameProviderChild } from '../host/structured-agent-session-provider-child'
@@ -48,6 +45,7 @@ import type { StructuredAgentSessionExpiredStartup } from '../startup/structured
 import { recordStructuredAgentSessionOpenFailure } from '../startup/structured-agent-session-start-failure-row'
 import { openFailureCause } from '../startup/structured-agent-session-failure-text'
 import { structuredAgentSessionFailureWordsContext } from '../operations/structured-agent-session-send-preparation'
+import * as lifetimeReads from './structured-agent-session-conversation-lifetime-reads'
 
 export function createStructuredAgentSessionConversationLifetime(
   host: StructuredAgentSessionConversationLifetimeHost
@@ -82,12 +80,10 @@ export function createStructuredAgentSessionConversationLifetime(
 
   const closeContext = { sessions, serialize, closeConversation, deps }
 
-  const hasOpenDispatch = (sessionId: string): boolean => {
-    const record = deps().store.getConversation(sessionId)
-    return record !== null && deps().hasOpenDispatch?.(record) === true
-  }
+  const hasOpenDispatch = (sessionId: string): boolean =>
+    lifetimeReads.hasOpenDispatch(deps, sessionId)
   const providerHoldsDispatch = (sessionId: string): boolean =>
-    deps().adapter.holdsDispatch?.(sessionId) === true
+    lifetimeReads.providerHoldsDispatch(deps, sessionId)
 
   const holdStopClose = async <T>(
     sessionId: string,
@@ -283,7 +279,7 @@ export function createStructuredAgentSessionConversationLifetime(
         return open
       }
       if (!deps().store.getConversation(sessionId)) {
-        throw missingRecord()
+        throw lifetimeReads.missingRecord()
       }
       return serialize(sessionId, async () => {
         // Recheck at execution: queued reads may run after quit.
@@ -293,7 +289,7 @@ export function createStructuredAgentSessionConversationLifetime(
         })
         shutdown.signal.throwIfAborted()
         if (!session) {
-          throw missingRecord()
+          throw lifetimeReads.missingRecord()
         }
         readRefusals.forget(sessionId)
         return session
@@ -327,8 +323,4 @@ export function createStructuredAgentSessionConversationLifetime(
       })
     }
   }
-}
-
-function missingRecord(): AgentSessionRefusalError {
-  return agentSessionRefusalError('agent_session_identity_required', { reason: 'recordMissing' })
 }

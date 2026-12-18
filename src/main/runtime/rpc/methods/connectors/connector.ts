@@ -15,8 +15,6 @@ import {
   CONNECTOR_REPLY_CLOUD_FILES,
   CONNECTOR_REPLY_HTML_PAGE_AS_FILE
 } from '../../../../../shared/rpc-contract/connectors/connector-params'
-import type { ExternalConversationSeam } from '../../../../external-conversations/external-conversation-seam'
-import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { defineMethod, InvalidArgumentError } from '../../core'
 import { readBotTurnOrigin } from '../orchestration/messaging/bot-turn-origin'
 import { wakeReplyPlace } from '../../../../bots/bot-wake-reply-place'
@@ -40,7 +38,6 @@ import { botOfSession } from '../../../../bots/bot-session-tabs'
 import { botSessionAgent } from '../../../../bots/bot-preamble'
 import { botBackgroundCompletionStartsTurn } from '../../../../bots/bot-background-completion-wakeup'
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { requireStructuredHost } from '../../../../bots/bot-chat-session'
 import {
   localReplyAccount,
   queueLocalReply
@@ -50,16 +47,8 @@ import { postToOwner } from '../../../../local-connectors/post-to-owner'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
 import { localTextOnlyRefusal } from '../connector-act-error'
-
-export function requireSeam(
-  runtime: Pick<OrcaRuntimeService, 'getExternalConversationSeam'>
-): ExternalConversationSeam {
-  const seam = runtime.getExternalConversationSeam()
-  if (!seam) {
-    throw new Error('connectors_disabled')
-  }
-  return seam
-}
+import { requireSeam } from './connector-seam'
+import { runningTurnAnswersConversation } from './connector-running-turn'
 
 export const CONNECTOR_METHODS = [
   // `orca bot reply`: the calling pane names its cloud conversation and turn; Orca Cloud posts it.
@@ -89,7 +78,9 @@ export const CONNECTOR_METHODS = [
         throw new Error(botRefusal)
       }
       if (target.key.source === 'bridge') {
-        if (!text) throw new InvalidArgumentError('Missing text')
+        if (!text) {
+          throw new InvalidArgumentError('Missing text')
+        }
         if (target.turnId === null) {
           throw new Error('no_current_turn')
         }
@@ -312,19 +303,3 @@ export const CONNECTOR_METHODS = [
   CONNECTOR_REACT_METHOD,
   CONNECTOR_LEAVE_THREAD_METHOD
 ]
-
-/** Whether the chat's running turn answered a message of `conversation`, checked on the journal
- *  reader (opener first, stopping at the first matching steer); false when no turn runs. */
-async function runningTurnAnswersConversation(
-  runtime: OrcaRuntimeService,
-  sessionId: string,
-  conversation: { source: string; externalId: string }
-): Promise<boolean> {
-  const host = await requireStructuredHost(runtime)
-  const turn = host.publishedWork(sessionId)?.activeTurn
-  if (!turn) {
-    return false
-  }
-  const reads = await host.journalReads(sessionId)
-  return reads.turnAnswersConversation(turn.turnId, conversation)
-}

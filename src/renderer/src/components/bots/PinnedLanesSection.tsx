@@ -235,9 +235,9 @@ function PinnedLaneRow({
                     >
                       <StatusIndicator status="working" showTooltip={false} />
                       <span>
-                        {t('bots.lanes.workerCount', '{{count}} worker', {
+                        {t('bots.lanes.workerCount', '{{count}} workers', {
                           count: workerSummary.activeWorkerCount,
-                          defaultValue_plural: '{{count}} workers'
+                          defaultValue_one: '{{count}} worker'
                         })}
                       </span>
                     </span>

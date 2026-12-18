@@ -312,11 +312,4 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
         : {})
     }
   }
-
-  // A window, an agent or a PTY host can show setup in a terminal; otherwise it runs in-process.
-  private canUseSetupRunner(startup: unknown): boolean {
-    return (
-      this.authoritativeWindowId !== null || Boolean(startup) || Boolean(this.ptyController?.spawn)
-    )
-  }
 }

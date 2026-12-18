@@ -37,10 +37,7 @@ import { useBotItemStatusNotes } from './BotItemStatusNoteDialog'
 import { BotItemClampedText } from './BotItemClampedText'
 import { BotItemCommentBox, type BotItemCommentBoxHandle } from './BotItemCommentBox'
 import { NativeChatSelectionQuote } from '../../native-chat/selection-quotes/NativeChatSelectionQuote'
-import {
-  useBotItemQuestionReveal,
-  useScrollToInitialBotItemQuestion
-} from './bot-item-comment-reveal'
+import * as itemReveal from './bot-item-comment-reveal'
 import { BotItemHeader } from './BotItemHeader'
 import { setBotItemsStatus } from './use-bot-items'
 import { useBotItemSnoozing } from './BotItemSnooze'
@@ -277,14 +274,14 @@ export function BotItemBody({
           },
     [deleted, comment, quick, answerNone, answerWaiting, steps, sent, viewBot, item.uid]
   )
-  const stickyHeaderRef = useScrollToInitialBotItemQuestion(
+  const stickyHeaderRef = itemReveal.useScrollToInitialBotItemQuestion(
     scrollRef,
     item.waitingAsk ?? item.question?.eventId,
     view,
     activityMounted,
     follow.scrollMessageToTop
   )
-  const questionReveal = useBotItemQuestionReveal(scrollRef, follow.scrollMessageToTop)
+  const questionReveal = itemReveal.useBotItemQuestionReveal(scrollRef, follow.scrollMessageToTop)
   const waitingOn = waitingLine ? { ...waitingLine, asker: item.owner.name ?? bot.name } : null
   const links = useBotItemLinkHost(fileContext?.fileLinkContext ?? null, pane, resolveWebLinkSource)
   return (

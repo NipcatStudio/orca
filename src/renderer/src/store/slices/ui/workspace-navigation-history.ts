@@ -112,8 +112,9 @@ export function isLiveEntry(
   state: WorkspaceCatalog,
   snap?: OwnershipSnap
 ): boolean {
-  if (typeof entry !== 'string' && entry.kind === 'bot-item')
+  if (typeof entry !== 'string' && entry.kind === 'bot-item') {
     return isBotItemHistoryEntryLive(entry, state)
+  }
   return isViewEntry(entry) || isLiveWorkspaceHistoryEntry(entry, state, snap)
 }
 

@@ -115,7 +115,12 @@ export async function dispatchBridgeReadQuery(
   if (parsed.kind === 'list_lanes') {
     const resolved = pickBot(parsed.botSelector)
     if (!resolved.bot) {
-      return { ok: false, connector: ctx.connector, ...machineField, error: resolved.error ?? 'bot_not_found' }
+      return {
+        ok: false,
+        connector: ctx.connector,
+        ...machineField,
+        error: resolved.error ?? 'bot_not_found'
+      }
     }
     const lanes = ctx.listLanes ? await ctx.listLanes(resolved.bot).catch(() => []) : []
     return {
@@ -130,7 +135,12 @@ export async function dispatchBridgeReadQuery(
   if (parsed.kind === 'list_items') {
     const resolved = pickBot(parsed.botSelector)
     if (!resolved.bot) {
-      return { ok: false, connector: ctx.connector, ...machineField, error: resolved.error ?? 'bot_not_found' }
+      return {
+        ok: false,
+        connector: ctx.connector,
+        ...machineField,
+        error: resolved.error ?? 'bot_not_found'
+      }
     }
     if (!ctx.items) {
       return { ok: false, connector: ctx.connector, ...machineField, error: 'items_unavailable' }
@@ -141,7 +151,12 @@ export async function dispatchBridgeReadQuery(
       const lanes = ctx.listLanes ? await ctx.listLanes(resolved.bot).catch(() => []) : []
       const lanePick = resolveBridgeLane(lanes, parsed.laneSelector)
       if (!lanePick.lane) {
-        return { ok: false, connector: ctx.connector, ...machineField, error: lanePick.error ?? 'lane_not_found' }
+        return {
+          ok: false,
+          connector: ctx.connector,
+          ...machineField,
+          error: lanePick.error ?? 'lane_not_found'
+        }
       }
       laneId = lanePick.lane.id
       laneSummary = summarizeBridgeLane(lanePick.lane)
@@ -166,7 +181,12 @@ export async function dispatchBridgeReadQuery(
   }
   const resolved = pickBot(parsed.botSelector)
   if (!resolved.bot) {
-    return { ok: false, connector: ctx.connector, ...machineField, error: resolved.error ?? 'bot_not_found' }
+    return {
+      ok: false,
+      connector: ctx.connector,
+      ...machineField,
+      error: resolved.error ?? 'bot_not_found'
+    }
   }
   if (!ctx.items) {
     return { ok: false, connector: ctx.connector, ...machineField, error: 'items_unavailable' }

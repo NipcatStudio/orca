@@ -8319,7 +8319,6 @@
       },
       "tab": "Itens",
       "field": {
-        "doneMeansLower": "o critério de conclusão",
         "description": "a descrição",
         "title": "o título",
         "status": "Status",
