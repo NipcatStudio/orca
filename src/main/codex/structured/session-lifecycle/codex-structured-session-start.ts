@@ -263,9 +263,7 @@ export async function openCodexStructuredSession(
   }
   current()
   sessions.set(sessionId, session)
-  for (const event of attempt.window.drain()) {
-    event()
-  }
+  attempt.window.drain().forEach((event) => event())
   restateKeptCodexBackgroundWork(
     session.backgroundTasks,
     keptTurns,

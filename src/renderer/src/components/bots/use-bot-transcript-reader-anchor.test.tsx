@@ -76,11 +76,11 @@ function AnchorHarness({
 }): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const readerAtEnd = useCallback(() => false, [])
+  const followingEnd = useCallback(() => false, [])
   const { record, holdScrollToTop } = useBotTranscriptReaderAnchor({
     scrollRef,
     contentRef,
-    readerAtEnd,
+    followingEnd,
     scrollTo
   })
   useEffect(() => {
