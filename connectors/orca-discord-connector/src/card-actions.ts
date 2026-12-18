@@ -40,6 +40,10 @@ export async function handleClick(account: Account, i: Interaction) {
     await select(account, i as StringSelectMenuInteraction, id)
     return
   }
+  if (id.startsWith('orca:opt:')) {
+    await pickOption(account, i as ButtonInteraction, id)
+    return
+  }
   if (id.startsWith('orca:sub:') || id.startsWith('orca:rec:')) {
     await submit(account, i, id)
     return
@@ -64,27 +68,12 @@ async function expand(account: Account, i: Interaction, id: string) {
   const body = open ? expandedEdit(archive) : collapsedEdit(archive)
   await i.update({ ...body, components: body.components as never, allowedMentions: quiet })
 }
-async function select(account: Account, i: StringSelectMenuInteraction, id: string) {
-  const { state } = account.api
-  const [, , cardKey, indexText] = id.split(':')
-  const card = cardKey ? cardOf(state, cardKey) : null
-  const index = Number(indexText)
-  const question = card?.questions[index]
-  const target = card && i.channelId === card.channel && i.message.id === card.message
-  if (!card || !question || !target || !owned(account, i)) {
-    await reject(i, 'This decision is not available.')
-    return
-  }
-  if (state.decided(card.groupId)) {
-    await reject(i, 'Already handled.')
-    return
-  }
-  const form = formOf(state, card.groupId, card.questions)
-  const values = (Array.isArray(i.values) ? i.values : []).filter(
-    (value): value is string => typeof value === 'string'
-  )
-  form.picked[String(index)] = question.multi ? values : values.slice(0, 1)
-  saveForm(state, card.groupId, form)
+async function refreshForm(
+  account: Account,
+  i: Interaction,
+  card: Card,
+  form: ReturnType<typeof formOf>
+) {
   if (isV2(i.message.flags)) {
     const { mention, prompt, context } = card
     const body = askV2({ mention, prompt, context, card, form, choices: [] }, true)
@@ -108,6 +97,67 @@ async function select(account: Account, i: StringSelectMenuInteraction, id: stri
     components: formRows(card, form) as never,
     allowedMentions: quiet
   })
+}
+async function select(account: Account, i: StringSelectMenuInteraction, id: string) {
+  const { state } = account.api
+  const [, , cardKey, indexText] = id.split(':')
+  const card = cardKey ? cardOf(state, cardKey) : null
+  const index = Number(indexText)
+  const question = card?.questions[index]
+  const target = card && i.channelId === card.channel && i.message.id === card.message
+  if (!card || !question || !target || !owned(account, i)) {
+    await reject(i, 'This decision is not available.')
+    return
+  }
+  if (state.decided(card.groupId)) {
+    await reject(i, 'Already handled.')
+    return
+  }
+  const form = formOf(state, card.groupId, card.questions)
+  const values = (Array.isArray(i.values) ? i.values : []).filter(
+    (value): value is string => typeof value === 'string'
+  )
+  form.picked[String(index)] = question.multi ? values : values.slice(0, 1)
+  saveForm(state, card.groupId, form)
+  await refreshForm(account, i, card, form)
+}
+async function pickOption(account: Account, i: ButtonInteraction, id: string) {
+  const { state } = account.api
+  const [, , cardKey, indexText, optionText] = id.split(':')
+  const card = cardKey ? cardOf(state, cardKey) : null
+  const index = Number(indexText)
+  const optionIndex = Number(optionText)
+  const question = card?.questions[index]
+  const validOption =
+    !!question &&
+    Number.isInteger(optionIndex) &&
+    optionIndex >= 0 &&
+    optionIndex < question.options.length
+  const target = card && i.channelId === card.channel && i.message.id === card.message
+  if (!card || !question || !validOption || !target || !owned(account, i)) {
+    await reject(i, 'This decision is not available.')
+    return
+  }
+  if (state.decided(card.groupId)) {
+    await reject(i, 'Already handled.')
+    return
+  }
+  const form = formOf(state, card.groupId, card.questions)
+  const key = String(index)
+  const token = String(optionIndex)
+  if (question.multi) {
+    const current = new Set(resolvedPicks(question, index, form, false))
+    if (current.has(token)) {
+      current.delete(token)
+    } else {
+      current.add(token)
+    }
+    form.picked[key] = [...current].sort((a, b) => Number(a) - Number(b))
+  } else {
+    form.picked[key] = [token]
+  }
+  saveForm(state, card.groupId, form)
+  await refreshForm(account, i, card, form)
 }
 async function submit(account: Account, i: Interaction, id: string) {
   const { state } = account.api

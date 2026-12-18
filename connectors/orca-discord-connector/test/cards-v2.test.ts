@@ -14,7 +14,7 @@ import {
   harness
 } from './cards-v2-fixture.ts'
 
-test('a V2 form puts each question directly above its own select with separators inside one orange container', async (t) => {
+test('a V2 form puts compact toggle buttons directly below each question with separators inside one orange container', async (t) => {
   const { sent, ask } = await harness(t, { context: '设计背景', questions: threeQuestions })
   const { id } = await ask()
   const body = sent[0]
@@ -34,18 +34,23 @@ test('a V2 form puts each question directly above its own select with separators
   assert.equal(inner[0]!.content, '### 请帮我拍板\n设计背景\n-# 也可以直接回复本帖')
   assert.equal(
     inner[2]!.content,
-    '**Q1 · 用哪个方案？**\n**A.** 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
+    '**Q1 · 用哪个方案？**\n**A.** 方案 A — 快速上线 · `推荐`\n**B.** 方案 B — 更稳妥'
   )
-  const menu = inner[3]!.components![0]!
-  assert.equal(menu.custom_id, `orca:sel:${id}:0`)
   assert.deepEqual(
-    menu.options!.map((o) => [o.label, o.description, o.default === true]),
+    inner[3]!.components!.map((btn) => [btn.type, btn.label, btn.style, btn.custom_id]),
     [
-      ['Q1 · A. 方案 A', '★推荐 · 快速上线', true],
-      ['Q1 · B. 方案 B', '更稳妥', false]
+      [CT.Button, '✓ A（推荐）', ButtonStyle.Primary, `orca:opt:${id}:0:0`],
+      [CT.Button, 'B', ButtonStyle.Secondary, `orca:opt:${id}:0:1`]
     ]
   )
-  assert.equal(inner[5]!.content, '**Q2 · 什么时候发布？**\n**A.** 今天\n**B.** 明天 · `★推荐`')
+  assert.equal(inner[5]!.content, '**Q2 · 什么时候发布？**\n**A.** 今天\n**B.** 明天 · `推荐`')
+  assert.deepEqual(
+    inner[6]!.components!.map((btn) => [btn.label, btn.style, btn.custom_id]),
+    [
+      ['A', ButtonStyle.Secondary, `orca:opt:${id}:1:0`],
+      ['✓ B（推荐）', ButtonStyle.Primary, `orca:opt:${id}:1:1`]
+    ]
+  )
   const submit = inner[11]!.components![0]!
   assert.deepEqual(
     [submit.label, submit.style, submit.custom_id],
@@ -54,20 +59,26 @@ test('a V2 form puts each question directly above its own select with separators
   assert.ok(budget(body.components).count <= 40)
 })
 
-test('V2 select, submit, expand and collapse each stay V2 with a single round trip', async (t) => {
+test('V2 button toggle, submit, expand and collapse each stay V2 with a single round trip', async (t) => {
   const { account, ask, comments } = await harness(t, {
     context: '设计背景',
     questions: threeQuestions
   })
   const { message, id } = await ask()
-  const select = click(`orca:sel:${id}:1`, message, true, ['0'])
-  await account.click(select.body as never)
-  assert.equal(select.deferred(), 0)
-  const refreshed = select.updates[0]
+  const pick = click(`orca:opt:${id}:1:0`, message, true)
+  await account.click(pick.body as never)
+  assert.equal(pick.deferred(), 0)
+  const refreshed = pick.updates[0]
   assertV2(refreshed)
   const inner = refreshed.components[1]!.components!
-  assert.equal(inner[6]!.components![0]!.options![0]!.default, true)
-  assert.equal(inner[11]!.components![0]!.label, '提交选择')
+  assert.deepEqual(
+    inner[6]!.components!.map((btn) => [btn.label, btn.style]),
+    [
+      ['✓ A', ButtonStyle.Primary],
+      ['B（推荐）', ButtonStyle.Secondary]
+    ]
+  )
+  assert.equal(inner[11]!.components![0]!.label, '确认提交')
   assert.equal(inner[11]!.components![0]!.style, ButtonStyle.Primary)
 
   const submit = click(`orca:sub:${id}`, message, true)
@@ -113,7 +124,7 @@ test('V2 select, submit, expand and collapse each stay V2 with a single round tr
   assert.equal(box.components![2]!.content, '设计背景')
   assert.equal(
     box.components![4]!.content,
-    '**Q1 · 用哪个方案？**\n**A.** ✓ 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
+    '**Q1 · 用哪个方案？**\n**A.** ✓ 方案 A — 快速上线 · `推荐`\n**B.** 方案 B — 更稳妥'
   )
   assert.deepEqual(
     [box.components![9]!.components![0]!.label, box.components![9]!.components![0]!.custom_id],
@@ -158,7 +169,7 @@ test('a V2 single question lists options as sections with a select button and co
         node.accessory!.style
       ]),
     [
-      [CT.Section, '**A.** 方案 A — 快速上线 · `★推荐`', '选 A', ButtonStyle.Primary],
+      [CT.Section, '**A.** 方案 A — 快速上线 · `推荐`', '选 A', ButtonStyle.Primary],
       [CT.Section, '**B.** 方案 B — 更稳妥', '选 B', ButtonStyle.Secondary]
     ]
   )
@@ -205,7 +216,8 @@ test('a large list uses one V2 select and falls back to bounded classic embed if
   const card = normal.sent[0]
   assertV2(card)
   const inner = card.components[1]!.components!
-  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.label, 'T. 选项 20')
+  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.label, 'T')
+  assert.equal(inner[3]?.components?.[0]?.options?.[19]?.description, undefined)
   assert.ok(inner[2]?.content?.endsWith('\n**T.** 选项 20'))
   assert.ok(budget(card.components).count <= 40)
   const { sent, ask } = await harness(t, { questions: [{ prompt: '选哪个？', options: wide }] })

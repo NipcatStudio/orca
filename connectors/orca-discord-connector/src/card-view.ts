@@ -5,20 +5,22 @@ import {
   StringSelectMenuBuilder as SM,
   StringSelectMenuOptionBuilder as SO
 } from 'discord.js'
-import { cardId, cardTitle, type ArchiveQuestion } from './cards.ts'
+import { cardId, cardTitle, resolvedPicks, type ArchiveQuestion } from './cards.ts'
 import type { Card, FormState, Option } from './cards.ts'
 import {
   FOOTER_OVERFLOW,
   FOOTER_REPLY,
   ORANGE,
   choiceLines,
+  compactSelectLabel,
+  compactToggleLabel,
   contextText,
   embedSize,
   flat,
   footerHint,
   longContext,
+  optionKeysSummary,
   questionHeading,
-  splitSelectOption,
   cardText as clipText,
   type EmbedCard
 } from './card-format.ts'
@@ -31,6 +33,11 @@ type AskInput = {
   questions: ArchiveQuestion[]
   choices: Option[]
   form: boolean
+}
+
+export type FormRowsOptions = {
+  preferButtons?: boolean
+  maxControls?: number
 }
 
 export function askHead(mention: string, prompt: string, questionCount = 1) {
@@ -111,50 +118,103 @@ export function askView(input: AskInput) {
   return { content: `${clipText(body, 1900)}\n-# ${hint}`, embeds: [] }
 }
 
-export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormState) {
+function selectRowFor(
+  id: string,
+  question: ArchiveQuestion,
+  index: number,
+  chosen: string[],
+  multiQuestion: boolean
+) {
+  const options = question.options.slice(0, 25)
+  const keys = optionKeysSummary(options.length)
+  const prefix = multiQuestion
+    ? `Q${index + 1} · ${question.multi ? '可多选' : '请选择'} `
+    : `${question.multi ? '可多选' : '请选择'} `
+  const placeholder = clipText(`${prefix}${keys}`, 150)
+  const menu = new SM().setCustomId(`orca:sel:${id}:${index}`).setPlaceholder(placeholder)
+  if (question.multi) {
+    menu.setMinValues(1).setMaxValues(Math.min(25, options.length))
+  }
+  menu.addOptions(
+    options.map((option, at) => {
+      const item = new SO()
+        .setLabel(compactSelectLabel(option, at, index, multiQuestion))
+        .setValue(String(at))
+      if (chosen.includes(String(at))) {
+        item.setDefault(true)
+      }
+      return item
+    })
+  )
+  return new AR<SM>().addComponents(menu)
+}
+
+function buttonRowFor(id: string, question: ArchiveQuestion, index: number, chosen: string[]) {
+  const row = new AR<BB>()
+  question.options.slice(0, 5).forEach((option, at) => {
+    const picked = chosen.includes(String(at))
+    row.addComponents(
+      new BB()
+        .setStyle(picked ? BS.Primary : BS.Secondary)
+        .setLabel(compactToggleLabel(option, at, picked))
+        .setCustomId(`orca:opt:${id}:${index}:${at}`)
+    )
+  })
+  return row
+}
+
+export function formRows(
+  card: Pick<Card, 'groupId' | 'questions'>,
+  form: FormState,
+  options: FormRowsOptions = {}
+) {
   const id = cardId(card.groupId)
   const rows: (AR<SM> | AR<BB>)[] = []
   const entries = card.questions
     .map((question, index) => ({ question, index }))
     .filter((entry) => entry.question.options.length > 0)
     .slice(0, 4)
-  const multiQuestion = entries.length > 1
-  const chosenFor = (index: number) => {
-    const picked = form.picked[String(index)] ?? []
-    return picked.length ? picked : (form.defaults[String(index)] ?? [])
-  }
-  for (const { question, index } of entries) {
-    const chosen = chosenFor(index)
-    const options = question.options.slice(0, 25)
-    const promptText = flat(question.prompt) || `问题 ${index + 1}`
-    const prefix = multiQuestion
-      ? `Q${index + 1} · 请选择${question.multi ? '（可多选）' : ''}：`
-      : `请选择${question.multi ? '（可多选）' : ''}：`
-    const placeholder = clipText(`${prefix}${promptText}`, 150)
-    const menu = new SM().setCustomId(`orca:sel:${id}:${index}`).setPlaceholder(placeholder)
-    if (question.multi) {
-      menu.setMinValues(1).setMaxValues(Math.min(25, options.length))
-    }
-    menu.addOptions(
-      options.map((option, at) => {
-        const { label, description } = splitSelectOption(option, at, index, multiQuestion)
-        const item = new SO().setLabel(label).setValue(String(at))
-        if (description) {
-          item.setDescription(description)
-        }
-        if (chosen.includes(String(at))) {
-          item.setDefault(true)
-        }
-        return item
-      })
-    )
-    rows.push(new AR<SM>().addComponents(menu))
-  }
-  if (!rows.length) {
+  if (!entries.length) {
     return rows
   }
+  const multiQuestion = entries.length > 1
+  const useButtons = entries.map(
+    ({ question }) => options.preferButtons === true && question.options.length <= 5
+  )
+  // Downgrade the widest button rows to compact selects if total child controls would break the budget.
+  if (options.maxControls !== undefined) {
+    const totalControls = () =>
+      entries.reduce(
+        (sum, entry, i) => sum + (useButtons[i] ? entry.question.options.length : 1),
+        0
+      )
+    while (totalControls() > options.maxControls) {
+      let widest = -1
+      for (let i = 0; i < entries.length; i++) {
+        if (
+          useButtons[i] &&
+          (widest === -1 ||
+            entries[i]!.question.options.length > entries[widest]!.question.options.length)
+        ) {
+          widest = i
+        }
+      }
+      if (widest === -1) {
+        break
+      }
+      useButtons[widest] = false
+    }
+  }
+  entries.forEach(({ question, index }, at) => {
+    const chosen = resolvedPicks(question, index, form, false)
+    rows.push(
+      useButtons[at]
+        ? buttonRowFor(id, question, index, chosen)
+        : selectRowFor(id, question, index, chosen, multiQuestion)
+    )
+  })
   const states = entries.map(({ question, index }) => {
-    const chosen = chosenFor(index)
+    const chosen = resolvedPicks(question, index, form, false)
       .map(Number)
       .filter((at) => Number.isInteger(at) && at >= 0 && at < question.options.length)
       .sort((a, b) => a - b)
@@ -171,7 +231,7 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
   const allRecommended = states.every((state) => state.same)
   const action = new BB()
     .setStyle(BS.Primary)
-    .setLabel(allRecommended ? '按推荐提交' : '提交选择')
+    .setLabel(allRecommended ? '按推荐提交' : '确认提交')
     .setCustomId(`orca:${allRecommended ? 'rec' : 'sub'}:${id}`)
   if (states.some((state) => state.chosen.length === 0)) {
     action.setDisabled(true)

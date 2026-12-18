@@ -100,21 +100,40 @@ function formBody(
   form: FormState,
   heading: string,
   open: string[] = [],
-  compact = false
+  textLimit = MAX_TEXT
 ) {
-  const rows = formRows(card, form).map((r) => r.toJSON() as unknown as Node)
+  const interactiveCount = Math.min(
+    4,
+    card.questions.filter((question) => question.options.length > 0).length
+  )
+  const rest = card.questions.slice(interactiveCount)
+  const openLines = open.map(flat).filter(Boolean)
+  // Exact non-control component count: outer mention+container+head+sep+submit(7) + per-question(text+row+sep) + rest + open.
+  const fixedComponents =
+    7 +
+    interactiveCount * 2 +
+    Math.max(0, interactiveCount - 1) +
+    (rest.length ? 1 + rest.length : 0) +
+    (openLines.length ? 2 : 0)
+  const rows = formRows(card, form, {
+    preferButtons: true,
+    maxControls: Math.max(interactiveCount, MAX_COMPONENTS - fixedComponents)
+  }).map((r) => r.toJSON() as unknown as Node)
   const submit = rows.pop()
   const total = card.questions.length
   const asked = card.questions.slice(0, rows.length)
+  const perQuestionLimit =
+    textLimit < MAX_TEXT && asked.length
+      ? Math.max(80, Math.floor(textLimit / asked.length))
+      : MAX_TEXT
   const body = asked.flatMap((question, index) => {
     const label = questionHeading(question.prompt, index, total, question.multi, 256)
     const redundant = total === 1 && !question.multi && flat(question.prompt) === heading
     const title = redundant ? '' : `**${label}**`
-    const lines = compact ? '' : choiceLines(question.options, MAX_TEXT)
+    const lines = choiceLines(question.options, Math.max(40, perQuestionLimit - title.length - 1))
     const block = [title, lines].filter(Boolean).join('\n') || `**${label}**`
     return [...(index > 0 ? [separator(true)] : []), text(block), rows[index]!]
   })
-  const rest = card.questions.slice(rows.length)
   if (rest.length) {
     body.push(separator(true))
     for (const [offset, question] of rest.entries()) {
@@ -125,7 +144,7 @@ function formBody(
         question.multi,
         256
       )
-      const lines = compact ? '' : choiceLines(question.options, 600)
+      const lines = choiceLines(question.options, textLimit < MAX_TEXT ? 240 : 600)
       body.push(
         text(
           clipText(
@@ -136,7 +155,6 @@ function formBody(
       )
     }
   }
-  const openLines = open.map(flat).filter(Boolean)
   if (openLines.length) {
     body.push(separator(true))
     body.push(
@@ -172,14 +190,16 @@ export function askV2(input: AskV2, updating = false): V2Payload | null {
   }
   const mentionCount =
     multiQuestion && !heading.startsWith(`共 ${askedCount}`) ? ` · 共 ${askedCount} 题` : ''
+  const mentionLine = `${input.mention} 需要你拍板${mentionCount}`.trim()
   const build = (parts: Node[]) => [
-    text(`${input.mention} 需要你拍板${mentionCount}`.trim()),
+    text(mentionLine),
     container([text(head), separator(true), ...parts], ORANGE)
   ]
   let components = build(body)
-  // A pre-upgrade V2 menu can only be edited as V2.
+  // A pre-upgrade V2 menu can only be edited as V2; proportionally bound option lines when editing.
   if (!fits(components) && updating && input.form) {
-    components = build(formBody(input.card, input.form, heading, open, true))
+    const room = Math.max(200, MAX_TEXT - mentionLine.length - head.length - 120)
+    components = build(formBody(input.card, input.form, heading, open, room))
   }
   return fits(components) ? { flags: V2, components } : null
 }

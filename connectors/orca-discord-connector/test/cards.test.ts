@@ -30,17 +30,17 @@ test('multi-question classic card splits into per-question embeds with Q/A label
     {
       color: 0xf97316,
       title: 'Q1 · 用哪个方案？',
-      description: '**A.** 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
+      description: '**A.** 方案 A — 快速上线 · `推荐`\n**B.** 方案 B — 更稳妥'
     },
     {
       color: 0xf97316,
       title: 'Q2 · 什么时候发布？',
-      description: '**A.** 今天 — 立即发布\n**B.** 明天 — 先观察一天 · `★推荐`'
+      description: '**A.** 今天 — 立即发布\n**B.** 明天 — 先观察一天 · `推荐`'
     },
     {
       color: 0xf97316,
       title: 'Q3 · 要不要通知用户？',
-      description: '**A.** 通知 — 发布公告 · `★推荐`\n**B.** 不通知',
+      description: '**A.** 通知 — 发布公告 · `推荐`\n**B.** 不通知',
       footer: { text: '也可以直接回复本帖' }
     }
   ])
@@ -49,14 +49,14 @@ test('multi-question classic card splits into per-question embeds with Q/A label
     const menu = row.toJSON().components[0]!
     assert.equal(menu.type, ComponentType.StringSelect)
     assert.equal(menu.custom_id, `orca:sel:${id}:${index}`)
-    assert.ok(String(menu.placeholder).startsWith(`Q${index + 1} · 请选择：`))
+    assert.equal(menu.placeholder, `Q${index + 1} · 请选择 A / B`)
   }
   const first = body.components[0]!.toJSON().components[0] as { options: MenuOption[] }
   assert.deepEqual(
     first.options.map((o) => [o.label, o.description, o.default === true, o.emoji]),
     [
-      ['Q1 · A. 方案 A', '★推荐 · 快速上线', true, undefined],
-      ['Q1 · B. 方案 B', '更稳妥', false, undefined]
+      ['Q1 · A（推荐）', undefined, true, undefined],
+      ['Q1 · B', undefined, false, undefined]
     ]
   )
   assert.deepEqual(
@@ -82,19 +82,19 @@ test('selecting a dropdown keeps the submit Primary, and submit collapses to quo
   )
   assert.equal(
     refreshed.embeds[1]?.description,
-    '**A.** 今天 — 立即发布\n**B.** 明天 — 先观察一天 · `★推荐`'
+    '**A.** 今天 — 立即发布\n**B.** 明天 — 先观察一天 · `推荐`'
   )
   const menu = refreshed.components[1]!.toJSON().components[0] as { options: MenuOption[] }
   assert.deepEqual(
     menu.options.map((o) => [o.label, o.default === true]),
     [
-      ['Q2 · A. 今天', true],
-      ['Q2 · B. 明天', false]
+      ['Q2 · A', true],
+      ['Q2 · B（推荐）', false]
     ]
   )
   assert.deepEqual(
     actionsOf(refreshed.components[3]).map((a) => [a.label, a.style, a.custom_id]),
-    [['提交选择', ButtonStyle.Primary, `orca:sub:${id}`]]
+    [['确认提交', ButtonStyle.Primary, `orca:sub:${id}`]]
   )
 
   const submit = interaction({ customId: `orca:sub:${id}`, messageId: message })
@@ -145,7 +145,7 @@ test('a multi-select question starts disabled, joins several picks with 、 and 
   const initial = actionsOf(asked.components[1])[0]!
   assert.deepEqual(
     [initial.label, initial.style, initial.disabled],
-    ['提交选择', ButtonStyle.Primary, true]
+    ['确认提交', ButtonStyle.Primary, true]
   )
   const empty = interaction({ customId: `orca:sub:${id}`, messageId: message })
   await account.click(empty.body as never)
@@ -168,9 +168,9 @@ test('a multi-select question starts disabled, joins several picks with 、 and 
   assert.deepEqual(
     selectMenu.options.map((o) => [o.label, o.default === true]),
     [
-      ['A. 性能', true],
-      ['B. 安全', false],
-      ['C. 兼容', true]
+      ['A', true],
+      ['B', false],
+      ['C', true]
     ]
   )
   assert.ok(!actionsOf(refreshed.components[1])[0]?.disabled)
@@ -201,17 +201,17 @@ test('a confirmed card expands into neutral reference embeds without moving its 
     {
       color: 0x4e5058,
       title: 'Q1 · 用哪个方案？',
-      description: '**A.** ✓ 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
+      description: '**A.** ✓ 方案 A — 快速上线 · `推荐`\n**B.** 方案 B — 更稳妥'
     },
     {
       color: 0x4e5058,
       title: 'Q2 · 什么时候发布？',
-      description: '**A.** 今天 — 立即发布\n**B.** ✓ 明天 — 先观察一天 · `★推荐`'
+      description: '**A.** 今天 — 立即发布\n**B.** ✓ 明天 — 先观察一天 · `推荐`'
     },
     {
       color: 0x4e5058,
       title: 'Q3 · 要不要通知用户？',
-      description: '**A.** ✓ 通知 — 发布公告 · `★推荐`\n**B.** 不通知'
+      description: '**A.** ✓ 通知 — 发布公告 · `推荐`\n**B.** 不通知'
     }
   ])
   const collapse = actionsOf(opened.components[0])[0]!
@@ -277,6 +277,6 @@ test('an answer given in Orca settles the card with a pointer to the echoed repl
   assert.equal(opened.content, body.content)
   assert.equal(
     opened.embeds[1]?.description,
-    '**A.** 方案 A — 快速上线 · `★推荐`\n**B.** 方案 B — 更稳妥'
+    '**A.** 方案 A — 快速上线 · `推荐`\n**B.** 方案 B — 更稳妥'
   )
 })

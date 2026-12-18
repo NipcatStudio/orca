@@ -159,9 +159,8 @@ export function formOf(state: State, groupId: string, questions: ArchiveQuestion
   try {
     const saved = record(JSON.parse(raw))
     for (const [key, value] of Object.entries(record(saved.picked))) {
-      const list = stringList(value)
-      if (list.length) {
-        form.picked[key] = list
+      if (Array.isArray(value)) {
+        form.picked[key] = stringList(value)
       }
     }
     for (const [key, value] of Object.entries(record(saved.defaults))) {
@@ -188,8 +187,8 @@ export function resolvedPicks(
   if (recommendedOnly) {
     return defaults
   }
-  const picked = form.picked[String(index)] ?? []
-  return picked.length ? picked : defaults
+  const key = String(index)
+  return key in form.picked ? form.picked[key]! : defaults
 }
 export function pickedLabels(question: ArchiveQuestion, values: string[]) {
   return values
