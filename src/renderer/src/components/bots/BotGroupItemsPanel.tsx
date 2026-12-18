@@ -171,11 +171,8 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   // the effect on those would cancel and repeat every ask.
   const closeItem = useEffectEvent(() => {
     if (openUid) {
-      botPanelHistory.missing(
-        walkKey,
-        { tab: 'bot-activity', itemUid: openUid },
-        { tab: 'bot-activity' }
-      )
+      const from = { tab: 'bot-activity' as const, itemUid: openUid }
+      botPanelHistory.missing(walkKey, from, { tab: 'bot-activity' })
     }
     close()
   })

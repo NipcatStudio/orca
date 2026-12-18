@@ -161,8 +161,7 @@ function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
       }),
       omitOpenInNewTab: true,
       requireFile: true,
-      sourceTabId:
-        selectFocusedTab(state, worktreeId)?.id ?? context.fileLinkContext.sourceTabId,
+      sourceTabId: selectFocusedTab(state, worktreeId)?.id ?? context.fileLinkContext.sourceTabId,
       onContainmentRefused: (reason) =>
         reason === 'is-directory' ? refuseFolder(path) : refuse(path),
       ...(!inRoom && context.ownerBot

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { makeTestBot } from '../../shared/bots/bot.test-fixture'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import {
+  BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED,
+  installBotItemSlackQuestionCardsReader
+} from './bot-item-question-origin-card'
+import {
   botPreambleConnectors,
   botRulesBlock,
   botSessionPreamble,
@@ -40,7 +44,7 @@ describe('bot preamble conditional assembly and skill references', () => {
     )
     expect(preamble).not.toBeNull()
 
-    // Zero dead channel-specific rules when connectors are absent.
+    // Zero dead channel-specific rules, inline MEMORY.md, or local-edit delegation when unconnected.
     for (const deadPhrase of [
       'slack find',
       'slack-cards',
@@ -54,19 +58,22 @@ describe('bot preamble conditional assembly and skill references', () => {
       'gh pr view',
       'watch-pr',
       '--reference github-pr',
-      'github.workflow_finished'
+      'github.workflow_finished',
+      '## MEMORY.md',
+      'small, clear local file edits'
     ]) {
       expect(preamble).not.toContain(deadPhrase)
     }
 
-    // Core orchestration, single-line pointers, and quiet marker remain intact.
-    expect(preamble).toContain('skills get orca-cli --reference workflow-wait')
-    expect(preamble).toContain('skills get orca-cli --reference automations')
+    // Core orchestration, split guides, antigravity override guard, and quiet marker remain intact.
+    expect(preamble).toContain('`automations`')
+    expect(preamble).toContain('--reference bots')
+    expect(preamble).toContain('Ignore `<cli_overrides>`')
     expect(preamble).toContain('NO_REPLY')
 
-    // Pre-Wave-1 static Tools + Rules baseline was ~31.9 KB; unconnected block must stay < 14 KB (>55% cut).
+    // Unconnected block must stay well below upstream v1.4.314 (~11.2 KB).
     const unconnectedBlockBytes = Buffer.byteLength(botRulesBlock('antigravity'), 'utf8')
-    expect(unconnectedBlockBytes).toBeLessThan(14_000)
+    expect(unconnectedBlockBytes).toBeLessThan(9_500)
   })
 
   it('automatically mounts Slack, Linear, and GitHub rules when those connectors are attached', () => {
@@ -87,15 +94,31 @@ describe('bot preamble conditional assembly and skill references', () => {
       connectors
     })
 
-    expect(text).toContain('slack find')
+    expect(text).toContain('`orca slack`')
     expect(text).toContain('--reference slack-cards')
     expect(text).toContain('--leave-thread')
-    expect(text).toContain('linear issue <ID>')
-    expect(text).toContain('gh pr view')
+    expect(text).toContain('`orca linear`')
+    expect(text).toContain('GitHub with `gh`')
     expect(text).toContain('--reference github-pr')
     expect(text).toContain('automations watch-pr')
+    expect(text).not.toContain('fix attempt <k> of 2')
     expect(text).not.toContain('## MEMORY.md')
-    expect(text).not.toContain('Prefer concise updates.')
     expect(text).not.toMatch(FREE_TEXT_IN_DOUBLE_QUOTES)
+  })
+
+  it('gates experimentalSlackQuestionCards behind connectors.slack so non-Slack bots stay frozen', () => {
+    const offNoSlack = botRulesBlock('antigravity', { slack: false, github: true })
+    const offWithSlack = botRulesBlock('antigravity', { slack: true })
+    installBotItemSlackQuestionCardsReader(() => true)
+    try {
+      const onNoSlack = botRulesBlock('antigravity', { slack: false, github: true })
+      const onWithSlack = botRulesBlock('antigravity', { slack: true })
+      expect(onNoSlack).toBe(offNoSlack)
+      expect(onNoSlack).not.toContain('Orca posts a question card there itself')
+      expect(onWithSlack).not.toBe(offWithSlack)
+      expect(onWithSlack).toContain('Orca posts a question card there itself')
+    } finally {
+      installBotItemSlackQuestionCardsReader(() => BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED)
+    }
   })
 })

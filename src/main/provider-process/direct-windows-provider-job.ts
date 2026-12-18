@@ -2,6 +2,7 @@ import { spawnProcess } from '@orca/process-host'
 import type { ProviderProcessSpawner } from './provider-process-spawn'
 import { releaseWindowsIsolation } from '@orca/process-host/windows-process-isolator'
 import { WindowsProcessJob } from '../windows/windows-process-job'
+import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
 
 export type DirectWindowsProviderJobController = {
   readonly releasing: boolean
@@ -16,7 +17,7 @@ export function attachDirectWindowsProviderJob(
   platform: NodeJS.Platform,
   spawn: ProviderProcessSpawner | undefined,
   pid: number | undefined,
-  affinityMask: string | null
+  affinityMask: string | null = getActiveWindowsAgentAffinityMask(undefined, platform)
 ): DirectWindowsProviderJobController | null {
   const direct = spawn?.windowsJobOwner
     ? spawn.windowsJobOwner === 'direct'

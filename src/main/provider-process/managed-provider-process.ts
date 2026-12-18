@@ -34,7 +34,6 @@ import {
   type ProviderProcessCloseResult,
   type ProviderProcessTree
 } from './provider-process-close'
-import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
 import { attachDirectWindowsProviderJob } from './direct-windows-provider-job'
 
 export { STDERR_TAIL_MAX_CHARS }
@@ -141,12 +140,7 @@ export function spawnManagedProviderProcess(
     )
   }
   const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
-  const windowsJob = attachDirectWindowsProviderJob(
-    platform,
-    options.spawnImpl,
-    child.pid,
-    getActiveWindowsAgentAffinityMask(undefined, platform)
-  )
+  const windowsJob = attachDirectWindowsProviderJob(platform, options.spawnImpl, child.pid)
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
