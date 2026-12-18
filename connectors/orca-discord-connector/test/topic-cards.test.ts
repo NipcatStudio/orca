@@ -116,7 +116,7 @@ test('topic sync silences ordinary comments and builds a compact decision card w
   )
   assert.equal(
     container?.components?.[2]?.components?.[0]?.content,
-    '**A.** 方案 A — 快速上线 · `★推荐`'
+    '**A.** 方案 A — 快速上线 · `推荐`'
   )
   assert.equal(container?.components?.[2]?.accessory?.style, ButtonStyle.Primary)
   assert.equal(container?.components?.[2]?.accessory?.label, '选 A')

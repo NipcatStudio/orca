@@ -83,21 +83,41 @@ export function questionHeading(
 }
 
 export function buttonLabels(choices: Option[]) {
-  const names = choices.map(optionLabel)
-  const compact = names.some(
-    (name) =>
-      Array.from(name).reduce((width, char) => width + (char.charCodeAt(0) < 128 ? 1 : 2), 0) > 20
-  )
-  return names.map((name, i) => {
-    const key = optionKey(i)
-    const label = compact ? `选 ${key}` : `${key}. ${name}`
-    return choices[i]?.recommended ? `${label}（推荐）` : label
+  return choices.map((choice, i) => {
+    const label = `选 ${optionKey(i)}`
+    return choice.recommended ? `${label}（推荐）` : label
   })
+}
+
+export function optionKeysSummary(count: number) {
+  if (count <= 0) {
+    return ''
+  }
+  if (count <= 5) {
+    return Array.from({ length: count }, (_, i) => optionKey(i)).join(' / ')
+  }
+  return `${optionKey(0)}–${optionKey(count - 1)}`
+}
+
+export function compactToggleLabel(option: Option, index: number, picked: boolean) {
+  const key = optionKey(index)
+  return `${picked ? '✓ ' : ''}${key}${option.recommended ? '（推荐）' : ''}`
+}
+
+export function compactSelectLabel(
+  option: Option,
+  index: number,
+  questionIndex: number,
+  multiQuestion: boolean
+) {
+  const key = optionKey(index)
+  const prefix = multiQuestion ? `Q${questionIndex + 1} · ` : ''
+  return `${prefix}${key}${option.recommended ? '（推荐）' : ''}`
 }
 
 export function choiceLine(option: Option, index: number, limit: number, picked = false) {
   const prefix = `**${optionKey(index)}.** ${picked ? '✓ ' : ''}`
-  const suffix = option.recommended ? ' · `★推荐`' : ''
+  const suffix = option.recommended ? ' · `推荐`' : ''
   const detail = flat(option.detail ?? '')
   const label = optionLabel(option, index)
   const body = detail ? `${label} — ${detail}` : label
@@ -124,32 +144,6 @@ export function choiceLines(choices: Option[], limit: number, selected: string[]
   const per = Math.floor((limit - (choices.length - 1)) / choices.length)
   const bounded = render(per)
   return bounded.length <= limit ? bounded : cardText(bounded, limit)
-}
-
-export function splitSelectOption(
-  option: Option,
-  index: number,
-  questionIndex: number,
-  multiQuestion: boolean
-) {
-  const key = optionKey(index)
-  const prefix = multiQuestion ? `Q${questionIndex + 1} · ${key}. ` : `${key}. `
-  const name = optionLabel(option, index)
-  let label: string
-  let overflow = ''
-  if (prefix.length + name.length <= 100) {
-    label = `${prefix}${name}`
-  } else {
-    const room = Math.max(1, 100 - prefix.length - 1)
-    const head = name.slice(0, room).replace(/[\ud800-\udbff]$/, '')
-    const tail = name.slice(head.length).trimStart()
-    label = `${prefix}${head}…`
-    overflow = tail ? `…${tail}` : ''
-  }
-  const detail = flat(option.detail ?? '')
-  const parts = [option.recommended ? '★推荐' : '', detail, overflow].filter(Boolean)
-  const description = parts.length ? cardText(parts.join(' · '), 100) : ''
-  return { label, description }
 }
 
 export function fitFields(fields: Field[], remaining: number) {
