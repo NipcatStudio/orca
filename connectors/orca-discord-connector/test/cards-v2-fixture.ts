@@ -103,6 +103,7 @@ export async function harness(
   t: TestContext,
   input: {
     questions: unknown[]
+    text?: string
     context?: string
     style?: 'classic' | 'v2'
     reject?: unknown
@@ -124,7 +125,7 @@ export async function harness(
           kind: 'commented',
           actor: { kind: 'bot' },
           data: {
-            text: '请帮我拍板',
+            text: input.text ?? '请帮我拍板',
             ask: { context: input.context ?? '', questions: input.questions }
           }
         }

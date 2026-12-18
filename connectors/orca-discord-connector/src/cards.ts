@@ -73,7 +73,7 @@ export function cleanContext(raw: string, questions: AskQuestion[]) {
   const isHead = (line: string) => heads.has(line) || heads.has(line.replace(/^\d+\.\s+/, ''))
   const isOption = (line: string) => /^[-*+]\s+/.test(line)
   const blocks = raw.split(/\n\s*\n/)
-  while (blocks.length > 1) {
+  while (blocks.length > 0) {
     const lines = (blocks.at(-1) ?? '').split('\n').map((line) => line.trim())
     const system = lines.some(isHead) && lines.every((l) => !l || isHead(l) || isOption(l))
     if (!system) {
@@ -82,6 +82,28 @@ export function cleanContext(raw: string, questions: AskQuestion[]) {
     blocks.pop()
   }
   return blocks.join('\n\n').trim()
+}
+export function askPrompt(
+  questions: Pick<AskQuestion, 'prompt'>[],
+  fallback: string,
+  context: string,
+  itemTitle = ''
+) {
+  if (questions.length === 1) {
+    return questions[0]!.prompt.trim() || fallback.trim() || itemTitle.trim()
+  }
+  if (questions.length > 1) {
+    const firstFallback = plainHead(fallback)
+    const firstContext = plainHead(context)
+    const firstQuestion = plainHead(questions[0]?.prompt ?? '')
+    const repeatsContext = !!firstContext && firstFallback === firstContext
+    const repeatsQuestion = !!firstQuestion && firstFallback === firstQuestion
+    if (firstFallback && !repeatsContext && !repeatsQuestion) {
+      return fallback.trim()
+    }
+    return plainHead(itemTitle) ? itemTitle.trim() : `共 ${questions.length} 项待拍板`
+  }
+  return fallback.trim() || itemTitle.trim()
 }
 export const cardId = (group: string) => hash(group).slice(0, 24)
 export const cardTitle = (prompt: string) =>

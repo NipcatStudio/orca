@@ -1,6 +1,6 @@
 import { commentOf, commentText, sendComment } from './comment-files.ts'
 import { laneNameOf, Problem, type Host, type Item, type ItemEvent } from './config.ts'
-import { ask, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
+import { ask, askPrompt, groupFor, orcaArchiveEdit, questionsOf } from './buttons.ts'
 import { syncBinding, missingTopic, type Forum } from './topic-binding.ts'
 import { hash } from './media.ts'
 import { clipText, safeText } from './markdown.ts'
@@ -194,7 +194,8 @@ async function syncEvents(
     const fallback = commentText(text(event.data.text)) || item.title
     const single = questions.length === 1 ? questions[0] : undefined
     const options = single?.options ?? []
-    const prompt = single?.prompt || fallback
+    const context = questions.length ? commentText(text(askData.context)) : fallback
+    const prompt = askPrompt(questions, fallback, context, commentText(item.title))
     await ask(
       state,
       api,
@@ -205,7 +206,7 @@ async function syncEvents(
       single?.multi ? [] : options,
       {
         prompt,
-        context: commentText(text(askData.context)) || (questions.length ? '' : fallback),
+        context,
         ...(questions.length ? { questions } : {})
       }
     )
