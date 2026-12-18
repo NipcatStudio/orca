@@ -7,6 +7,14 @@ const SMOOTH_SCROLL_START_TIMEOUT_MS = 800
 /** A smooth scroll whose scroll events go quiet for this long is treated as finished. */
 const SMOOTH_SCROLL_SETTLE_MS = 300
 
+function startWithRelease(start: () => void, onRelease?: () => void): void {
+  try {
+    start()
+  } finally {
+    onRelease?.()
+  }
+}
+
 /** The first row the viewport's top edge crosses or sits above, descending into partly hidden rows. */
 function topRow(scroller: HTMLElement, content: HTMLElement): Element {
   const edge = scroller.getBoundingClientRect().top
@@ -79,11 +87,7 @@ export function useBotTranscriptReaderAnchor({
       endHold(false)
       const scroller = scrollRef.current
       if (!scroller) {
-        try {
-          start()
-        } finally {
-          onRelease?.()
-        }
+        startWithRelease(start, onRelease)
         return
       }
       holding.current = true

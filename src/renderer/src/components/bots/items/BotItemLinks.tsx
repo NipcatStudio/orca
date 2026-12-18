@@ -22,8 +22,9 @@ import { hasGitHubLinkPeek } from '@/components/native-chat/links/previews/Nativ
 import { NativeChatLinkPeekContext } from '@/components/native-chat/links/previews/native-chat-link-peek-context'
 import { useSectionOnScreen } from '@/components/right-sidebar/source-control/panel/section-viewport-presence'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
+import type { RoutableBotHome } from '@/lib/workspace/ownership/route-bot-open'
 import {
   getTaskPageGitHubPRIconTone,
   getTaskPageGitHubWorkItemStateLabel
@@ -136,8 +137,8 @@ function linearTitles(cache: AppState['linearIssueCache']): ReadonlyMap<string, 
 
 /** A Linear issue's title, when Orca's Linear cache has read it; never a fetch of its own. */
 export function useLinearTitle(identifier: string | null): string | null {
-  return useAppStore((state) =>
-    identifier ? (linearTitles(state.linearIssueCache).get(identifier) ?? null) : null
+  return useAppStoreKey('linearIssueCache', (cache) =>
+    identifier ? (linearTitles(cache).get(identifier) ?? null) : null
   )
 }
 
@@ -410,7 +411,7 @@ export function BotItemLinkRowList({
 
 /** Relative links use the bot's folder; editor opens place beside sourceTabId when given. */
 export function useBotItemFileContext(
-  bot: import('@/lib/workspace/ownership/route-bot-open').RoutableBotHome,
+  bot: RoutableBotHome,
   itemLinks?: readonly BotItemLinkView[],
   sourceTabId = ''
 ) {

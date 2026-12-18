@@ -20,7 +20,7 @@ import type { Bot } from '../../shared/bot-types'
 import type { BotRunResult } from './bot-run-results'
 import type { ConnectorResult } from '../connector-cloud/connector-cloud-request'
 import type { BotHomeOf } from '../../shared/bots/bot-home-of'
-import { type ConnectorTurnFor } from '../../shared/connectors/connector-cloud-contract'
+import type { ConnectorTurnFor } from '../../shared/connectors/connector-cloud-contract'
 import { ANSWERED_TOGETHER_NOTICE } from '../../shared/automations/history/automation-run-answered-together'
 import {
   hostNotSignedIn,

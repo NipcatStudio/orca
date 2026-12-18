@@ -38,6 +38,7 @@ import { admitPointToPointDelivery, finishPointToPointReceipt } from './send-del
 import { relayedDeliveryUnknownWarning } from './send-delivery-hold'
 import { recordWorkerStatusNoteIfOwnCoordinator } from './worker-status-note'
 import { sentSessionRequestRouting } from './sent-session-request-journal'
+import { withSendReceiptWarnings } from './send-warning-receipt'
 
 export const ORCHESTRATION_SEND_METHODS = [
   defineOrchestrationMethod({
@@ -182,10 +183,8 @@ export const ORCHESTRATION_SEND_METHODS = [
           sendWarnings.push(recipient.warning)
         }
       }
-      const withSendWarnings = <T extends object>(
-        receipt: T
-      ): T & { warnings?: SendRecipientWarning[] } =>
-        sendWarnings.length > 0 ? { ...receipt, warnings: sendWarnings } : receipt
+      const withSendWarnings = <T extends object>(receipt: T) =>
+        withSendReceiptWarnings(sendWarnings, receipt)
 
       if (!isGroupAddress(to)) {
         const passiveNote = recordWorkerStatusNoteIfOwnCoordinator(

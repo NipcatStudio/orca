@@ -3,23 +3,11 @@ import type { MouseEvent as ReactMouseEvent } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { selectFocusedTab } from '@/lib/focused-chat-workers'
-import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { botTarget } from '@/lib/bot-hosts'
 import { routeBotOpen, type RoutableBotHome } from '@/lib/workspace/ownership/route-bot-open'
 import { isCurrentTabWindowWorkspace } from '@/lib/workspace/ownership/window-ownership-client'
 import { useAppStore } from '@/store'
-import { worktreeHostFoldsUnicodeSpellings } from '@/runtime/hosts/platform/worktree-host-folds-unicode-spellings'
-import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import {
-  getRuntimeTargetHostId,
-  runtimeTargetEnvironmentId
-} from '@/runtime/rpc/targets/runtime-client-target'
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
-import {
-  mapTerminalFilePath,
-  terminalLinkWslDistro
-} from '@/components/terminal-pane/host-files/terminal-file-path-mapping'
 import {
   buildFileLinkActions,
   type TerminalFileLinkActionDeps
@@ -32,7 +20,6 @@ import {
 } from '@/components/terminal-pane/links/gestures/terminal-link-activation'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
-import { isPathInsideWorktree } from '../../../../../shared/terminal/links/terminal-links'
 import { createNativeChatFileHref } from '../../../../../shared/native-chat/file-access/native-chat-href-routing'
 import { resolveNativeChatFileLink } from '../../native-chat/links/actions/native-chat-file-link'
 import { showFileOrcaBrowserOpenFailureToast } from '../../native-chat/links/actions/native-chat-file-link-toasts'
@@ -46,6 +33,8 @@ import { resolveNativeChatHttpLinkSourceOwner } from '../../native-chat/links/ac
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotOpenFileTarget } from '../../../../../shared/window-ownership/bot-open-request'
 import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
+import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
+import { resolveBotItemFileTarget } from './bot-item-file-target'
 
 export type BotItemFileContext = {
   fileLinkContext: NativeChatFileLinkContext
@@ -67,66 +56,6 @@ export function showBotItemFileOpenFailedToast(path: string): void {
 
 function refuseFolder(path: string): void {
   toast.error(translate('bots.items.link.fileIsFolder', '{{path}} is a folder', { path }))
-}
-
-function resolveBotItemFileTarget(path: string, context: BotItemFileContext) {
-  const { worktreeId, worktreePath, runtimeEnvironmentId } = context.fileLinkContext
-  if (
-    !path.trim() ||
-    /[\0\r\n]/.test(path) ||
-    (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) ||
-    runtimeTargetEnvironmentId(context.runtimeContext.target) !== runtimeEnvironmentId
-  ) {
-    return null
-  }
-  const href = createNativeChatFileHref(path, 'literal')
-  const link = resolveNativeChatFileLink(href, context.fileLinkContext)
-  if (!link || link.isDirectoryHint) {
-    return null
-  }
-  // Check containment after the terminal's drive mapping so /d/... cannot bypass a D:/... root.
-  const abs = mapTerminalFilePath(
-    link.absolutePath,
-    worktreePath,
-    terminalLinkWslDistro(undefined, runtimeEnvironmentId)
-  )
-  const target = { ...link, absolutePath: abs }
-  if (
-    isPathInsideWorktree(abs, worktreePath, {
-      foldUnicode: worktreeHostFoldsUnicodeSpellings(worktreeId, worktreePath)
-    })
-  ) {
-    return { target, worktreeId, worktreePath, confineToWorktree: true }
-  }
-  // A relative escape must never acquire the authority of an explicit absolute file.
-  if (!/^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)) {
-    return null
-  }
-  const hostId = getRuntimeTargetHostId(context.runtimeContext.target)
-  const botsByFolder = new Map(readHostBots(hostId).map((e) => [e.folderWorkspaceId, e]))
-  const folder = selectFolderWorkspaces(useAppStore.getState()).find(
-    (e) =>
-      !e.connectionId &&
-      getRepoExecutionHostId(e) === hostId &&
-      botsByFolder.has(e.id) &&
-      isPathInsideWorktree(abs, e.folderPath, {
-        foldUnicode: worktreeHostFoldsUnicodeSpellings(folderWorkspaceKey(e.id), e.folderPath)
-      })
-  )
-  if (folder) {
-    return {
-      target,
-      siblingBot: botsByFolder.get(folder.id),
-      worktreeId: folderWorkspaceKey(folder.id),
-      worktreePath: folder.folderPath,
-      confineToWorktree: true
-    }
-  }
-  // Unlisted paths and network shares outside bot folders get no new authority.
-  return !/^[\\/]{2}/.test(path) &&
-    context.itemLinks?.some((link) => link.kind === 'file' && link.ref === path)
-    ? { target, worktreeId, worktreePath, confineToWorktree: false }
-    : null
 }
 
 export function createBotItemOwnerRoute(

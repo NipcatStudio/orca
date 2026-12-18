@@ -1,7 +1,7 @@
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import { botRefKey, callBotRpc, isSameBot } from '@/lib/bot-hosts'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -39,15 +39,7 @@ import { useBotItemBackFocus } from './items/use-bot-item-back-focus'
 import { useBotGroupItems } from './use-bot-group-items'
 import type { BotNeedView } from './use-bot-now'
 import { useRightSidebarGutterResize } from '@/components/right-sidebar/layout/right-sidebar-gutter-resize'
-
-/** "Ana", "Ana or Bo", "Ana, Bo or Cy". */
-function botNames(bots: readonly Bot[], t: Translate): string {
-  const names = bots.map((bot) => bot.name)
-  const last = names.pop()
-  return names.length === 0
-    ? (last ?? '')
-    : t('bots.groups.items.orNames', '{{names}} or {{last}}', { names: names.join(', '), last })
-}
+import { botNames } from './bot-group-names'
 
 // Each group's open item's member for the app session, beside the walk's own memory of the item: a
 // workspace switch remounts the panel, and a paired member whose computer is offline is read only

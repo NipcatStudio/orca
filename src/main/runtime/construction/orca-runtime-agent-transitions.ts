@@ -42,10 +42,7 @@ import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../shared/sidebar-list/feed/s
 import { WorktreeRowsChanges } from '../client/events/worktree-rows-change-events'
 import { readTerminalAgentWorkspaceLabels } from '../push/notifications/terminal-agent-workspace-labels'
 import { isOwnerFiled } from '../terminal/records/pty-audience'
-import {
-  TerminalAgentPhonePush,
-  type TerminalAgentWorkspaceLabels
-} from '../push/notifications/terminal-agent-phone-push'
+import { TerminalAgentPhonePush } from '../push/notifications/terminal-agent-phone-push'
 import { TerminalUsageLimit } from '../terminal/recovery/terminal-usage-limit'
 
 /** All hosts/builds own transition detection and windowless phone pushes. */
@@ -72,8 +69,15 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
         ? this.rendererGraphEpoch === 0
         : this.authoritativeWindowId !== HEADLESS_RUNTIME_WINDOW_ID,
     readNotificationSettings: () => this.store?.getSettings().notifications,
-    readWorkspaceLabels: (worktreeId, paneKey) =>
-      this.readTerminalAgentWorkspaceLabels(worktreeId, paneKey),
+    readWorkspaceLabels: (worktreeId, paneKey) => {
+      const tabId = parsePaneKey(paneKey)?.tabId
+      const fallback =
+        (tabId ? this.tabs.get(tabId)?.title?.trim() : undefined) ||
+        this.agentTransitions.latestRow(paneKey)?.agentType ||
+        'workspace'
+      const listed = this.resolvedWorktrees.peek()?.worktrees
+      return readTerminalAgentWorkspaceLabels(this.store, listed, worktreeId, fallback)
+    },
     isWorkspaceMuted: (worktreeId) => this.isWorkspaceNotificationMuted(worktreeId),
     readBotWorkspacePlace: (id, host) => this.readBotWorkspacePlace(id, host),
     readOrchestration: (paneKey) => this.getAgentStatusOrchestrationContextForPaneKey(paneKey),
@@ -331,18 +335,5 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
       detachTransitions()
       store.setHookRowWorkspace?.(null)
     }
-  }
-
-  private readTerminalAgentWorkspaceLabels(
-    worktreeId: string,
-    paneKey: string
-  ): TerminalAgentWorkspaceLabels {
-    const tabId = parsePaneKey(paneKey)?.tabId
-    const fallback =
-      (tabId ? this.tabs.get(tabId)?.title?.trim() : undefined) ||
-      this.agentTransitions.latestRow(paneKey)?.agentType ||
-      'workspace'
-    const listed = this.resolvedWorktrees.peek()?.worktrees
-    return readTerminalAgentWorkspaceLabels(this.store, listed, worktreeId, fallback)
   }
 }

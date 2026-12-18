@@ -12,6 +12,7 @@ afterEach(async () => {
   )
 })
 
+// Integration: real Git worktrees on loaded CI need more than the default timeout.
 it('uses the remote branch rather than a shadowing tag and preserves upstream lineage', async () => {
   const f = await setup()
   git(f.source, ['remote', 'add', 'origin', f.source])

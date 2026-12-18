@@ -214,7 +214,9 @@ export function useDeleteOrcaChats(): (
         if (outcome === true) {
           deleted += 1
         } else {
-          refusal ??= outcome
+          if (refusal === null) {
+            refusal = outcome
+          }
         }
       }
       if (refusal !== null) {

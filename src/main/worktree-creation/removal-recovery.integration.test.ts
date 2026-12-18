@@ -10,6 +10,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
+// Integration: real Git worktrees on loaded CI need more than the default timeout.
 it('resumes a journal after child removal and completes pending branch cleanup', async () => {
   const f = await setup(true)
   const before = await captureSourceRepositories(f.source)
@@ -32,6 +33,7 @@ it('resumes a journal after child removal and completes pending branch cleanup',
   await assertSourcesUnchanged(before)
 }, 120_000)
 
+// Integration: real Git index locks take longer than the default timeout on loaded CI.
 it('blocks creation when an initialized nested source has an active index lock', async () => {
   const f = await setup(true)
   const sources = await captureSourceRepositories(f.source)

@@ -28,41 +28,16 @@ import type { CodexBackgroundTaskTracker } from '../background-work/codex-backgr
 import type { CodexSkillReport } from '../catalog/codex-structured-skill-report'
 import type { CodexJournalTranslator } from '../journal/codex-structured-journal-contracts'
 import type { StructuredAgentSessionLifecycleEvent } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
-import type { CodexStructuredPermissionPolicy } from '../../../../shared/agent-launch/permissions/codex-permission-policy'
 import type { StructuredLaunchRequest } from '../../../runtime/agent-session/launch/structured-agent-launch-composition'
 import type { AgentModelCatalogStore } from '../../../native-chat/agent-model-catalog/agent-model-catalog-store'
 import type { CodexSessionCatalogAccess } from '../catalog/codex-session-catalog-access'
 import type { StructuredAgentSessionProviderOpen } from '../../../native-chat/agent-session-wire/startup/structured-agent-session-provider-open-contract'
-import type { NativeChatVisualsLaunch } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
 import type { AgentChatPermissionChoice } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { CodexSandboxPolicy } from '../launch/codex-structured-sandbox-policy'
 import type { StructuredAgentSessionEventSink } from '../../../native-chat/agent-session-wire/journal-ingress/structured-agent-session-event-sink'
 
-export type CodexStructuredLaunch = CodexBotLaunchOptions & {
-  prefixArgs?: readonly string[]
-  command: string
-  args: string[]
-  cwd: string
-  codexHome: string | null
-  resumeThreadId: string | null
-  /** Replace an unsaved thread created by this session; never supersede a proven resume. */
-  supersedeIfUnsaved?: boolean
-  permissionPolicy?: CodexStructuredPermissionPolicy
-  /** Open on the chosen model to avoid a first-turn switch. */
-  model?: string
-  /** Sealed child environment; envToDelete removes inherited keys. */
-  env?: Record<string, string>
-  envToDelete?: readonly string[]
-  /** Command values that must survive the user's shell environment policy. */
-  commandEnv?: Record<string, string>
-  visuals?: NativeChatVisualsLaunch
-  /** What this launch's `codex --version` reported, when it could be read. */
-  codexVersion?: string
-  /** Launched through the user's Command setting rather than the stock CLI. */
-  customCommand?: boolean
-  /** Carries grants that end with this app (a bot's tool-relay token), so it can't outlive it. */
-  appBoundGrants?: true
-}
+import type { CodexStructuredLaunch } from './codex-structured-launch'
+export type { CodexStructuredLaunch } from './codex-structured-launch'
 
 /** Boundaries, and the error frame a person's Stop judges against its turn's end, retain host
  *  receipt time through buffering and retries. */
