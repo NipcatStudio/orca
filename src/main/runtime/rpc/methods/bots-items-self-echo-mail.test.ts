@@ -188,7 +188,8 @@ async function createRig() {
   const makeRuntime = (): OrcaRuntimeService =>
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: exercises sendBotItemMail against real item, orchestration, and journal SQLite stores.
     ({
-      getExistingOrchestrationDb: () => mail, getOrchestrationDb: () => mail,
+      getExistingOrchestrationDb: () => mail,
+      getOrchestrationDb: () => mail,
       ensureStructuredAgentSessionHost: async () => {},
       notifyMessageArrived: (to: string, type: string) => {
         wakes.push({ to, type })

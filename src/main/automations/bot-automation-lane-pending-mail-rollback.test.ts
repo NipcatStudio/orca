@@ -272,7 +272,8 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       listAutomationRuns: () => [],
       ensureStructuredAgentSessionHost: async () => testHost.host,
-      getExistingOrchestrationDb: () => orchDb, getOrchestrationDb: () => orchDb,
+      getExistingOrchestrationDb: () => orchDb,
+      getOrchestrationDb: () => orchDb,
       linkStore: () => null,
       notifyMessageArrived: (to: string) => {
         woke.push(to)

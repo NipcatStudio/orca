@@ -269,7 +269,8 @@ describe('structured mail 2.5s coalescing, solo image fidelity, and terminal noi
     const runtime = {
       bots: { list: () => [bot] },
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
-      getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
+      getExistingOrchestrationDb: () => db,
+      getOrchestrationDb: () => db,
       ensureStructuredAgentSessionHost: async () => {},
       notifyMessageArrived: (to: string) => wakes.push(to),
       requireStore: () => ({

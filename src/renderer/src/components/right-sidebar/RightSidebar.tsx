@@ -100,7 +100,8 @@ function RightSidebarInner(): React.JSX.Element {
     pluginFetchStatus,
     installedPluginTabKeys,
     isBotPage,
-    botBadgeSource, panelOwner
+    botBadgeSource,
+    panelOwner
   } = useRightSidebarBotActivityItems({ rightSidebarOpen })
   const { effectiveTab, selectActivityTab } = useRightSidebarTabRouting({
     visibleItems: availableItems,

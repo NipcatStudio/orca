@@ -83,12 +83,16 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
       !thread ||
       thread === 'not_bot' ||
       thread.botId !== bot.id ||
-      (isSlackThread && !isBotSlackChannelThread({ ...slackKey, ...(slackPlace ? { slackPlace } : {}) }, true))
+      (isSlackThread &&
+        !isBotSlackChannelThread({ ...slackKey, ...(slackPlace ? { slackPlace } : {}) }, true))
     ) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }
     // Only an @mention brings it back: never leave where the cloud can't say there was one.
-    if (isSlackThread && !runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_CLOUD_MENTIONED_FEATURE)) {
+    if (
+      isSlackThread &&
+      !runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_CLOUD_MENTIONED_FEATURE)
+    ) {
       throw new ConnectorActError('leave_unavailable', LEAVE_THREAD_REFUSALS.leave_unavailable)
     }
     const turnId = target.turnId

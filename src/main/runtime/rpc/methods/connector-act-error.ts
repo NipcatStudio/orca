@@ -73,7 +73,9 @@ export function localConnectorTextOnly(
   paneKey: string
 ): ConnectorActError | null {
   const key = runtime.getExternalConversationSeam()?.replyTarget(paneKey)?.key
-  return key && isBuiltInConnectorSource(key.source) && localReplyAccount(key) ? localTextOnlyRefusal(key.source) : null
+  return key && isBuiltInConnectorSource(key.source) && localReplyAccount(key)
+    ? localTextOnlyRefusal(key.source)
+    : null
 }
 
 export function localTextOnlyRefusal(source: ConnectorSource): ConnectorActError {
