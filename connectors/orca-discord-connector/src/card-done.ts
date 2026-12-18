@@ -7,12 +7,13 @@ import {
   NEUTRAL,
   cardText as clipText,
   choiceLines,
-  fitFields,
   contextText,
+  embedSize,
   flat,
   longContext,
+  questionHeading,
   toggleRow,
-  type Field
+  type EmbedCard
 } from './card-format.ts'
 
 type Done = Pick<CardArchive, 'prompt' | 'answer' | 'origin' | 'summary'>
@@ -64,24 +65,40 @@ export const collapsedEdit = (archive: CardArchive) =>
   confirmedEdit(archive, toggleId(archive.id, archive))
 
 export function expandedEdit(archive: CardArchive) {
-  const fields: Field[] = archive.questions.slice(0, 10).map((question, index) => ({
-    name: clipText(`${index + 1} · ${flat(question.prompt || archive.prompt) || '问题'}`, 256),
-    value:
-      choiceLines(question.options, 1024, arrayOf(archive.selected[index]).map(String)) ||
-      '（无选项）',
-    inline: false
-  }))
   const context = archive.context ? clipBlock(contextText(archive.context), 600, '…') : ''
-  const description = context || (fields.length ? '' : clipText(flat(archive.prompt), 600))
+  const contextEmbed: EmbedCard | null = context ? { color: NEUTRAL, description: context } : null
+  const total = archive.questions.length
+  const shown = archive.questions.slice(0, contextEmbed ? 9 : 10)
+  const embeds: EmbedCard[] = []
+  if (contextEmbed) {
+    embeds.push(contextEmbed)
+  }
+  if (shown.length) {
+    const titles = shown.map((question, index) =>
+      questionHeading(question.prompt || archive.prompt, index, total, question.multi, 256)
+    )
+    const overhead =
+      titles.reduce((sum, title) => sum + title.length, 0) +
+      (contextEmbed ? embedSize(contextEmbed) : 0)
+    const perDesc = Math.min(
+      4096,
+      Math.max(40, Math.floor(Math.max(0, 6000 - overhead) / shown.length))
+    )
+    shown.forEach((question, index) => {
+      embeds.push({
+        color: NEUTRAL,
+        title: titles[index],
+        description:
+          choiceLines(question.options, perDesc, arrayOf(archive.selected[index]).map(String)) ||
+          '（无选项）'
+      })
+    })
+  } else if (!contextEmbed) {
+    embeds.push({ color: NEUTRAL, description: clipText(flat(archive.prompt), 600) })
+  }
   return {
     content: doneContent(archive),
-    embeds: [
-      {
-        color: NEUTRAL,
-        ...(description ? { description } : {}),
-        ...(fields.length ? { fields: fitFields(fields, 6000 - description.length) } : {})
-      }
-    ],
+    embeds,
     components: [toggleRow(archive.id, true)]
   }
 }

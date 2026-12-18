@@ -42,6 +42,7 @@ const config: Config = {
   watchedChannelIds: [],
   watchedIncludeBots: true,
   streamProgress: 'status',
+  cardStyle: 'classic',
   defaultTopicAgent: '',
   defaultTopicModel: '',
   defaultTopicEffort: ''

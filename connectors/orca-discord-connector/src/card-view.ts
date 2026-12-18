@@ -8,15 +8,19 @@ import {
 import { cardId, cardTitle, type ArchiveQuestion } from './cards.ts'
 import type { Card, FormState, Option } from './cards.ts'
 import {
+  FOOTER_OVERFLOW,
   FOOTER_REPLY,
   ORANGE,
   choiceLines,
   contextText,
+  embedSize,
   flat,
+  footerHint,
   longContext,
+  questionHeading,
+  splitSelectOption,
   cardText as clipText,
-  fitFields,
-  type Field
+  type EmbedCard
 } from './card-format.ts'
 export * from './card-done.ts'
 
@@ -29,62 +33,80 @@ type AskInput = {
   form: boolean
 }
 
-export const askHead = (mention: string, prompt: string) =>
-  `${mention.replace(/\s*🟠 待你决定$/, '')} 需要你拍板：${cardTitle(prompt)}`.trim()
+export function askHead(mention: string, prompt: string, questionCount = 1) {
+  const who = mention.replace(/\s*🟠 待你决定$/, '').trim()
+  const title = cardTitle(prompt)
+  if (questionCount > 1) {
+    const count = `共 ${questionCount} 题`
+    if (!prompt.trim() || title === '需要你拍板' || title.startsWith(`共 ${questionCount}`)) {
+      return `${who} 需要你拍板 · ${count}`.trim()
+    }
+    return `${who} 需要你拍板（${count}）：${title}`.trim()
+  }
+  return `${who} 需要你拍板：${title}`.trim()
+}
 
-function formFields(questions: ArchiveQuestion[]) {
+function formEmbeds(questions: ArchiveQuestion[], footerText: string): EmbedCard[] {
   const asked = questions.filter((q) => q.options.length > 0)
   const open = questions.filter((q) => !q.options.length && q.prompt.trim())
-  const fields: Field[] = asked.slice(0, 23).map((question, index) => {
-    return {
-      name: clipText(
-        `${index + 1} · ${flat(question.prompt) || '请选择'}${question.multi ? '（可多选）' : ''}`,
-        256
-      ),
-      value: choiceLines(question.options, 1024),
-      inline: false
-    }
-  })
-  if (asked.length > 4) {
-    fields.push({
-      name: '其余问题',
-      value: '前 4 题可在下方选择，其余请直接回复本帖',
-      inline: false
-    })
+  const openEmbed: EmbedCard | null = open.length
+    ? {
+        color: ORANGE,
+        title: '请直接回复',
+        description: clipText(open.map((q) => `· ${flat(q.prompt)}`).join('\n'), 1024)
+      }
+    : null
+  const shown = asked.slice(0, openEmbed ? 9 : 10)
+  const titles = shown.map((question, index) =>
+    questionHeading(question.prompt, index, asked.length, question.multi, 256)
+  )
+  const overhead =
+    titles.reduce((sum, title) => sum + title.length, 0) +
+    footerText.length +
+    (openEmbed ? embedSize(openEmbed) : 0)
+  const remaining = Math.max(0, 6000 - overhead)
+  const perDesc = shown.length
+    ? Math.min(4096, Math.max(40, Math.floor(remaining / shown.length)))
+    : 0
+  const embeds: EmbedCard[] = shown.map((question, index) => ({
+    color: ORANGE,
+    title: titles[index],
+    description: choiceLines(question.options, perDesc)
+  }))
+  if (openEmbed) {
+    embeds.push(openEmbed)
   }
-  if (open.length) {
-    const lines = open.map((q) => `· ${flat(q.prompt)}`).join('\n')
-    fields.push({ name: '请直接回复', value: clipText(lines, 1024), inline: false })
+  if (embeds.length) {
+    embeds[embeds.length - 1] = { ...embeds.at(-1)!, footer: { text: footerText } }
   }
-  return fields
+  return embeds
 }
 
 export function askView(input: AskInput) {
   const { questions, choices, form } = input
-  const head = askHead(input.mention, input.prompt)
-  const inline = input.context && !longContext(input.context) ? contextText(input.context) : ''
-  const embed = (description: string, fields?: Field[]) => ({
-    color: ORANGE,
-    ...(description ? { description: clipText(description, 4096) } : {}),
-    ...(fields?.length
-      ? { fields: fitFields(fields, 6000 - description.length - FOOTER_REPLY.length) }
-      : {}),
-    footer: { text: FOOTER_REPLY }
-  })
+  const long = longContext(input.context)
+  const inline = input.context && !long ? contextText(input.context) : ''
+  const askedCount = questions.filter((q) => q.options.length > 0).length
+  const head = askHead(input.mention, input.prompt, form ? Math.max(1, askedCount) : 1)
+  const content = clipText([head, inline].filter(Boolean).join('\n'), 1900)
   if (form) {
-    return { content: head, embeds: [embed(inline, formFields(questions))] }
+    const footerText = footerHint(long, askedCount > 4 ? FOOTER_OVERFLOW : FOOTER_REPLY)
+    return { content, embeds: formEmbeds(questions, footerText) }
   }
   if (choices.length) {
-    const description = [inline, choiceLines(choices, 4096 - (inline ? inline.length + 2 : 0))]
-      .filter(Boolean)
-      .join('\n\n')
-    return { content: head, embeds: [embed(description)] }
+    const footerText = footerHint(long)
+    const embed: EmbedCard = {
+      color: ORANGE,
+      description: choiceLines(choices, Math.min(4096, 6000 - footerText.length)),
+      footer: { text: footerText }
+    }
+    return { content, embeds: [embed] }
   }
   const listed =
     questions.length > 1
-      ? questions.map((q, i) => clipText(`${i + 1} · ${flat(q.prompt)}`, 200)).join('\n')
+      ? questions.map((q, i) => clipText(`Q${i + 1} · ${flat(q.prompt)}`, 200)).join('\n')
       : ''
-  const hint = '请在本帖回复，或到 Orca 确认'
+  const hint = footerHint(long, '请在本帖回复，或到 Orca 确认')
   const body = [head, inline, listed].filter(Boolean).join('\n')
   return { content: `${clipText(body, 1900)}\n-# ${hint}`, embeds: [] }
 }
@@ -96,6 +118,7 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
     .map((question, index) => ({ question, index }))
     .filter((entry) => entry.question.options.length > 0)
     .slice(0, 4)
+  const multiQuestion = entries.length > 1
   const chosenFor = (index: number) => {
     const picked = form.picked[String(index)] ?? []
     return picked.length ? picked : (form.defaults[String(index)] ?? [])
@@ -103,20 +126,21 @@ export function formRows(card: Pick<Card, 'groupId' | 'questions'>, form: FormSt
   for (const { question, index } of entries) {
     const chosen = chosenFor(index)
     const options = question.options.slice(0, 25)
-    const placeholder =
-      clipText(flat(question.prompt) || `问题 ${index + 1}`, 150) || `问题 ${index + 1}`
+    const promptText = flat(question.prompt) || `问题 ${index + 1}`
+    const prefix = multiQuestion
+      ? `Q${index + 1} · 请选择${question.multi ? '（可多选）' : ''}：`
+      : `请选择${question.multi ? '（可多选）' : ''}：`
+    const placeholder = clipText(`${prefix}${promptText}`, 150)
     const menu = new SM().setCustomId(`orca:sel:${id}:${index}`).setPlaceholder(placeholder)
     if (question.multi) {
       menu.setMinValues(1).setMaxValues(Math.min(25, options.length))
     }
     menu.addOptions(
       options.map((option, at) => {
-        const label = clipText(`${at + 1}. ${flat(option.label) || '选项'}`, 100)
+        const { label, description } = splitSelectOption(option, at, index, multiQuestion)
         const item = new SO().setLabel(label).setValue(String(at))
-        const detail = flat(option.detail ?? '')
-        const description = option.recommended ? (detail ? `推荐 · ${detail}` : '推荐') : detail
         if (description) {
-          item.setDescription(clipText(description, 100))
+          item.setDescription(description)
         }
         if (chosen.includes(String(at))) {
           item.setDefault(true)

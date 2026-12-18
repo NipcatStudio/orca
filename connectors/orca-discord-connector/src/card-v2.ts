@@ -3,13 +3,17 @@ import { clipBlock } from './root.ts'
 import { arrayOf, cardTitle, type Card, type CardArchive, type FormState } from './cards.ts'
 import type { Option } from './cards.ts'
 import {
+  FOOTER_OVERFLOW,
   FOOTER_REPLY,
   NEUTRAL,
   ORANGE,
   V2,
   contextText,
   flat,
+  footerHint,
   longContext,
+  optionKey,
+  questionHeading,
   choiceLine,
   choiceLines,
   cardText as clipText
@@ -80,29 +84,66 @@ export type AskV2 = {
   card: Pick<Card, 'groupId' | 'questions'>
   form: FormState | null
   choices: { id: string; choice: Option }[]
+  open?: string[]
 }
 
 function choiceSection({ id, choice }: AskV2['choices'][number], index: number) {
   const body = choiceLine(choice, index, MAX_TEXT)
-  return section(body, button('选择', id, choice.recommended ? BS.Primary : BS.Secondary))
+  return section(
+    body,
+    button(`选 ${optionKey(index)}`, id, choice.recommended ? BS.Primary : BS.Secondary)
+  )
 }
 
-function formBody(card: AskV2['card'], form: FormState, compact = false) {
+function formBody(
+  card: AskV2['card'],
+  form: FormState,
+  heading: string,
+  open: string[] = [],
+  compact = false
+) {
   const rows = formRows(card, form).map((r) => r.toJSON() as unknown as Node)
   const submit = rows.pop()
+  const total = card.questions.length
   const asked = card.questions.slice(0, rows.length)
   const body = asked.flatMap((question, index) => {
-    const prompt = clipText(flat(question.prompt) || `问题 ${index + 1}`, 300)
-    const title = `**${prompt}${question.multi ? '（可多选）' : ''}**`
+    const label = questionHeading(question.prompt, index, total, question.multi, 256)
+    const redundant = total === 1 && !question.multi && flat(question.prompt) === heading
+    const title = redundant ? '' : `**${label}**`
     const lines = compact ? '' : choiceLines(question.options, MAX_TEXT)
-    return [text([title, lines].filter(Boolean).join('\n\n')), rows[index]!]
+    const block = [title, lines].filter(Boolean).join('\n') || `**${label}**`
+    return [...(index > 0 ? [separator(true)] : []), text(block), rows[index]!]
   })
   const rest = card.questions.slice(rows.length)
   if (rest.length) {
-    const names = rest.map((q) => flat(q.prompt)).join('；')
-    body.push(text(clipText(`-# 其余问题请直接回复本帖：${names}`, 600)))
+    body.push(separator(true))
+    for (const [offset, question] of rest.entries()) {
+      const label = questionHeading(
+        question.prompt,
+        rows.length + offset,
+        total,
+        question.multi,
+        256
+      )
+      const lines = compact ? '' : choiceLines(question.options, 600)
+      body.push(
+        text(
+          clipText(
+            [`**${label}**`, lines, '-# 请直接回复本帖回答此题'].filter(Boolean).join('\n'),
+            900
+          )
+        )
+      )
+    }
   }
-  return submit ? [...body, separator(false), submit] : body
+  const openLines = open.map(flat).filter(Boolean)
+  if (openLines.length) {
+    body.push(separator(true))
+    body.push(
+      text(clipText(`**请直接回复**\n${openLines.map((line) => `· ${line}`).join('\n')}`, 600))
+    )
+  }
+  return submit ? [...body, separator(true), submit] : body
 }
 
 // Returns null when the card has no interactive part or breaks the budget, so callers send classic.
@@ -110,10 +151,18 @@ export function askV2(input: AskV2, updating = false): V2Payload | null {
   const context = input.context.trim()
   const long = longContext(context)
   const inline = context && !long ? clipText(contextText(context), 1200) : ''
-  const hint = long ? `背景见上条 · ${FOOTER_REPLY}` : FOOTER_REPLY
-  const head = [`### ${cardTitle(input.prompt)}`, inline, `-# ${hint}`].filter(Boolean).join('\n')
+  const askedCount = input.card.questions.length
+  const multiQuestion = !!input.form && askedCount > 1
+  const rawTitle = cardTitle(input.prompt)
+  const heading =
+    multiQuestion && (!input.prompt.trim() || rawTitle === '需要你拍板')
+      ? `共 ${askedCount} 项待拍板`
+      : rawTitle
+  const hint = footerHint(long, askedCount > 4 ? FOOTER_OVERFLOW : FOOTER_REPLY)
+  const head = [`### ${heading}`, inline, `-# ${hint}`].filter(Boolean).join('\n')
+  const open = input.open ?? []
   const body = input.form
-    ? formBody(input.card, input.form)
+    ? formBody(input.card, input.form, heading, open)
     : input.choices.flatMap((entry, index) => [
         ...(index ? [separator(false)] : []),
         choiceSection(entry, index)
@@ -121,14 +170,16 @@ export function askV2(input: AskV2, updating = false): V2Payload | null {
   if (!body.length) {
     return null
   }
+  const mentionCount =
+    multiQuestion && !heading.startsWith(`共 ${askedCount}`) ? ` · 共 ${askedCount} 题` : ''
   const build = (parts: Node[]) => [
-    text(`${input.mention} 需要你拍板`.trim()),
-    container([text(head), separator(), ...parts], ORANGE)
+    text(`${input.mention} 需要你拍板${mentionCount}`.trim()),
+    container([text(head), separator(true), ...parts], ORANGE)
   ]
   let components = build(body)
   // A pre-upgrade V2 menu can only be edited as V2.
   if (!fits(components) && updating && input.form) {
-    components = build(formBody(input.card, input.form, true))
+    components = build(formBody(input.card, input.form, heading, open, true))
   }
   return fits(components) ? { flags: V2, components } : null
 }
@@ -145,10 +196,11 @@ export const collapsedV2 = (archive: CardArchive) => doneV2(archive, toggleId(ar
 
 export function expandedV2(archive: CardArchive): V2Payload {
   const context = archive.context ? clipBlock(contextText(archive.context), 600, '…') : ''
+  const total = archive.questions.length
   const blocks = [
     context,
     ...archive.questions.slice(0, 10).map((question, index) => {
-      const head = `**${index + 1} · ${clipText(flat(question.prompt || archive.prompt) || '问题', 256)}**`
+      const head = `**${questionHeading(question.prompt || archive.prompt, index, total, question.multi, 256)}**`
       const lines = choiceLines(
         question.options,
         1000 - head.length - 1,
@@ -161,8 +213,11 @@ export function expandedV2(archive: CardArchive): V2Payload {
     container(
       [
         text(doneContent(archive)),
-        separator(),
-        ...(parts.length ? parts : [clipText(flat(archive.prompt), 600)]).map(text),
+        separator(true),
+        ...(parts.length ? parts : [clipText(flat(archive.prompt), 600)]).flatMap((part, index) => [
+          ...(index > 0 ? [separator(false)] : []),
+          text(part)
+        ]),
         row(button('收起', `orca:exp:${archive.id}:0`))
       ],
       NEUTRAL

@@ -30,7 +30,7 @@ export type StreamProgress = 'off' | 'status' | 'thinking'
 export const streamProgressOf = (value: unknown): StreamProgress =>
   value === 'off' || value === 'thinking' || value === 'status' ? value : 'status'
 export type CardStyle = 'classic' | 'v2'
-export const cardStyleOf = (value: unknown): CardStyle => (value === 'v2' ? 'v2' : 'classic')
+export const cardStyleOf = (value: unknown): CardStyle => (value === 'classic' ? 'classic' : 'v2')
 export type PreviousAccount = {
   revision: string
   stopped: boolean
@@ -159,8 +159,12 @@ export function configOf(value: unknown, primaryId = ''): Config {
     watchedChannelIds,
     watchedIncludeBots: c.watchedIncludeBots !== false,
     streamProgress: streamProgressOf(c.streamProgress),
-    // Classic stays implicit so existing configs keep their revision and do not reconnect.
-    ...(cardStyleOf(c.cardStyle) === 'v2' ? { cardStyle: 'v2' as const } : {}),
+    // Leave the default implicit so existing configs keep their revision and do not reconnect.
+    ...(c.cardStyle === 'v2'
+      ? { cardStyle: 'v2' as const }
+      : c.cardStyle === 'classic'
+        ? { cardStyle: 'classic' as const }
+        : {}),
     defaultTopicAgent,
     defaultTopicModel,
     defaultTopicEffort
