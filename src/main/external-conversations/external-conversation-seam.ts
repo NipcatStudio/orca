@@ -182,10 +182,11 @@ export class ExternalConversationSeam {
       this.chatDeliveries,
       this.abort.signal,
       host,
-      this.audiences.any, this.sourceProgress
+      this.audiences.any,
+      this.sourceProgress
     ))
     this.chatDeliveries.stopFollowing()
-    return this.audiences.watch(host, listener, (heard) => events.watch(heard), this.deps.watched)
+    return this.audiences.watch(host, listener, (heard) => events.watch(heard, this.deps.watched))
   }
 
   /** A turn end held for the owner's Slack posts, told now; false while nothing watches. */

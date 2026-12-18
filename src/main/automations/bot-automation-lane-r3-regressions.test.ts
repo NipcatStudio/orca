@@ -272,7 +272,8 @@ describe('Item 133 R3 adversarial regressions (P1-A through P1-E)', () => {
       ensureStructuredAgentSessionHost: async () => {
         await config?.onEnsureHost?.()
       },
-      getExistingOrchestrationDb: () => localOrch, getOrchestrationDb: () => localOrch,
+      getExistingOrchestrationDb: () => localOrch,
+      getOrchestrationDb: () => localOrch,
       requireStore: () => ({
         getBotLanes: () => {
           config?.onGetBotLanes?.()

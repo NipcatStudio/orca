@@ -56,18 +56,20 @@ async function spawnWithRustHost(
   const launchOne = async (file: string, args: string[], spawnCwd: string): Promise<pty.IPty> => {
     signal?.throwIfAborted()
     assertWslDistroAllowed(file, args)
-    const spawned = await rustHost.spawnPty(file, args, {
-      name: params.termName ?? env.TERM ?? 'xterm-256color',
-      cols,
-      rows,
-      cwd: spawnCwd,
-      env,
-      windowsAgentSession: params.windowsAgentSession,
-      ...(params.windowsAffinityMask !== undefined
-        ? { windowsAffinityMask: params.windowsAffinityMask }
-        : {}),
-      ...(signal ? { signal } : {})
-    }).catch(trackLocalPtySpawnRetirement)
+    const spawned = await rustHost
+      .spawnPty(file, args, {
+        name: params.termName ?? env.TERM ?? 'xterm-256color',
+        cols,
+        rows,
+        cwd: spawnCwd,
+        env,
+        windowsAgentSession: params.windowsAgentSession,
+        ...(params.windowsAffinityMask !== undefined
+          ? { windowsAffinityMask: params.windowsAffinityMask }
+          : {}),
+        ...(signal ? { signal } : {})
+      })
+      .catch(trackLocalPtySpawnRetirement)
     if (process.platform === 'linux') {
       dropInheritedNiceBoost(spawned.pid)
     }

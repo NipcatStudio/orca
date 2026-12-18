@@ -152,7 +152,17 @@ export function createBotTurnContext(
   }
   return {
     warmPersisted: async () => givenStore?.load(),
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys, options) => {
+    launched: (
+      sessionId,
+      botId,
+      folder,
+      files,
+      delivered,
+      orcaRules,
+      resumed,
+      recordedKeys,
+      options
+    ) => {
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)

@@ -124,10 +124,13 @@ export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void
   unsubs.push(window.api.ui.onOpenTasks(openTasksFromShortcut))
   unsubs.push(window.api.ui.onJumpToWorktreeIndex(jumpToWorktreeIndexFromShortcut))
   unsubs.push(window.api.ui.onJumpToTabIndex(jumpToTabIndexFromShortcut))
-  unsubs.push(window.api.ui.onBotPanelHistoryNavigate(navigateBotPanel),window.api.ui.onWorktreeHistoryNavigate((direction, source) => {
-if(source !== 'swipe' && handlePanelShortcut(direction)) return
-navigateWorktreeHistoryFromShortcut(direction)
-}))
+  unsubs.push(
+    window.api.ui.onBotPanelHistoryNavigate(navigateBotPanel),
+    window.api.ui.onWorktreeHistoryNavigate((direction, source) => {
+      if (source !== 'swipe' && handlePanelShortcut(direction)) return
+      navigateWorktreeHistoryFromShortcut(direction)
+    })
+  )
 
   unsubs.push(window.api.ui.onMoveActiveTabToNewWindow(moveActiveTabToNewWindow))
 
