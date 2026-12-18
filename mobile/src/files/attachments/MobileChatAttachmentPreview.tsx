@@ -1,7 +1,11 @@
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
 import { HostUpdateNotice } from '../../host-update-notice/HostUpdateNotice'
 import type { Translate } from '../../i18n/mobile-i18n'
-import { TEXT_ATTACHMENT_HOST_UPDATE_ERROR } from './mobile-chat-attachment-read'
+import {
+  TEXT_ATTACHMENT_HOST_UPDATE_ERROR,
+  useMobileChatAttachmentReader,
+  useStableMobileChatAttachmentReader
+} from './mobile-chat-attachment-read'
 import { useState, useEffect, useCallback } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ChevronLeft } from 'lucide-react-native'
@@ -27,6 +31,7 @@ import {
 import { chatAttachmentPreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import type { MobileFilePreviewRouteParams } from '../preview/mobile-file-preview-route'
 import { useThemedStyles } from '../../theme/themed-styles'
+import { useRetryOnReadyResource } from '../preview/use-mobile-file-preview-load'
 import { recomputeOn } from '../../hooks/recompute-on'
 import {
   loadMobileChatAttachmentHtml,
@@ -47,15 +52,15 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
   const router = useWorkspaceRouteHandoff()
   const clipboard = useClipboardWriter()
   const path = params.absolutePath ?? ''
-  const connectedAt = client?.getLastConnectedAt()
-  const generation = client?.getGeneration?.()
-  const read = useMemo(
-    () =>
-      recomputeOn([connectedAt, generation, state], () => createMobileChatAttachmentReader(client)),
-    [client, connectedAt, generation, state]
-  )
+  const read = useMobileChatAttachmentReader(client, state)
+  const stableRead = useStableMobileChatAttachmentReader(read)
   const { source, revision, busy, error, readError, setError, setBusy, demand, retry } =
-    useAttachmentTextPreview(path, read)
+    useAttachmentTextPreview(path, stableRead)
+  useRetryOnReadyResource(
+    client !== null && state === 'connected' ? read : null,
+    revision > 0 && error === '',
+    retry
+  )
   const isHtmlAttachment = classifyMobileArtifact(path) === 'html'
   const [previewMode, setPreviewMode] = usePreviewSourceMode(path, undefined)
   const attachmentSize = recomputeOn([revision], () => source.size)
