@@ -116,6 +116,7 @@ function resolveBotItemFileTarget(path: string, context: BotItemFileContext) {
   if (folder) {
     return {
       target,
+      siblingBot: botsByFolder.get(folder.id),
       worktreeId: folderWorkspaceKey(folder.id),
       worktreePath: folder.folderPath,
       confineToWorktree: true
@@ -198,6 +199,9 @@ function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
     return null
   }
   const state = useAppStore.getState()
+  const routeBot =
+    resolved.siblingBot ??
+    (resolved.worktreeId === context.fileLinkContext.worktreeId ? context.ownerBot : undefined)
   const deps: TerminalFileLinkActionDeps = {
     ...nativeChatFileOpenDeps(resolved.target, {
       ...context.fileLinkContext,
@@ -206,6 +210,10 @@ function resolveBotItemFileOpen(path: string, context: BotItemFileContext) {
     }),
     omitOpenInNewTab: true,
     requireFile: true,
+    ...(routeBot
+      ? { openInOwnerWindow: createBotItemOwnerRoute(routeBot, resolved.confineToWorktree) }
+      : {}),
+    onOpenFailure: (failure) => showFileLinkOpenFailureToast(path, failure),
     confineToWorktree: resolved.confineToWorktree,
     sourceTabId:
       selectFocusedTab(state, resolved.worktreeId)?.id ?? context.fileLinkContext.sourceTabId,

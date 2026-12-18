@@ -126,7 +126,9 @@ export async function admitStructuredMailBatch<TWaiter extends OrchestrationMess
         const boundary = batch.findIndex(
           (message, index) => index > at && (solo(message) || !sameFoldGroup(message, head))
         )
-        const action = batch.findIndex((message, index) => index > at && !isCoalescibleMail(message))
+        const action = batch.findIndex(
+          (message, index) => index > at && !isCoalescibleMail(message)
+        )
         const through = Math.min(
           boundary === -1 ? batch.length : boundary,
           action === -1 ? batch.length : action + 1

@@ -1,3 +1,4 @@
+import { createBotItemOwnerRoute } from './bot-item-file-open'
 // An item's links, one row layout for all: workers as the Chats tab draws them, then PRs and issues with
 // live state, other links, files. Every link opens on click or Enter: web links and files both use the
 // link setting's popover or direct open, with files resolved on the bot's host.
@@ -409,10 +410,23 @@ export function BotItemLinkRowList({
 
 /** Relative links use the bot's folder; editor opens place beside sourceTabId when given. */
 export function useBotItemFileContext(
-  bot: import("@/lib/workspace/ownership/route-bot-open").RoutableBotHome,
+  bot: import('@/lib/workspace/ownership/route-bot-open').RoutableBotHome,
   itemLinks?: readonly BotItemLinkView[],
   sourceTabId = ''
 ) {
   const context = useBotGroupFileContexts(noFolders, bot, sourceTabId).get(bot.id)
-  return useMemo(() => context && { ...context, itemLinks }, [context, itemLinks])
+  const { id, hostId, folderWorkspaceId } = bot
+  return useMemo(() => {
+    if (!context) {
+      return undefined
+    }
+    const ownerBot = { id, hostId, folderWorkspaceId }
+    const openInOwnerWindow = createBotItemOwnerRoute(ownerBot, false)
+    return {
+      ...context,
+      ownerBot,
+      itemLinks,
+      fileLinkContext: { ...context.fileLinkContext, openInOwnerWindow }
+    }
+  }, [context, id, hostId, folderWorkspaceId, itemLinks])
 }

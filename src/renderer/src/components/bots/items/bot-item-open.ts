@@ -170,7 +170,12 @@ export async function openBotItemNumber(
   home: { bot: BotRef; group: boolean },
   number: number,
   openPage: (bot: Bot) => boolean,
-  options: { always?: Bot; signal?: AbortSignal; panelOnly?: boolean; fromOwnerRouting?: boolean } = {}
+  options: {
+    always?: Bot
+    signal?: AbortSignal
+    panelOnly?: boolean
+    fromOwnerRouting?: boolean
+  } = {}
 ): Promise<BotItemNumberOpen> {
   if (!options.fromOwnerRouting && !home.group) {
     const homeBot = readHostBots(home.bot.hostId).find((entry) => entry.id === home.bot.id)

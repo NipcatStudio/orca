@@ -60,7 +60,7 @@ function openChatItem(
     [home.bot.hostId, home.bot.id, 'item', number],
     async (signal, openPage) =>
       sayBotItemNotOpened(
-        await openBotItemNumber(home, number, openPage, { signal,panelOnly }),
+        await openBotItemNumber(home, number, openPage, { signal, panelOnly }),
         home.bot.hostId
       )
   )

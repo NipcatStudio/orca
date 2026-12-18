@@ -170,7 +170,6 @@ export class ConversationEvents {
         )
         cleanup.defer(this.deps.onChatNews((news) => this.answered.tell(news)))
       })
-
     }
     return registerWatch((cleanup) => {
       this.listeners.add(listener)

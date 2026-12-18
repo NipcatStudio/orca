@@ -17,10 +17,7 @@ import {
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { BotChatTree } from './use-bot-chat-tree'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
-import {
-  findFoldedRevealChatId,
-  useBotsRevealRequest
-} from './bots-sidebar-reveal-context'
+import { findFoldedRevealChatId, useBotsRevealRequest } from './bots-sidebar-reveal-context'
 import { BotSidebarChat, olderRowView } from './BotSidebarChatRow'
 import { BotSidebarOlderToggle } from './BotSidebarOlderChats'
 import { BotSidebarPinnedLanes, useBotSidebarLanes } from './BotSidebarPinnedLanes'

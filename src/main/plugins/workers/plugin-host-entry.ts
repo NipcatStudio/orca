@@ -34,60 +34,58 @@ function runWorker(): void {
     })
   }
 
-
-const runtime = createPluginWorkerRuntime({
-  send: sendToParent,
-  prepareModuleLoading: registerPluginWorkerSourceHooks
-})
-
-// Escaped third-party errors must terminate the worker so supervision can restart it.
-function dieFatally(error: unknown): void {
-  try {
-    sendToParent(
-      pluginWorkerFatal(error instanceof Error ? (error.stack ?? error.message) : String(error))
-    )
-  } catch {
-    // Channel already gone; nothing left to report to.
-  }
-  process.exit(1)
-}
-
-process.on('uncaughtException', dieFatally)
-process.on('unhandledRejection', dieFatally)
-
-function ignoreParentGoneError(): void {}
-
-// Parent death closes the stdout/stderr pipes too, possibly before IPC reports it: a write there
-// must not kill a worker that is still deactivating.
-process.stdout.on('error', ignoreParentGoneError)
-process.stderr.on('error', ignoreParentGoneError)
-
-let parentWatchdogReady: Promise<void> | undefined
-let markParentWatchdogShutdown: (() => void) | undefined
-
-// Parent death closes IPC: fail calls it will never answer, let deactivate release plugin
-// resources within the shutdown grace, then exit rather than linger as an orphan.
-process.on('disconnect', () => {
-  markParentWatchdogShutdown?.()
-  runtime.failPendingHostCalls(PARENT_GONE_ERROR)
-  void runtime.shutdown()
-})
-
-if (process.platform === 'win32' && process.env[PLUGIN_WORKER_PARENT_WATCHDOG_ENV] === '1') {
-  delete process.env[PLUGIN_WORKER_PARENT_WATCHDOG_ENV]
-  const watchdog = startWindowsPluginWorkerParentWatchdog(dieFatally)
-  markParentWatchdogShutdown = watchdog.markShutdownStarted
-  parentWatchdogReady = watchdog.ready.then(() => {
-    parentWatchdogReady = undefined
+  const runtime = createPluginWorkerRuntime({
+    send: sendToParent,
+    prepareModuleLoading: registerPluginWorkerSourceHooks
   })
-}
 
-process.on('message', (raw: unknown) => {
-  if (parentWatchdogReady) {
-    void parentWatchdogReady.then(() => runtime.handleMessage(raw))
-  } else {
-    void runtime.handleMessage(raw)
+  // Escaped third-party errors must terminate the worker so supervision can restart it.
+  function dieFatally(error: unknown): void {
+    try {
+      sendToParent(
+        pluginWorkerFatal(error instanceof Error ? (error.stack ?? error.message) : String(error))
+      )
+    } catch {
+      // Channel already gone; nothing left to report to.
+    }
+    process.exit(1)
   }
-})
 
+  process.on('uncaughtException', dieFatally)
+  process.on('unhandledRejection', dieFatally)
+
+  function ignoreParentGoneError(): void {}
+
+  // Parent death closes the stdout/stderr pipes too, possibly before IPC reports it: a write there
+  // must not kill a worker that is still deactivating.
+  process.stdout.on('error', ignoreParentGoneError)
+  process.stderr.on('error', ignoreParentGoneError)
+
+  let parentWatchdogReady: Promise<void> | undefined
+  let markParentWatchdogShutdown: (() => void) | undefined
+
+  // Parent death closes IPC: fail calls it will never answer, let deactivate release plugin
+  // resources within the shutdown grace, then exit rather than linger as an orphan.
+  process.on('disconnect', () => {
+    markParentWatchdogShutdown?.()
+    runtime.failPendingHostCalls(PARENT_GONE_ERROR)
+    void runtime.shutdown()
+  })
+
+  if (process.platform === 'win32' && process.env[PLUGIN_WORKER_PARENT_WATCHDOG_ENV] === '1') {
+    delete process.env[PLUGIN_WORKER_PARENT_WATCHDOG_ENV]
+    const watchdog = startWindowsPluginWorkerParentWatchdog(dieFatally)
+    markParentWatchdogShutdown = watchdog.markShutdownStarted
+    parentWatchdogReady = watchdog.ready.then(() => {
+      parentWatchdogReady = undefined
+    })
+  }
+
+  process.on('message', (raw: unknown) => {
+    if (parentWatchdogReady) {
+      void parentWatchdogReady.then(() => runtime.handleMessage(raw))
+    } else {
+      void runtime.handleMessage(raw)
+    }
+  })
 }

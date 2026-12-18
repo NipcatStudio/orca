@@ -231,7 +231,7 @@ describe('the mark a delivered batch carries', () => {
     expect(await leaveEligibleBatch({ ...link, bot: undefined }, person())).toEqual({})
     expect(await leaveEligibleBatch({ ...link, source: 'github' }, person())).toEqual({})
     expect(
-      leaveEligibleBatch({ ...link, externalId: 'T1:D1:1800000000.000100:U0BOT' }, person())
+      await leaveEligibleBatch({ ...link, externalId: 'T1:D1:1800000000.000100:U0BOT' }, person())
     ).toEqual({})
   })
 

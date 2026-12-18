@@ -87,7 +87,11 @@ export async function listOwnerItems(
     params.person === undefined
       ? botItemListScope(itemsAccess(context), params.everyone === true)
       : botItemListScope(botItemsOfPeople(params.person === null ? null : [params.person]))
-  const chat = { ...(params.laneId ? {laneId:params.laneId}:{}), ...(chatIds ? { chatIds, viaHandoff: true } : {}), ...scope }
+  const chat = {
+    ...(params.laneId ? { laneId: params.laneId } : {}),
+    ...(chatIds ? { chatIds, viaHandoff: true } : {}),
+    ...scope
+  }
   // Read after the rows, so a mark another device moved meanwhile is the one sent.
   const seenEventId = (): string =>
     botItemEventId(

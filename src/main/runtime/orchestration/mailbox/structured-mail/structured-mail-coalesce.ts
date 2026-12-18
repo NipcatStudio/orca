@@ -154,10 +154,15 @@ export class StructuredMailBurstWait {
 
   private armTimer(mailboxHandle: string, entry: BurstEntry, delayMs: number): void {
     entry.cancel?.()
-    entry.cancel = scheduleMailRecheck(Math.max(0,delayMs), () => {
-      entry.fired = true
-      this.deps.redrive(mailboxHandle)
-    }, () => this.end(mailboxHandle), this.deps.getDb)
+    entry.cancel = scheduleMailRecheck(
+      Math.max(0, delayMs),
+      () => {
+        entry.fired = true
+        this.deps.redrive(mailboxHandle)
+      },
+      () => this.end(mailboxHandle),
+      this.deps.getDb
+    )
     if (!entry.cancel) this.end(mailboxHandle)
   }
 
@@ -203,7 +208,7 @@ export class StructuredMailBurstWait {
       this.end(mailboxHandle)
       return false
     }
-    if ((idle ?? await this.deps.idle(sessionId).catch(() => false)) !== true) {
+    if ((idle ?? (await this.deps.idle(sessionId).catch(() => false))) !== true) {
       return false
     }
     const scan = scanUnread(db, mailboxHandle, 0)
@@ -214,10 +219,10 @@ export class StructuredMailBurstWait {
     const entry: BurstEntry = {
       fired: false,
       through: scan.through,
-      deadline: now + STRUCTURED_MAIL_COALESCE_MAX_WAIT_MS,
+      deadline: now + STRUCTURED_MAIL_COALESCE_MAX_WAIT_MS
     }
     this.waiting.set(mailboxHandle, entry)
-    this.armTimer(mailboxHandle,entry,STRUCTURED_MAIL_COALESCE_MS)
+    this.armTimer(mailboxHandle, entry, STRUCTURED_MAIL_COALESCE_MS)
     return this.waiting.has(mailboxHandle)
   }
 

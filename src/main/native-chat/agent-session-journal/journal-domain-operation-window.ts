@@ -123,7 +123,11 @@ export function readJournalDomainOperationWindow(
     throw new Error('withoutSends cannot be combined with send-anchored windows')
   }
   const placedOnly = anchors.placedOnly && !newestOnly
-  const seeded = withoutSends ? [] : placedOnly ? operationSends(scope,anchors) : seedSends(scope, anchors, newestOnly)
+  const seeded = withoutSends
+    ? []
+    : placedOnly
+      ? operationSends(scope, anchors)
+      : seedSends(scope, anchors, newestOnly)
   let indexed = seeded !== null
   let sends = seeded ?? wholeSends(scope, anchors)
   const operations = withoutSends ? new Set<string>() : resolveOperations(scope, sends, anchors)

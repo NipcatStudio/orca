@@ -64,7 +64,8 @@ const db = {
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: stamping reads the agent list and these records.
 const runtime = {
   bots: { list: () => [bot] },
-  getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
+  getExistingOrchestrationDb: () => db,
+  getOrchestrationDb: () => db,
   listAutomationRuns: () => [],
   showAutomation: () => {
     throw new Error('gone')
