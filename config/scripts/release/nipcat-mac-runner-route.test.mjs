@@ -11,6 +11,7 @@ const dispatch = {
   tag: 'v1.2.3-nipcat.1',
   commit_sha: 'a'.repeat(40),
   source_repo: 'NipcatStudio/orca',
+  source_run_id: '123',
   request_id: '42'
 }
 
@@ -34,50 +35,64 @@ it('keeps workflow run names bracket-free with complete expressions after YAML p
   }
 })
 
-it('prefers matching idle runners, queues on a busy one and dispatches only the requested build', async () => {
-  const request = async (url, options) => {
-    if (options.method === 'POST') {
-      return new Response(null, {
-        status:
-          url.endsWith('/dispatches') &&
-          options.body ===
-            JSON.stringify({ event_type: 'nipcat-macos-backfill', client_payload: dispatch })
-            ? 204
-            : 400
-      })
+it('dispatches once even if no idle runner can be confirmed', async () => {
+  for (const [probe, route] of [
+    [() => Response.json({ runners: [busy, idle] }), 'private_runner'],
+    [() => Response.json({ runners: [busy] }), 'race'],
+    [() => Response.json({ runners: [{ ...idle, status: 'offline' }] }), 'race'],
+    [() => Response.json({ runners: [{ ...idle, labels: [] }] }), 'race'],
+    [() => new Response(null, { status: 403 }), 'race'],
+    [
+      () => {
+        throw new Error('timeout')
+      },
+      'race'
+    ]
+  ]) {
+    const sent = []
+    const request = async (url, options) => {
+      if (options.method !== 'POST') {
+        return probe()
+      }
+      sent.push([url, JSON.parse(options.body)])
+      return new Response(null, { status: 204 })
     }
-    return Response.json({ runners: [busy, idle] })
+    expect((await routeMac({ ...config, request, dispatch })).route).toBe(route)
+    expect(sent).toEqual([
+      [
+        'https://api.github.com/repos/example/builder/dispatches',
+        { event_type: 'nipcat-macos-backfill', client_payload: dispatch }
+      ]
+    ])
   }
-  expect(await routeMac({ ...config, request, dispatch })).toMatchObject({
-    route: 'private_runner',
-    runnerName: 'two',
-    busy: false
-  })
-  expect(
-    await routeMac({ ...config, request: async () => Response.json({ runners: [busy] }) })
-  ).toMatchObject({ route: 'private_runner', busy: true })
-  expect((await routeMac({ ...config, request, requiredLabels: ['other'] })).route).toBe('cloud')
 })
 
-it('falls back on missing configuration, force, offline, probe errors and rejected dispatch', async () => {
-  const request = async () => Response.json({ runners: [idle] })
-  for (const input of [
+it('bypasses private requests for retries, forced cloud and invalid configuration', async () => {
+  let calls = 0
+  for (const options of [
     { forceCloud: true },
+    { skipPrivateDispatch: true },
+    { builderRepo: 'nipcatstudio/ORCA' },
     { builderToken: '' },
-    { builderRepo: '' },
-    { request: async () => Response.json({ runners: [{ ...idle, status: 'offline' }] }) },
-    {
-      request: async () => {
-        throw new Error('timeout')
-      }
-    },
-    { request: async () => new Response(null, { status: 403 }) },
-    {
-      dispatch,
-      request: async (url, opts) =>
-        opts.method === 'POST' ? new Response(null, { status: 503 }) : request()
+    { builderRepo: '' }
+  ]) {
+    const request = async () => {
+      calls++
+    }
+    expect((await routeMac({ ...config, dispatch, request, ...options })).route).toBe('cloud')
+  }
+  expect(calls).toBe(0)
+})
+
+it('falls back to cloud if dispatch fails even for an idle runner', async () => {
+  for (const fail of [
+    () => new Response(null, { status: 403 }),
+    () => {
+      throw new Error('timeout')
     }
   ]) {
-    expect((await routeMac({ ...config, request, ...input })).route).toBe('cloud')
+    const request = async (_, options) =>
+      options.method === 'POST' ? fail() : Response.json({ runners: [idle] })
+    expect((await routeMac({ ...config, dispatch, request })).route).toBe('cloud')
   }
 })
