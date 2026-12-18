@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ComponentType as CT, MessageFlags } from 'discord.js'
-import { askView, budget, cleanContext } from '../src/buttons.ts'
-import { embedSize, splitSelectOption } from '../src/card-format.ts'
+import { ButtonStyle, ComponentType as CT, MessageFlags } from 'discord.js'
+import { askV2, askView, budget, cleanContext, defaultForm } from '../src/buttons.ts'
+import { embedSize } from '../src/card-format.ts'
 import { record } from '../src/messages.ts'
 import {
   harness as classicHarness,
@@ -64,7 +64,7 @@ const ORCA_PLAIN_TEXT = [
   )
 ].join('\n\n')
 
-test('long multi-question Needs-you separates full background from V2 interleaved card and stays idempotent', async (t) => {
+test('long multi-question Needs-you uses V2 compact toggle buttons without repeating option text and submits exact picks', async (t) => {
   const { sent, sync, account, comments } = await v2Harness(t, {
     text: ORCA_PLAIN_TEXT,
     context: LONG_CONTEXT,
@@ -92,37 +92,134 @@ test('long multi-question Needs-you separates full background from V2 interleave
   )
   assert.ok(String(inner[2]?.content).startsWith('**Q1 · 远程连接工作台后端'))
   assert.ok(String(inner[2]?.content).includes('**A.** Tailscale HTTPS 直连'))
-  assert.ok(String(inner[2]?.content).includes('`★推荐`'))
+  assert.ok(String(inner[2]?.content).includes('· `推荐`'))
   assert.ok(String(inner[2]?.content).includes('\n**B.** 仅走 SSH 本地端口转发'))
   assert.ok(!String(inner[2]?.content).includes('\n\n**B.**'))
-  assert.ok(String(inner[5]?.content).startsWith('**Q2 · 发起审查后'))
-  assert.ok(String(inner[8]?.content).startsWith('**Q3 · 后续推进方式'))
-  const q1Menu = inner[3]!.components![0]!
-  const q3Menu = inner[9]!.components![0]!
-  assert.ok(String(record(q1Menu).placeholder).startsWith('Q1 · 请选择：'))
-  assert.equal(
-    q1Menu.options![0]!.label,
-    'Q1 · A. Tailscale HTTPS 直连（短期配对登录） + SSH 转发双兼容'
+
+  // Each question row uses compact toggle buttons that never repeat option body text.
+  const q1Buttons = inner[3]!.components!
+  const q3Buttons = inner[9]!.components!
+  assert.deepEqual(
+    q1Buttons.map((b) => [b.type, b.label, b.style]),
+    [
+      [CT.Button, '✓ A（推荐）', ButtonStyle.Primary],
+      [CT.Button, 'B', ButtonStyle.Secondary]
+    ]
   )
-  assert.ok(String(q3Menu.options![2]!.label).startsWith('Q3 · C. '))
+  assert.deepEqual(
+    q3Buttons.map((b) => [b.label, b.style]),
+    [
+      ['✓ A（推荐）', ButtonStyle.Primary],
+      ['B', ButtonStyle.Secondary],
+      ['C', ButtonStyle.Secondary]
+    ]
+  )
+  for (const btn of [...q1Buttons, ...q3Buttons]) {
+    assert.ok(String(btn.custom_id).length <= 100)
+    assert.ok(!String(btn.label).includes('Tailscale'))
+    assert.ok(!String(btn.label).includes('新建独立施工专线'))
+  }
   assert.ok(budget(card.components).count <= 40)
   assert.ok(budget(card.components).chars <= 4000)
 
-  const submitId = inner[11]!.components![0]!.custom_id!
   const messageId = account.api.state.sent(
     `ask:${JSON.stringify(['account:thread-1', { uid: 'u', question: '1' }])}`
   )!
-  const rec = click(submitId, messageId, true)
-  await account.click(rec.body as never)
+  // Toggle Q3 from A -> C in place, verify button highlight flips and submit label becomes 确认提交.
+  const pickQ3C = click(q3Buttons[2]!.custom_id!, messageId, true)
+  await account.click(pickQ3C.body as never)
+  const updated = pickQ3C.updates[0]
+  assertV2(updated)
+  const nextInner = updated.components[1]!.components!
+  assert.deepEqual(
+    nextInner[9]!.components!.map((b) => [b.label, b.style]),
+    [
+      ['A（推荐）', ButtonStyle.Secondary],
+      ['B', ButtonStyle.Secondary],
+      ['✓ C', ButtonStyle.Primary]
+    ]
+  )
+  const submitBtn = nextInner[11]!.components![0]!
+  assert.equal(submitBtn.label, '确认提交')
+
+  const sub = click(submitBtn.custom_id!, messageId, true)
+  await account.click(sub.body as never)
   assert.equal(comments.length, 1)
-  assert.ok(
-    String(comments[0]?.text).includes(
-      '远程连接工作台后端，按哪种网络与鉴权方式落地？ → Tailscale HTTPS 直连（短期配对登录） + SSH 转发双兼容'
-    )
+  assert.equal(
+    comments[0]?.text,
+    [
+      '远程连接工作台后端，按哪种网络与鉴权方式落地？ → Tailscale HTTPS 直连（短期配对登录） + SSH 转发双兼容',
+      '发起审查后，底层默认用哪套引擎执行？ → 双模打通，日常默认调主机多路并行 + 保留便携模式',
+      '后续推进方式与过程记录配合，选哪一档？ → 不建新专线，直接在当前工作线原地推进'
+    ].join('\n')
   )
 })
 
-test('long multi-question Classic fallback uses per-question embeds and never chops context into header', async (t) => {
+test('V2 multi-select toggle buttons support adding, removing even recommended defaults, and disabling submit when empty', async (t) => {
+  const { sent, ask, account, comments } = await v2Harness(t, {
+    questions: [
+      {
+        prompt: '启用哪些校验？',
+        multi: true,
+        recommended: 0,
+        options: [{ label: '联机弱校验' }, { label: '资产配对' }, { label: '回归门禁' }]
+      }
+    ]
+  })
+  const { message, id } = await ask()
+  const initial = sent[0]
+  assertV2(initial)
+  const row0 = initial.components[1]!.components![3]!.components!
+  assert.deepEqual(
+    row0.map((b) => [b.label, b.style]),
+    [
+      ['✓ A（推荐）', ButtonStyle.Primary],
+      ['B', ButtonStyle.Secondary],
+      ['C', ButtonStyle.Secondary]
+    ]
+  )
+
+  // Add option C -> A + C checked.
+  const addC = click(`orca:opt:${id}:0:2`, message, true)
+  await account.click(addC.body as never)
+  const afterAdd = addC.updates[0]
+  assertV2(afterAdd)
+  assert.deepEqual(
+    afterAdd.components[1]!.components![3]!.components!.map((b) => [b.label, b.style]),
+    [
+      ['✓ A（推荐）', ButtonStyle.Primary],
+      ['B', ButtonStyle.Secondary],
+      ['✓ C', ButtonStyle.Primary]
+    ]
+  )
+
+  // Uncheck recommended A -> only C remains; uncheck C -> empty disables submit.
+  const dropA = click(`orca:opt:${id}:0:0`, message, true)
+  await account.click(dropA.body as never)
+  const dropC = click(`orca:opt:${id}:0:2`, message, true)
+  await account.click(dropC.body as never)
+  const afterEmpty = dropC.updates[0]
+  assertV2(afterEmpty)
+  assert.deepEqual(
+    afterEmpty.components[1]!.components![3]!.components!.map((b) => [b.label, b.style]),
+    [
+      ['A（推荐）', ButtonStyle.Secondary],
+      ['B', ButtonStyle.Secondary],
+      ['C', ButtonStyle.Secondary]
+    ]
+  )
+  const submitWhenEmpty = record(afterEmpty.components[1]!.components![5]!.components![0])
+  assert.equal(submitWhenEmpty.disabled, true)
+
+  // Re-pick B and submit exact original label.
+  const pickB = click(`orca:opt:${id}:0:1`, message, true)
+  await account.click(pickB.body as never)
+  const submit = click(`orca:sub:${id}`, message, true)
+  await account.click(submit.body as never)
+  assert.equal(comments[0]?.text, '资产配对')
+})
+
+test('long multi-question Classic fallback uses per-question embeds and short Q-tagged selects without repeating option text', async (t) => {
   const { sent, sync } = await classicHarness(t, {
     text: ORCA_PLAIN_TEXT,
     context: LONG_CONTEXT,
@@ -153,9 +250,35 @@ test('long multi-question Classic fallback uses per-question embeds and never ch
   assert.equal(card.embeds[1]?.footer, undefined)
   assert.equal(card.embeds[2]?.footer?.text, '背景见上条 · 也可以直接回复本帖')
   assert.ok(card.embeds.reduce((sum, e) => sum + embedSize(e as never), 0) <= 6000)
+
+  const menu0 = card.components[0]!.toJSON().components[0] as {
+    placeholder: string
+    options: MenuOption[]
+  }
+  const menu2 = card.components[2]!.toJSON().components[0] as {
+    placeholder: string
+    options: MenuOption[]
+  }
+  assert.equal(menu0.placeholder, 'Q1 · 请选择 A / B')
+  assert.deepEqual(
+    menu0.options.map((o) => [o.label, o.description, o.default === true]),
+    [
+      ['Q1 · A（推荐）', undefined, true],
+      ['Q1 · B', undefined, false]
+    ]
+  )
+  assert.equal(menu2.placeholder, 'Q3 · 请选择 A / B / C')
+  assert.deepEqual(
+    menu2.options.map((o) => [o.label, o.description, o.default === true]),
+    [
+      ['Q3 · A（推荐）', undefined, true],
+      ['Q3 · B', undefined, false],
+      ['Q3 · C', undefined, false]
+    ]
+  )
 })
 
-test('2-question and 5-question cards stay within Discord component, embed and character limits', async (t) => {
+test('2-question, 5-question and 40-component overflow downgrade stay strictly within Discord limits', async (t) => {
   const five = Array.from({ length: 5 }, (_, i) => ({
     prompt: `第 ${i + 1} 项取舍如何落地？`,
     recommended: 0,
@@ -182,6 +305,31 @@ test('2-question and 5-question cards stay within Discord component, embed and c
   assert.ok(allText.includes('Q5 · 第 5 项取舍如何落地？'))
   assert.ok(allText.includes('请直接回复本帖回答此题'))
 
+  // 5 questions x 5 options + open question would be 42 components as buttons -> downgrades widest row to select.
+  const dense = Array.from({ length: 5 }, (_, i) => ({
+    prompt: `密集题 ${i + 1}`,
+    options: Array.from({ length: 5 }, (_, j) => ({
+      label: `项${i}-${j}`,
+      ...(j === 0 ? { recommended: true } : {})
+    }))
+  }))
+  const v2Dense = askV2({
+    mention: `<@${OWNER}>`,
+    prompt: '密集拍板',
+    context: '',
+    card: { groupId: 'dense-group', questions: dense },
+    form: defaultForm(dense),
+    choices: [],
+    open: ['补充说明']
+  })
+  assert.ok(v2Dense)
+  assert.ok(budget(v2Dense.components).count <= 40)
+  const rows = (
+    (v2Dense.components[1]?.components ?? []) as { type: number; components?: { type: number }[] }[]
+  ).filter((n) => n.type === CT.ActionRow)
+  assert.ok(rows.some((r) => r.components?.[0]?.type === CT.StringSelect))
+  assert.ok(rows.some((r) => r.components?.[0]?.type === CT.Button))
+
   const classicView = askView({
     mention: `<@${OWNER}>`,
     prompt: '五题拍板',
@@ -196,22 +344,9 @@ test('2-question and 5-question cards stay within Discord component, embed and c
   assert.ok(classicView.embeds.reduce((sum, e) => sum + embedSize(e), 0) <= 6000)
 })
 
-test('select option over 100 chars moves tail into description and still submits the exact original label', async (t) => {
+test('long option labels stay untruncated in card body while compact select submits exact original label', async (t) => {
   const longLabel = `新建独立施工专线（remote-review-workbench）并完整保留${'长说明'.repeat(28)}尾段验收锚点`
   assert.ok(longLabel.length > 100)
-  const split = splitSelectOption(
-    { label: longLabel, detail: '细节补充', recommended: true },
-    0,
-    2,
-    true
-  )
-  assert.ok(split.label.length <= 100)
-  assert.ok(split.label.startsWith('Q3 · A. '))
-  assert.ok(split.label.endsWith('…'))
-  assert.ok(split.description.length <= 100)
-  assert.ok(split.description.includes('★推荐'))
-  assert.ok(split.description.includes('细节补充'))
-  assert.ok(split.description.includes('…'))
 
   const { sent, ask, account, comments } = await classicHarness(t, {
     text: '长选项测试',
@@ -224,10 +359,11 @@ test('select option over 100 chars moves tail into description and still submits
     ]
   })
   const { message, id } = await ask()
-  const card = sent[0] as { components: Row[] }
+  const card = sent[0] as { embeds: Embed[]; components: Row[] }
+  assert.ok(card.embeds[0]?.description?.includes(longLabel))
   const firstMenu = card.components[0]!.toJSON().components[0] as { options: MenuOption[] }
-  assert.ok(firstMenu.options[0]!.label.length <= 100)
-  assert.ok(firstMenu.options[0]!.description!.includes('★推荐'))
+  assert.equal(firstMenu.options[0]!.label, 'Q1 · A（推荐）')
+  assert.equal(firstMenu.options[0]!.description, undefined)
   const submit = interaction({ customId: `orca:rec:${id}`, messageId: message })
   await account.click(submit.body as never)
   assert.equal(comments[0]?.text, `第一题 → ${longLabel}\n第二题 → 确认`)
