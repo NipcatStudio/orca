@@ -24,6 +24,28 @@ async function writeClipboard(text: string): Promise<void> {
   throw new Error('clipboard_unavailable')
 }
 
+async function rotateGeminiWebKey(
+  hostId: ExecutionHostId,
+  onStatus: (status: GeminiWebConnectorStatus) => void,
+  onSuccess: () => void,
+  onError: () => void,
+  onFinally: () => void
+): Promise<void> {
+  try {
+    const next = await callRuntimeRpc<GeminiWebConnectorStatus>(
+      botHostTarget(hostId),
+      'bots.geminiWeb.rotateKey',
+      null
+    )
+    onStatus(next)
+    onSuccess()
+  } catch {
+    onError()
+  } finally {
+    onFinally()
+  }
+}
+
 function CopyableRow({
   label,
   value,
@@ -98,7 +120,11 @@ export function GeminiWebConnectorCard({
     return null
   }
 
-  const copyValue = async (field: CopyField, value: string, successMessage: string): Promise<void> => {
+  const copyValue = async (
+    field: CopyField,
+    value: string,
+    successMessage: string
+  ): Promise<void> => {
     try {
       await writeClipboard(value)
       setCopiedField(field)
@@ -111,26 +137,21 @@ export function GeminiWebConnectorCard({
     }
   }
 
-  const handleRotateKey = async (): Promise<void> => {
+  const handleRotateKey = (): Promise<void> => {
     setRotating(true)
-    try {
-      const next = await callRuntimeRpc<GeminiWebConnectorStatus>(
-        botHostTarget(hostId),
-        'bots.geminiWeb.rotateKey',
-        null
-      )
-      setStatus(next)
-      toast.success(
-        t(
-          'settings.bots.geminiWeb.rotated',
-          'Secret key rotated. Update the MCP path in Gemini Web.'
-        )
-      )
-    } catch {
-      toast.error(t('settings.bots.geminiWeb.rotateFailed', 'Failed to rotate secret key'))
-    } finally {
-      setRotating(false)
-    }
+    return rotateGeminiWebKey(
+      hostId,
+      setStatus,
+      () =>
+        toast.success(
+          t(
+            'settings.bots.geminiWeb.rotated',
+            'Secret key rotated. Update the MCP path in Gemini Web.'
+          )
+        ),
+      () => toast.error(t('settings.bots.geminiWeb.rotateFailed', 'Failed to rotate secret key')),
+      () => setRotating(false)
+    )
   }
 
   const badgeText = status.running

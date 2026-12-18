@@ -162,7 +162,9 @@ async function reportMergeConflictIssue({
     `Automated merge of official upstream release [\`${upstreamTag}\`](https://github.com/${upstreamRepo}/releases/tag/${upstreamTag}) into \`${targetBranch}\` encountered merge conflicts and was safely aborted.`,
     '',
     '### Conflicted Files',
-    ...(conflictedFiles.length > 0 ? conflictedFiles.map((file) => `- \`${file}\``) : ['- (inspect locally via `git status`)']),
+    ...(conflictedFiles.length > 0
+      ? conflictedFiles.map((file) => `- \`${file}\``)
+      : ['- (inspect locally via `git status`)']),
     '',
     '### Manual Resolution Steps',
     '```bash',
@@ -216,7 +218,14 @@ function resolveTargetBranch() {
   if (explicit) {
     return explicit
   }
-  if (tryGitSuccess(['show-ref', '--verify', '--quiet', `refs/remotes/origin/${DEFAULT_CUSTOM_TRUNK}`])) {
+  if (
+    tryGitSuccess([
+      'show-ref',
+      '--verify',
+      '--quiet',
+      `refs/remotes/origin/${DEFAULT_CUSTOM_TRUNK}`
+    ])
+  ) {
     return DEFAULT_CUSTOM_TRUNK
   }
   const current = runGit(['rev-parse', '--abbrev-ref', 'HEAD'])

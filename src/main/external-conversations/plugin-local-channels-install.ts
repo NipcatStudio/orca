@@ -1,17 +1,11 @@
 import { pluginApprovedRevision } from '../plugins/workers/worker-admission/plugin-resident-worker'
-import {
-  isInvalidDiscoveredPlugin,
-  type DiscoveredPlugin,
-  type ValidDiscoveredPlugin
-} from '../plugins/discovery/plugin-discovery'
-import type { PluginChangeEvent } from '../../shared/plugins/events/plugin-change-event'
+import { isInvalidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
 import type {
   PluginChannelBotSummary,
   PluginChannelDeliveryOutcome,
   PluginChannelHostServices
 } from '../plugins/workers/host-api/plugin-host-channel-method-bindings'
 import type { Bot } from '../../shared/bot-types'
-import type { PluginWorkerHandle } from '../plugins/workers/parent-process/plugin-host-process-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
@@ -27,18 +21,8 @@ import type { LocalChannelRegistry } from './local-channel-registry'
 import { pluginChannelWorkerCalls } from './plugin-channel-worker-calls'
 import { pluginChannelBridgeServices } from './plugin-channel-host-services'
 
-/** The parts of `PluginService` a channel install needs; absent in a host with no plugins. */
-export type LocalChannelPluginHost = {
-  getDiscovered(): readonly DiscoveredPlugin[]
-  isApprovedPlugin(plugin: ValidDiscoveredPlugin): boolean
-  onChanged(listener: (event: PluginChangeEvent) => void): () => void
-  findApprovedPlugin(pluginKey: string): ValidDiscoveredPlugin | null
-  workerState(pluginKey: string): { state: string }
-  eventDelivery: {
-    ensureWorker(plugin: ValidDiscoveredPlugin): Promise<PluginWorkerHandle>
-  }
-  captureLog(pluginKey: string): (level: 'info' | 'warn' | 'error', line: string) => void
-}
+import type { LocalChannelPluginHost } from './plugin-local-channels-install-host'
+export type { LocalChannelPluginHost } from './plugin-local-channels-install-host'
 
 type InstalledChannel = {
   pluginKey: string

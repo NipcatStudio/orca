@@ -1996,6 +1996,14 @@
         "confirm_other": "Cancel {{count}} stale items?"
       }
     },
+    "lanes": {
+      "clearTempHint_one": "Delete {{count}} idle temp chat",
+      "clearTempHint_other": "Delete {{count}} idle temp chats",
+      "clearTempTitle_one": "Clear {{count}} temp chat?",
+      "clearTempTitle_other": "Clear {{count}} temp chats?",
+      "workerCount_one": "{{count}} worker",
+      "workerCount_other": "{{count}} workers"
+    },
     "new": {
       "parts": {
         "automations_one": "{{count}} automation",

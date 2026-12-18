@@ -2440,7 +2440,32 @@
       "askAgentSwitch": "Ask before switching a bot’s agent",
       "askAgentSwitchDescription": "Switching agents in Home Chat also changes the bot’s default agent.",
       "queueFollowUps": "Queue follow-ups while a bot works",
-      "queueFollowUpsDescription": "Wait until the bot finishes. When off, it reads follow-ups at its next step. Slack is unaffected."
+      "queueFollowUpsDescription": "Wait until the bot finishes. When off, it reads follow-ups at its next step. Slack is unaffected.",
+      "geminiWeb": {
+        "copyFailed": "Failed to copy to clipboard",
+        "rotated": "Secret key rotated. Update the MCP path in Gemini Web.",
+        "rotateFailed": "Failed to rotate secret key",
+        "running": "Running · {{host}}:{{port}}",
+        "disabled": "Disabled",
+        "stopped": "Stopped",
+        "title": "Gemini Web Connector",
+        "description": "Local Streamable HTTP MCP endpoint for Gemini Web Developer Mode. Expose the local port with a tunnel and paste the MCP path.",
+        "rotating": "Rotating…",
+        "rotateKey": "Rotate key",
+        "machine": "Machine",
+        "copyMachine": "Copy machine",
+        "copiedMachine": "Machine name copied",
+        "mcpPath": "MCP path",
+        "copyMcpPath": "Copy path",
+        "copiedMcpPath": "MCP path copied",
+        "cloudflared": "Cloudflare tunnel",
+        "copyTunnel": "Copy command",
+        "copiedTunnel": "Tunnel command copied",
+        "ngrok": "ngrok tunnel",
+        "copyNgrok": "Copy ngrok",
+        "disabledDetail": "Disabled via ORCA_GEMINI_WEB_DISABLED=1.",
+        "stoppedDetail": "Gemini Web Connector is not running on this computer."
+      }
     },
     "windowMaterial": {
       "description": "What shows behind translucent terminals. Requires restart.",
@@ -35114,6 +35139,25 @@
         "engineDriftSwitch": "Start a new session on lane defaults when saving",
         "engineDriftBusyHint": "Active session is currently running; saving keeps the running turn alive and applies the new defaults on the next reset.",
         "engineDriftSavedDeferred": "Saved lane defaults. The active session is still running and will switch on the next reset."
+      },
+      "errors": {
+        "slugInUse": "Another active lane already uses that slug.",
+        "invalidSlug": "Slug must use lowercase letters, numbers, and hyphens.",
+        "homeReserved": "The Home lane cannot be archived or replaced.",
+        "chatAssigned": "This chat already belongs to another lane.",
+        "chatNotFound": "The selected chat could not be found.",
+        "archived": "This lane has been archived.",
+        "notFound": "This lane no longer exists.",
+        "conflict": "This lane changed elsewhere. Refresh and try again.",
+        "accessDenied": "You do not have access to this lane.",
+        "invalidAgent": "The selected agent is not valid for this lane.",
+        "chatRequired": "Migrating open items requires a source chat."
+      },
+      "menu": {
+        "open": "Open",
+        "reset": "Reset context",
+        "edit": "Edit charter",
+        "archive": "Archive lane"
       }
     },
     "channels": {

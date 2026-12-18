@@ -131,9 +131,7 @@ export function formatDetailedBridgeItem(
   }
 }
 
-export function normalizeBridgeItemStatuses(
-  raw?: readonly string[]
-): readonly BotItemStatus[] {
+export function normalizeBridgeItemStatuses(raw?: readonly string[]): readonly BotItemStatus[] {
   if (!raw || raw.length === 0) {
     return BOT_ITEM_OPEN_STATUSES
   }

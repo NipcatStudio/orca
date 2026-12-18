@@ -28,7 +28,10 @@ export const GEMINI_WEB_MCP_TOOLS: readonly GeminiWebMcpToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        bot: { type: 'string', description: 'Optional Bot name or ID (defaults to active default Bot).' }
+        bot: {
+          type: 'string',
+          description: 'Optional Bot name or ID (defaults to active default Bot).'
+        }
       },
       additionalProperties: false
     }
@@ -51,7 +54,12 @@ export const GEMINI_WEB_MCP_TOOLS: readonly GeminiWebMcpToolDefinition[] = [
           },
           description: 'Optional status filter.'
         },
-        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Max items to return (default 30).' }
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          description: 'Max items to return (default 30).'
+        }
       },
       additionalProperties: false
     }
@@ -97,7 +105,10 @@ export const GEMINI_WEB_MCP_TOOLS: readonly GeminiWebMcpToolDefinition[] = [
         prompt: { type: 'string', description: 'Natural-language task instructions for the Bot.' },
         command: { type: 'string', description: 'Optional shell command to run.' },
         cwd: { type: 'string', description: 'Optional working directory path.' },
-        thread_id: { type: 'string', description: 'Optional thread_id to continue an existing conversation.' },
+        thread_id: {
+          type: 'string',
+          description: 'Optional thread_id to continue an existing conversation.'
+        },
         wait_ms: {
           type: 'integer',
           minimum: 0,
@@ -118,7 +129,12 @@ export const GEMINI_WEB_MCP_TOOLS: readonly GeminiWebMcpToolDefinition[] = [
       required: ['ticket_id'],
       properties: {
         ticket_id: { type: 'string', description: 'The ticket_id returned by orca_delegate_task.' },
-        wait_ms: { type: 'integer', minimum: 0, maximum: 25000, description: 'Long-poll wait time in ms (default 20000).' }
+        wait_ms: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 25000,
+          description: 'Long-poll wait time in ms (default 20000).'
+        }
       },
       additionalProperties: false
     }

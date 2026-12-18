@@ -8685,7 +8685,6 @@
       "homeChat": "Ana sohbet",
       "chatFallback": "Sohbet",
       "field": {
-        "doneMeansLower": "tamamlandı sayılması için",
         "description": "açıklama",
         "title": "başlık",
         "status": "Durum",

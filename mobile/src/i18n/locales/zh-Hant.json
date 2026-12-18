@@ -8131,7 +8131,6 @@
       },
       "tab": "項目",
       "field": {
-        "doneMeansLower": "完成的定義",
         "description": "說明",
         "title": "標題",
         "status": "狀態",

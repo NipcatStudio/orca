@@ -29,7 +29,7 @@ export function buildSettingsNavigationMetadata(
     isMac,
     isWindows,
     isLocalWindowsHost = isWindows,
-    isLocalHostScope=true,
+    isLocalHostScope = true,
     isWindowsTerminalHost = isWindows,
     isWebClient,
     botsEnabled = true,

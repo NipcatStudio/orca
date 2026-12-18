@@ -8094,7 +8094,6 @@
       },
       "tab": "Einträge",
       "field": {
-        "doneMeansLower": "Abschlusskriterium",
         "description": "Beschreibung",
         "title": "Titel",
         "status": "Status",

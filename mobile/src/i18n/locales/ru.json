@@ -8455,7 +8455,6 @@
       "homeChat": "Главный чат",
       "chatFallback": "Чат",
       "field": {
-        "doneMeansLower": "критерий готовности",
         "description": "описание",
         "title": "название",
         "status": "Статус",

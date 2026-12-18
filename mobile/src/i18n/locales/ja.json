@@ -8089,7 +8089,6 @@
       },
       "tab": "アイテム",
       "field": {
-        "doneMeansLower": "完了の条件",
         "description": "説明",
         "title": "タイトル",
         "status": "状態",

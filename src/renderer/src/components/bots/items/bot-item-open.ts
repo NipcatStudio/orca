@@ -12,6 +12,7 @@ import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
 import { activateAndRevealWorkspaceWithOutcome } from '@/lib/workspace/activation/worktree-activation'
 import { botPanelHistory } from '../bot-panel-history'
 import { useAppStore } from '@/store'
+import { subscribeAppStoreKeys } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
 import {
   setWorktreeNavBotItemActivator,
@@ -80,9 +81,10 @@ function pruneStaleRequests(): void {
   }
 }
 
-if (typeof useAppStore.subscribe === 'function') {
-  useAppStore.subscribe(pruneStaleRequests)
-}
+subscribeAppStoreKeys(
+  ['activeWorktreeId', 'activeWorkspaceExecutionHostId', 'activeView', 'worktreeNavHistoryIndex'],
+  pruneStaleRequests
+)
 
 export function openBotItem(
   bot: BotRef,

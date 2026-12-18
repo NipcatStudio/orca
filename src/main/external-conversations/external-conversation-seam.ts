@@ -51,6 +51,7 @@ import { fetchAskerImages } from './connector-asker-images'
 import { recordAdmittedTurn, recordLastTurn } from './external-conversation-last-turn'
 import { createSeamEvents } from './external-conversation-seam-events'
 import { handleUnwatchedLocalTurnEnd } from './local-turn-reply-queue'
+import { setSeamSourceProgress } from './external-conversation-seam-progress'
 export type { ExternalConversationSeamDeps } from './external-conversation-host'
 
 /** One enabled period: disabling settles queued work and aborts running work at its next boundary. */
@@ -164,12 +165,7 @@ export class ExternalConversationSeam {
 
   /** A source's plugin watch asked for (or stopped) live turn progress. */
   setSourceProgress(source: string, progress?: 'off' | 'status' | 'thinking'): void {
-    if (progress && progress !== 'off') {
-      this.sourceProgress.set(source, progress)
-    } else {
-      this.sourceProgress.delete(source)
-    }
-    this.events?.forgetProgressSource(source)
+    setSeamSourceProgress(this.sourceProgress, this.events, source, progress)
   }
 
   /** A snapshot of every linked conversation first, then its events; returns the release. */

@@ -17,7 +17,9 @@ export abstract class UpdaterCheckFailure extends UpdaterReleaseFeed {
   protected isAuthRequiredPreflightFailure(
     sourceError: unknown
   ): sourceError is ReleaseFeedPreflightError {
-    return sourceError instanceof ReleaseFeedPreflightError && sourceError.reason === 'auth-required'
+    return (
+      sourceError instanceof ReleaseFeedPreflightError && sourceError.reason === 'auth-required'
+    )
   }
 
   protected isStableReleaseNotReadyFailure(sourceError: unknown): boolean {
