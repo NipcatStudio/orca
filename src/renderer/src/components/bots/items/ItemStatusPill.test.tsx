@@ -14,17 +14,9 @@ vi.mock('./bot-item-open', () => ({ openBotItem }))
 vi.mock('./use-bot-items', () => ({
   useBotItems: () => ({ read: { items: storeItems.current } })
 }))
-vi.mock('@/store', () => ({
-  useAppStore: (selector: (state: unknown) => unknown) => selector({})
-}))
-vi.mock('@/store/use-app-store-keys', () => ({
-  useAppStoreKey: () => storeDispatchId.current
-}))
-vi.mock('@/runtime/agent-orchestration/visible-agent-orchestration', () => ({
-  selectVisibleAgentOrchestration: () =>
-    storeDispatchId.current
-      ? { 'agent-session:sess-1': { dispatchId: storeDispatchId.current } }
-      : {}
+vi.mock('@/runtime/agent-orchestration/use-visible-agent-orchestration', () => ({
+  useVisibleAgentOrchestrationForPane: () =>
+    storeDispatchId.current ? { dispatchId: storeDispatchId.current } : undefined
 }))
 
 const { ItemStatusPill, useSessionBotItems } = await import('./ItemStatusPill')

@@ -17,7 +17,7 @@ import {
   botItemsLinkedToSession
 } from '../../../../../shared/bots/bot-item-session-links'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useVisibleAgentOrchestrationForPane } from '@/runtime/agent-orchestration/use-visible-agent-orchestration'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { openBotItem } from './bot-item-open'
 import { useBotItems } from './use-bot-items'
@@ -66,11 +66,7 @@ export function useSessionBotItems(
   sessionId: string,
   lane?: { id: string; status: 'current' | 'retired' } | null
 ): readonly BotItem[] {
-  const dispatchId = useAppStoreKey(
-    'agentStatusByPaneKey',
-    (statusByPaneKey) =>
-      statusByPaneKey.get(chatPaneKey(sessionId))?.orchestration?.dispatchId ?? null
-  )
+  const dispatchId = useVisibleAgentOrchestrationForPane(chatPaneKey(sessionId))?.dispatchId ?? null
   const items = useBotItems(bot).read?.items ?? NO_ITEMS
   const laneId = lane?.status === 'current' ? lane.id : null
   return useMemo(

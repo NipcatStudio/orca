@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { House } from 'lucide-react'
 import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useVisibleAgentOrchestrationForPane } from '@/runtime/agent-orchestration/use-visible-agent-orchestration'
 import type { Bot } from '../../../../../shared/bot-types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { resolveBotWorkerSessionLink } from '../../../../../shared/bots/bot-worker-session-link'
@@ -65,11 +65,8 @@ export function NativeChatWorkerBotLink({
   sessionId: string
 }): React.JSX.Element | null {
   const bots = useBots(useBotsEnabled())
-  const contextDispatchId = useAppStoreKey(
-    'agentStatusByPaneKey',
-    (statusByPaneKey) =>
-      statusByPaneKey.get(chatPaneKey(sessionId))?.orchestration?.dispatchId ?? null
-  )
+  const contextDispatchId =
+    useVisibleAgentOrchestrationForPane(chatPaneKey(sessionId))?.dispatchId ?? null
   // A teammate's shared copy lists the owner's chats, not workers this window dispatched.
   const own = bots.filter((bot) => !bot.shareViewer)
   if (own.length === 0) {
