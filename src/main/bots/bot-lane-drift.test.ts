@@ -89,7 +89,8 @@ describe('bot lane engine drift detection and promotion alignment', () => {
             laneState = replaceBotLane(laneState, lane)
           }
         }),
-        getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
+        getExistingOrchestrationDb: () => db,
+        getOrchestrationDb: () => db,
         bots: { list: () => [bot] },
         lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
         listAutomationRuns: () => [],

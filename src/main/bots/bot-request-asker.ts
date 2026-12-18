@@ -5,7 +5,10 @@ import type {
   AgentJournalRenderItem,
   AgentJournalSubmission
 } from '../../shared/agent-session/journal/agent-session-journal-types'
-import type { ConversationSource, SlackPlace } from '../../shared/connectors/external-conversation-link'
+import type {
+  ConversationSource,
+  SlackPlace
+} from '../../shared/connectors/external-conversation-link'
 import {
   actsForOwner,
   distinctAskers,

@@ -107,7 +107,11 @@ export const CONNECTOR_METHODS = [
       if (target.turnId === null) {
         throw new Error('no_current_turn')
       }
-      if (!conversation && isBuiltInConnectorSource(target.key.source) && localReplyAccount(target.key)) {
+      if (
+        !conversation &&
+        isBuiltInConnectorSource(target.key.source) &&
+        localReplyAccount(target.key)
+      ) {
         // Line notes need a pull request. The connector's own drainer posts the words, in order
         // with the turn's final message.
         if (review) {
@@ -120,7 +124,11 @@ export const CONNECTOR_METHODS = [
             journal,
             paneKey,
             replyId,
-            target: { ...target, key: { ...target.key, source:target.key.source },turnId: target.turnId },
+            target: {
+              ...target,
+              key: { ...target.key, source: target.key.source },
+              turnId: target.turnId
+            },
             text,
             files
           })

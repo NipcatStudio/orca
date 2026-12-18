@@ -124,7 +124,7 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
 
   readonly getLocalChannelRegistry = () => this.localChannels
 
-    private readonly externalConversations = deferredExternalConversations(this.store, this)
+  private readonly externalConversations = deferredExternalConversations(this.store, this)
 
   // The sidebar feed's activity facts already announce row changes when it is on.
   private readonly worktreeRowsChanges = ORCA_SIDEBAR_INPUTS_IS_MAIN

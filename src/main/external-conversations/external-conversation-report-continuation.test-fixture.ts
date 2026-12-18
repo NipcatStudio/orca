@@ -225,12 +225,16 @@ export function openReportContinuationStore() {
     }
   }
 
-  function buildRealWorkerDoneBody(input?: number | {
-    turnSource?: 'connector' | null
-    answerDeliveryId?: string | null
-    workerHandle?: string
-    subject?: string
-  }): AgentJournalMessageItem {
+  function buildRealWorkerDoneBody(
+    input?:
+      | number
+      | {
+          turnSource?: 'connector' | null
+          answerDeliveryId?: string | null
+          workerHandle?: string
+          subject?: string
+        }
+  ): AgentJournalMessageItem {
     const options = typeof input === 'number' ? undefined : input
     const dispatchedAt = typeof input === 'number' ? input : undefined
     const workerHandle = options?.workerHandle ?? 'worker_00000001'

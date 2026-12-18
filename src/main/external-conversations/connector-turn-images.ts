@@ -22,35 +22,32 @@ export function connectorTurnImages(sources: {
   cloud: () => (ConnectorTransport & { cloudFeatures(): ReadonlySet<string> | null }) | null
 }): AskerImages {
   return connectorAskerImages({
-      read: async ({ botId, ref, fileId, conversation }, imageSignal) => {
-        if (sources.localChannels?.capabilities(conversation.source)?.askerImages) {
-          const image = await createLocalAskerImageReader(sources.localChannels)(
-            { botId, ref, fileId, conversation },
-            imageSignal
-          )
-          return image ? { bytes: image.bytes, name: image.name ?? fileId } : null
-        }
-        const cloud = sources.cloud()
-        const about = cloudConversation(conversation)
-        // A cloud that can't stream a file leaves it to the agent's own download.
-        if (
-          !about ||
-          !cloud?.cloudFeatures()?.has('files.direct' satisfies ConnectorCloudFeature)
-        ) {
-          return null
-        }
-        return await postConnectorAction(
-          cloud,
-          {
-            botId,
-            verb: 'read',
-            ref,
-            args: { download: fileId, stream: true },
-            ...(about ? { conversation: about } : {})
-          },
+    read: async ({ botId, ref, fileId, conversation }, imageSignal) => {
+      if (sources.localChannels?.capabilities(conversation.source)?.askerImages) {
+        const image = await createLocalAskerImageReader(sources.localChannels)(
+          { botId, ref, fileId, conversation },
           imageSignal
         )
-      },
-      store: storeAskerImage
+        return image ? { bytes: image.bytes, name: image.name ?? fileId } : null
+      }
+      const cloud = sources.cloud()
+      const about = cloudConversation(conversation)
+      // A cloud that can't stream a file leaves it to the agent's own download.
+      if (!about || !cloud?.cloudFeatures()?.has('files.direct' satisfies ConnectorCloudFeature)) {
+        return null
+      }
+      return await postConnectorAction(
+        cloud,
+        {
+          botId,
+          verb: 'read',
+          ref,
+          args: { download: fileId, stream: true },
+          ...(about ? { conversation: about } : {})
+        },
+        imageSignal
+      )
+    },
+    store: storeAskerImage
   })
 }

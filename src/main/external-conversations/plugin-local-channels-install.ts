@@ -250,15 +250,20 @@ export function installPluginLocalChannels(
         ...(input.model ? { model: input.model } : {}),
         ...(input.effort ? { effort: input.effort } : {})
       }
-      const started = await seam.start((await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime), key, input.deliveryId, {
-        agent: input.agent,
-        target,
-        prompt: input.prompt,
-        reply: provider.replyAccount(input.account, input.routeKind),
-        ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
-        ...(input.asker ? { asker: input.asker } : {}),
-        ...(input.note ? { note: input.note } : {})
-      })
+      const started = await seam.start(
+        (await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime),
+        key,
+        input.deliveryId,
+        {
+          agent: input.agent,
+          target,
+          prompt: input.prompt,
+          reply: provider.replyAccount(input.account, input.routeKind),
+          ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
+          ...(input.asker ? { asker: input.asker } : {}),
+          ...(input.note ? { note: input.note } : {})
+        }
+      )
       const sessionId = started.initial.outcome === 'accepted' ? readSessionId(key) : undefined
       return deliveryOutcome(started.initial, sessionId)
     },
@@ -270,12 +275,17 @@ export function installPluginLocalChannels(
         throw new Error('connectors are off on this host')
       }
       const key = { source: input.source, externalId: input.externalId }
-      const delivery = await seam.send((await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime), key, input.deliveryId, {
-        text: input.text,
-        reply: provider.replyAccount(input.account, input.routeKind),
-        ...(input.asker ? { asker: input.asker } : {}),
-        ...(input.note ? { note: input.note } : {})
-      })
+      const delivery = await seam.send(
+        (await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime),
+        key,
+        input.deliveryId,
+        {
+          text: input.text,
+          reply: provider.replyAccount(input.account, input.routeKind),
+          ...(input.asker ? { asker: input.asker } : {}),
+          ...(input.note ? { note: input.note } : {})
+        }
+      )
       return deliveryOutcome(delivery, readSessionId(key))
     },
     async readMute(input) {

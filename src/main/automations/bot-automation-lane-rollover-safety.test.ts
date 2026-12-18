@@ -283,7 +283,8 @@ describe('L2 remediation: rollover concurrency, working-item & >64-row protectio
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       listAutomationRuns: () => [],
       ensureStructuredAgentSessionHost: async () => undefined,
-      getExistingOrchestrationDb: () => localOrch, getOrchestrationDb: () => localOrch,
+      getExistingOrchestrationDb: () => localOrch,
+      getOrchestrationDb: () => localOrch,
       requireStore: () => ({
         getBotLanes: () => laneState,
         saveBotLane: async (lane: BotLane, expectedVersion: number | null) => {

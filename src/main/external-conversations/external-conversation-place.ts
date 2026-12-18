@@ -89,7 +89,8 @@ export function conversationPlaceLabel(
       }
       return formatDiscordChannelLabel(id)
     }
-    default: return null
+    default:
+      return null
   }
 }
 

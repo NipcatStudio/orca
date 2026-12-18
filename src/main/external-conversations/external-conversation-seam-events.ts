@@ -1,5 +1,10 @@
 // Builds ConversationEvents for ExternalConversationSeam with unwatched fallback wired.
-import { chatProgressReads, chatTurnFacts, sessionProviderOf, watchChatNews } from './external-conversation-chat'
+import {
+  chatProgressReads,
+  chatTurnFacts,
+  sessionProviderOf,
+  watchChatNews
+} from './external-conversation-chat'
 import type { ChatDeliveries } from './external-conversation-chat-delivery'
 import { chatPromptFacts } from './external-conversation-chat-prompts'
 import { ConversationEvents } from './external-conversation-events'
@@ -18,7 +23,7 @@ export function createSeamEvents(
   signal: AbortSignal,
   host: ExternalConversationHost,
   promptsAudience: () => boolean,
-  sourceProgress: Map<string,'status' | 'thinking'>
+  sourceProgress: Map<string, 'status' | 'thinking'>
 ): ConversationEvents {
   const facts = chatTurnFacts(host.chat, deps.store, (id) => chatDeliveries.pending(id))
   return new ConversationEvents({

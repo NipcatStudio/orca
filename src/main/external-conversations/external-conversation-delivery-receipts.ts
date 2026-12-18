@@ -177,7 +177,10 @@ export class DeliveryReceipts {
    *  null for any other delivery. Another payload under its id is refused, as `run` refuses it. */
   heldByMute(key: ConversationKey, deliveryId: string, payload: unknown): Promise<Delivery> | null {
     const requestId = JSON.stringify([key.externalId, deliveryId])
-    const row = this.recordedDb(key.source)?.getMutationReceipt(callerFingerprint(key.source), requestId)
+    const row = this.recordedDb(key.source)?.getMutationReceipt(
+      callerFingerprint(key.source),
+      requestId
+    )
     if (row?.method !== 'connector.mute') {
       return null
     }

@@ -75,7 +75,9 @@ export async function unsubscribeCodexThreads(
 ): Promise<boolean> {
   const results = await mapSettledWithConcurrency(threads, CLOSE_RPC_CONCURRENCY, (threadId) => {
     const request = () => rpc.request('thread/unsubscribe', { threadId }, { timeoutMs })
-    const unsubscribed = closings ? closings.unsubscribe(threadId, request, confirmUnload) : request()
+    const unsubscribed = closings
+      ? closings.unsubscribe(threadId, request, confirmUnload)
+      : request()
     return threadId === archiveThreadId
       ? unsubscribed.then(() => archiveReleasedCodexThread(rpc, threadId, !!closings))
       : unsubscribed

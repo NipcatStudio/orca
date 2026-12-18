@@ -288,8 +288,9 @@ export abstract class UpdaterReleaseFeed extends UpdaterInstallExecution {
           `[updater] prerelease manifest missing for ${primaryTag}; retrying once against ${url}`
         )
         autoUpdater.setFeedURL(getGenericUpdateFeedOptions(url))
-        return this.launchUpdateCheck(attemptId)
-          .then(() => this.handleSettledUpdateCheckPromise(attemptId))
+        return this.launchUpdateCheck(attemptId).then(() =>
+          this.handleSettledUpdateCheckPromise(attemptId)
+        )
       })
       .catch((err) => {
         if (!this.isActiveUpdateCheckAttempt(attemptId)) {

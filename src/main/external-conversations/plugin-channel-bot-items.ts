@@ -213,8 +213,16 @@ export function pluginChannelBotItems(
     }) {
       const bot = requireBot(deps, pluginKey, botId)
       const sessionId = laneId
-        ? (await (await import('../bots/bot-lane-mail')).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)).sessionId
-        : await (await import('../bots/bot-chat-session')).runtimeBotChats(deps.runtime).ensure(bot.id, 'owner')
+        ? (
+            await (
+              await import('../bots/bot-lane-mail')
+            ).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)
+          ).sessionId
+        : await (
+            await import('../bots/bot-chat-session')
+          )
+            .runtimeBotChats(deps.runtime)
+            .ensure(bot.id, 'owner')
       const chatId = deps.runtime.botItems.chatRootOf(sessionId)
       const store = deps.items()
       const stored = await imagePaths(paths, images)
@@ -222,7 +230,8 @@ export function pluginChannelBotItems(
         {
           ownerBotId: bot.id,
           chatId,
-          laneId: laneId ?? (await import('../bots/bot-lanes')).laneOfChat(deps.runtime, chatId)?.id,
+          laneId:
+            laneId ?? (await import('../bots/bot-lanes')).laneOfChat(deps.runtime, chatId)?.id,
           externalSync,
           source: { kind: 'thread', title },
           title,
@@ -231,7 +240,9 @@ export function pluginChannelBotItems(
         },
         { kind: 'bot', botId: bot.id, chatId }
       )
-      const comment = await (await import('../runtime/rpc/methods/bots-items-owner-comment')).submitOwnerItemComment(
+      const comment = await (
+        await import('../runtime/rpc/methods/bots-items-owner-comment')
+      ).submitOwnerItemComment(
         deps.runtime,
         {
           botId: bot.id,
@@ -267,7 +278,9 @@ export function pluginChannelBotItems(
     }) {
       const item = await ownedItem(pluginKey, itemUid)
       const stored = await imagePaths(paths, images)
-      const comment = await (await import('../runtime/rpc/methods/bots-items-owner-comment')).submitOwnerItemComment(
+      const comment = await (
+        await import('../runtime/rpc/methods/bots-items-owner-comment')
+      ).submitOwnerItemComment(
         deps.runtime,
         {
           botId,

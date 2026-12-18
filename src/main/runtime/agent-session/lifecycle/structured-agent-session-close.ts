@@ -94,7 +94,12 @@ export async function closeStructuredAgentSessionChild(
     })
   let closeFailure: string | undefined
   try {
-    await host.close(sessionId, options.chatGone ? 'delete' : 'evict', admit, options.keepPersonInputAfter)
+    await host.close(
+      sessionId,
+      options.chatGone ? 'delete' : 'evict',
+      admit,
+      options.keepPersonInputAfter
+    )
   } catch (error) {
     closeFailure = error instanceof Error ? error.message : String(error)
   } finally {

@@ -10,7 +10,11 @@ import type {
 import { isRunningAgentJournalTurn } from '../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import { personSendsOf, typedInOrcaByPerson, type PersonSends } from './bot-typed-in-orca'
 import { isRootTurnRecord, turnMessages } from './bot-turn-messages'
-import { askedInThread, isThreadedChannel, mayAsk } from '../external-conversations/external-conversation-leave-eligibility'
+import {
+  askedInThread,
+  isThreadedChannel,
+  mayAsk
+} from '../external-conversations/external-conversation-leave-eligibility'
 import { readAutomationRunMessage } from '../../shared/automations/automation-run-message'
 import type { SlackConversationLike } from '../../shared/connectors/slack-mirror-state'
 

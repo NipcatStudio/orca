@@ -300,7 +300,9 @@ const CommentMarkdown = React.memo(
                     fadeFrom !== undefined && (fadeFrom < blockEnd || held)
                       ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
                       : undefined
-                  const authored = markdownBlockContent(repaired && index === blocks.length - 1 ? repaired : block)
+                  const authored = markdownBlockContent(
+                    repaired && index === blocks.length - 1 ? repaired : block
+                  )
                   return (
                     <CommentMarkdownBlockLineContext.Provider key={block.start} value={block.line}>
                       <MemoizedMarkdown

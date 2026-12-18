@@ -100,7 +100,10 @@ describe('lane addressing, validation and cross-person boundaries', () => {
         ]
       })
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only getOrchestrationDb is read by botLaneCallerHome.
-      const runtime = { getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db } as unknown as OrcaRuntimeService
+      const runtime = {
+        getExistingOrchestrationDb: () => db,
+        getOrchestrationDb: () => db
+      } as unknown as OrcaRuntimeService
       const baseCtx = { runtime } as RpcContext
       expect(botLaneCallerHome(baseCtx, bot)).toBe('owner')
       expect(botLaneCallerHome(baseCtx, bot, OTHER_CHAT)).toEqual({ accountId: 'teammate-a' })
@@ -210,7 +213,8 @@ describe('lane addressing, validation and cross-person boundaries', () => {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: real SQLite stores + lineage resolver for routeBotMail.
     const runtime = {
       requireStore: () => ({ getBotLanes: () => laneState }),
-      getExistingOrchestrationDb: () => db, getOrchestrationDb: () => db,
+      getExistingOrchestrationDb: () => db,
+      getOrchestrationDb: () => db,
       ensureStructuredAgentSessionHost: async () => host,
       bots: { list: () => [bot], enabled: () => true },
       pairedBotRosters: { lastRead: () => [] },
