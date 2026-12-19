@@ -8,6 +8,7 @@ import type { AgentSessionConversationView } from '../../../../shared/agent-sess
 import type { BotRosterEntry } from '../../../../shared/bot-roster'
 import { quotePosixDoubleQuotedUnlessPlain } from '../../../../shared/shell/launch/shell-argument-quoting'
 import { botOfHomeWorkspace } from '../../../../shared/bots/bot-homes'
+import { quietBotResultText } from '../../../../shared/bot-quiet-result'
 import { BotChatOpen, BotChats, BotChatsSeen } from '../../../../shared/rpc-contract/bots-params'
 import { BOT_CHAT_ID_PREFIX } from '../../../../shared/bots/bot-chat-row'
 import { showBotSessionTab } from '../../../bots/bot-session-tab-show'
@@ -250,12 +251,13 @@ export function botChatRecordRow(
   const id = rootOf(record.sessionId)
   const turn = record.lastTurn
   const homeOf = homeRoots.get(id)
+  const said = turn?.reply ? quietBotResultText(turn.reply).trim() : ''
   return {
     id,
     title: record.conversationName ?? null,
     lastActivityAt: turn?.at ?? record.updatedAt,
     lastAsked: turn?.prompt ?? null,
-    lastSaid: turn?.reply ?? null,
+    lastSaid: said || null,
     home: homeOf !== undefined,
     ...(homeOf ? { homeOf } : {})
   }

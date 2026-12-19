@@ -227,12 +227,12 @@ export function useMobileNativeChatTurnDisclosure({
         // Pass row keys to one stable handler; per-row closures defeat memoization and render-time ref caches can leak discarded state.
         turnKey: turnKey && fold.foldableTurnKeys.has(turnKey) ? turnKey : undefined,
         ...(turnKey === message.id ? { opensTurn: true as const } : {}),
-        ...(turnKey !== undefined && answers.automationTurns.has(turnKey)
-          ? { inAutomationTurn: true as const }
-          : {}),
-        ...(turnKey !== undefined && answers.actingTurns.has(turnKey)
-          ? { inActingTurn: true as const }
-          : {}),
+        ...(turnKey !== undefined &&
+          answers.automationTurns.has(turnKey) && { inAutomationTurn: true as const }),
+        ...(turnKey !== undefined &&
+          answers.actingTurns.has(turnKey) && { inActingTurn: true as const }),
+        ...(turnKey !== undefined &&
+          answers.directUserTurns.has(turnKey) && { inDirectUserTurn: true as const }),
         // A bot's answer that drew only its marker keeps just its turn's bar, as a folded row does.
         ...(fold.foldedRows.has(index) || answers.undrawnRows.has(index)
           ? { foldedAway: true }

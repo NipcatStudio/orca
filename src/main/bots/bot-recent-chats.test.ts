@@ -39,14 +39,20 @@ describe('botRecentChatsSection', () => {
     }
   })
 
-  it.each(['NO_REPLY', 'NO_REPLYgm\n', '**NO_REPLY**', 'NO_REPLY志'])(
-    'shows no last reply for a quiet answer (%j)',
-    (said) => {
-      const section = botRecentChatsSection('Bot', [chat(said)], now)
-      expect(section?.text).not.toContain('last reply')
-      expect(section?.text).not.toContain('NO_REPLY')
-    }
-  )
+  it.each([
+    'NO_REPLY',
+    'NO_REPLYgm\n',
+    '**NO_REPLY**',
+    'NO_REPLY志',
+    'NO_REPLY力量\n',
+    "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n',
+    'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+  ])('shows no last reply for a quiet answer (%j)', (said) => {
+    const section = botRecentChatsSection('Bot', [chat(said)], now)
+    expect(section?.text).not.toContain('last reply')
+    expect(section?.text).not.toContain('NO_REPLY')
+  })
 
   it('shows the words of a reply without its marker', () => {
     const section = botRecentChatsSection('Bot', [chat('Merged the fix.\n\nNO_REPLYgm')], now)

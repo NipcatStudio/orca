@@ -79,6 +79,19 @@ describe('buildNotificationOptions', () => {
     expect(build({ agentLastAssistantMessage: 'Set the flag. `NO_REPLY`' }).body).toBe(
       'Set the flag. NO_REPLY'
     )
+    expect(
+      build({
+        agentBotSession: true,
+        agentLastAssistantMessage: 'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+      }).body
+    ).toBe('Claude finished.')
+    expect(
+      build({
+        agentBotSession: true,
+        agentDirectUserTurn: true,
+        agentLastAssistantMessage: 'NO_REPLY力量'
+      }).body
+    ).toBe('NO_REPLY力量')
   })
 
   it('translates unknown agent fallback label and fallback body when a translator is supplied', () => {

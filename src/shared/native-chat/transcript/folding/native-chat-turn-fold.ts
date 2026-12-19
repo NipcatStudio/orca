@@ -9,7 +9,7 @@ import { NATIVE_CHAT_GOAL_CHECK_SUMMARY } from '../turns/native-chat-thread-goal
 import { AGENT_SESSION_ORCA_STOP_PRESENTATION } from '../../../agent-session/lifecycle/stopping/agent-session-orca-stop'
 import { AGENT_SESSION_TURN_NOTICE_PRESENTATION } from '../../../agent-session/journal/agent-session-turn-notice'
 import { isAgentSessionReplyBoundaryBlock } from '../../../agent-session/journal/agent-session-reply-boundary'
-import { isQuietBotResult } from '../../../bot-quiet-result'
+import { classifyQuietBotResult, type QuietBotResultMatchKind } from '../../../bot-quiet-result'
 import { nativeChatReportBeforeMarker } from '../turns/native-chat-quiet-turns'
 import { NATIVE_CHAT_ADVISOR_PRESENTATION } from '../notices/native-chat-notice'
 import {
@@ -57,6 +57,7 @@ export type NativeChatTurnFoldRow = {
   replyEnd: 'words' | 'work' | undefined
   botReply?: NativeChatMessage
   quietMarker?: boolean
+  quietMarkerKind?: QuietBotResultMatchKind | null
   /** A hook failed; it reports on the turn without ending it. */
   failedHook: boolean
 }
@@ -83,7 +84,8 @@ export function nativeChatTurnFoldRow(
   message: NativeChatMessage,
   turnKey: string | undefined,
   receipt: NativeChatResolvedPrompt | undefined,
-  botAnswer = false
+  botAnswer = false,
+  allowDirtyTail = true
 ): NativeChatTurnFoldRow {
   let facts = rowFacts.get(message)
   if (!facts) {
@@ -91,9 +93,13 @@ export function nativeChatTurnFoldRow(
     rowFacts.set(message, facts)
   }
   const botReply = botAnswer && facts.replyEnd !== undefined ? message : undefined
-  const quietMarker =
-    botReply !== undefined &&
-    (facts.quietMarker ??= isQuietBotResult(deriveNativeChatRowContent(message.blocks).markdown))
+  const quietMarkerKind =
+    botReply !== undefined
+      ? (facts.quietMarkerKind ??= classifyQuietBotResult(
+          deriveNativeChatRowContent(message.blocks).markdown
+        ))
+      : null
+  const quietMarker = quietMarkerKind !== null && (allowDirtyTail || quietMarkerKind === 'strict')
   return {
     ...facts,
     turnKey,

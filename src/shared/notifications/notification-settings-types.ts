@@ -125,6 +125,8 @@ export type NotificationDispatchRequest = {
   agentRepliesInSlack?: true
   /** The chat belongs to a bot, whose quiet NO_REPLY marker is never shown in notifications. */
   agentBotSession?: true
+  /** The turn was opened by a direct person message in chat, so dirty-tail quiet matching stays off. */
+  agentDirectUserTurn?: true
   /** The verdict on the turn this notification reports, which picks its wording. */
   agentTurnOutcome?: AgentTurnOutcome
   /** Why a failed turn failed, typed: its body says so instead of the last message. */

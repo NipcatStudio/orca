@@ -2,7 +2,10 @@ import { expect, it, vi } from 'vitest'
 import { getDefaultNotificationSettings } from '../../shared/notifications/notification-settings-defaults'
 import type { NotificationDispatchRequest } from '../../shared/notifications/notification-settings-types'
 import { createAnnouncedNotificationRegistry } from './announced-notification-registry'
-import { createNotificationDeliveryService } from './notification-delivery-service'
+import {
+  createNotificationDeliveryService,
+  type NotificationDeliveryDependencies
+} from './notification-delivery-service'
 
 const scope = {
   executionHostId: 'local',
@@ -90,4 +93,62 @@ it('keeps no banner for a prompt answered before its dispatch arrived', () => {
   expect(service.dispatch(request)).toEqual({ delivered: false, reason: 'already-read' })
   expect(deliverNative).not.toHaveBeenCalled()
   expect(announced.hasAnnouncement(request)).toBe(false)
+})
+
+it('suppresses desktop and mobile notifications on bot dirty-tail NO_REPLY but delivers direct-user quotes', () => {
+  const deliverNative = vi.fn<NotificationDeliveryDependencies['deliverNative']>(() => ({
+    delivered: true
+  }))
+  const dispatchMobileNotification = vi.fn()
+  const service = createNotificationDeliveryService({
+    readNotificationSettings: () => getDefaultNotificationSettings(),
+    findActiveWindow: () => null,
+    isWindowVisible: () => false,
+    setTrayAttention: () => {},
+    isNotificationSupported: () => true,
+    dispatchMobileNotification,
+    readAuthorizationStatus: async () => 'authorized',
+    recordDeliveryOutcome: () => {},
+    deliverNative,
+    platform: 'linux',
+    now: () => 1_000
+  })
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const sample = 'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+    expect(
+      service.dispatch({
+        source: 'agent-task-complete',
+        agentState: 'done',
+        agentTurnOutcome: 'success',
+        agentBotSession: true,
+        notificationId: 'turn:dirty-notif',
+        agentLastAssistantMessage: sample
+      })
+    ).toEqual({ delivered: false, reason: 'quiet-bot-reply' })
+    expect(deliverNative).not.toHaveBeenCalled()
+    expect(dispatchMobileNotification).not.toHaveBeenCalled()
+    expect(infoSpy).toHaveBeenCalledWith('[bot-quiet-result] suppressed dirty-tail NO_REPLY', {
+      surface: 'notification-delivery',
+      matchKind: 'self_corrected_bookend',
+      length: sample.length
+    })
+
+    expect(
+      service.dispatch({
+        source: 'agent-task-complete',
+        agentState: 'done',
+        agentTurnOutcome: 'success',
+        agentBotSession: true,
+        agentDirectUserTurn: true,
+        notificationId: 'turn:direct-quote',
+        agentLastAssistantMessage: 'NO_REPLY力量'
+      })
+    ).toEqual({ delivered: true })
+    expect(deliverNative).toHaveBeenCalledOnce()
+    expect(deliverNative.mock.calls[0]?.[1]?.body).toBe('NO_REPLY力量')
+    expect(dispatchMobileNotification).toHaveBeenCalledOnce()
+  } finally {
+    infoSpy.mockRestore()
+  }
 })
