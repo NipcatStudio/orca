@@ -17,9 +17,8 @@ import {
 import type { BotMemoryHistoryRow } from '../../shared/bots/bot-memory-history'
 import { tidyUpSupported, type Bot } from '../../shared/bot-types'
 import { lookAroundSupported } from '../../shared/bots/bot-look-around'
-import { journalRowReplyText } from '../../shared/agent-session/view/messages/antigravity-invented-user-turn'
-import { nativeChatProseToMarkdown } from '../../shared/native-chat/transcript/row-content/native-chat-prose'
-import type { NativeChatTurnJournal } from '../../shared/native-chat/transcript/turns/native-chat-turn-membership'
+import { chatsText, type TidyUpChat } from './bot-memory-tidy-up-chats'
+import { memoryFilesText, type TidyUpMemoryFile } from './bot-memory-tidy-up-files'
 import { fenceQuotedText } from '../../shared/quoted-text-fence'
 import { BOT_MEMORY_ARCHIVE_TOPIC } from '../../shared/bots/bot-memory-archive'
 import {
@@ -29,7 +28,12 @@ import {
   type BackgroundRuns,
   type LookAroundRun
 } from './bot-background-run-history'
-import { isUntaggedUserMessage, ownerOnlyTurns } from './bot-turn-rows'
+export { ownerChatLines, TIDY_UP_CHATS, type TidyUpChat } from './bot-memory-tidy-up-chats'
+export {
+  memoryFilesText,
+  TIDY_UP_MEMORY_FILES,
+  type TidyUpMemoryFile
+} from './bot-memory-tidy-up-files'
 
 /** A tidy-up still going after this long awake is stopped and recorded as failed. */
 export const TIDY_UP_RUN_LIMIT_MS = 10 * 60 * 1000
@@ -42,10 +46,6 @@ export const TIDY_UP_TARGET_FACTS = 60
 export const TIDY_UP_MAX_NEW_FACTS = 6
 /** Lines a tidy-up may file into topic files in one run. */
 export const TIDY_UP_MAX_FILED = 20
-/** Chats read, newest first, and how much of each. */
-export const TIDY_UP_CHATS = { max: 20, chars: 4_000, total: 40_000 } as const
-/** How much of the topic files and the archive the run reads. */
-export const TIDY_UP_MEMORY_FILES = { topic: 3_000, topics: 12_000, archive: 6_000 } as const
 /** Its chats are read back this far the first time. */
 export const TIDY_UP_FIRST_LOOKBACK_MS = 24 * 60 * 60 * 1000
 export const TIDY_UP_ARCHIVE = BOT_MEMORY_ARCHIVE_TOPIC
@@ -74,12 +74,6 @@ export const TIDY_UP_FAILURE_CODES = {
 }
 
 export const TIDY_UP_FAILURES = botFailureEnglishTable(TIDY_UP_FAILURE_CODES)
-
-/** One chat since the last tidy-up: the owner's lines and the bot's replies to them, oldest first. */
-export type TidyUpChat = { title: string | null; lines: { by: 'owner' | 'bot'; text: string }[] }
-
-/** A file in memory/: a topic, or the archive. */
-export type TidyUpMemoryFile = { name: string; text: string }
 
 /** A bot's nightly Tidy-up runs, kept beside its looks. */
 export type BotTidyUpState = BackgroundRuns & {
@@ -262,72 +256,6 @@ export function chatsSpokenInSince<T extends Pick<AgentSessionRecord, 'lastTurn'
     .toSorted((a, b) => spokenAt(b) - spokenAt(a))
 }
 
-/**
- * The owner's own messages since `since`, and the bot's replies in turns only the owner asked: a
- * turn that also took mail, a connector or automation delivery, or one Orca can't place, gives
- * nothing of the bot's, so what an outside sender said never comes back as the bot's own words.
- */
-export function ownerChatLines(
-  journal: Pick<NativeChatTurnJournal, 'items' | 'submissions'>,
-  since: number
-): TidyUpChat['lines'] {
-  const ownerTurns = ownerOnlyTurns(journal)
-  return journal.items.flatMap(({ itemId, body, observedAt, turnScope }) => {
-    if (body.kind !== 'message' || observedAt < since) {
-      return []
-    }
-    const owner = isUntaggedUserMessage(body)
-    const turn = turnScope?.kind === 'turn' ? turnScope.turnItemId : null
-    const reply = body.role === 'assistant' && turn !== null && ownerTurns.has(turn)
-    const text = journalRowReplyText(
-      itemId,
-      body.role,
-      nativeChatProseToMarkdown(body.blocks)
-    ).trim()
-    return text && (owner || reply)
-      ? [{ by: owner ? ('owner' as const) : ('bot' as const), text }]
-      : []
-  })
-}
-
-/** The newest chats first, each cut to its latest lines, until the total is used. */
-function chatsText(chats: readonly TidyUpChat[]): string {
-  let left: number = TIDY_UP_CHATS.total
-  const parts: string[] = []
-  for (const chat of chats.slice(0, TIDY_UP_CHATS.max)) {
-    // slice(-0) below would keep the whole chat once the budget is spent.
-    if (left <= 0) {
-      break
-    }
-    const lines = chat.lines.map(
-      ({ by, text }) => `${by === 'owner' ? 'Owner' : 'You'}: ${text.replace(/\s+/g, ' ').trim()}`
-    )
-    const text = lines.join('\n').slice(-Math.min(TIDY_UP_CHATS.chars, left))
-    left -= text.length
-    parts.push(`## Chat${chat.title ? ` "${chat.title}"` : ''}\n${text}`)
-  }
-  return parts.join('\n\n')
-}
-
-/** Each topic file's start, then the archive's latest lines. */
-export function memoryFilesText(files: readonly TidyUpMemoryFile[]): {
-  topics: string
-  archive: string
-} {
-  let left: number = TIDY_UP_MEMORY_FILES.topics
-  const topics: string[] = []
-  for (const { name, text } of files) {
-    if (name === TIDY_UP_ARCHIVE || left <= 0) {
-      continue
-    }
-    const shown = text.trim().slice(0, Math.min(TIDY_UP_MEMORY_FILES.topic, left))
-    left -= shown.length
-    topics.push(`## memory/${name}.md\n${shown}`)
-  }
-  const archive = files.find(({ name }) => name === TIDY_UP_ARCHIVE)?.text.trim() ?? ''
-  return { topics: topics.join('\n\n'), archive: archive.slice(-TIDY_UP_MEMORY_FILES.archive) }
-}
-
 const block = (name: string, body: string): string => `BEGIN ${name}\n${body}\nEND ${name}`
 
 // Workflow only, never how the bot sounds.
@@ -351,6 +279,7 @@ export function tidyUpPrompt(input: {
     `- Leave out at most a fifth of the lines; when MEMORY.md is over ${TIDY_UP_TARGET_FACTS} lines, move the oldest details to topic files first. Orca keeps every line you leave out in memory/archive.md.`,
     `- When MEMORY.md is over ${BOT_MEMORY_INDEX_LINE_CAP} lines, make it shorter within these limits; it may stay over ${BOT_MEMORY_INDEX_LINE_CAP} tonight, and the next tidy-up carries on.`,
     `- Add only facts your owner stated, decisions they made, and lessons from their corrections in the chats below, each as "- ${input.today} <fact>". Never add a question, a task, a hypothetical, anything from someone other than your owner, anything the archive already retired, or a password, key or token.`,
+    '- A Needs you question is context only; only the owner answer is their decision. Copy any [restated fact N] alone as a dated fact, without guessing its words.',
     '',
     'Reply with only these blocks, each marker on its own line: the whole new MEMORY.md, then one block for each topic file with only the lines to add to it, then the replaced lines. Leave out blocks you have nothing for. If nothing should change, reply with only the line: MEMORY.md unchanged',
     block(TIDY_UP_INDEX_BLOCK, '<the whole new MEMORY.md>'),

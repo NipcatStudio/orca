@@ -15,6 +15,7 @@ import {
 import type { BotTidyUpSummary } from '../../shared/bots/bot-tidy-up'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
 import { liveGroupsMatch } from './bot-memory-tidy-up-groups'
+import type { TidyUpForgotten } from './bot-memory-tidy-up-forgotten'
 import {
   TIDY_UP_ARCHIVE,
   TIDY_UP_FAILURES,
@@ -104,7 +105,8 @@ const keysOf = (lines: readonly string[]): Set<string> =>
  */
 export function checkTidyUpDraft(
   before: string,
-  draft: TidyUpDraft
+  draft: TidyUpDraft,
+  forgotten?: TidyUpForgotten
 ): { plan: TidyUpPlan } | { refused: string } {
   if (
     [...draft.topics.keys()].some(
@@ -114,14 +116,15 @@ export function checkTidyUpDraft(
     return { refused: TIDY_UP_FAILURES.badTopic }
   }
   // Dropped before the diff, so no other line is placed after one.
-  const secret = new Set(
-    botMemoryChange(before, draft.index)
+  const proposed = forgotten?.restore(draft.index) ?? draft.index
+  const blocked = new Set(
+    botMemoryChange(before, proposed)
       .added.map(({ line }) => line)
-      .filter(looksSecret)
+      .filter((line) => looksSecret(line) || forgotten?.blocked(line))
   )
-  const index = draft.index
+  const index = proposed
     .split('\n')
-    .filter((line) => !secret.has(line))
+    .filter((line) => !blocked.has(line))
     .join('\n')
   // Filing only copies lines out of MEMORY.md, word for word as it has them: anything new goes
   // through the index's own change, the one History records and Undo reverts.
@@ -177,7 +180,7 @@ export function checkTidyUpDraft(
     added: diff.added,
     removed: diff.removed.filter(({ line }) => {
       const key = keyOf(line) ?? ''
-      return !undated.has(key) && !unfiled.has(key)
+      return !undated.has(key) && !unfiled.has(key) && !forgotten?.hidden(line)
     })
   }
   const filed = keysOf(filedLines)

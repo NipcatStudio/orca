@@ -98,7 +98,13 @@ export const isUntaggedUserMessage = (body: AgentJournalItemBody): boolean =>
   body.role === 'user' &&
   !body.from &&
   !body.origin &&
-  !body.memorySource
+  !body.memorySource &&
+  !body.asker &&
+  !body.connectorDelivery &&
+  !body.connectorConversation &&
+  (!body.typedBy ||
+    body.typedBy.by === 'host' ||
+    (body.typedBy.by === 'device' && body.typedBy.own === true))
 
 /** The turns only the owner asked, read from the provider's records: the opener each turn record
  *  names is the owner's, and no send it took as a steer, nor any message the host placed in it,
