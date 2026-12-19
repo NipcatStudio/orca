@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -31,6 +32,74 @@ const release = (assets) => ({
 const token = 'test'
 const builderRepo = 'example/builder'
 
+function runCheck(mode, status, ghToken = '', assets = []) {
+  const directory = mkdtempSync(join(tmpdir(), 'check-'))
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+  const output = join(directory, 'output')
+  const summary = join(directory, 'summary')
+  writeFileSync(output, '')
+  writeFileSync(summary, '')
+  const mock = `
+    globalThis.fetch = async (_, { headers }) => {
+      const expected = process.env.GH_TOKEN ? 'Bearer ' + process.env.GH_TOKEN : undefined
+      if (headers.Authorization !== expected) throw new Error('Unexpected authorization')
+      return Response.json(${JSON.stringify(release(assets))}, { status: ${status} })
+    }
+  `
+  const script = join(import.meta.dirname, 'nipcat-mac-race.mjs')
+  const result = spawnSync(
+    process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, script, mode],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        TAG: tag,
+        GH_TOKEN: ghToken,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary
+      }
+    }
+  )
+  return {
+    code: result.status,
+    stderr: result.stderr,
+    output: readFileSync(output, 'utf8'),
+    summary: readFileSync(summary, 'utf8')
+  }
+}
+
+it.each([403, 429])('continues packaging on HTTP %i only for anonymous --check', (status) => {
+  const result = runCheck('--check', status)
+  expect(result).toMatchObject({ code: 0, output: 'already_ready=false\n', summary: '' })
+  expect(result.stderr).toMatch(new RegExp(`::warning::.*HTTP ${status}.*preflight.*upload`))
+  for (const [mode, ghToken] of [
+    ['--check', token],
+    ['--preflight', ''],
+    ['--preflight', token]
+  ]) {
+    const failure = runCheck(mode, status, ghToken)
+    expect(failure).toMatchObject({ code: 1, output: '', summary: '' })
+    expect(failure.stderr).toContain(`failed (HTTP ${status})`)
+  }
+})
+
+it('skips only complete releases and keeps unrelated check failures fatal', () => {
+  expect(runCheck('--check', 200, '', complete)).toMatchObject({
+    code: 0,
+    output: 'already_ready=true\n',
+    summary: 'All five macOS assets are already available.\n'
+  })
+  for (const result of [
+    runCheck('--check', 200, '', complete.slice(1)),
+    runCheck('--check', 404)
+  ]) {
+    expect(result).toEqual({ code: 0, stderr: '', output: 'already_ready=false\n', summary: '' })
+  }
+  expect(runCheck('--check', 500)).toMatchObject({ code: 1, output: '', summary: '' })
+})
+
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'assets-'))
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
@@ -39,6 +108,15 @@ function fixture() {
   }
   return { directory, token, tag, pause: async () => {} }
 }
+
+it.each([403, 429])('rejects HTTP %i when checking the release for upload', async (status) => {
+  const request = async () => new Response(null, { status })
+  for (const ghToken of ['', token]) {
+    await expect(publish({ ...fixture(), token: ghToken, request })).rejects.toMatchObject({
+      status
+    })
+  }
+})
 
 it('requires a published tag with all five uploaded nonempty files before skipping', async () => {
   const check = (assets) => readRelease(async () => release(assets), tag)
