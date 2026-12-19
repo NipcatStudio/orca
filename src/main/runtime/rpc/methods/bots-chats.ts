@@ -251,7 +251,9 @@ export function botChatRecordRow(
   const id = rootOf(record.sessionId)
   const turn = record.lastTurn
   const homeOf = homeRoots.get(id)
-  const said = turn?.reply ? quietBotResultText(turn.reply).trim() : ''
+  const said = turn?.reply
+    ? quietBotResultText(turn.reply, { allowDirtyTail: turn.directUserTurn !== true }).trim()
+    : ''
   return {
     id,
     title: record.conversationName ?? null,

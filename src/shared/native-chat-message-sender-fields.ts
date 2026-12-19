@@ -6,6 +6,7 @@ import { readTookOverNotice } from './native-chat/took-over-notice'
 import type { NativeChatMessage } from './native-chat/native-chat-types'
 import { readAutomationRunMessage } from './automations/automation-run-message'
 import { readBotItemOwner } from './bots/bot-item-owner'
+import { isDirectUserJournalMessage } from './bot-quiet-dirty-tail'
 
 /** Who sent a user-role message: another agent (`from`), someone Orca delivered for through a
  *  connector (`asker`), a bot automation's run (`automationRun`), or a person on a paired computer
@@ -24,6 +25,7 @@ export function nativeChatMessageSenderFields(
   | 'tookOver'
   | 'automationRun'
   | 'restartContinuation'
+  | 'nonDirectUser'
 > {
   if (body.kind !== 'message' || role !== 'user') {
     return {}
@@ -48,10 +50,12 @@ export function nativeChatMessageSenderFields(
   const asker = body.origin === 'connector' ? readConnectorMessageAsker(body.asker) : undefined
   const typist = from || asker ? undefined : personTypistOf(body.typedBy)
   const itemOwner = from || asker ? undefined : (readBotItemOwner(body.itemOwner) ?? undefined)
+  const nonDirectUser = !from && !asker && !isDirectUserJournalMessage(body)
   return {
     ...(from ? { from } : {}),
     ...(asker ? { asker } : {}),
     ...(typist ? { typist } : {}),
-    ...(itemOwner ? { itemOwner } : {})
+    ...(itemOwner ? { itemOwner } : {}),
+    ...(nonDirectUser ? { nonDirectUser: true as const } : {})
   }
 }

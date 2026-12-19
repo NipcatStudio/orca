@@ -292,4 +292,60 @@ it('hides internal wakeup turns with dirty-tail NO_REPLY but preserves direct us
       working: () => false
     })
   ]).toEqual([])
+
+  // Multi-block split 2nd/3rd-gen dirty tails hide cleanly in background turns and never mark actingTurns.
+  const multiBlockSplits: NativeChatMessage[] = [
+    {
+      id: 'split-a',
+      role: 'assistant',
+      source: 'transcript',
+      timestamp: (clock += 1),
+      blocks: [
+        { type: 'text', text: 'NO_REPLYを進めた' },
+        { type: 'text', text: 'STOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n' }
+      ]
+    },
+    {
+      id: 'split-b',
+      role: 'assistant',
+      source: 'transcript',
+      timestamp: (clock += 1),
+      blocks: [
+        { type: 'text', text: 'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.' },
+        { type: 'text', text: 'NO_REPLY\n' }
+      ]
+    },
+    {
+      id: 'split-c',
+      role: 'assistant',
+      source: 'transcript',
+      timestamp: (clock += 1),
+      blocks: [
+        { type: 'text', text: 'NO_REPLYを進めた\nWait — caught myself before emitting!' },
+        {
+          type: 'text',
+          text: "Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY"
+        }
+      ]
+    }
+  ]
+  for (const splitRow of multiBlockSplits) {
+    const rows = [mailOpener, splitRow]
+    const keys = ['mailTurn', 'mailTurn']
+    expect(
+      [...nativeChatQuietTurns(rows, keys, completed, () => false).turns],
+      splitRow.id
+    ).toEqual(['mailTurn'])
+    expect([...nativeChatActingTurnKeys(rows, keys)], splitRow.id).toEqual([])
+    expect(
+      [
+        ...nativeChatUndrawnQuietAnswers(rows, keys, {
+          automationTurns: new Set(['mailTurn']),
+          actingTurns: new Set(),
+          working: () => false
+        })
+      ],
+      splitRow.id
+    ).toEqual([1])
+  }
 })

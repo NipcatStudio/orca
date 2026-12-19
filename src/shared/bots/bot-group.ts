@@ -2,6 +2,7 @@ import type { AgentJournalRenderItem } from '../agent-session/journal/agent-sess
 import { readAgentJournalTurnOutcome } from '../agent-session/lifecycle/records/agent-session-turn-record'
 import { structuredAgentSessionTurnReply } from '../agent-session/requests/structured-agent-session-turn-reply'
 import { sliceTailAtCodeUnitLimit } from '../text/surrogate-safe-text-slice'
+import { isBotGroupMemberSession } from './bot-group-session-id'
 import { remoteMemberKey } from './bot-group-mentions'
 import { remoteAnswerLines, remoteMemberAsked } from './bot-group-remote-context'
 import type { BotGroup, BotGroupMember, BotGroupMessage } from './bot-group-schema'
@@ -126,10 +127,7 @@ export function botGroupRoomMembers(
   return [group.members, ...(group.threads ?? []).map((thread) => thread.members)]
 }
 
-/** A group member's own native session, as opposed to Home or any other chat. */
-export function isBotGroupMemberSession(sessionId: string | null | undefined): sessionId is string {
-  return sessionId?.startsWith('bot-group-member-') === true
-}
+export { isBotGroupMemberSession } from './bot-group-session-id'
 
 /** A group thread room's id, as opposed to the group's original room id. */
 export function isBotGroupThreadId(roomId: string | null | undefined): roomId is string {
