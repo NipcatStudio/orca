@@ -291,6 +291,9 @@ export type NativeChatMessage = NativeChatJournalRowFields & {
   from?: AgentMessageSource
   /** On a user-role message Orca delivered from a connector: who asked and where, for its tag. */
   asker?: ConnectorMessageAsker
+  /** Host-projected: user-role message originated from non-direct Orca sources (connector without
+   *  asker, memorySource, agent CLI, connectorClaim, room wrapper, or auto-continue). */
+  nonDirectUser?: true
   /** On a person's message typed on a paired computer under a named account; drawn only when that is
    *  not the viewer (`typistOtherThanViewer`). */
   typist?: PersonTypist

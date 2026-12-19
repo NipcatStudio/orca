@@ -164,6 +164,7 @@ export function useMobileNativeChatTurnDisclosure({
       turnKeys,
       receipts,
       undrawnRows: answers.undrawnRows,
+      directUserTurns: answers.directUserTurns,
       completedByTurn,
       expandedTurnKeys: expandedTurnIds,
       liveReasoningId,

@@ -1,12 +1,16 @@
 import { expect, it } from 'vitest'
 import {
   classifyQuietBotResult,
+  isQuietBotMessageBlocks,
   isQuietBotResult,
   quietBotAnswer,
   quietBotAnswerBlocks,
   quietBotResultText,
   stripQuietBotMarker
 } from './bot-quiet-result'
+import { isDirectUserJournalMessage, isDirectUserNativeChatMessage } from './bot-quiet-dirty-tail'
+import { nativeChatMessageSenderFields } from './native-chat-message-sender-fields'
+import { NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE } from './native-chat/transcript/continuation/native-chat-usage-limit-cut'
 
 it('reads a message as only the marker however the model dressed it', () => {
   for (const text of ['NO_REPLY', '\n\nNO_REPLY\n', '**NO_REPLY.**', '`NO_REPLY`!']) {
@@ -372,4 +376,145 @@ it('disables dirty-tail matching on direct user turns while preserving strict NO
       allowDirtyTail: false
     })
   ).toEqual({ quiet: false, words: 'NO_REPLY力量 是词表滑出导致的。', nothingToReport: false })
+})
+
+it('holds back streaming 2nd/3rd-gen dirty tails and prefixes without exposing meta prose', () => {
+  const streamingRow = {
+    botAnswer: true,
+    streaming: true,
+    inAutomationTurn: false,
+    inActingTurn: false
+  }
+  const heldSamples = [
+    "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n',
+    'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n',
+    'NO_REPLYを進めた\nWait — cau',
+    'NO_REPLYを進めた\nSTOP! Output lit',
+    'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_RE'
+  ]
+  for (const sample of heldSamples) {
+    expect(quietBotAnswer(sample, streamingRow).words, JSON.stringify(sample)).toBe('')
+  }
+  expect(quietBotAnswer('NO_REPLY\nChecked it.', streamingRow).words).toBe('Checked it.')
+  expect(quietBotAnswer('NO_REPLY\n我已经修好了', streamingRow).words).toBe('我已经修好了')
+  expect(quietBotAnswer('NO_REPLY\nWait — I found a bug', streamingRow).words).toBe(
+    'Wait — I found a bug'
+  )
+})
+
+it('silences multi-block split 2nd/3rd-gen dirty tails across settled and streaming rows', () => {
+  const splits = [
+    [
+      { type: 'text' as const, text: 'NO_REPLYを進めた' },
+      { type: 'text' as const, text: 'STOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n' }
+    ],
+    [
+      { type: 'text' as const, text: 'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.' },
+      { type: 'text' as const, text: 'NO_REPLY\n' }
+    ],
+    [
+      { type: 'text' as const, text: 'NO_REPLYを進めた\nWait — caught myself before emitting!' },
+      {
+        type: 'text' as const,
+        text: "Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY"
+      }
+    ]
+  ]
+  const settledRow = {
+    botAnswer: true,
+    streaming: false,
+    inAutomationTurn: false,
+    inActingTurn: false
+  }
+  const streamingRow = { ...settledRow, streaming: true }
+  for (const blocks of splits) {
+    expect(isQuietBotMessageBlocks(blocks)).toBe(true)
+    expect(quietBotAnswerBlocks(blocks, settledRow)).toEqual({
+      blocks: [],
+      nothingToReport: true
+    })
+    expect(quietBotAnswerBlocks(blocks, streamingRow)).toEqual({
+      blocks: [],
+      nothingToReport: false
+    })
+  }
+})
+
+it('catches Antigravity glued backtick bookends, natural 1-word variants, and blocks peel-and-expose', () => {
+  const variants = [
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`NO_REPLY',
+    "NO_REPLYを進めた\nWait — I caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY` without any extra characters.NO_REPLY',
+    'NO_REPLYを進めた\nAh, wait! Output strictly `NO_REPLY` only!NO_REPLY',
+    'NO_REPLYrestore\nOutputting `NO_REPLY` only, no extra whitespace.NO_REPLY',
+    'NO_REPLYを進めた\nDarn, I leaked tokens! Emitting NO_REPLY right away.NO_REPLY'
+  ]
+  for (const sample of variants) {
+    expect(classifyQuietBotResult(sample), JSON.stringify(sample)).toBe('self_corrected_bookend')
+    expect(quietBotResultText(sample), JSON.stringify(sample)).toBe('')
+  }
+  // Even if a glued bookend has negation (so not quiet), stripQuietBotMarker must not peel both ends.
+  const negatedBookend = 'NO_REPLYを進めた\nDo not output NO_REPLY.NO_REPLY'
+  expect(isQuietBotResult(negatedBookend)).toBe(false)
+  expect(stripQuietBotMarker(negatedBookend)).toBe(negatedBookend)
+
+  // P2-2: inline glued prefix does not strip subject discussions on external channels.
+  expect(stripQuietBotMarker('NO_REPLY力量 是词表滑出导致的。')).toBe(
+    'NO_REPLY力量 是词表滑出导致的。'
+  )
+  expect(stripQuietBotMarker('NO_REPLYgm is a dirty tail.')).toBe('NO_REPLYgm is a dirty tail.')
+})
+
+it('keeps Journal and NativeChatMessage direct-user classification isomorphic across non-direct origins', () => {
+  const toProjected = (body: Parameters<typeof nativeChatMessageSenderFields>[0]) => ({
+    id: 'm1',
+    role: 'user' as const,
+    source: 'transcript' as const,
+    timestamp: 1,
+    blocks: body.kind === 'message' ? body.blocks : [],
+    ...nativeChatMessageSenderFields(body, 'user')
+  })
+  const nonDirectBodies = [
+    {
+      kind: 'message' as const,
+      role: 'user' as const,
+      origin: 'connector' as const,
+      blocks: [{ type: 'text' as const, text: 'Webhook event' }]
+    },
+    {
+      kind: 'message' as const,
+      role: 'user' as const,
+      memorySource: 'Item update in room',
+      blocks: [{ type: 'text' as const, text: 'Room update' }]
+    },
+    {
+      kind: 'message' as const,
+      role: 'user' as const,
+      typedBy: { by: 'agent' as const },
+      blocks: [{ type: 'text' as const, text: 'CLI send' }]
+    },
+    {
+      kind: 'message' as const,
+      role: 'user' as const,
+      quoted: [[0, 10] as const],
+      blocks: [{ type: 'text' as const, text: 'You are responding in the shared group' }]
+    },
+    {
+      kind: 'message' as const,
+      role: 'user' as const,
+      blocks: [{ type: 'text' as const, text: NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE }]
+    }
+  ]
+  for (const body of nonDirectBodies) {
+    expect(isDirectUserJournalMessage(body)).toBe(false)
+    expect(isDirectUserNativeChatMessage(toProjected(body))).toBe(false)
+  }
+  const directBody = {
+    kind: 'message' as const,
+    role: 'user' as const,
+    blocks: [{ type: 'text' as const, text: '为什么会出现 NO_REPLY力量？' }]
+  }
+  expect(isDirectUserJournalMessage(directBody)).toBe(true)
+  expect(isDirectUserNativeChatMessage(toProjected(directBody))).toBe(true)
 })
