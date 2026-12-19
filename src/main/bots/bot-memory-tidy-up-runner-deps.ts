@@ -22,7 +22,7 @@ export type BotTidyUpRunnerDeps = {
   stripExpiredAttachments?: (text: string) => Promise<string>
   /** Whether any of the bot's conversations is running a turn. */
   busy: (bot: Bot) => boolean
-  memory: Pick<BotMemoryRecord, 'change' | 'history'>
+  memory: Pick<BotMemoryRecord, 'change' | 'history' | 'version'>
   fs: TidyUpFiles
   /** The owner's names, for reading which lines are the owner deciding (pilot bots only). */
   ownerNames?: () => Promise<string[]>

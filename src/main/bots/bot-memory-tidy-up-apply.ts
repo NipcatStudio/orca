@@ -12,6 +12,7 @@ import { redactSecretLike } from '../../shared/crash-reporting/crash-report-reda
 import type { BotHomeFilesystem } from './bot-home'
 import { withLimit } from './bot-background-run'
 import type { BotMemoryRecord } from './bot-memory-record'
+import type { TidyUpForgotten } from './bot-memory-tidy-up-forgotten'
 import { checkTidyUpOps, TIDY_UP_KEEP_SKIP } from './bot-memory-ops'
 import type { BotSalvageStore } from './bot-memory-salvage-store'
 import { parseTidyUpOps } from './bot-memory-ops-reply'
@@ -48,6 +49,8 @@ export async function applyTidyUpDraft(
     memory: string
     reply: string
     today: string
+    forgotten?: TidyUpForgotten
+    current?: () => boolean
     signal?: AbortSignal
   }
 ): Promise<Applied> {
@@ -60,7 +63,7 @@ export async function applyTidyUpDraft(
       : { learned: [], replaced: [], filed: [], moved: 0, merged: 0 }
   }
   const checked = draft
-    ? checkTidyUpDraft(run.memory, draft)
+    ? checkTidyUpDraft(run.memory, draft, run.forgotten)
     : { refused: TIDY_UP_FAILURES.noDraft }
   return 'refused' in checked
     ? { error: checked.refused, alerted: false }
@@ -129,7 +132,13 @@ function joinedPlans(first: TidyUpPlan | null, then: TidyUpPlan | null): TidyUpP
 
 async function applyTidyUpPlan(
   deps: ApplyDeps,
-  run: { botId: string; folder: string; today: string; signal?: AbortSignal },
+  run: {
+    botId: string
+    folder: string
+    today: string
+    signal?: AbortSignal
+    current?: () => boolean
+  },
   plan: TidyUpPlan,
   migration: TidyUpPlan | null = null
 ): Promise<Applied> {
@@ -142,7 +151,12 @@ async function applyTidyUpPlan(
       botId,
       folder,
       { kind: 'tidy-up' },
-      (file) => (asked = tidyUpChangeFor(plan, file)),
+      (file) => {
+        if (run.current && !run.current()) {
+          throw new TidyUpRefused(TIDY_UP_FAILURES.changed)
+        }
+        return (asked = tidyUpChangeFor(plan, file))
+      },
       async (willMake) => {
         // What the file will really lose, with the anchors History stores from it: a secret-looking
         // one (added since the run read the file) would make the row non-undoable, so refuse.

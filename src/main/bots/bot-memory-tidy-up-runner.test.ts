@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest'
+import { basename, join } from 'node:path'
+import { withOwnerAnswers } from './bot-memory-tidy-up-chats'
 import type { Bot } from '../../shared/bot-types'
 import { LOOK_FAILURES_TO_TURN_OFF } from './bot-look-around-failures'
 import { BotLookAroundRunner, LOOK_RUN_LIMIT_MS } from './bot-look-around-runner'
@@ -19,6 +21,7 @@ import { EMPTY_BOT_LOOK, type BotLookState } from './bot-look-around-state'
 import type { TidyUpFiles } from './bot-memory-ops-pilot'
 
 const NIGHT = new Date(2026, 10, 29, 6, 30).getTime()
+const memoryPath = (bot: string) => join('homes', bot, 'MEMORY.md')
 
 const unused = async (): Promise<never> => {
   throw new Error('not used here')
@@ -71,10 +74,10 @@ function rig(count: number) {
     },
     newChats: async () => [{ title: null, lines: [{ by: 'owner', text: 'remember this' }] }],
     busy: () => false,
-    memory: { change: unused, history: async () => [] },
+    memory: { change: unused, history: async () => [], version: () => 0 },
     fs: files(async () => ''),
     memoryFiles: async () => [],
-    homeFolder: (bot) => `/homes/${bot.id}`,
+    homeFolder: (bot) => join('homes', bot.id),
     sessions: {
       startConversation: async (_bot, input) => {
         live++
@@ -113,6 +116,26 @@ function rig(count: number) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it('starts a scheduled run from an owner decision alone and advances through only on success', async () => {
+  const { states, ends, deps } = rig(1)
+  deps.newChats = async (_bot, since) =>
+    withOwnerAnswers(
+      [],
+      [{ title: 'Review', question: 'Use the shorter format?', answer: 'Yes', at: NIGHT - 1 }],
+      since
+    )
+  const runner = new BotTidyUpRunner(deps)
+  await runner.tick()
+  await settle()
+  expect(ends.size).toBe(1)
+  expect(tidyUpState(states.get('bot-0') ?? {}).through).toBeUndefined()
+  for (const end of ends.values()) {
+    end({ outcome: 'success', message: 'MEMORY.md unchanged' })
+  }
+  await settle()
+  expect(tidyUpState(states.get('bot-0') ?? {}).through).toBe(NIGHT)
+})
 
 it('runs a night of due tidy-ups a few at a time, and every one ends (#52673)', async () => {
   const { bots, states, ends, deps, peak } = rig(5)
@@ -174,7 +197,7 @@ it('ends runs whose reads hang past the limit before their slots go, and they ne
     let holds = 0
     deps.power = { ...deps.power, awakeNow: () => awake, holdAwake: () => (holds++, () => {}) }
     const late: (() => void)[] = []
-    const hung = new Set(['/homes/bot-0/MEMORY.md', '/homes/bot-1/MEMORY.md'])
+    const hung = new Set([memoryPath('bot-0'), memoryPath('bot-1')])
     deps.fs = files((path) =>
       hung.has(path) ? new Promise((resolve) => late.push(() => resolve(''))) : Promise.resolve('')
     )
@@ -335,10 +358,7 @@ it('bounds stalled apply runs, fences late writers, preserves same-bot ownership
     let readPhase = true
     const fs: TidyUpFiles = {
       readText: async (path) => {
-        if (
-          !readPhase &&
-          (path === '/homes/bot-0/MEMORY.md' || path === '/homes/bot-1/MEMORY.md')
-        ) {
+        if (!readPhase && (path === memoryPath('bot-0') || path === memoryPath('bot-1'))) {
           return new Promise<string | null>((resolve) => lateReads.push(() => resolve('')))
         }
         return memoryText.get(path) ?? ''
@@ -391,14 +411,14 @@ it('bounds stalled apply runs, fences late writers, preserves same-bot ownership
     // Bot-2 completes and writes its own MEMORY.md cleanly.
     ends.get(sessionByBot.get('bot-2')!)?.({ outcome: 'success', message: VALID_DRAFT_REPLY })
     await vi.advanceTimersByTimeAsync(0)
-    expect(writes).toEqual(['/homes/bot-2/MEMORY.md'])
+    expect(writes).toEqual([memoryPath('bot-2')])
 
     // Late callbacks for bot-0 and bot-1 now resolve: fenced, so neither writes MEMORY.md,
     // and once settled bot-0 is unblocked and peak concurrency never exceeded TIDY_UP_CONCURRENCY.
     readPhase = true
     lateReads.forEach((resolve) => resolve())
     await vi.advanceTimersByTimeAsync(0)
-    expect(writes).toEqual(['/homes/bot-2/MEMORY.md'])
+    expect(writes).toEqual([memoryPath('bot-2')])
     expect(runner.slots.holds('bot-0')).toBe(false)
     expect(runner.tidyNow('bot-0')).toEqual({ started: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -428,8 +448,9 @@ it('keeps applied memory and the watermark when the History read stalls', async 
     deps.fs = fs
     const record = createBotMemoryRecord(fs)
     deps.memory = {
-      change: record.change,
-      history: (botId) => (botId === 'bot-0' ? new Promise(() => {}) : record.history(botId))
+      ...record,
+      history: (botId) =>
+        botId === 'bot-0' && memoryText.size ? new Promise(() => {}) : record.history(botId)
     }
     const sessionByBot = new Map<string, string>()
     const start = deps.sessions.startConversation
@@ -542,7 +563,7 @@ it('defers turning off Tidy-up while a timed-out apply is still in flight and sk
       error: 'failed'
     }))
     states.set('bot-0', { ...EMPTY_BOT_LOOK, tidyUp: { runs: priorRuns } })
-    const memoryText = new Map<string, string>([['/homes/bot-0/MEMORY.md', '']])
+    const memoryText = new Map<string, string>([[memoryPath('bot-0'), '']])
     let finishReplace: (() => void) | undefined
     const fs: TidyUpFiles = {
       readText: async (path) => memoryText.get(path) ?? '',
@@ -614,7 +635,7 @@ it('runs stripExpiredAttachments after acquiring a slot and bounds it under the 
     deps.fs = {
       ...deps.fs,
       readText: async (path) =>
-        path.endsWith('/MEMORY.md') ? `${memoryMarker}\n` : baseReadText(path)
+        basename(path) === 'MEMORY.md' ? `${memoryMarker}\n` : baseReadText(path)
     }
     deps.stripExpiredAttachments = async (text) => {
       stripCalls += 1

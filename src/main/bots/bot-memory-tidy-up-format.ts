@@ -6,6 +6,7 @@ import { type TidyUpChat, type TidyUpMemoryFile, tidyUpPrompt } from './bot-memo
 import { applyTidyUpDraft, applyTidyUpOps } from './bot-memory-tidy-up-apply'
 import { tidyUpOpsPrompt } from './bot-memory-tidy-up-ops-prompt'
 import { statusMigrationPlan } from './bot-memory-status-migration'
+import { tidyUpForgotten, type TidyUpForgotten } from './bot-memory-tidy-up-forgotten'
 
 type ApplyDeps = Parameters<typeof applyTidyUpDraft>[0]
 
@@ -19,6 +20,8 @@ export function tidyUpFormat(input: {
   chats: readonly TidyUpChat[]
   today: string
   pilot: boolean
+  forgotten?: TidyUpForgotten
+  current?: () => boolean
   /** Lines that read as the owner deciding: the status move and the ops leave them. */
   exempt?: (text: string) => boolean
 }): {
@@ -28,18 +31,29 @@ export function tidyUpFormat(input: {
     run: { botId: string; folder: string; reply: string; signal?: AbortSignal }
   ) => ReturnType<typeof applyTidyUpDraft>
 } {
-  const { memory, files, chats, today } = input
+  const { memory, today, current } = input
+  const forgotten = input.forgotten ?? tidyUpForgotten([], 0)
+  const files = input.files.map(({ name, text }) => ({
+    name: forgotten.hide(name),
+    text: forgotten.hide(text)
+  }))
+  const chats = forgotten.screenChats(input.chats, input.pilot)
   if (!input.pilot) {
     return {
-      prompt: tidyUpPrompt({ memory, files, chats, today }),
-      apply: (deps, run) => applyTidyUpDraft(deps, { ...run, memory, today })
+      prompt: tidyUpPrompt({ memory: forgotten.visibleMemory(memory), files, chats, today }),
+      apply: (deps, run) => applyTidyUpDraft(deps, { ...run, memory, today, forgotten, current })
     }
   }
   // The status move needs no model: the ops see MEMORY.md as it will be after it.
   const migration = statusMigrationPlan(memory, today, input.exempt)
   const shown = migration ? applyBotMemoryChange(memory, migration.change) : memory
   return {
-    prompt: tidyUpOpsPrompt({ snapshot: memorySnapshot(shown), files, chats, keep: input.exempt }),
+    prompt: tidyUpOpsPrompt({
+      snapshot: memorySnapshot(shown).filter(({ raw }) => !forgotten.hidden(raw)),
+      files,
+      chats,
+      keep: input.exempt
+    }),
     apply: (deps, run) =>
       applyTidyUpOps(deps, {
         ...run,
