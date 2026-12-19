@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE } from '../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-cut'
 import Database from '../../sqlite/sync-database'
 import type {
   AgentJournalItemBody,
@@ -78,7 +79,7 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
     scope: AgentJournalRenderItem['turnScope']
     body: AgentJournalItemBody
   }
-  const run = (rows: Row[]) => {
+  const run = (rows: Row[], sessionId = 'chat') => {
     const db = new Database(':memory:')
     try {
       db.exec(JOURNAL_DOMAIN_SCHEMA_001)
@@ -86,7 +87,7 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
         session_id, epoch, item_id, ordinal, revision, sequence, sequence_index, owner_fence,
         root, kind, message_role, command_entry, lifecycle_state, assistant_prose, turn_scope_kind,
         prompt, turn_id, turn_item_id, wire_version, payload_json
-      ) VALUES('chat','epoch',?,?,1,?,0,1,1,?,?,?,?,?,?,?,?,?,?,?)`)
+      ) VALUES(?,'epoch',?,?,1,?,0,1,1,?,?,?,?,?,?,?,?,?,?,?)`)
       rows.forEach((row, index) => {
         const sequence = index + 1
         const item: AgentJournalRenderItem = {
@@ -98,6 +99,7 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
           turnScope: row.scope
         }
         insert.run(
+          sessionId,
           row.itemId,
           sequence,
           sequence,
@@ -111,9 +113,9 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
         )
       })
       db.prepare(`INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
-        VALUES('chat','folder:bot','epoch',?,1)`).run(rows.length)
+        VALUES(?,'folder:bot','epoch',?,1)`).run(sessionId, rows.length)
       return readJournalSqlRequestStatus(
-        new JournalSqlStatusContext(new JournalSqlScope(db, 'chat', 'epoch')),
+        new JournalSqlStatusContext(new JournalSqlScope(db, sessionId, 'epoch')),
         undefined,
         true
       )
@@ -268,6 +270,65 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
       reply('a-direct-strict', 't-direct-strict', 'NO_REPLY')
     ])
     expect(directStrict.quietAnswer).toBe(true)
+
+    // P1-3: Bot group member sessions, usage-limit auto-continues, and agent CLI sends never set directUserTurn.
+    const groupMemberQuiet = run(
+      [
+        prompt('u-group', 'Room message without from/origin', 't-group'),
+        turn('t-group', 'u-group'),
+        reply('a-group', 't-group', 'NO_REPLY力量\n')
+      ],
+      'bot-group-member-g1-b2'
+    )
+    expect(groupMemberQuiet.quietAnswer).toBe(true)
+    expect(groupMemberQuiet.directUserTurn).toBeUndefined()
+
+    const usageContinueQuiet = run([
+      prompt('u-continue', NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE, 't-continue'),
+      turn('t-continue', 'u-continue'),
+      reply(
+        'a-continue',
+        't-continue',
+        'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n'
+      )
+    ])
+    expect(usageContinueQuiet.quietAnswer).toBe(true)
+    expect(usageContinueQuiet.directUserTurn).toBeUndefined()
+
+    const agentCliRow: Row = {
+      itemId: 'u-agent-cli',
+      prompt: 1,
+      turnItemId: 't-agent-cli',
+      scope: turnScope('t-agent-cli'),
+      body: {
+        kind: 'message',
+        role: 'user',
+        typedBy: { by: 'agent' },
+        blocks: [{ type: 'text', text: 'Automated CLI follow-up' }]
+      }
+    }
+    const agentCliQuiet = run([
+      agentCliRow,
+      turn('t-agent-cli', 'u-agent-cli'),
+      reply(
+        'a-agent-cli',
+        't-agent-cli',
+        'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+      )
+    ])
+    expect(agentCliQuiet.quietAnswer).toBe(true)
+    expect(agentCliQuiet.directUserTurn).toBeUndefined()
+
+    // P2-1: direct user turn with prose + trailing strict NO_REPLY keeps directUserTurn=true and intact prose.
+    const directFallback = run([
+      prompt('u-direct-fb', '为什么会出现 NO_REPLY力量？', 't-direct-fb'),
+      turn('t-direct-fb', 'u-direct-fb'),
+      reply('a-direct-fb-1', 't-direct-fb', 'NO_REPLY力量 是词表滑出导致的。'),
+      reply('a-direct-fb-2', 't-direct-fb', 'NO_REPLY')
+    ])
+    expect(directFallback.quietAnswer).toBeUndefined()
+    expect(directFallback.directUserTurn).toBe(true)
+    expect(directFallback.lastAssistantMessage).toBe('NO_REPLY力量 是词表滑出导致的。')
   } finally {
     infoSpy.mockRestore()
   }

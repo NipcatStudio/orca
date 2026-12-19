@@ -7,6 +7,7 @@ import {
 import { isStructuredAgentSessionCommandRow } from '../../../shared/agent-session/requests/structured-agent-session-command-entry'
 import { codexBrowserCompletionTitle } from '../../../shared/agent-session/journal/codex-browser-completion'
 import { isQuietAssistantRow } from '../../../shared/agent-session/requests/structured-agent-session-assistant-prose'
+import { isBotGroupMemberSession } from '../../../shared/bots/bot-group-session-id'
 import {
   BOT_QUIET_MARKER,
   classifyQuietBotResult,
@@ -37,6 +38,7 @@ function rowHasMarkerText(row: JournalStatusItem | undefined, prose: string): bo
 }
 
 function isDirectUserTurnForRow(
+  sessionId: string | undefined,
   row: JournalStatusItem | undefined,
   prose: string,
   selects: JournalSqlStatusContext['select'],
@@ -44,6 +46,7 @@ function isDirectUserTurnForRow(
   bodyOf: (id: string) => AgentJournalItemBody | null
 ): boolean {
   if (
+    (sessionId && isBotGroupMemberSession(sessionId)) ||
     !row ||
     !rowHasMarkerText(row, prose) ||
     classifyQuietBotResult(prose, { allowDirtyTail: false }) === 'strict'
@@ -82,6 +85,7 @@ function markerFollowsWork(tools: Iterable<JournalStatusItem>): boolean {
 }
 
 export function resolveQuietSqlAssistant(input: {
+  sessionId?: string
   selects: JournalSqlStatusContext['select']
   floor: number
   commands: Pick<ReadonlySet<string>, 'has'>
@@ -92,7 +96,7 @@ export function resolveQuietSqlAssistant(input: {
   latestRequest: StructuredAgentSessionLatestRequest | null
   latestTurnOrdinal: { itemId: string; ordinal: number } | undefined
 }): { assistant: string; quietAnswer: boolean; directUserTurn: boolean } {
-  const { selects, floor, commands, bodyOf, latestRequest, latestTurnOrdinal } = input
+  const { sessionId, selects, floor, commands, bodyOf, latestRequest, latestTurnOrdinal } = input
   let { assistant, assistantRow } = input
   const keepAssistant = Boolean(assistantRow)
   // A newer outside user/mail row clears lastAssistantMessage, but must not hide a settled quiet turn.
@@ -120,7 +124,7 @@ export function resolveQuietSqlAssistant(input: {
       if (!prose.trim()) {
         continue
       }
-      const rowDirectUser = isDirectUserTurnForRow(row, prose, selects, floor, bodyOf)
+      const rowDirectUser = isDirectUserTurnForRow(sessionId, row, prose, selects, floor, bodyOf)
       if (isQuietAssistantRow(row.item, prose, { allowDirtyTail: !rowDirectUser })) {
         let steeredAfter = false
         for (const user of selects({
@@ -145,7 +149,14 @@ export function resolveQuietSqlAssistant(input: {
       break
     }
   }
-  const directUserTurn = isDirectUserTurnForRow(assistantRow, assistant, selects, floor, bodyOf)
+  const directUserTurn = isDirectUserTurnForRow(
+    sessionId,
+    assistantRow,
+    assistant,
+    selects,
+    floor,
+    bodyOf
+  )
   const quietOptions = { allowDirtyTail: !directUserTurn }
   let quietAnswer = isQuietAssistantRow(assistantRow?.item, assistant, quietOptions)
   if (!quietAnswer) {
@@ -158,6 +169,8 @@ export function resolveQuietSqlAssistant(input: {
   // After a bot's quiet answer, its preview is its newest answer that said something.
   assistant = ''
   let fallbackAssistant = ''
+  let resolvedRow: JournalStatusItem | undefined
+  let fallbackRow: JournalStatusItem | undefined
   let nextTurn: JournalStatusItem | undefined
   let nextTurnLoaded = false
   let boundaries: Iterator<JournalStatusItem> | undefined
@@ -174,7 +187,10 @@ export function resolveQuietSqlAssistant(input: {
     if (!prose.trim() || isQuietAssistantRow(item, prose)) {
       continue
     }
-    fallbackAssistant ||= prose
+    if (!fallbackAssistant) {
+      fallbackAssistant = prose
+      fallbackRow = { item, position }
+    }
     const scope = assistantRow?.item.turnScope
     if (
       !assistantRow ||
@@ -203,6 +219,7 @@ export function resolveQuietSqlAssistant(input: {
       )
       if (!blocked) {
         assistant = prose
+        resolvedRow = { item, position }
         quietAnswer = false
         break
       }
@@ -239,6 +256,7 @@ export function resolveQuietSqlAssistant(input: {
       )
     ) {
       assistant = prose
+      resolvedRow = { item, position }
       quietAnswer = false
       break
     }
@@ -247,9 +265,14 @@ export function resolveQuietSqlAssistant(input: {
       break
     }
   }
+  const finalAssistant = keepAssistant ? assistant || fallbackAssistant : ''
+  const finalRow = resolvedRow ?? fallbackRow
+  const finalDirectUserTurn = finalAssistant
+    ? isDirectUserTurnForRow(sessionId, finalRow, finalAssistant, selects, floor, bodyOf)
+    : false
   return {
-    assistant: keepAssistant ? assistant || fallbackAssistant : '',
+    assistant: finalAssistant,
     quietAnswer,
-    directUserTurn: false
+    directUserTurn: finalDirectUserTurn
   }
 }

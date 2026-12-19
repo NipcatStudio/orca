@@ -1,5 +1,8 @@
-import type { AgentJournalItemBody } from './agent-session/journal/agent-session-journal-types'
-import type { NativeChatMessage } from './native-chat/native-chat-types'
+export {
+  isDirectUserJournalMessage,
+  isDirectUserNativeChatMessage,
+  nativeChatDirectUserTurnKeys
+} from './bot-quiet-wakeup-context'
 
 /** A bot's whole final reply can be this marker to stay silent. */
 export const BOT_QUIET_MARKER = 'NO_REPLY'
@@ -33,52 +36,65 @@ const GLUED_BOOKEND_OPEN = new RegExp(
   `^[\`*_]*${BOT_QUIET_MARKER}[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}_-]{0,15}${STRICT_MARKER_TAIL}(?:[ \\t]*\\r?\\n|[ \\t]+)`,
   'u'
 )
-const BOOKEND_CLOSE = new RegExp(`[\`*_]*${BOT_QUIET_MARKER}${STRICT_MARKER_TAIL}$`)
-const ASCII_META_TEXT = /^[\x20-\x7E\u2013\u2014\u2018\u2019\u201C\u201D\r\n\t]+$/
+const BOOKEND_CLOSE_CORE = new RegExp(`${BOT_QUIET_MARKER}(${STRICT_MARKER_TAIL})$`)
+export const ASCII_META_TEXT = /^[\x20-\x7E\u2013\u2014\u2018\u2019\u201C\u201D\r\n\t]+$/
 const SELF_INTERRUPTION_CLAUSE =
-  /^(?:wait|stop|oops|whoops|sorry|hold on|my bad|ugh|no|nope)(?:[\s,;:\u2013\u2014-]+(?:wait|stop|oops|sorry|caught myself(?: before (?:emitting|outputting|sending|replying))?|i slipped|stray (?:token|characters?|text|chars?)|let me (?:retry|try again|redo|fix that)|that['’]?s (?:just )?(?:my )?(?:thought|internal|wrong)|try again|again))*$/i
+  /^(?:wait|stop|oops|whoops|sorry|hold on|my bad|ugh|no|nope|ah|oh|uh)(?:[\s,;:\u2013\u2014-]+(?:wait|stop|oops|sorry|ah|oh|actually|(?:i )?caught myself(?: before (?:emitting|outputting|sending|replying))?|i slipped|stray (?:token|characters?|text|chars?)|let me (?:retry|try again|redo|fix that)|that['’]?s (?:just )?(?:my )?(?:thought|internal|wrong)|try again|again))*$/i
 
+const splitWords = (words: string) => words.split(' ')
 const EMISSION_VERBS = new Set(
-  'output outputting emit emitting reply replying respond responding return returning send sending write writing say saying print printing'.split(
-    ' '
+  splitWords(
+    'output outputting emit emitting reply replying respond responding return returning send sending write writing say saying print printing'
   )
 )
-
 const EXCLUSIVITY_WORDS = new Set(
-  'only strictly literally exact exactly just solely purely bare plain zero nothing alone itself'.split(
-    ' '
+  splitWords(
+    'only strictly literally exact exactly just solely purely bare plain zero nothing alone itself single raw literal'
   )
 )
-
 const NO_NOUN_TARGETS = new Set(
-  'extra trailing leading additional other more stray character characters char chars text word words token tokens'.split(
-    ' '
+  splitWords(
+    'extra trailing leading additional other more stray character characters char chars text word words token tokens whitespace space spaces newline newlines punctuation markdown commentary explanation prose prefix suffix anything formatting symbols output'
   )
 )
-
 const DIRECTIVE_ALLOWED_WORDS = new Set([
   ...EMISSION_VERBS,
   ...EXCLUSIVITY_WORDS,
   ...NO_NOUN_TARGETS,
-  ..."no_reply let let's lets i i'll me should must need to now the a an this marker string message response with without and or no else please again be stay silent silence by wait stop oops whoops sorry ok okay".split(
-    ' '
+  ...splitWords(
+    "no_reply let let's lets i i'll me should must need to now the a an this marker string message response with without any and or no else please again be stay silent silence by wait stop oops whoops sorry ok okay ah oh uh actually"
+  )
+])
+const STREAMING_META_WORDS = new Set([
+  ...DIRECTIVE_ALLOWED_WORDS,
+  ...splitWords(
+    "caught myself before slipped try redo fix that that's thats my thought internal wrong hold on bad ugh nope"
   )
 ])
 
-function isDirectiveClause(clause: string): boolean {
-  if (!clause.includes(BOT_QUIET_MARKER)) {
-    return false
-  }
+const NEGATION_RE =
+  /\b(?:not|don['’]?t|do not|never|avoid|cannot|can['’]?t|shouldn['’]?t|should not|instead|rather)\b/i
+const NON_META_FACT_RE =
+  /\d|https?:\/\/|[\\/]|#\w|\b(?:pr|prs|item|items|issue|issues|file|files|bug|bugs|test|tests|error|errors|fix|fixed|fixes|build|builds|commit|branch|pass|passed|fail|failed|check|checked|done|completed|merged|found|updated|created|deleted|deployed|released|review|reviewed|working|ready|status|report|summary)\b/i
+
+function tokenizeClause(clause: string): string[] {
   const normalized = clause
     .replaceAll('\u2019', "'")
     .replaceAll('\u2018', "'")
     .replace(/[`*"()[\]{},;:\u2013\u2014-]/g, ' ')
     .replace(/(^|\s)'+|'+(\s|$)/g, ' ')
     .trim()
-  if (!normalized) {
+  return normalized ? normalized.toLowerCase().split(/\s+/) : []
+}
+
+function isDirectiveClause(clause: string): boolean {
+  if (!clause.includes(BOT_QUIET_MARKER)) {
     return false
   }
-  const tokens = normalized.toLowerCase().split(/\s+/)
+  const tokens = tokenizeClause(clause)
+  if (tokens.length === 0) {
+    return false
+  }
   let hasVerb = false
   let hasExclusivity = false
   let hasMarker = false
@@ -104,17 +120,34 @@ function isDirectiveClause(clause: string): boolean {
   return hasMarker && hasVerb && hasExclusivity
 }
 
+const BOOKEND_BOUNDARY_CHARS = '.!?`"\':;)]'
+
 function isBookendBoundaryChar(ch: string | undefined): boolean {
-  return ch === undefined || /\s/.test(ch) || ch === '.' || ch === '!' || ch === '?'
+  return ch === undefined || /\s/.test(ch) || BOOKEND_BOUNDARY_CHARS.includes(ch)
 }
 
-function isSelfCorrectionMetaBody(rawMiddle: string): boolean {
-  const lines = rawMiddle
+function isGluedBookendMetaFallback(inner: string): boolean {
+  if (
+    !inner.includes(BOT_QUIET_MARKER) ||
+    NEGATION_RE.test(inner) ||
+    NON_META_FACT_RE.test(inner)
+  ) {
+    return false
+  }
+  return tokenizeClause(inner).some((token) => EMISSION_VERBS.has(token))
+}
+
+function nonMarkerLines(text: string): string[] {
+  return text
     .split('\n')
     .map((line) => line.trim())
     .filter(
       (line) => line.length > 0 && !STRICT_MARKER_LINE.test(line) && !GLUED_SLIP_LINE.test(line)
     )
+}
+
+function isSelfCorrectionMetaBody(rawMiddle: string, gluedOpen: boolean): boolean {
+  const lines = nonMarkerLines(rawMiddle)
   if (lines.length === 0 || lines.length > SELF_CORRECTION_INNER_MAX_LINES) {
     return false
   }
@@ -130,14 +163,35 @@ function isSelfCorrectionMetaBody(rawMiddle: string): boolean {
     return false
   }
   let sawDirective = false
+  let allStrictClauses = true
   for (const clause of clauses) {
     if (isDirectiveClause(clause)) {
       sawDirective = true
     } else if (!SELF_INTERRUPTION_CLAUSE.test(clause)) {
-      return false
+      allStrictClauses = false
     }
   }
-  return sawDirective
+  return (allStrictClauses && sawDirective) || (gluedOpen && isGluedBookendMetaFallback(inner))
+}
+
+function findClosingSentinelStart(rest: string): number {
+  const close = BOOKEND_CLOSE_CORE.exec(rest)
+  if (!close) {
+    return -1
+  }
+  const trailingDressing = close[1]!.replace(/[.!]+$/g, '')
+  let start = close.index
+  // Only consume leading dressing when balanced with trailing dressing so glued bare `NO_REPLY` never steals a closing backtick.
+  if (trailingDressing) {
+    const expectedOpen = [...trailingDressing].toReversed().join('')
+    if (
+      start >= expectedOpen.length &&
+      rest.slice(start - expectedOpen.length, start) === expectedOpen
+    ) {
+      start -= expectedOpen.length
+    }
+  }
+  return start
 }
 
 function isSelfCorrectedBookend(trimmed: string, nonBlankLines: readonly string[]): boolean {
@@ -147,20 +201,78 @@ function isSelfCorrectedBookend(trimmed: string, nonBlankLines: readonly string[
   ) {
     return false
   }
+  const glued = GLUED_BOOKEND_OPEN.exec(trimmed)
+  const open = glued ?? BARE_BOOKEND_OPEN.exec(trimmed)
+  if (!open) {
+    return false
+  }
+  const rest = trimmed.slice(open[0].length)
+  const closeStart = findClosingSentinelStart(rest)
+  if (closeStart <= 0 || !isBookendBoundaryChar(rest[closeStart - 1])) {
+    return false
+  }
+  return isSelfCorrectionMetaBody(rest.slice(0, closeStart), glued !== null)
+}
+
+function isStreamingTokenPrefix(token: string): boolean {
+  if (STREAMING_META_WORDS.has(token) || 'no_reply'.startsWith(token)) {
+    return true
+  }
+  for (const word of STREAMING_META_WORDS) {
+    if (word.startsWith(token)) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Whether a still-streaming message begins with a marker line followed only by a valid ASCII
+ *  self-correction meta prefix, so streaming holds it back instead of exposing inner meta prose. */
+export function isStreamingDirtyTailBookendPrefix(message: string): boolean {
+  const trimmed = message.trimStart()
+  if (!trimmed || trimmed.length > DIRTY_TAIL_MAX_CHARS || !trimmed.includes(BOT_QUIET_MARKER)) {
+    return false
+  }
   const open = GLUED_BOOKEND_OPEN.exec(trimmed) ?? BARE_BOOKEND_OPEN.exec(trimmed)
   if (!open) {
     return false
   }
   const rest = trimmed.slice(open[0].length)
-  const close = BOOKEND_CLOSE.exec(rest)
-  if (!close) {
+  const lines = rest.trim() ? nonMarkerLines(rest) : []
+  if (lines.length === 0) {
+    return true
+  }
+  const inner = lines.join('\n')
+  if (
+    lines.length > SELF_CORRECTION_INNER_MAX_LINES + 1 ||
+    inner.length > SELF_CORRECTION_INNER_MAX_CHARS + 16 ||
+    !ASCII_META_TEXT.test(inner)
+  ) {
     return false
   }
-  const closeStart = close.index
-  if (closeStart === 0 || !isBookendBoundaryChar(rest[closeStart - 1])) {
+  const terminated = /[.!?\r\n]\s*$/.test(inner)
+  const clauses = inner
+    .split(/[.!?\r\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (clauses.length === 0 || clauses.length > SELF_CORRECTION_MAX_CLAUSES + 1) {
     return false
   }
-  return isSelfCorrectionMetaBody(rest.slice(0, closeStart))
+  const complete = clauses.slice(0, terminated ? clauses.length : clauses.length - 1)
+  if (
+    complete.some((clause) => !SELF_INTERRUPTION_CLAUSE.test(clause) && !isDirectiveClause(clause))
+  ) {
+    return false
+  }
+  if (terminated) {
+    return true
+  }
+  const tokens = tokenizeClause(clauses.at(-1)!)
+  return (
+    tokens.length === 0 ||
+    (tokens.slice(0, -1).every((t) => STREAMING_META_WORDS.has(t)) &&
+      isStreamingTokenPrefix(tokens.at(-1)!))
+  )
 }
 
 /** Classifies whether `message` is a bot quiet marker (`strict`), a short glued token-slip
@@ -210,46 +322,4 @@ export function classifyQuietBotResult(
     return 'glued_slip'
   }
   return isSelfCorrectedBookend(trimmed, nonBlankLines) ? 'self_corrected_bookend' : null
-}
-
-/** Whether a journal item is a direct person message in Orca chat (never mail, automation, notice, or connector). */
-export function isDirectUserJournalMessage(body: AgentJournalItemBody | null | undefined): boolean {
-  return (
-    body?.kind === 'message' &&
-    body.role === 'user' &&
-    body.from === undefined &&
-    body.origin === undefined &&
-    body.automationRun === undefined &&
-    body.memorySource === undefined &&
-    body.connectorDelivery === undefined &&
-    body.connectorConversation === undefined
-  )
-}
-
-/** Whether a rendered transcript row is a direct person message in Orca chat. */
-export function isDirectUserNativeChatMessage(message: NativeChatMessage): boolean {
-  return (
-    message.role === 'user' &&
-    message.from === undefined &&
-    message.automationRun === undefined &&
-    message.orcaNotice === undefined &&
-    message.restartContinuation !== true &&
-    message.asker === undefined
-  )
-}
-
-/** Turns containing a direct person message (not mail, automation, notice, or connector) disallow
- *  dirty-tail quiet matching so quoting a malformed marker to the user is never swallowed. */
-export function nativeChatDirectUserTurnKeys(
-  rows: readonly NativeChatMessage[],
-  turnKeys: readonly (string | undefined)[]
-): ReadonlySet<string> {
-  const turns = new Set<string>()
-  for (let index = 0; index < rows.length; index += 1) {
-    const turnKey = turnKeys[index]
-    if (turnKey !== undefined && isDirectUserNativeChatMessage(rows[index]!)) {
-      turns.add(turnKey)
-    }
-  }
-  return turns
 }

@@ -171,6 +171,7 @@ export function readJournalSqlRequestStatus(
   }
   const resolved = botSession
     ? resolveQuietSqlAssistant({
+        sessionId: state.scope.sessionId,
         selects,
         floor,
         commands,

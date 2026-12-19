@@ -48,11 +48,12 @@ const groupMember: MobileNativeChatBotIdentity = {
 const ALLOW_DIRTY_TURN = { inAutomationTurn: false, inActingTurn: false, allowDirtyTail: true }
 const STRICT_ONLY_TURN = { inAutomationTurn: false, inActingTurn: false, allowDirtyTail: false }
 
-function shownText(
-  text: string,
+function shownBlocks(
+  blocks: NativeChatBlock[],
   bot: MobileNativeChatBotIdentity | null,
   inBotChat = false,
-  allowDirtyTail = true
+  allowDirtyTail = true,
+  growingBlock?: NativeChatBlock
 ): string {
   act(() => renderer?.unmount())
   act(() => {
@@ -64,8 +65,8 @@ function shownText(
           >
             <MobileNativeChatAnswerProse
               rowKey="answer"
-              blocks={[{ type: 'text', text }]}
-              growingBlock={undefined}
+              blocks={blocks}
+              growingBlock={growingBlock}
               paced
               fontScale={1}
             >
@@ -80,6 +81,15 @@ function shownText(
     .findAll(() => true)
     .flatMap((node) => node.children.filter((child) => typeof child === 'string'))
     .join('\n')
+}
+
+function shownText(
+  text: string,
+  bot: MobileNativeChatBotIdentity | null,
+  inBotChat = false,
+  allowDirtyTail = true
+): string {
+  return shownBlocks([{ type: 'text', text }], bot, inBotChat, allowDirtyTail)
 }
 
 it("draws a group member's quiet result as its bot chat does, never its marker", () => {
@@ -101,4 +111,22 @@ it('hides dirty-tail NO_REPLY on background turns and preserves it on direct use
   expect(shownText('NO_REPLY力量', null, true, false)).toBe('NO_REPLY力量')
   expect(shownText(bookend, null, true, false)).toBe(bookend)
   expect(shownText('NO_REPLY', null, true, false)).toBe('Nothing to report')
+
+  // Multi-block split and streaming dirty tails never expose inner English self-correction prose.
+  const splitA: NativeChatBlock[] = [
+    { type: 'text', text: 'NO_REPLYを進めた' },
+    { type: 'text', text: 'STOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n' }
+  ]
+  const splitC: NativeChatBlock[] = [
+    { type: 'text', text: 'NO_REPLYを進めた\nWait — caught myself before emitting!' },
+    {
+      type: 'text',
+      text: "Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY"
+    }
+  ]
+  const streamingBookend: NativeChatBlock[] = [{ type: 'text', text: bookend }]
+  expect(shownBlocks(splitA, null, true, true)).toBe('Nothing to report')
+  expect(shownBlocks(splitC, null, true, true)).toBe('Nothing to report')
+  expect(shownBlocks(splitA, null, true, true, splitA[1])).toBe('')
+  expect(shownBlocks(streamingBookend, null, true, true, streamingBookend[0])).toBe('')
 })

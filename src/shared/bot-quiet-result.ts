@@ -1,7 +1,9 @@
 import {
+  ASCII_META_TEXT,
   BOT_QUIET_MARKER,
   classifyQuietBotResult,
   GLUED_MARKER_TAIL,
+  isStreamingDirtyTailBookendPrefix,
   STRICT_MARKER_TAIL,
   type QuietBotResultMatchKind,
   type QuietBotResultOptions
@@ -12,7 +14,8 @@ import {
   findMarkdownLineEnd,
   skipMarkdownLineBreak
 } from './markdown/markdown-fence-scanner'
-import { isTextBlock, type NativeChatBlock } from './native-chat/native-chat-types'
+
+export { isBotProseBlock, isQuietBotMessageBlocks, quietBotAnswerBlocks } from './bot-quiet-blocks'
 
 export {
   BOT_QUIET_MARKER,
@@ -31,17 +34,28 @@ const STRICT_INLINE_MARKER_START = new RegExp(`^${BOT_QUIET_MARKER}${STRICT_MARK
 const STRICT_LEADING_MARKER_LINES = new RegExp(
   `^(?:[ \\t]*[\`*_]*${BOT_QUIET_MARKER}${STRICT_MARKER_TAIL}[ \\t]*\\r?\\n(?:[ \\t]*\\r?\\n)*)+`
 )
-const GLUED_INLINE_MARKER_START = new RegExp(`^${BOT_QUIET_MARKER}${GLUED_MARKER_TAIL}[ \\t]+`, 'u')
+// Require an uppercase ASCII sentence start for inline glued stripping so discussions like
+// "NO_REPLY力量 是..." or "NO_REPLYgm is..." keep their subject while "NO_REPLYgm Checked it." strips.
+const GLUED_INLINE_MARKER_START = new RegExp(
+  `^${BOT_QUIET_MARKER}${GLUED_MARKER_TAIL}[ \\t]+(?=[A-Z])`,
+  'u'
+)
 const GLUED_LEADING_MARKER_LINES = new RegExp(
   `^(?:[ \\t]*[\`*_]*${BOT_QUIET_MARKER}${GLUED_MARKER_TAIL}[ \\t]*\\r?\\n(?:[ \\t]*\\r?\\n)*)+`,
   'u'
 )
+const GLUED_SLIP_LEADING_LINE = new RegExp(
+  `^[ \\t]*[\`*_]*${BOT_QUIET_MARKER}[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}_-]{0,15}${STRICT_MARKER_TAIL}[ \\t]*\\r?\\n`,
+  'u'
+)
 
-function withoutLeadingMarker(message: string, allowDirtyTail = true): string {
+export function withoutLeadingQuietMarker(message: string, allowDirtyTail = true): string {
   const start = message.trimStart()
   const leading = allowDirtyTail ? GLUED_LEADING_MARKER_LINES : STRICT_LEADING_MARKER_LINES
-  const inline = allowDirtyTail ? GLUED_INLINE_MARKER_START : STRICT_INLINE_MARKER_START
-  const prefix = leading.exec(start) ?? inline.exec(start)
+  const prefix =
+    leading.exec(start) ??
+    STRICT_INLINE_MARKER_START.exec(start) ??
+    (allowDirtyTail ? GLUED_INLINE_MARKER_START.exec(start) : null)
   return prefix ? start.slice(prefix[0].length) : message
 }
 
@@ -145,12 +159,22 @@ export function stripQuietBotMarker(message: string, options?: QuietBotResultOpt
     return message
   }
   const allowDirtyTail = options?.allowDirtyTail !== false
-  const cleaned = withoutTrailingMarker(
-    withoutLeadingMarker(message, allowDirtyTail),
-    false,
-    allowDirtyTail
-  )
-  return cleaned.trim() && !isQuietBotResult(cleaned, options) ? cleaned : message
+  const withoutLead = withoutLeadingQuietMarker(message, allowDirtyTail)
+  const cleaned = withoutTrailingMarker(withoutLead, false, allowDirtyTail)
+  if (!cleaned.trim() || isQuietBotResult(cleaned, options)) {
+    return message
+  }
+  if (
+    allowDirtyTail &&
+    GLUED_SLIP_LEADING_LINE.test(message.trimStart()) &&
+    cleaned !== withoutLead &&
+    cleaned.length <= 160 &&
+    cleaned.includes(BOT_QUIET_MARKER) &&
+    ASCII_META_TEXT.test(cleaned)
+  ) {
+    return message
+  }
+  return cleaned
 }
 
 /** The words a bot can deliver from its reply. */
@@ -202,13 +226,18 @@ export function quietBotAnswer(
   const options: QuietBotResultOptions = { allowDirtyTail }
   // Still streaming, the marker may be arriving or followed by more: hold back what could be it.
   if (row.streaming) {
+    const held =
+      isQuietBotResult(words, options) ||
+      (allowDirtyTail && isStreamingDirtyTailBookendPrefix(words))
     return {
       quiet: false,
-      words: withoutTrailingMarker(
-        withoutLeadingMarker(words, allowDirtyTail),
-        true,
-        allowDirtyTail
-      ),
+      words: held
+        ? ''
+        : withoutTrailingMarker(
+            withoutLeadingQuietMarker(words, allowDirtyTail),
+            true,
+            allowDirtyTail
+          ),
       nothingToReport: false
     }
   }
@@ -219,105 +248,5 @@ export function quietBotAnswer(
     quiet: true,
     words: '',
     nothingToReport: quietBotSaysNothingToReport(row)
-  }
-}
-
-/** A text block with words that are not the quiet marker. */
-export function isBotProseBlock(block: NativeChatBlock): boolean {
-  return isTextBlock(block) && Boolean(block.text.trim()) && !isQuietBotResult(block.text)
-}
-
-function isBotProseBlockWithOptions(
-  block: NativeChatBlock,
-  options: QuietBotResultOptions
-): boolean {
-  return isTextBlock(block) && Boolean(block.text.trim()) && !isQuietBotResult(block.text, options)
-}
-
-/** Whether a message's text blocks are all quiet markers (matches `quietBotAnswerBlocks`). */
-export function isQuietBotMessageBlocks(
-  blocks: readonly NativeChatBlock[],
-  options?: QuietBotResultOptions
-): boolean {
-  let sawText = false
-  for (const block of blocks) {
-    if (!isTextBlock(block) || !block.text.trim()) {
-      continue
-    }
-    sawText = true
-    if (!isQuietBotResult(block.text, options)) {
-      return false
-    }
-  }
-  return sawText
-}
-
-/** Keep block order and identity for mobile's paced prose and attachments. */
-export function quietBotAnswerBlocks(
-  blocks: NativeChatBlock[],
-  row: QuietBotAnswerRow
-): { blocks: NativeChatBlock[]; nothingToReport: boolean } {
-  if (!row.botAnswer) {
-    return { blocks, nothingToReport: false }
-  }
-  const allowDirtyTail = row.allowDirtyTail !== false
-  const options: QuietBotResultOptions = { allowDirtyTail }
-  const hasText = (block: NativeChatBlock) => isTextBlock(block) && Boolean(block.text.trim())
-  const hasMarker = (block: NativeChatBlock) =>
-    isTextBlock(block) && isQuietBotResult(block.text, options)
-  const firstText = blocks.findIndex(hasText)
-  if (firstText === -1) {
-    return { blocks, nothingToReport: false }
-  }
-  const lastText = blocks.findLastIndex(hasText)
-  const multiple = firstText !== lastText
-  const first =
-    multiple && hasMarker(blocks[firstText]!)
-      ? blocks.findIndex((block) => isBotProseBlockWithOptions(block, options))
-      : firstText
-  if (first === -1) {
-    return {
-      blocks: blocks.filter((block) => !hasText(block)),
-      nothingToReport: !row.streaming && quietBotSaysNothingToReport(row)
-    }
-  }
-  const last =
-    multiple && hasMarker(blocks[lastText]!)
-      ? blocks.findLastIndex((block) => isBotProseBlockWithOptions(block, options))
-      : lastText
-  const firstBlock = blocks[first]!
-  const lastBlock = blocks[last]!
-  if (!isTextBlock(firstBlock) || !isTextBlock(lastBlock)) {
-    return { blocks, nothingToReport: false }
-  }
-  const leading =
-    first === last ? firstBlock.text : withoutLeadingMarker(firstBlock.text, allowDirtyTail)
-  const answer = quietBotAnswer(lastBlock.text, row)
-  if (
-    first === firstText &&
-    last === lastText &&
-    answer.words === lastBlock.text &&
-    leading === firstBlock.text
-  ) {
-    return { blocks, nothingToReport: false }
-  }
-  const shown = blocks.flatMap((block, index) => {
-    if ((index < first || index > last) && hasText(block)) {
-      return []
-    }
-    const text = index === last ? answer.words : index === first ? leading : undefined
-    return text === undefined || !isTextBlock(block) || text === block.text
-      ? [block]
-      : text
-        ? [{ ...block, text }]
-        : []
-  })
-  const hasWords = shown.some((each) => isTextBlock(each) && each.text.trim())
-  if (multiple && !row.streaming && !hasWords) {
-    return { blocks, nothingToReport: false }
-  }
-  return {
-    blocks: shown,
-    nothingToReport: answer.nothingToReport && !hasWords
   }
 }
