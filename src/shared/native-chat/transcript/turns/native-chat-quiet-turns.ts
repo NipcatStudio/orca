@@ -1,4 +1,5 @@
 import { isQuietBotResult, quietBotSaysNothingToReport } from '../../../bot-quiet-result'
+import { nativeChatDrawsOnlyQuietMarker } from './native-chat-acting-turns'
 import { isAgentSessionReplyBoundary } from '../../../agent-session/journal/agent-session-reply-boundary'
 import {
   extendTaskTeardown,
@@ -11,7 +12,7 @@ import {
   pairNativeChatToolResults,
   type NativeChatToolPairing
 } from '../../tools/native-chat-tool-pairing'
-import { isTextBlock, type NativeChatMessage } from '../../native-chat-types'
+import type { NativeChatMessage } from '../../native-chat-types'
 import { deriveNativeChatRowContent } from '../row-content/native-chat-row-content'
 import type { NativeChatTurnStatus } from './native-chat-turn-status'
 
@@ -263,35 +264,6 @@ export function nativeChatQuietTurns(
   return { rows: hidden, turns }
 }
 
-function deriveDrawsOnlyQuietMarker(message: NativeChatMessage): boolean {
-  // Raw blocks first, so prose rows never build their markdown here.
-  if (
-    message.role !== 'assistant' ||
-    !message.blocks.some((block) => isTextBlock(block) && isQuietBotResult(block.text))
-  ) {
-    return false
-  }
-  const content = deriveNativeChatRowContent(message.blocks)
-  return (
-    !content.hasImages &&
-    content.tools.length === 0 &&
-    content.subagentGroups.length === 0 &&
-    content.backgroundTasks.length === 0 &&
-    isQuietBotResult(content.markdown)
-  )
-}
-
-const markerOnlyRows = new WeakMap<NativeChatMessage, boolean>()
-
-function drawsOnlyQuietMarker(message: NativeChatMessage): boolean {
-  let markerOnly = markerOnlyRows.get(message)
-  if (markerOnly === undefined) {
-    markerOnly = deriveDrawsOnlyQuietMarker(message)
-    markerOnlyRows.set(message, markerOnly)
-  }
-  return markerOnly
-}
-
 const NO_ROWS: ReadonlySet<number> = new Set()
 
 /** Marker-only bot answers take no row, so they never split a tool run; a settled turn's last may
@@ -302,12 +274,22 @@ export function nativeChatUndrawnQuietAnswers(
   turns: {
     automationTurns: ReadonlySet<string>
     actingTurns: ReadonlySet<string>
+    directUserTurns?: ReadonlySet<string>
     working: (index: number) => boolean
   }
 ): ReadonlySet<number> {
-  const markerOnly = rows.flatMap((message, index) =>
-    drawsOnlyQuietMarker(message) ? [index] : []
-  )
+  const markerOnly: number[] = []
+  for (let index = 0; index < rows.length; index += 1) {
+    const turnKey = turnKeys[index]
+    if (
+      nativeChatDrawsOnlyQuietMarker(
+        rows[index]!,
+        !(turnKey !== undefined && turns.directUserTurns?.has(turnKey))
+      )
+    ) {
+      markerOnly.push(index)
+    }
+  }
   if (markerOnly.length === 0) {
     return NO_ROWS
   }

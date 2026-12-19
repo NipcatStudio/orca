@@ -1,5 +1,14 @@
 import type { NativeChatMessage } from '../../../../../../shared/native-chat/native-chat-types'
+import { nativeChatDirectUserTurnKeys } from '../../../../../../shared/bot-quiet-dirty-tail'
+import { nativeChatAutomationTurnKeys } from '../../../../../../shared/native-chat/transcript/turns/native-chat-automation-turns'
+import { nativeChatActingTurnKeys } from '../../../../../../shared/native-chat/transcript/turns/native-chat-acting-turns'
 import { nativeChatUndrawnQuietAnswers } from '../../../../../../shared/native-chat/transcript/turns/native-chat-quiet-turns'
+import {
+  nativeChatTurnFold,
+  nativeChatTurnFoldRow,
+  type NativeChatTurnFold
+} from '../../../../../../shared/native-chat/transcript/folding/native-chat-turn-fold'
+import type { NativeChatResolvedPrompt } from '../../../../../../shared/native-chat/input/questions/native-chat-resolution-receipt'
 import {
   nativeChatSideChatForkPoint,
   nativeChatSlotOffersFork,
@@ -31,6 +40,49 @@ const NO_UNDRAWN_ANSWERS: UndrawnAnswerSlots = {
   forkPoint: (newestOffered, _offer, working) => nativeChatSideChatForkPoint(newestOffered, working)
 }
 
+export function nativeChatBotTurnSets(
+  messages: readonly NativeChatMessage[],
+  turnKeys: readonly (string | undefined)[]
+): {
+  automationTurns: ReadonlySet<string>
+  actingTurns: ReadonlySet<string>
+  directUserTurns: ReadonlySet<string>
+} {
+  return {
+    automationTurns: nativeChatAutomationTurnKeys(messages, turnKeys),
+    actingTurns: nativeChatActingTurnKeys(messages, turnKeys),
+    directUserTurns: nativeChatDirectUserTurnKeys(messages, turnKeys)
+  }
+}
+
+export function nativeChatFoldTranscriptRows(
+  messages: readonly NativeChatMessage[],
+  turnKeys: readonly (string | undefined)[],
+  receipts: ReadonlyMap<string, NativeChatResolvedPrompt>,
+  options: {
+    botAnswers?: boolean
+    directUserTurns: ReadonlySet<string>
+    settledTurnKeys: ReadonlySet<string>
+    expandedTurnKeys: ReadonlySet<string>
+  }
+): NativeChatTurnFold {
+  const rows = messages.map((message, index) => {
+    const turnKey = turnKeys[index]
+    return nativeChatTurnFoldRow(
+      message,
+      turnKey,
+      receipts.get(message.id),
+      options.botAnswers,
+      !(turnKey !== undefined && options.directUserTurns.has(turnKey))
+    )
+  })
+  return nativeChatTurnFold({
+    rows,
+    settledTurnKeys: options.settledTurnKeys,
+    expandedTurnKeys: options.expandedTurnKeys
+  })
+}
+
 /** The bot answers that take no slot (`nativeChatUndrawnQuietAnswers`). They still answer their
  *  turns, so an earlier row must not stand in as the newest response or the side chat's fork. */
 export function nativeChatUndrawnAnswerSlots(
@@ -39,6 +91,7 @@ export function nativeChatUndrawnAnswerSlots(
   turns: {
     automationTurns: ReadonlySet<string>
     actingTurns: ReadonlySet<string>
+    directUserTurns?: ReadonlySet<string>
     /** Whether each row's turn still works, as its slot reads it. */
     workingRows: readonly boolean[]
     /** The rows quiet turns hide. */
@@ -52,6 +105,7 @@ export function nativeChatUndrawnAnswerSlots(
   const rows = nativeChatUndrawnQuietAnswers(messages, turnKeys, {
     automationTurns: turns.automationTurns,
     actingTurns: turns.actingTurns,
+    directUserTurns: turns.directUserTurns,
     working: (index) => turns.workingRows[index]!
   })
   const shown = [...rows].filter((index) => !turns.hidden.has(index))

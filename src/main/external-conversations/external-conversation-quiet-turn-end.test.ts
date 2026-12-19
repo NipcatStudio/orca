@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import type { ChatNews } from './external-conversation-chat'
 import { ChatTurns } from './external-conversation-chat-turns'
@@ -103,3 +103,47 @@ it.each(['NO_REPLY The fix is in.', 'The fix is in.\n\nNO_REPLY'])(
     expect(answered?.lastAssistantMessage).toBe('The fix is in.')
   }
 )
+
+it.each([
+  ['NO_REPLY力量\n', 'glued_slip'],
+  [
+    "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+    'self_corrected_bookend'
+  ],
+  ['NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n', 'self_corrected_bookend'],
+  ['NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n', 'self_corrected_bookend']
+] as const)(
+  'suppresses dirty-tail NO_REPLY on external channels and logs sanitized diagnostics (%j)',
+  async (lastAssistantMessage, matchKind) => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      const [ended] = await endTurn({
+        turnItemId: `turn-dirty-${matchKind}-${lastAssistantMessage.length}`,
+        lastAssistantMessage,
+        opener: workerMail,
+        stamps: []
+      })
+      expect(ended?.lastAssistantMessage).toBeUndefined()
+      expect(infoSpy).toHaveBeenCalledWith('[bot-quiet-result] suppressed dirty-tail NO_REPLY', {
+        surface: 'external-turn-reply',
+        matchKind,
+        length: lastAssistantMessage.length
+      })
+    } finally {
+      infoSpy.mockRestore()
+    }
+  }
+)
+
+it.each([
+  'NO_REPLY: 已完成任务',
+  'NO_REPLY：已处理',
+  'NO_REPLY力量，另外我已经帮你把任务 157 关掉了'
+])('delivers substantive replies starting with NO_REPLY intact (%j)', async (replyText) => {
+  const [answered] = await endTurn({
+    lastAssistantMessage: replyText,
+    opener: workerMail,
+    stamps: []
+  })
+  expect(answered?.lastAssistantMessage).toBe(replyText)
+})

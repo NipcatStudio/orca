@@ -11,7 +11,8 @@ import { useThemedStyles } from '../../../../theme/themed-styles'
  *  others see; either already accounts for a quiet result. */
 export const MobileNativeChatQuietTurnContext = createContext({
   inAutomationTurn: false,
-  inActingTurn: false
+  inActingTurn: false,
+  allowDirtyTail: true
 })
 
 /** An agent row's prose; where a bot speaks (its chat, a group room's turn) a quiet result shows as

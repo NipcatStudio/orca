@@ -98,6 +98,8 @@ export type MessageRowProps = {
   inAutomationTurn?: boolean
   /** Its turn changed an item, posted or otherwise did something others see. */
   inActingTurn?: boolean
+  /** Its turn was opened by a direct person message in chat, keeping dirty-tail matching off. */
+  inDirectUserTurn?: boolean
   /** In a turn: whether this row holds the response's actions (its last words, else its last images). */
   endsResponse?: boolean
   latestResponse?: boolean

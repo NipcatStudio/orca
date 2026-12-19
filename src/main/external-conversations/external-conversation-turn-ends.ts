@@ -16,6 +16,7 @@ import type { AgentJournalItemBody } from '../../shared/agent-session/journal/ag
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import type { ConnectorWorkLink } from '../../shared/connector-work-link-contract'
 import { connectorReplyWords } from '../../shared/agent-session/journal/journal-connector-reply-turn'
+import { logQuietBotDirtyTail } from '../bots/bot-quiet-diagnostic'
 import { isSlackDirectMessage } from '../../shared/connectors/slack-direct-message'
 import type { TurnLeave } from './external-conversation-thread-leaves'
 export type { SlackMirrorTurn } from './slack-mirror'
@@ -159,6 +160,10 @@ export async function endRepliedTurn(
   }
   let threw = false
   const stamps = turn.stamps ?? []
+  if (link.bot && end.news.outcome === 'success') {
+    const botProse = turn.turnBotProse ?? ''
+    logQuietBotDirtyTail('connector-reply-fill', botProse, { dedupeKey: turn.turnItemId })
+  }
   const { covered, resumesAt } = await fill({
     sessionId: end.news.sessionId,
     turnItemId: turn.turnItemId,
@@ -297,7 +302,14 @@ export function turnReply(link: ExternalConversationLink, turn: EndedChatTurn): 
     return turn.lastAssistantMessage
   }
   const message = turn.turnBotProse || turn.lastAssistantMessage
-  return message ? (connectorReplyWords(message, { bot: true }) ?? undefined) : undefined
+  if (!message) {
+    return undefined
+  }
+  const words = connectorReplyWords(message, { bot: true }) ?? undefined
+  if (words === undefined) {
+    logQuietBotDirtyTail('external-turn-reply', message, { dedupeKey: turn.turnItemId })
+  }
+  return words
 }
 
 /** How a retry of the turn is asked, only when one request opened it (or a continuation of one cut
