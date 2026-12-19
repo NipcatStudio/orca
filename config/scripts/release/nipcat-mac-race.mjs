@@ -325,8 +325,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const mode = process.argv[2]
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`)
   if (mode === '--check' || mode === '--preflight') {
-    const { ready } = await readRelease(api(source, mode === '--check' ? null : token), tag)
-    output(mode === '--check' ? 'already_ready' : 'skip', ready)
+    const check = mode === '--check'
+    let ready = false
+    try {
+      ready = (await readRelease(api(source, token), tag)).ready
+    } catch (error) {
+      if (!check || token || ![403, 404, 429].includes(error.status)) {
+        throw error
+      }
+      if (error.status !== 404) {
+        console.warn(
+          `::warning::Anonymous GitHub API check returned HTTP ${error.status} (possible rate limit). ` +
+            'Continuing packaging. Authenticated preflight and upload checks guard against duplicate releases.'
+        )
+      }
+    }
+    output(check ? 'already_ready' : 'skip', ready)
     if (ready) {
       appendFileSync(env.GITHUB_STEP_SUMMARY, 'All five macOS assets are already available.\n')
     }
