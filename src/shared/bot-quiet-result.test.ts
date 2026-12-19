@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { isQuietBotResult, quietBotAnswer, quietBotAnswerBlocks } from './bot-quiet-result'
+import {
+  classifyQuietBotResult,
+  isQuietBotResult,
+  quietBotAnswer,
+  quietBotAnswerBlocks,
+  quietBotResultText,
+  stripQuietBotMarker
+} from './bot-quiet-result'
 
 it('reads a message as only the marker however the model dressed it', () => {
   for (const text of ['NO_REPLY', '\n\nNO_REPLY\n', '**NO_REPLY.**', '`NO_REPLY`!']) {
@@ -74,14 +81,29 @@ it('reads a marker stacked over its glued variant as only the marker', () => {
   ).toEqual({ quiet: false, words: '', nothingToReport: false })
 })
 
-it('reads a message as quiet exactly when every non-blank line is only a marker', () => {
-  const onlyMarker = /^[`*_]*NO_REPLY(?:[`*_.!]*|[^\s_]\S{0,15})$/u
+it('reads a message as quiet exactly when every non-blank line is a strict or valid glued marker', () => {
+  const strictLine = /^[`*_]*NO_REPLY[`*_.!]*$/
+  const gluedLine = /^[`*_]*NO_REPLY[\p{L}\p{N}][\p{L}\p{N}\p{M}_-]{0,15}[`*_.!]*$/u
   const lineByLine = (message: string) => {
-    const lines = message
+    const trimmed = message.trim()
+    if (!trimmed) {
+      return false
+    }
+    const lines = trimmed
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-    return lines.length > 0 && lines.every((line) => onlyMarker.test(line))
+    if (lines.length === 0) {
+      return false
+    }
+    if (lines.every((line) => strictLine.test(line))) {
+      return true
+    }
+    return (
+      trimmed.length <= 240 &&
+      lines.length <= 4 &&
+      lines.every((line) => strictLine.test(line) || gluedLine.test(line))
+    )
   }
   const pieces = ['NO_REPLY', '**', '_', 'gm', '志', ' ', '\t', '\r', '\n', '\n\n', 'x y', '.']
   let seed = 68678
@@ -245,4 +267,109 @@ it('renders repeated marker-only blocks like one marker block', () => {
     blocks: [],
     nothingToReport: false
   })
+})
+
+it('classifies all observed dirty-tail generations and variants narrowly', () => {
+  const positives: readonly (readonly [
+    string,
+    'strict' | 'glued_slip' | 'self_corrected_bookend'
+  ])[] = [
+    ['NO_REPLY', 'strict'],
+    ['NO_REPLY\nNO_REPLY', 'strict'],
+    ['NO_REPLY力量\n', 'glued_slip'],
+    ['NO_REPLY力量\n\n', 'glued_slip'],
+    ['NO_REPLYを進めた', 'glued_slip'],
+    ['NO_REPLYrestore', 'glued_slip'],
+    [
+      "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+      'self_corrected_bookend'
+    ],
+    [
+      'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n',
+      'self_corrected_bookend'
+    ],
+    ['NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n', 'self_corrected_bookend'],
+    [
+      'NO_REPLY力量\nOops, emit only `NO_REPLY` with nothing else.\nNO_REPLY',
+      'self_corrected_bookend'
+    ],
+    ['NO_REPLY\nSTOP! Output ONLY `NO_REPLY` now.NO_REPLY', 'self_corrected_bookend'],
+    [
+      "NO_REPLYgm\nWait — that's just my thought. Outputting strictly NO_REPLY now.NO_REPLY",
+      'self_corrected_bookend'
+    ]
+  ]
+  for (const [sample, expectedKind] of positives) {
+    expect(classifyQuietBotResult(sample), JSON.stringify(sample)).toBe(expectedKind)
+    expect(isQuietBotResult(sample), JSON.stringify(sample)).toBe(true)
+    expect(quietBotResultText(sample), JSON.stringify(sample)).toBe('')
+  }
+})
+
+it('rejects substantive replies, discussion of NO_REPLY, punctuation tails, and oversized inputs', () => {
+  const negatives = [
+    'NO_REPLY 是什么意思？',
+    'NO_REPLY: 已完成任务',
+    'NO_REPLY:已完成任务',
+    'NO_REPLY：已处理',
+    '为什么会出现 NO_REPLY力量 这种回复？',
+    '我检查了 NO_REPLY 逻辑，发现需要修复 2 处',
+    'NO_REPLY力量，另外我已经帮你把任务 157 关掉了',
+    'NO_REPLY力量，已处理',
+    'NO_REPLY力量。',
+    'NO_REPLY力量？',
+    'NO_REPLY(备注)',
+    'NO_REPLY（备注）',
+    'NO_REPLY\n我已经修好了构建脚本，测试全绿。',
+    'NO_REPLY 是静默协议，刚才我们确认它不该发给用户，详见文档关于 NO_REPLY',
+    'NO_REPLY 是静默标记，本次我查了 3 个文件，修复完成，不是 NO_REPLY',
+    'NO_REPLY\nWait — I found a bug in src/foo.ts! Output only NO_REPLY.NO_REPLY',
+    'NO_REPLY\nDo not output only NO_REPLY.NO_REPLY',
+    'NO_REPLY\nOutput of the build check passed cleanly; final marker is NO_REPLY',
+    `NO_REPLY\n${'Output only NO_REPLY. '.repeat(12)}NO_REPLY`,
+    'NO_REPLYgm\nNO_REPLYgm\nNO_REPLYgm\nNO_REPLYgm\nNO_REPLYgm',
+    'NO_REPLY_TOKEN',
+    'NO_REPLYseventeenCharsXXX'
+  ]
+  for (const sample of negatives) {
+    expect(classifyQuietBotResult(sample), JSON.stringify(sample)).toBeNull()
+    expect(isQuietBotResult(sample), JSON.stringify(sample)).toBe(false)
+  }
+  expect(stripQuietBotMarker('NO_REPLY: 已完成任务')).toBe('NO_REPLY: 已完成任务')
+  expect(stripQuietBotMarker('NO_REPLY：已处理')).toBe('NO_REPLY：已处理')
+  expect(stripQuietBotMarker('NO_REPLY力量，另外我已经帮你把任务 157 关掉了')).toBe(
+    'NO_REPLY力量，另外我已经帮你把任务 157 关掉了'
+  )
+})
+
+it('disables dirty-tail matching on direct user turns while preserving strict NO_REPLY', () => {
+  expect(classifyQuietBotResult('NO_REPLY', { allowDirtyTail: false })).toBe('strict')
+  expect(classifyQuietBotResult('**NO_REPLY**\nNO_REPLY', { allowDirtyTail: false })).toBe('strict')
+  for (const dirty of [
+    'NO_REPLY力量\n',
+    "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n',
+    'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+  ]) {
+    expect(classifyQuietBotResult(dirty, { allowDirtyTail: false })).toBeNull()
+    expect(isQuietBotResult(dirty, { allowDirtyTail: false })).toBe(false)
+    expect(
+      quietBotAnswer(dirty, {
+        botAnswer: true,
+        streaming: false,
+        inAutomationTurn: false,
+        inActingTurn: false,
+        allowDirtyTail: false
+      })
+    ).toEqual({ quiet: false, words: dirty, nothingToReport: false })
+  }
+  expect(
+    quietBotAnswer('NO_REPLY力量 是词表滑出导致的。', {
+      botAnswer: true,
+      streaming: false,
+      inAutomationTurn: false,
+      inActingTurn: false,
+      allowDirtyTail: false
+    })
+  ).toEqual({ quiet: false, words: 'NO_REPLY力量 是词表滑出导致的。', nothingToReport: false })
 })

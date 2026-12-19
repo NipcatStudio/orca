@@ -1,5 +1,10 @@
-import type { NativeChatMessage } from '../../native-chat-types'
-import { isQuietBotResult } from '../../../bot-quiet-result'
+import { isTextBlock, type NativeChatMessage } from '../../native-chat-types'
+import {
+  classifyQuietBotResult,
+  isQuietBotResult,
+  type QuietBotResultMatchKind
+} from '../../../bot-quiet-result'
+import { deriveNativeChatRowContent } from '../row-content/native-chat-row-content'
 import { nativeChatBotMessageCardOf } from '../../bot-cards/native-chat-bot-card-kind'
 
 // The orca and gh invocations that post where someone else reads them.
@@ -65,4 +70,35 @@ export function nativeChatActingTurnKeys(
       return key !== undefined && quiet.has(key) && rowActs(message) ? [key] : []
     })
   )
+}
+
+const markerOnlyRows = new WeakMap<NativeChatMessage, QuietBotResultMatchKind | null>()
+
+function deriveQuietMarkerKind(message: NativeChatMessage): QuietBotResultMatchKind | null {
+  if (
+    message.role !== 'assistant' ||
+    !message.blocks.some((block) => isTextBlock(block) && isQuietBotResult(block.text))
+  ) {
+    return null
+  }
+  const content = deriveNativeChatRowContent(message.blocks)
+  return !content.hasImages &&
+    content.tools.length === 0 &&
+    content.subagentGroups.length === 0 &&
+    content.backgroundTasks.length === 0
+    ? classifyQuietBotResult(content.markdown)
+    : null
+}
+
+/** Whether an assistant row draws only a quiet marker (respecting direct-user dirty-tail gating). */
+export function nativeChatDrawsOnlyQuietMarker(
+  message: NativeChatMessage,
+  allowDirtyTail: boolean
+): boolean {
+  let kind = markerOnlyRows.get(message)
+  if (kind === undefined) {
+    kind = deriveQuietMarkerKind(message)
+    markerOnlyRows.set(message, kind)
+  }
+  return kind !== null && (allowDirtyTail || kind === 'strict')
 }

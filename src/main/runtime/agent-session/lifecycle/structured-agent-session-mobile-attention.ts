@@ -38,6 +38,7 @@ import { getRuntimeDesktopSurface } from '../../construction/runtime-desktop-sur
 import type { Bot } from '../../../../shared/bot-types'
 import { isBotAttentionSilenced } from '../../../../shared/bot-notifications'
 import { isQuietBotResult } from '../../../../shared/bot-quiet-result'
+import { logQuietBotDirtyTail } from '../../../bots/bot-quiet-diagnostic'
 import { chatPaneKey } from '../../../../shared/agent-session/view/structured-agent-session-projection'
 import { agentSessionPendingQuestionFields } from '../../../../shared/notifications/agent-turn-notification-fields'
 
@@ -182,14 +183,19 @@ export function createStructuredAttentionMobileDelivery(
         groupRoom !== null ||
         isBotGroupMemberSession(sessionId) ||
         deps.isBotHome?.(scope.workspaceId) === true
+      const allowDirtyTail = summary?.directUserTurn !== true
       if (
         isBotSession &&
         edge.type === 'completion' &&
         news.agentState === 'done' &&
         news.outcome === 'success' &&
         summary?.lastAssistantMessage &&
-        isQuietBotResult(summary.lastAssistantMessage)
+        isQuietBotResult(summary.lastAssistantMessage, { allowDirtyTail })
       ) {
+        logQuietBotDirtyTail('mobile-attention', summary.lastAssistantMessage, {
+          allowDirtyTail,
+          dedupeKey: edge.completion.turnId
+        })
         return
       }
       if (
@@ -220,7 +226,8 @@ export function createStructuredAttentionMobileDelivery(
         ...(summary?.lastAssistantMessage
           ? { agentLastAssistantMessage: summary.lastAssistantMessage }
           : {}),
-        ...(isBotSession ? { agentBotSession: true as const } : {})
+        ...(isBotSession ? { agentBotSession: true as const } : {}),
+        ...(summary?.directUserTurn ? { agentDirectUserTurn: true as const } : {})
       }
       const { title, body } = buildNotificationOptions(
         notificationNeedsSlackReplyCheck(request) && deps.repliesInSlack?.(sessionId)

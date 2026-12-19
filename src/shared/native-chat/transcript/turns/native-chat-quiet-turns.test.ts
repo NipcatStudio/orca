@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { NativeChatMessage } from '../../native-chat-types'
 import { nativeChatActingTurnKeys } from './native-chat-acting-turns'
 import { nativeChatAutomationTurnKeys } from './native-chat-automation-turns'
+import { nativeChatDirectUserTurnKeys } from '../../../bot-quiet-dirty-tail'
 import { nativeChatQuietTurns, nativeChatUndrawnQuietAnswers } from './native-chat-quiet-turns'
 import { foldToolMessages } from '../../tools/native-chat-tool-fold'
 import {
@@ -241,4 +242,54 @@ it('preserves an earlier reply across a reply boundary or durable task card when
     withTaskCard.map((row) => nativeChatTurnFoldRow(row, 'turn', undefined, true))
   )
   expect(answers.has(0)).toBe(true)
+})
+
+it('hides internal wakeup turns with dirty-tail NO_REPLY but preserves direct user turns quoting them', () => {
+  const mailOpener: NativeChatMessage = {
+    id: 'mail-1',
+    role: 'user',
+    source: 'transcript',
+    timestamp: (clock += 1),
+    blocks: [{ type: 'text', text: 'Item update' }],
+    from: {
+      kind: 'agent',
+      senders: [{ party: { address: 'w', terminalHandle: null, orcaSessionId: null }, name: 'W' }],
+      orchestration: null
+    }
+  }
+  const dirtyReply = say(
+    'dirty-1',
+    'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n'
+  )
+  const completed = {
+    mailTurn: { startedAt: 0, workedSeconds: 2, thinking: false },
+    directTurn: { startedAt: 10, workedSeconds: 2, thinking: false }
+  }
+  const mailRows = [mailOpener, dirtyReply]
+  const mailKeys = ['mailTurn', 'mailTurn']
+  expect([...nativeChatQuietTurns(mailRows, mailKeys, completed, () => false).turns]).toEqual([
+    'mailTurn'
+  ])
+
+  const directOpener: NativeChatMessage = {
+    id: 'user-1',
+    role: 'user',
+    source: 'transcript',
+    timestamp: (clock += 1),
+    blocks: [{ type: 'text', text: '为什么会出现 NO_REPLY力量？' }]
+  }
+  const directQuote = say('quote-1', 'NO_REPLY力量')
+  const directRows = [directOpener, directQuote]
+  const directKeys = ['directTurn', 'directTurn']
+  const directUserTurns = nativeChatDirectUserTurnKeys(directRows, directKeys)
+  expect(directUserTurns.has('directTurn')).toBe(true)
+  expect(nativeChatQuietTurns(directRows, directKeys, completed, () => false).turns.size).toBe(0)
+  expect([
+    ...nativeChatUndrawnQuietAnswers(directRows, directKeys, {
+      automationTurns: new Set(),
+      actingTurns: new Set(['directTurn']),
+      directUserTurns,
+      working: () => false
+    })
+  ]).toEqual([])
 })

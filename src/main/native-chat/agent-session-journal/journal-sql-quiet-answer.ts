@@ -1,4 +1,5 @@
 import type { AgentJournalItemBody } from '../../../shared/agent-session/journal/agent-session-journal-types'
+import { readAgentJournalTurn } from '../../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import {
   latestStructuredAgentSessionAssistantMessage,
   type StructuredAgentSessionLatestRequest
@@ -6,6 +7,12 @@ import {
 import { isStructuredAgentSessionCommandRow } from '../../../shared/agent-session/requests/structured-agent-session-command-entry'
 import { codexBrowserCompletionTitle } from '../../../shared/agent-session/journal/codex-browser-completion'
 import { isQuietAssistantRow } from '../../../shared/agent-session/requests/structured-agent-session-assistant-prose'
+import {
+  BOT_QUIET_MARKER,
+  classifyQuietBotResult,
+  isDirectUserJournalMessage
+} from '../../../shared/bot-quiet-dirty-tail'
+import { logQuietBotDirtyTail } from '../../bots/bot-quiet-diagnostic'
 import {
   extendTaskTeardown,
   type TaskTeardownSuffix
@@ -16,6 +23,51 @@ import {
   type JournalStatusItem,
   type JournalStatusPosition
 } from './journal-status-items'
+
+function rowHasMarkerText(row: JournalStatusItem | undefined, prose: string): boolean {
+  if (prose.includes(BOT_QUIET_MARKER)) {
+    return true
+  }
+  return (
+    row?.item.body.kind === 'message' &&
+    row.item.body.blocks.some(
+      (block) => block.type === 'text' && block.text.includes(BOT_QUIET_MARKER)
+    )
+  )
+}
+
+function isDirectUserTurnForRow(
+  row: JournalStatusItem | undefined,
+  prose: string,
+  selects: JournalSqlStatusContext['select'],
+  floor: number,
+  bodyOf: (id: string) => AgentJournalItemBody | null
+): boolean {
+  if (
+    !row ||
+    !rowHasMarkerText(row, prose) ||
+    classifyQuietBotResult(prose, { allowDirtyTail: false }) === 'strict'
+  ) {
+    return false
+  }
+  const scope = row.item.turnScope
+  if (scope?.kind === 'turn') {
+    const turn = readAgentJournalTurn(bodyOf(scope.turnItemId) ?? undefined)
+    if (turn?.userItemId) {
+      if (turn.userItemId === scope.turnItemId) {
+        return false
+      }
+      const opener = bodyOf(turn.userItemId)
+      if (opener) {
+        return isDirectUserJournalMessage(opener)
+      }
+    }
+  }
+  const prevUser = selects({ kind: 'users', before: row.position, floor })
+    [Symbol.iterator]()
+    .next().value
+  return prevUser ? isDirectUserJournalMessage(prevUser.item.body) : false
+}
 
 /** Completed task teardown can follow an answer without turning it into commentary. */
 function markerFollowsWork(tools: Iterable<JournalStatusItem>): boolean {
@@ -39,7 +91,7 @@ export function resolveQuietSqlAssistant(input: {
   blockingUser: JournalStatusItem | undefined
   latestRequest: StructuredAgentSessionLatestRequest | null
   latestTurnOrdinal: { itemId: string; ordinal: number } | undefined
-}): { assistant: string; quietAnswer: boolean } {
+}): { assistant: string; quietAnswer: boolean; directUserTurn: boolean } {
   const { selects, floor, commands, bodyOf, latestRequest, latestTurnOrdinal } = input
   let { assistant, assistantRow } = input
   const keepAssistant = Boolean(assistantRow)
@@ -68,7 +120,8 @@ export function resolveQuietSqlAssistant(input: {
       if (!prose.trim()) {
         continue
       }
-      if (isQuietAssistantRow(row.item, prose)) {
+      const rowDirectUser = isDirectUserTurnForRow(row, prose, selects, floor, bodyOf)
+      if (isQuietAssistantRow(row.item, prose, { allowDirtyTail: !rowDirectUser })) {
         let steeredAfter = false
         for (const user of selects({
           kind: 'users',
@@ -92,10 +145,16 @@ export function resolveQuietSqlAssistant(input: {
       break
     }
   }
-  let quietAnswer = isQuietAssistantRow(assistantRow?.item, assistant)
+  const directUserTurn = isDirectUserTurnForRow(assistantRow, assistant, selects, floor, bodyOf)
+  const quietOptions = { allowDirtyTail: !directUserTurn }
+  let quietAnswer = isQuietAssistantRow(assistantRow?.item, assistant, quietOptions)
   if (!quietAnswer) {
-    return { assistant, quietAnswer: false }
+    return { assistant, quietAnswer: false, directUserTurn }
   }
+  logQuietBotDirtyTail('journal-status', assistant, {
+    ...quietOptions,
+    dedupeKey: assistantRow?.item.itemId
+  })
   // After a bot's quiet answer, its preview is its newest answer that said something.
   assistant = ''
   let fallbackAssistant = ''
@@ -188,5 +247,9 @@ export function resolveQuietSqlAssistant(input: {
       break
     }
   }
-  return { assistant: keepAssistant ? assistant || fallbackAssistant : '', quietAnswer }
+  return {
+    assistant: keepAssistant ? assistant || fallbackAssistant : '',
+    quietAnswer,
+    directUserTurn: false
+  }
 }

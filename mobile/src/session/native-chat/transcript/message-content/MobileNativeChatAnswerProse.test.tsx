@@ -7,7 +7,10 @@ import {
   MobileNativeChatInBotChatContext,
   type MobileNativeChatBotIdentity
 } from '../../mobile-native-chat-bot-identity'
-import { MobileNativeChatAnswerProse } from './MobileNativeChatAnswerProse'
+import {
+  MobileNativeChatAnswerProse,
+  MobileNativeChatQuietTurnContext
+} from './MobileNativeChatAnswerProse'
 
 vi.mock('react-native', () => ({
   Text: 'Text',
@@ -42,25 +45,33 @@ const groupMember: MobileNativeChatBotIdentity = {
   avatar: { kind: 'text', text: 'T' }
 }
 
+const ALLOW_DIRTY_TURN = { inAutomationTurn: false, inActingTurn: false, allowDirtyTail: true }
+const STRICT_ONLY_TURN = { inAutomationTurn: false, inActingTurn: false, allowDirtyTail: false }
+
 function shownText(
   text: string,
   bot: MobileNativeChatBotIdentity | null,
-  inBotChat = false
+  inBotChat = false,
+  allowDirtyTail = true
 ): string {
   act(() => renderer?.unmount())
   act(() => {
     renderer = create(
       <MobileNativeChatInBotChatContext.Provider value={inBotChat}>
         <MobileNativeChatBotIdentityContext.Provider value={bot}>
-          <MobileNativeChatAnswerProse
-            rowKey="answer"
-            blocks={[{ type: 'text', text }]}
-            growingBlock={undefined}
-            paced
-            fontScale={1}
+          <MobileNativeChatQuietTurnContext.Provider
+            value={allowDirtyTail ? ALLOW_DIRTY_TURN : STRICT_ONLY_TURN}
           >
-            {() => null}
-          </MobileNativeChatAnswerProse>
+            <MobileNativeChatAnswerProse
+              rowKey="answer"
+              blocks={[{ type: 'text', text }]}
+              growingBlock={undefined}
+              paced
+              fontScale={1}
+            >
+              {() => null}
+            </MobileNativeChatAnswerProse>
+          </MobileNativeChatQuietTurnContext.Provider>
         </MobileNativeChatBotIdentityContext.Provider>
       </MobileNativeChatInBotChatContext.Provider>
     )
@@ -81,4 +92,13 @@ it("draws a group member's quiet result as its bot chat does, never its marker",
   expect(shownText('NO_REPLY', null, true)).toBe('Nothing to report')
   // Outside a bot's chat or a group room, an agent's words draw as written.
   expect(shownText('NO_REPLY', null)).toBe('NO_REPLY')
+})
+
+it('hides dirty-tail NO_REPLY on background turns and preserves it on direct user turns', () => {
+  const bookend = 'NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n'
+  expect(shownText(bookend, null, true, true)).toBe('Nothing to report')
+  expect(shownText('NO_REPLY力量\n', null, true, true)).toBe('Nothing to report')
+  expect(shownText('NO_REPLY力量', null, true, false)).toBe('NO_REPLY力量')
+  expect(shownText(bookend, null, true, false)).toBe(bookend)
+  expect(shownText('NO_REPLY', null, true, false)).toBe('Nothing to report')
 })

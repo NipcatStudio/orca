@@ -128,6 +128,7 @@ export function readJournalSqlStatusState(
       ...(requests.lastAssistantMessage
         ? { lastAssistantMessage: requests.lastAssistantMessage }
         : {}),
+      ...(requests.directUserTurn ? { directUserTurn: true as const } : {}),
       ...(turnOutcome ? { turnOutcome } : {}),
       ...(statusStartedAt !== undefined ? { statusStartedAt } : {}),
       ...(openAsyncQuestion ? { openAsyncQuestion } : {}),

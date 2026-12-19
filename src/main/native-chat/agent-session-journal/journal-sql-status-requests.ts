@@ -33,6 +33,8 @@ export type JournalRequestStatus = {
   lastAssistantMessage?: string
   /** The newest answer is a bot's quiet marker. */
   quietAnswer?: true
+  /** The newest bot turn was opened by a direct person message in chat. */
+  directUserTurn?: true
 }
 
 type Candidate = JournalStatusItem | Pick<JournalStatusItem, 'position'>
@@ -179,9 +181,11 @@ export function readJournalSqlRequestStatus(
         latestRequest,
         latestTurnOrdinal
       })
-    : { assistant, quietAnswer: false }
+    : { assistant, quietAnswer: false, directUserTurn: false }
   const lastAssistantMessage = normalizeOptionalField(
-    botSession ? stripQuietBotMarker(resolved.assistant) : resolved.assistant,
+    botSession
+      ? stripQuietBotMarker(resolved.assistant, { allowDirtyTail: !resolved.directUserTurn })
+      : resolved.assistant,
     AGENT_STATUS_MAX_FIELD_LENGTH
   )
   return {
@@ -189,7 +193,8 @@ export function readJournalSqlRequestStatus(
     latestPrompt: normalizePromptField(prompt ? latestStructuredAgentSessionPrompt([prompt]) : ''),
     latestRequest,
     ...(lastAssistantMessage ? { lastAssistantMessage } : {}),
-    ...(resolved.quietAnswer ? { quietAnswer: true as const } : {})
+    ...(resolved.quietAnswer ? { quietAnswer: true as const } : {}),
+    ...(resolved.directUserTurn ? { directUserTurn: true as const } : {})
   }
 }
 

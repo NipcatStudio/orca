@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import Database from '../../sqlite/sync-database'
 import type {
   AgentJournalItemBody,
@@ -196,4 +196,79 @@ it('treats multi-block quiet markers as quiet and keeps quietAnswer across a new
   ])
   expect(afterCommand.quietAnswer).toBe(true)
   expect(afterCommand.lastAssistantMessage).toBeUndefined()
+
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const mailWake: Row = {
+      itemId: 'u-mail',
+      prompt: 1,
+      turnItemId: 't-mail',
+      scope: turnScope('t-mail'),
+      body: {
+        kind: 'message',
+        role: 'user',
+        blocks: [{ type: 'text', text: 'Background mail' }],
+        from: {
+          kind: 'agent',
+          senders: [
+            {
+              party: { address: 'worker-1', terminalHandle: null, orcaSessionId: null },
+              name: 'Worker'
+            }
+          ],
+          orchestration: null
+        }
+      }
+    }
+    const dirtySamples = [
+      ['NO_REPLY力量\n', 'glued_slip'],
+      [
+        "NO_REPLYを進めた\nWait — caught myself before emitting! Let's output EXACTLY `NO_REPLY` with zero extra characters.NO_REPLY",
+        'self_corrected_bookend'
+      ],
+      [
+        'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n',
+        'self_corrected_bookend'
+      ],
+      ['NO_REPLYrestore\nOutput strictly `NO_REPLY` only!NO_REPLY\n', 'self_corrected_bookend']
+    ] as const
+    for (const [index, [sample, matchKind]] of dirtySamples.entries()) {
+      infoSpy.mockClear()
+      const res = run([
+        turn('t1'),
+        reply('a1', 't1', 'Earlier.'),
+        mailWake,
+        turn('t-mail', 'u-mail'),
+        reply(`a-dirty-${index}`, 't-mail', sample)
+      ])
+      expect(res).toMatchObject({ quietAnswer: true, lastAssistantMessage: 'Earlier.' })
+      expect(res.directUserTurn).toBeUndefined()
+      expect(infoSpy).toHaveBeenCalledWith('[bot-quiet-result] suppressed dirty-tail NO_REPLY', {
+        surface: 'journal-status',
+        matchKind,
+        length: sample.length
+      })
+    }
+
+    // Direct owner turn: quoting a dirty tail stays visible and sets directUserTurn; strict NO_REPLY stays quiet.
+    infoSpy.mockClear()
+    const directDirty = run([
+      prompt('u-direct', '为什么会出现 NO_REPLY力量？', 't-direct'),
+      turn('t-direct', 'u-direct'),
+      reply('a-direct', 't-direct', 'NO_REPLY力量')
+    ])
+    expect(directDirty.quietAnswer).toBeUndefined()
+    expect(directDirty.directUserTurn).toBe(true)
+    expect(directDirty.lastAssistantMessage).toBe('NO_REPLY力量')
+    expect(infoSpy).not.toHaveBeenCalled()
+
+    const directStrict = run([
+      prompt('u-direct-strict', 'Stay silent', 't-direct-strict'),
+      turn('t-direct-strict', 'u-direct-strict'),
+      reply('a-direct-strict', 't-direct-strict', 'NO_REPLY')
+    ])
+    expect(directStrict.quietAnswer).toBe(true)
+  } finally {
+    infoSpy.mockRestore()
+  }
 })
