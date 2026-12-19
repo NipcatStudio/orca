@@ -32,6 +32,7 @@ export type Draft = {
   guildId: string
   forumId: string
   watchedChannelIds: string[]
+  watchedChannelLanes?: Record<string, string>
   watchedIncludeBots: boolean
   ownerIds: string[]
   extraOwners: string
@@ -121,6 +122,25 @@ function sanitizeInspection(value: unknown): DraftInspection | null {
   }
 }
 
+function watchedChannelLanesDraft(value: unknown, watched: Set<string>) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const entries: [string, string][] = []
+  for (const [rawChannel, rawLane] of Object.entries(record(value))) {
+    const channelId = rawChannel.trim()
+    const laneId = text(rawLane).trim()
+    if (snowflake(channelId) && watched.has(channelId) && laneId && validLane(laneId)) {
+      entries.push([channelId, laneId])
+    }
+  }
+  if (!entries.length) {
+    return undefined
+  }
+  entries.sort(([a], [b]) => a.localeCompare(b))
+  return Object.fromEntries(entries)
+}
+
 export function sanitizeDraft(value: unknown): Draft | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
@@ -130,6 +150,11 @@ export function sanitizeDraft(value: unknown): Draft | null {
   const forumId = text(c.forumId).trim()
   const lane = text(c.defaultInboundLaneId).trim()
   const extraList = snowflakeList(text(c.extraOwners).split(/[\s,]+/), 20)
+  const watchedChannelIds = snowflakeList(c.watchedChannelIds, 50)
+  const watchedChannelLanes = watchedChannelLanesDraft(
+    c.watchedChannelLanes,
+    new Set(watchedChannelIds)
+  )
   return {
     ...(c.outboundSync ? { outboundSync: outboundSyncOf(c.outboundSync) } : {}),
     ...(Array.isArray(c.forumBindings)
@@ -151,7 +176,8 @@ export function sanitizeDraft(value: unknown): Draft | null {
       : {}),
     guildId: snowflake(guildId) ? guildId : '',
     forumId: snowflake(forumId) ? forumId : '',
-    watchedChannelIds: snowflakeList(c.watchedChannelIds, 50),
+    watchedChannelIds,
+    ...(watchedChannelLanes ? { watchedChannelLanes } : {}),
     watchedIncludeBots: c.watchedIncludeBots !== false,
     ownerIds: snowflakeList(c.ownerIds, 20),
     extraOwners: extraList.join(', '),
