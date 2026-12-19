@@ -4,6 +4,14 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { record, text } from './messages.ts'
 import type { OutboundSync } from './sync-policy.ts'
 import { hash } from './media.ts'
+import {
+  activeOwnerLane,
+  routeInbound,
+  validLane,
+  watchedChannelLaneOf,
+  watchedChannelLanesOf
+} from './routing.ts'
+export { activeOwnerLane, validLane, watchedChannelLaneOf }
 export type Host = OrcaWorkerApi['host']
 export type Item = HostResult<'channel.botItems.list'>['items'][number]
 export type ItemEvent = HostResult<'channel.botItems.events'>['events'][number]
@@ -54,7 +62,6 @@ export const seamWatch = (minor: number, configs: Pick<Config, 'streamProgress'>
       : ('status' as const)
   }
 }
-export const validLane = (lane: string) => /^[\p{L}\p{N}_-]{0,128}$/u.test(lane)
 export type ForumBinding = { botId: string; forumChannelId: string; defaultInboundLaneId?: string }
 export function outboundSyncOf(value: unknown, bots?: Set<string>): OutboundSync {
   const raw = record(value)
@@ -86,6 +93,7 @@ export type Config = {
   enabled: boolean
   allowWrites: boolean
   watchedChannelIds: string[]
+  watchedChannelLanes?: Record<string, string>
   watchedIncludeBots: boolean
   streamProgress: StreamProgress
   cardStyle?: CardStyle
@@ -121,6 +129,14 @@ export function configOf(value: unknown, primaryId = ''): Config {
   ) {
     throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
   }
+  const watchedChannelLanes = watchedChannelLanesOf(
+    c.watchedChannelLanes,
+    new Set(watchedChannelIds),
+    snowflake,
+    () => {
+      throw new Problem('Check Guild, Forum, owner IDs, watched channels and Lane.')
+    }
+  )
   const bots = new Set([primaryId])
   const forums = new Set([forumId])
   if (c.forumBindings !== undefined && !Array.isArray(c.forumBindings)) {
@@ -157,6 +173,8 @@ export function configOf(value: unknown, primaryId = ''): Config {
     enabled: c.enabled !== false,
     allowWrites: c.allowWrites === true,
     watchedChannelIds,
+    // Omit when empty so existing configs keep their revision and do not reconnect.
+    ...(watchedChannelLanes ? { watchedChannelLanes } : {}),
     watchedIncludeBots: c.watchedIncludeBots !== false,
     streamProgress: streamProgressOf(c.streamProgress),
     // Leave the default implicit so existing configs keep their revision and do not reconnect.
@@ -170,31 +188,15 @@ export function configOf(value: unknown, primaryId = ''): Config {
     defaultTopicEffort
   }
 }
-export function activeOwnerLane(lane: Record<string, unknown>) {
-  return (
-    lane.state === 'active' &&
-    !!text(lane.id) &&
-    (lane.homeOf === undefined || lane.homeOf === 'owner')
-  )
-}
-export function routing(body: string, lanes: Record<string, unknown>[], fallback: string) {
-  const match = /^\s*(?:\[([^\]\n]+)\]|#([^\s#]+))(?=\s|$)\s*/.exec(body)
-  const name = (match?.[1] || match?.[2] || fallback).trim().toLowerCase()
-  if (!name) {
-    return { body, laneId: undefined, agent: 'codex' }
-  }
-  const active = lanes.filter(activeOwnerLane)
-  const lane =
-    active.find((l) => text(l.id).toLowerCase() === name) ??
-    active.find((l) => [l.slug, l.name].some((n) => text(n).toLowerCase() === name))
-  if (!lane || !text(lane.id)) {
+export function routing(
+  body: string,
+  lanes: Record<string, unknown>[],
+  fallback: string,
+  channelFallback = ''
+) {
+  return routeInbound(body, lanes, fallback, channelFallback, () => {
     throw new Problem('Unknown or archived Lane.')
-  }
-  return {
-    body: body.slice(match?.[0].length ?? 0).trim(),
-    laneId: text(lane.id),
-    agent: text(record(lane.defaults).agent) || 'codex'
-  }
+  })
 }
 export function admit(
   author: { id: string; bot: boolean },

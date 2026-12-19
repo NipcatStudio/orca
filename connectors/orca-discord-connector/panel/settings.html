@@ -329,6 +329,35 @@
         border: 1px solid var(--orca-border, #2a2f3a);
         background: var(--orca-input, transparent);
       }
+      .channel-row {
+        flex-wrap: wrap;
+      }
+      .channel-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+        flex: 1 1 auto;
+        cursor: pointer;
+      }
+      .channel-toggle span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .channel-lane {
+        height: 28px;
+        padding-block: 0;
+        font-size: 12px;
+        max-width: 14rem;
+        flex: 0 1 auto;
+      }
+      @media (max-width: 550px) {
+        .channel-lane {
+          width: 100%;
+          max-width: none;
+        }
+      }
       .owner-id,
       .channel-meta {
         margin-left: auto;
@@ -680,8 +709,10 @@
       <section class="card">
         <h2 class="card-title">4. Watched Notification Channels (Optional)</h2>
         <p class="muted">
-          Receive new posts in selected text and announcement channels without an @mention. Threads
-          are excluded. Existing posts are skipped when watching starts.
+          Receive new posts in selected text and announcement channels without an @mention.
+          Optionally route each watched channel to a dedicated Lane (otherwise inherits the default
+          inbound Lane). Threads still require an @mention; existing posts are skipped when watching
+          starts.
         </p>
         <div id="watchedList" class="channel-list"></div>
         <p id="watchedEmpty" class="muted">
@@ -835,8 +866,8 @@
         'Click Verify & Load to load owners automatically, or enter IDs under Advanced.':
           '点击「验证并加载」自动获取主人，或在「高级设置」中手动填写用户 ID。',
         '4. Watched Notification Channels (Optional)': '4. 监听通知频道',
-        'Receive new posts in selected text and announcement channels without an @mention. Threads are excluded. Existing posts are skipped when watching starts.':
-          '仅监听所选文字或公告频道主线的新消息，无需 @机器人。子帖不继承监听，首次启用时跳过历史消息。',
+        'Receive new posts in selected text and announcement channels without an @mention. Optionally route each watched channel to a dedicated Lane (otherwise inherits the default inbound Lane). Threads still require an @mention; existing posts are skipped when watching starts.':
+          '仅监听所选文字或公告频道主线的新消息，无需 @机器人；可按频道独立指定目标专线（默认继承默认入站专线）。子帖仍需 @机器人，首次启用时跳过历史消息。',
         'Select a server above to load text and announcement channels.':
           '先在上方选择服务器以加载文字和公告频道。',
         'Include bot & webhook notifications (excludes this Bot)':
@@ -945,6 +976,7 @@
       let forumData = null
       let bindings = []
       let selectedWatched = new Set()
+      let watchedChannelLanes = {}
       let epoch = 0
       let busy = false
       let draftTimer = null
@@ -1037,6 +1069,16 @@
 
       function collectWatchedIds() {
         return [...selectedWatched].filter((id) => SNOWFLAKE.test(id))
+      }
+
+      function collectWatchedChannelLanes() {
+        const out = {}
+        for (const id of [...selectedWatched].sort()) {
+          if (!SNOWFLAKE.test(id)) continue
+          const lane = (watchedChannelLanes[id] || '').trim()
+          if (lane) out[id] = lane
+        }
+        return out
       }
 
       let policy = {}
@@ -1296,6 +1338,7 @@
               if (Array.isArray(lanes)) bot.lanes = lanes
             }
             renderPolicy()
+            renderWatchedChannels()
           }
           el('itemMessage').textContent = result.errors?.join(' · ') || ''
         } catch (err) {
@@ -1358,12 +1401,14 @@
       )
 
       function buildDraftPayload() {
+        const watchedLanes = collectWatchedChannelLanes()
         return {
           guildId: (el('manualGuildId').value.trim() || el('guildSelect').value).trim(),
           forumId: (el('manualForumId').value.trim() || el('forumSelect').value).trim(),
           outboundSync: structuredClone(policy),
           forumBindings: bindings.map((row) => ({ ...row })),
           watchedChannelIds: collectWatchedIds(),
+          ...(Object.keys(watchedLanes).length ? { watchedChannelLanes: watchedLanes } : {}),
           watchedIncludeBots: el('watchedIncludeBots').checked,
           ownerIds: collectOwnerIds(),
           extraOwners: el('extraOwners').value.trim(),
@@ -1530,23 +1575,44 @@
         renderForumChecklist()
       }
 
+      function watchedLaneOptions(bot, saved = '') {
+        const lanes = bot?.lanes ?? []
+        const options = [new Option(L('Inherit default', '继承默认入站专线'), '', false, !saved)]
+        const selected =
+          lanes.find((lane) => lane.id === saved) ??
+          lanes.find((lane) => lane.slug && lane.slug === saved)
+        for (const lane of lanes) {
+          const label =
+            lane.slug && lane.slug !== lane.name ? `${lane.name} (#${lane.slug})` : lane.name
+          options.push(new Option(label, lane.id, false, lane === selected))
+        }
+        if (saved && !selected) {
+          options.push(
+            new Option(
+              lanes.length
+                ? L(`Unavailable: ${saved}`, `已失效：${saved}`)
+                : L(`Saved: ${saved}`, `已保存：${saved}`),
+              saved,
+              false,
+              true
+            )
+          )
+        }
+        return options
+      }
+
       function buildWatchedRow(channelId, nameText, badges, checked) {
-        const row = document.createElement('label')
+        const row = document.createElement('div')
         row.className = 'channel-row'
+        const toggle = document.createElement('label')
+        toggle.className = 'channel-toggle'
         const input = document.createElement('input')
         input.type = 'checkbox'
         input.value = channelId
         input.checked = checked
-        input.onchange = () => {
-          if (input.checked) {
-            selectedWatched.add(channelId)
-          } else {
-            selectedWatched.delete(channelId)
-          }
-          scheduleDraftSave()
-        }
         const name = document.createElement('span')
         name.textContent = nameText
+        toggle.append(input, name)
         const meta = document.createElement('span')
         meta.className = 'channel-meta'
         for (const [label, tone] of badges) {
@@ -1555,7 +1621,37 @@
           b.textContent = label
           meta.append(b)
         }
-        row.append(input, name, meta)
+        const laneSelect = document.createElement('select')
+        laneSelect.className = 'channel-lane'
+        laneSelect.setAttribute(
+          'aria-label',
+          L(`Target Lane for ${nameText}`, `${nameText} 的目标专线`)
+        )
+        laneSelect.replaceChildren(
+          ...watchedLaneOptions(selectedBot(), watchedChannelLanes[channelId] ?? '')
+        )
+        laneSelect.hidden = !checked
+        laneSelect.disabled = busy
+        laneSelect.onchange = () => {
+          if (laneSelect.value) {
+            watchedChannelLanes[channelId] = laneSelect.value
+          } else {
+            delete watchedChannelLanes[channelId]
+          }
+          scheduleDraftSave()
+        }
+        input.onchange = () => {
+          if (input.checked) {
+            selectedWatched.add(channelId)
+          } else {
+            selectedWatched.delete(channelId)
+            delete watchedChannelLanes[channelId]
+            laneSelect.value = ''
+          }
+          laneSelect.hidden = !input.checked
+          scheduleDraftSave()
+        }
+        row.append(toggle, meta, laneSelect)
         return row
       }
 
@@ -1988,6 +2084,14 @@
             ? source.watchedChannelIds.filter((id) => SNOWFLAKE.test(id))
             : []
         )
+        watchedChannelLanes = {}
+        if (source?.watchedChannelLanes && typeof source.watchedChannelLanes === 'object') {
+          for (const [channelId, laneId] of Object.entries(source.watchedChannelLanes)) {
+            if (selectedWatched.has(channelId) && typeof laneId === 'string' && laneId.trim()) {
+              watchedChannelLanes[channelId] = laneId.trim()
+            }
+          }
+        }
         el('secret').value = ''
         el('manualGuildId').value = source?.guildId ?? ''
         el('manualForumId').value = source?.forumId ?? ''
@@ -2275,6 +2379,7 @@
         el('manualGuildId').value = guildId
         el('manualForumId').value = ''
         selectedWatched = new Set()
+        watchedChannelLanes = {}
         bindings = bindings.map((row) => ({ ...row, forumChannelId: '' }))
         forumData = null
         renderForumOptions('')
@@ -2418,6 +2523,7 @@
             await window.orca.secrets.set(bot.key, token)
             el('secret').value = ''
           }
+          const watchedLanes = collectWatchedChannelLanes()
           const config = {
             guildId,
             forumId,
@@ -2428,6 +2534,7 @@
             enabled: el('enabled').checked,
             allowWrites: el('writes').checked,
             watchedChannelIds,
+            ...(Object.keys(watchedLanes).length ? { watchedChannelLanes: watchedLanes } : {}),
             watchedIncludeBots: el('watchedIncludeBots').checked,
             streamProgress: el('streamProgress').value,
             cardStyle: el('cardStyle').value

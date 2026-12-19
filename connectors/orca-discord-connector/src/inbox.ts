@@ -2,7 +2,17 @@ import { ChannelType } from 'discord.js'
 import { backfill, notificationChannel } from './backfill.ts'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { admit, admitWatched, Limiter, Problem, ref, routing, source, type Host } from './config.ts'
+import {
+  admit,
+  admitWatched,
+  Limiter,
+  Problem,
+  ref,
+  routing,
+  source,
+  watchedChannelLaneOf,
+  type Host
+} from './config.ts'
 import { safeText } from './markdown.ts'
 import { type Downloads, containedFile, type Media, hash } from './media.ts'
 import { parseMessage, record } from './messages.ts'
@@ -148,13 +158,21 @@ export class Inbox {
       return
     }
     this.rate.take()
+    const watchedSourceId = watched ? m.channelId : thread && !forum ? m.channel.parentId : null
+    const watchedLane = watchedChannelLaneOf(config, watchedSourceId)
     const lane = item
       ? null
       : routing(
           externalNotice ? '' : incoming,
           (await this.host.call('channel.botItems.lanes', { botId: this.botId })).lanes,
-          config.defaultInboundLaneId
+          config.defaultInboundLaneId,
+          watchedLane
         )
+    if (lane?.fallbackFrom) {
+      this.api.onInfo?.(
+        `Watched channel Lane unavailable; routed to ${lane.laneId ? 'default inbound Lane' : 'Bot home chat'}.`
+      )
+    }
     const channel = m.channelId
     const reuseExternal =
       followThread && !/^\s*(?:\[([^\]\n]+)\]|#([^\s#]+))(?=\s|$)/.test(incoming)
