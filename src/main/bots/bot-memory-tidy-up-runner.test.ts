@@ -122,7 +122,13 @@ it('starts a scheduled run from an owner decision alone and advances through onl
   deps.newChats = async (_bot, since) =>
     withOwnerAnswers(
       [],
-      [{ title: 'Review', question: 'Use the shorter format?', answer: 'Yes', at: NIGHT - 1 }],
+      [
+        {
+          title: 'Review',
+          pairs: [{ question: 'Use the shorter format?', answer: 'Yes' }],
+          at: NIGHT
+        }
+      ],
       since
     )
   const runner = new BotTidyUpRunner(deps)
@@ -135,6 +141,12 @@ it('starts a scheduled run from an owner decision alone and advances through onl
   }
   await settle()
   expect(tidyUpState(states.get('bot-0') ?? {}).through).toBe(NIGHT)
+  ends.clear()
+  deps.now = () => NIGHT + 86_400_000
+  await runner.tick()
+  await settle()
+  expect(ends.size).toBe(0)
+  expect(tidyUpState(states.get('bot-0') ?? {}).checkedAt).toBe(NIGHT + 86_400_000)
 })
 
 it('runs a night of due tidy-ups a few at a time, and every one ends (#52673)', async () => {

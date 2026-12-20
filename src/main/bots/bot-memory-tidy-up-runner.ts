@@ -190,14 +190,15 @@ export class BotTidyUpRunner {
     }
     try {
       const at = tidyUpState(this.deps.store.get(bot.id))
-      const readFrom = at.through ?? at.firstFrom ?? startedAt - TIDY_UP_FIRST_LOOKBACK_MS
+      const first = at.firstFrom ?? startedAt - TIDY_UP_FIRST_LOOKBACK_MS
+      const readFrom = at.through === undefined ? first : at.through + 1
       // Before any run applied, where reading starts is kept first, so a run that fails, can't
       // read its chats, or is cut off by a restart never moves the next one's start later.
       if (at.through === undefined && at.firstFrom === undefined) {
         this.change(bot.id, (state) => ({ ...state, firstFrom: readFrom }))
       }
       const readChats = () =>
-        this.deps.newChats(bot, readFrom).catch((error: unknown) => {
+        this.deps.newChats(bot, readFrom, readAt).catch((error: unknown) => {
           console.warn('[bots] tidy-up could not read its chats', error)
           return null
         })

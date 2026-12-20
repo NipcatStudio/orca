@@ -209,6 +209,7 @@ describe('handleBotItemAskPress', () => {
     expect(comments).toHaveLength(2) // ask + answer
     expect(comments[1]!.data.text).toBe('Wait for CI')
     expect(comments[1]!.data.requestId).toBe('del-1')
+    expect(comments[1]!.data.via).toEqual({ kind: 'slack' })
     expect(comments[1]!.actor).toEqual({
       kind: 'owner',
       person: { accountId: 'acct-alice', name: 'Alice' }
@@ -697,6 +698,7 @@ describe('handleBotItemAnswerDelivery', () => {
     const ownerComments = events.filter((e) => e.kind === 'commented' && e.actor.kind === 'owner')
     expect(ownerComments).toHaveLength(1)
     expect(ownerComments[0]!.data.requestId).toBe('ans-1')
+    expect(ownerComments[0]!.data.via).toEqual({ kind: 'slack' })
     expect(ownerComments[0]!.data.answers).toBe(botItemEventId(askEventId))
     expect(ownerComments[0]!.actor).toEqual({
       kind: 'owner',

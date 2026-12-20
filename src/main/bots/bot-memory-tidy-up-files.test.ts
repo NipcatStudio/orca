@@ -23,6 +23,8 @@ it('prioritizes recently modified topics and samples their heads and tails withi
     const output = memoryFilesText(files).topics
     expect(output.length).toBeLessThanOrEqual(12_000)
     expect(output).toContain('latest zeta 😀')
+    expect(output.match(/\n…\n/g)).toHaveLength(4)
+    expect(output.endsWith('latest beta 😀')).toBe(true)
     expect(output.indexOf('latest zeta')).toBeLessThan(output.indexOf('latest beta'))
     await utimes(join(dir, 'alpha.md'), 1004, 1004)
     expect((await memoryFiles(folder)).slice(0, 2).map(({ name }) => name)).toEqual([

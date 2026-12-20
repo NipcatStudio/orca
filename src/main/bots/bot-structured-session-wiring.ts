@@ -17,7 +17,10 @@ import type { BotTurnNoteRead } from './bot-active-work'
 import { createBotSessionMcpWiring } from './bot-session-mcp-filter'
 import { createBotTurnContext } from './bot-turn-context'
 import type { BotTurnGivenStore } from './bot-turn-given-store'
-import type { TurnEndedVerdict } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
+import type {
+  StructuredAgentSessionTurnContext,
+  TurnEndedVerdict
+} from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from './bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from './bot-own-skills-turn-sync'
 import type { BotRecentChatsSection } from './bot-recent-chats'
@@ -49,6 +52,23 @@ const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
 
 /** A bot as the session host's wiring sees it. */
 export type WiredBot = Bot
+
+export function isolatedReplyContext(
+  context: StructuredAgentSessionTurnContext,
+  replyOnly: (id: string) => boolean
+): StructuredAgentSessionTurnContext {
+  return {
+    ...context,
+    plan: async (id, ...args) => (replyOnly(id) ? null : context.plan(id, ...args)),
+    launchUpdate: async (id, ...args) =>
+      replyOnly(id) ? null : (context.launchUpdate?.(id, ...args) ?? null),
+    turnEnded: (id, ...args) => {
+      if (!replyOnly(id)) {
+        context.turnEnded?.(id, ...args)
+      }
+    }
+  }
+}
 
 export function botStructuredSessionWiring(
   deps: BotProviderSwitchSyncOptions & {
@@ -207,6 +227,10 @@ export function botStructuredSessionWiring(
     }
   }
   const mentions = createBotSessionMentions({ botById, ...deps })
+  const sessionContext = isolatedReplyContext(
+    turnContext,
+    (id) => readOnlySession(id) === 'reply-only'
+  )
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = ownSkills.noteSession(record)
@@ -278,7 +302,7 @@ export function botStructuredSessionWiring(
       }
     },
     turnContext: {
-      ...turnContext,
+      ...sessionContext,
       mentions,
       handedOver: (sessionId, message) => {
         deps.work.handedOver(sessionId, message)
@@ -287,7 +311,7 @@ export function botStructuredSessionWiring(
       turnEnded: (sessionId, turnId, readItems, writeNote, ended, recordKeys) => {
         deps.work.turnEnded(sessionId)
         deps.requestTurnEnded?.(sessionId, turnId, ended)
-        turnContext.turnEnded?.(sessionId, turnId, readItems, writeNote, ended, recordKeys)
+        sessionContext.turnEnded?.(sessionId, turnId, readItems, writeNote, ended, recordKeys)
       },
       turnReplied: (sessionId, turnId, readItems) => {
         ownSkills.turnReplied(sessionId)

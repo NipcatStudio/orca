@@ -133,7 +133,7 @@ it('requires fresh owner words, not a question, a quoted copy, a bot reply or di
   positive.screenChats(
     withOwnerAnswers(
       [],
-      [{ at: NOW + 1, title: 'Routine', question: 'What format?', answer: text }],
+      [{ at: NOW + 1, title: 'Routine', pairs: [{ question: 'What format?', answer: text }] }],
       NOW
     ),
     false
