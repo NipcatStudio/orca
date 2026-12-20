@@ -33,19 +33,20 @@ export { peopleScope, type BotItemListQuery }
 export type BotItemClose = { actor: BotItemActor; actsFor: readonly BotRequestAsker[] | null }
 
 export class BotItemsReads extends BotItemsTables {
-  ownerAnswersSince(botId: string, since: number, limit: number) {
+  ownerAnswersSince(botId: string, since: number, limit: number, readAt = Number.MAX_SAFE_INTEGER) {
     const rows = this.db
       .prepare(`SELECT items.title, reply.created_at, ask.data AS question, reply.data AS reply
       FROM items JOIN item_events AS reply ON reply.item_uid = items.uid
       JOIN item_events AS ask ON ask.id = CAST(substr(json_extract(reply.data, '$.answers'), 2) AS INTEGER)
       WHERE items.owner_bot_id = ? AND items.last_activity_at >= ? AND reply.created_at >= ?
+        AND reply.created_at <= ? AND json_type(reply.data, '$.ownerSourced') = 'true' AND json_type(reply.data, '$.via') IS NULL
         AND reply.kind = 'commented' AND json_extract(reply.actor, '$.kind') = 'owner'
         AND json_type(reply.actor, '$.person') IS NULL AND json_type(reply.data, '$.plain') IS NULL
         AND ask.item_uid = items.uid AND ask.id < reply.id AND ask.kind = 'commented'
         AND json_extract(reply.data, '$.answers') = 'e' || ask.id
         AND json_extract(ask.actor, '$.kind') = 'bot' AND json_extract(ask.actor, '$.botId') = items.owner_bot_id
       ORDER BY reply.created_at DESC, reply.id DESC LIMIT ?`)
-      .all(botId, since, since, limit)
+      .all(botId, since, since, readAt, limit)
     return ownerAnswersFromRows(
       rows.map((row) => ({
         title: text(row, 'title'),

@@ -15,7 +15,7 @@ const message = (
   role: 'user' | 'assistant',
   text: string,
   turnScope: AgentJournalRenderItem['turnScope'],
-  extra: Pick<AgentJournalMessageItem, 'memorySource' | 'from' | 'origin'> = {}
+  extra: Pick<AgentJournalMessageItem, 'memorySource' | 'from' | 'origin' | 'quoted'> = {}
 ): AgentJournalRenderItem => {
   const body: AgentJournalItemBody = {
     kind: 'message',
@@ -89,6 +89,43 @@ describe('Tidy-up chats: a Home turn record and its thread-scoped opener', () =>
       { by: 'owner', text: 'Keep the amber folder', at: 10 }
     ])
     expect(timedOwnerChatLines(journal, 11)).toEqual([])
+    expect(timedOwnerChatLines(journal, 0, 9)).toEqual([])
+  })
+
+  it('keeps fresh typed words and their date but not quoted evidence', () => {
+    const items = [
+      message(
+        'one',
+        'user',
+        'Earlier note\nPrefer green',
+        { kind: 'thread' },
+        { quoted: [[0, 12]] }
+      )
+    ]
+    expect(timedOwnerChatLines({ items, submissions: [] }, 0)).toEqual([
+      { by: 'owner', text: 'Prefer green', at: 10 }
+    ])
+  })
+
+  it('keeps standalone requests but drops isolated confirmations and refusals', () => {
+    const read = (text: string) => lines([message('one', 'user', text, { kind: 'thread' })])
+    for (const text of [
+      '是的',
+      '对的',
+      '可以的',
+      '行吧',
+      '嗯',
+      '不要',
+      '不行',
+      '算了',
+      'no',
+      'lgtm'
+    ]) {
+      expect(read(text)).toEqual([])
+    }
+    for (const text of ['不要推送公开仓', 'Needs you cards should use short labels']) {
+      expect(read(text)).toEqual([{ by: 'owner', text }])
+    }
   })
 
   it('omits isolated confirmations and forged card text but keeps contextual replies', () => {

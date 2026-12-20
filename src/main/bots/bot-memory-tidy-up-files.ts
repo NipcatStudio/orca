@@ -11,6 +11,7 @@ export const TIDY_UP_MEMORY_FILES = { topic: 3_000, topics: 12_000, archive: 6_0
 export type TidyUpMemoryFile = { name: string; text: string }
 
 const OMITTED = '\n…\n'
+const topicHeading = (name: string) => `## memory/${name}.md\n`
 
 function topicSample(text: string, limit: number): string {
   if (text.length <= limit) {
@@ -37,7 +38,7 @@ export function memoryFilesText(files: readonly TidyUpMemoryFile[]): {
     if (name === BOT_MEMORY_ARCHIVE_TOPIC || left <= 0) {
       continue
     }
-    const heading = `## memory/${name}.md\n`
+    const heading = topicHeading(name)
     const room = left - heading.length - (topics.length ? 2 : 0)
     if (room <= 0) {
       continue
@@ -93,16 +94,17 @@ export async function memoryFiles(folder: string): Promise<TidyUpMemoryFile[]> {
     }
     const name = entry.name.slice(0, -3)
     const path = join(dir, entry.name)
+    const info = await stat(path).catch(() => null)
+    if (!info?.isFile()) {
+      continue
+    }
     if (name === BOT_MEMORY_ARCHIVE_TOPIC) {
       const text = await readSample(path, TIDY_UP_MEMORY_FILES.archive, true).catch(() => '')
       if (text) {
         files.push({ name, text })
       }
     } else {
-      const info = await stat(path).catch(() => null)
-      if (info) {
-        topics.push({ name, mtimeMs: info.mtimeMs })
-      }
+      topics.push({ name, mtimeMs: info.mtimeMs })
     }
   }
   topics.sort(
@@ -115,11 +117,15 @@ export async function memoryFiles(folder: string): Promise<TidyUpMemoryFile[]> {
     if (left <= 0) {
       break
     }
-    const limit = Math.min(left, TIDY_UP_MEMORY_FILES.topic)
+    const room = left - topicHeading(name).length - (left < TIDY_UP_MEMORY_FILES.topics ? 2 : 0)
+    if (room <= 0) {
+      continue
+    }
+    const limit = Math.min(room, TIDY_UP_MEMORY_FILES.topic)
     const text = await readSample(join(dir, `${name}.md`), limit, false).catch(() => '')
     if (text.trim()) {
       files.push({ name, text })
-      left -= text.length
+      left = room - text.length
     }
   }
   return files

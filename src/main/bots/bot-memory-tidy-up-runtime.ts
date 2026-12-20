@@ -48,7 +48,7 @@ export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunne
     bots: () => (runtime.bots.enabled() ? runtime.bots.list() : []),
     unsettled: runtime.unsettledBotSessions,
     store,
-    newChats: async (bot, since) => {
+    newChats: async (bot, since, readAt) => {
       const reads = botChatReads(runtime)
       const chats: TidyUpChat[] = []
       // Newest first, and no more than the prompt reads.
@@ -60,13 +60,17 @@ export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunne
         if (isBotBackgroundRun(store, record)) {
           continue
         }
-        const lines = timedOwnerChatLines(await reads.messagesSince(sessionId, since), since)
+        const lines = timedOwnerChatLines(
+          await reads.messagesSince(sessionId, since),
+          since,
+          readAt
+        )
         if (lines.some(({ by }) => by === 'owner')) {
           chats.push({ title: record.conversationName ?? null, lines })
         }
       }
       const items = await runtime.botItems.existingStore(false)
-      const answers = await items?.ownerAnswersSince(bot.id, since, TIDY_UP_CHATS.max)
+      const answers = await items?.ownerAnswersSince(bot.id, since, TIDY_UP_CHATS.max, readAt)
       return withOwnerAnswers(chats, answers ?? [], since)
     },
     stripExpiredAttachments: async (text) => {
