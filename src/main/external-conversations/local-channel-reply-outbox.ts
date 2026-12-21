@@ -182,15 +182,28 @@ export class LocalChannelReplyOutbox {
         ? prose
         : outcomeSentence(outcome, this.deps.hostName(), toolsRan)
 
-    const result = await this.deps.sendReply({
-      account,
-      conversation,
-      replyId: this.deps.replyId({ account, answerDeliveryId }),
-      turnId: turnStartedAt ?? filledAt,
-      text,
-      ...(route ? { routeKind: route } : {}),
-      answerDeliveryId
-    })
+    let result: LocalChannelSendReplyResult
+    try {
+      result = await this.deps.sendReply({
+        account,
+        conversation,
+        replyId: this.deps.replyId({ account, answerDeliveryId }),
+        turnId: turnStartedAt ?? filledAt,
+        text,
+        ...(route ? { routeKind: route } : {}),
+        answerDeliveryId
+      })
+    } catch (error) {
+      if (this.stopped) {
+        return true
+      }
+      console.warn(
+        `[${this.deps.source}] could not send reply for ${conversation.externalId}; will retry`,
+        { answerDeliveryId },
+        error
+      )
+      return false
+    }
 
     if (result.ok) {
       await journal.sent(keys)
@@ -208,6 +221,10 @@ export class LocalChannelReplyOutbox {
       return true
     }
 
+    console.warn(
+      `[${this.deps.source}] reply for ${conversation.externalId} was not sent; will retry: ${result.error}`,
+      { answerDeliveryId, status: result.status }
+    )
     return false
   }
 

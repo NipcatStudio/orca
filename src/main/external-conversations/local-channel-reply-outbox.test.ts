@@ -244,6 +244,22 @@ describe('LocalChannelReplyOutbox', () => {
     expect(transient.sent).not.toHaveBeenCalled()
   })
 
+  it('keeps a reply owed when sendReply throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const { journal, sent } = journalOf([filledRow()])
+      const sendReply = vi.fn(async () => {
+        throw new Error('worker crashed')
+      })
+      const outbox = outboxOf({ journal, sendReply })
+      await expect(outbox.drain()).resolves.toBeUndefined()
+      outbox.stop()
+      expect(sent).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('leaves other sources’ and other accounts’ rows alone', async () => {
     const { journal, sent } = journalOf([
       filledRow({ conversation: { source: 'slack', externalId: 'T1:C1:root' } }),
