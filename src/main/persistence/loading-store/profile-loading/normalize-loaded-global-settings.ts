@@ -7,6 +7,7 @@ import { normalizePRBotAuthorOverrides } from '../../../../shared/source-control
 import { normalizeGiteaApiBaseUrlSetting } from '../../../../shared/source-control/gitea-settings'
 import { normalizeNewTabMenuLayout } from '../../../../shared/new-tab-menu/new-tab-menu-layout'
 import { loadTerminalQuickCommands } from '../../../../shared/terminal/quick-commands/terminal-quick-commands'
+import { normalizeWindowsAffinitySettings } from '#shared/settings/windows-cpu-affinity-policy'
 import {
   parsePredictiveEchoMode,
   parsePredictiveEchoStyle
@@ -215,6 +216,7 @@ export function normalizeLoadedGlobalSettings(
     // Default-on values round-trip off-platform; macOS consumers gate the actual effect.
     showMenuBarIcon: parsed.settings?.showMenuBarIcon !== false,
     linuxTilingWindowMode: parsed.settings?.linuxTilingWindowMode === true,
+    ...normalizeWindowsAffinitySettings(parsed.settings),
     ...migratedPortugueseUiLanguage,
     nativeChatInheritShellEnvironment: parsed.settings?.nativeChatInheritShellEnvironment !== false,
     nativeChatShellEnvironmentVariables: normalizeNativeChatShellEnvironmentVariables(

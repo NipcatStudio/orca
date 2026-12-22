@@ -10,6 +10,7 @@ import { getAppEnvironment } from '#shared/app-lifecycle/app-environment'
 import { getDefaultSettings } from '#shared/orca-profiles/constants'
 import { CMD_EXE_COMMAND_LINE_MAX_CHARS } from '../../../providers/shell-launch/windows/shell-args'
 import { afterEach, assert, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type * as WindowsCpuAffinityModule from '../../../windows/windows-cpu-affinity'
 import * as gitBash from '../../../pty/shell-startup/git-bash'
 import { getLocalPtyProvider, setLocalPtyProvider } from '../../../providers/pty/registry'
 import type { IPtyProvider, PtySpawnOptions } from '../../../providers/pty/provider-contract'
@@ -27,6 +28,16 @@ import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/iden
 import { setAgentFullAccessPolicy } from '../../../../shared/agent-launch/permissions/agent-full-access-policy'
 
 const realProvider = getLocalPtyProvider()
+const affinity = vi.hoisted(() => ({
+  getActiveWindowsAgentAffinityMask: vi.fn<() => string | null>(() => null)
+}))
+vi.mock('../../../windows/windows-cpu-affinity', async (importOriginal) => {
+  const actual = await importOriginal<typeof WindowsCpuAffinityModule>()
+  return {
+    ...actual,
+    getActiveWindowsAgentAffinityMask: affinity.getActiveWindowsAgentAffinityMask
+  }
+})
 
 const assemble = (overrides: Partial<Parameters<typeof assemblePtySpawnLaunchOptions>[0]> = {}) =>
   assemblePtySpawnLaunchOptions({
@@ -61,6 +72,8 @@ beforeEach(() => {
   // A root CI container may export these; the gate must be tested apart from the runner's env.
   vi.stubEnv('IS_SANDBOX', '')
   vi.stubEnv('CLAUDE_CODE_BUBBLEWRAP', '')
+  affinity.getActiveWindowsAgentAffinityMask.mockReset()
+  affinity.getActiveWindowsAgentAffinityMask.mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -542,4 +555,46 @@ it('leaves an unchanged reader on disk across launches', async () => {
   await utimes(path, 1, 1)
   await launchPi('pi')
   expect((await stat(path)).mtimeMs).toBe(1000)
+})
+
+describe('Windows CPU affinity spawn option propagation', () => {
+  it('leaves a user shell unrestricted with affinity enabled', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue('0xffff0000')
+    const { spawnOptions } = await assemble({
+      args: { cols: 80, rows: 24 },
+      launchCommand: undefined
+    })
+    expect(spawnOptions.windowsAffinityMask).toBeUndefined()
+  })
+  it('passes the resolved affinity mask explicitly without injecting env vars', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue('0xfff000')
+
+    const result = await assemble({
+      launchCommand: undefined,
+      env: { EXISTING: '1' },
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads affinity fields here.
+      getSettings: () => ({ windowsAgentCpuAffinityMode: 'custom-mask' }) as never
+    })
+
+    expect(result.spawnOptions.windowsAffinityMask).toBe('0xfff000')
+    expect(result.spawnOptions.env?.ORCA_WINDOWS_CPU_AFFINITY_MODE).toBeUndefined()
+    expect(result.spawnOptions.env?.ORCA_WINDOWS_CPU_AFFINITY_MASK).toBeUndefined()
+    expect(result.env?.ORCA_WINDOWS_CPU_AFFINITY_MODE).toBeUndefined()
+    expect(result.env?.ORCA_WINDOWS_CPU_AFFINITY_MASK).toBeUndefined()
+  })
+
+  it('passes explicit null when affinity is disabled so the daemon does not fall back to auto', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue(null)
+
+    const result = await assemble({
+      launchCommand: undefined,
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads affinity fields here.
+      getSettings: () => ({ windowsAgentCpuAffinityMode: 'disabled' }) as never
+    })
+
+    expect(result.spawnOptions.windowsAffinityMask).toBeNull()
+  })
 })

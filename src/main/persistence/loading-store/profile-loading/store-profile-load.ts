@@ -23,6 +23,7 @@ import { trackIndexedWorktreeMetaState } from '../worktree-metadata/worktree-met
 import { LoadedCohortMigrationOperations } from './loaded-cohort-migrations'
 import { LoadedStateAdaptationOperations } from './loaded-state-adaptation'
 import { LoadedStateParsingOperations } from './loaded-state-parsing'
+import { setConfiguredWindowsCpuAffinity } from '../../../windows/windows-cpu-affinity'
 import { registerLoadedPaneIdentity } from './register-loaded-pane-identity'
 
 export type StoreOptions = StoreRuntimeOptions & {
@@ -131,6 +132,7 @@ export function loadStoreProfile(
   runtime.adoptLoadedState(restoreMarkdownPreviewsAtLoad(runtime.state, runtime.heldLayouts))
   // Imported snapshots cannot own the live hook server or write their source file.
   if (!imported) {
+    setConfiguredWindowsCpuAffinity(runtime.state.settings)
     // Finish interrupted blob installs; shell history waits for post-attach live-process evidence.
     parts.orcadBlobInstalls.installPendingOrcadMigrationReceivedBlobs()
     registerLoadedPaneIdentity(normalized, options.initialAuthorityState?.unboundPaneAliases ?? [])

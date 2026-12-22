@@ -33,6 +33,7 @@ import { withClaudeNeverPromptedFreshStart } from './claude-never-prompted-resum
 import { withClaudeOwnFolderResume } from './claude-own-folder-resume'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import type { PtySpawnIpcArgs } from './spawn-types'
+import { getActiveWindowsAgentAffinityMask } from '../../../windows/windows-cpu-affinity'
 
 type TrustInput = Parameters<typeof applyAgentWorkspaceTrustToSpawn>[0]
 
@@ -286,6 +287,9 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
         !input.envToDelete.includes('ORIGINAL_PATH')
       ) {
         input.envToDelete.push('ORIGINAL_PATH')
+      }
+      if (launchAgent) {
+        spawnOptions.windowsAffinityMask = getActiveWindowsAgentAffinityMask()
       }
     }
   }

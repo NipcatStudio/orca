@@ -2,6 +2,11 @@ import { findSqliteRuntimeTests } from './vitest-sqlite-runtime-scan.mjs'
 
 // SQLite publication, native bindings, worker IPC, socket liveness, and V8 retention use Node.
 const NODE_RUNTIME_INCLUDE = [
+  // These Windows tests exercise Node child jobs, named pipes and the executable's snapshot identity.
+  'src/main/daemon/provider-relay/testing/provider-relay-windows-exit.win32.test.ts',
+  'src/main/windows/windows-process-tree-command-line-patch.test.ts',
+  'src/main/windows/windows-process-job.integration.test.ts',
+  'src/main/provider-process/windows-direct-provider.integration.test.ts',
   'src/main/codex/history/bridges/codex-session-bridge.performance.test.ts',
   'src/main/ssh/config/ssh-config-include-expander.performance.test.ts',
   // The parse cache persists through node:sqlite.
