@@ -1,6 +1,8 @@
 import { net } from 'electron'
 import { parse } from 'yaml'
 import {
+  MAIN_RELEASE_REPO,
+  MAIN_RELEASE_REPO_URL,
   getUpdateManifestNamesForPlatform,
   WINDOWS_ARM64_UPDATE_CHANNEL,
   WINDOWS_X64_UPDATE_CHANNEL
@@ -9,17 +11,24 @@ import type { RemoteServerUpdateInstallMode } from '../../../shared/remote-runti
 import { readManifestDaemonProtocolVersion } from '../../../shared/updater/daemon-protocol-downgrade'
 import { answerProxyLoginOnce } from '../../network/electron-proxy-credentials'
 import { getMainHttpClient } from '../../network/http-client'
-import { GITHUB_RELEASE_STORAGE_HOSTS } from './github-release-storage-hosts'
 import { isWindowsArm64 } from '../../windows-arm64'
+import { readLinuxPackageType } from '../linux-package/linux-update-package-type'
 import {
-  readLinuxPackageType,
-  type LinuxPackageType
-} from '../linux-package/linux-update-package-type'
+  evaluateAuthenticatedManifest,
+  fetchAuthenticatedReleaseManifestAndAssets,
+  filterLinuxManifestAssets,
+  isExpectedGitHubAssetRedirect
+} from './updater-github-private-assets'
+import {
+  fetchAuthenticatedReleaseAssets,
+  isRepoConfirmedPrivate,
+  noteRepoRequiresPrivateAuth
+} from './updater-github-private-releases'
 import { raceWithAbort } from './updater-release-delay'
 
 const inFlightAssetHeads = new Map<string, Promise<ReleaseReadiness>>()
 
-const RELEASES_DOWNLOAD_BASE = 'https://github.com/stablyai/orca/releases/download'
+const RELEASES_DOWNLOAD_BASE = `${MAIN_RELEASE_REPO_URL}/releases/download`
 export const FETCH_TIMEOUT_MS = 5000
 
 export function getReleaseDownloadUrl(tag: string): string {
@@ -44,7 +53,7 @@ function getReleaseManifestUrl(tag: string): string {
   return `${getReleaseDownloadUrl(tag)}/${getPlatformManifestName()}`
 }
 
-function getReleaseAssetUrl(tag: string, assetName: string): string {
+export function getReleaseAssetUrl(tag: string, assetName: string): string {
   return `${getReleaseDownloadUrl(tag)}/${encodeURIComponent(assetName)}`
 }
 
@@ -139,26 +148,6 @@ export function requestReleaseHead(
 const manifestAssetPathname = (s: string): string =>
   (URL.parse(s)?.pathname ?? s).split(/[?#]/, 1)[0]
 
-function filterLinuxManifestAssets(assetNames: string[], pkg: LinuxPackageType): string[] {
-  const ext =
-    pkg === 'deb' ? '.deb' : pkg === 'rpm' ? '.rpm' : pkg === 'non-root' ? '.appimage' : ''
-  const matching = ext
-    ? assetNames.filter((n) => manifestAssetPathname(n).toLowerCase().endsWith(ext))
-    : []
-  return matching.length > 0 ? matching : assetNames
-}
-
-function isExpectedGitHubAssetRedirect(redirectUrl: string, assetUrl: string): boolean {
-  const t = URL.parse(redirectUrl, assetUrl)
-  return Boolean(
-    t?.protocol === 'https:' &&
-    !t.port &&
-    !t.username &&
-    !t.password &&
-    GITHUB_RELEASE_STORAGE_HOSTS.has(t.hostname)
-  )
-}
-
 async function getReleaseAssetReadiness(
   tag: string,
   assetName: string,
@@ -177,7 +166,7 @@ async function getReleaseAssetReadiness(
   const isGitHubReleaseAsset =
     forceManualRedirect ||
     isRelativeAsset ||
-    /^https:\/\/github\.com\/stablyai\/orca\/releases\/download\//i.test(assetName)
+    assetName.toLowerCase().startsWith(`${RELEASES_DOWNLOAD_BASE.toLowerCase()}/`)
   const pathname = isRelativeAsset ? manifestAssetPathname(assetName) : assetName
   const assetUrl = isRelativeAsset
     ? getReleaseAssetUrl(tag, pathname.split('/').findLast(Boolean) ?? pathname)
@@ -227,9 +216,28 @@ export async function probeRemoteServerTagReadiness(
   if (assetNames.length === 0) {
     return { readiness: 'ready', daemonProtocolVersion: null }
   }
+  if (isRepoConfirmedPrivate(MAIN_RELEASE_REPO)) {
+    const assets = await fetchAuthenticatedReleaseAssets(MAIN_RELEASE_REPO, tag, signal)
+    if (assets === 'not-found') {
+      return { readiness: 'not-ready', daemonProtocolVersion: null }
+    }
+    if (assets === 'unavailable') {
+      return { readiness: 'unavailable', daemonProtocolVersion: null }
+    }
+    const hasReady = assetNames.some((name) => (assets.get(name)?.size ?? 0) > 0)
+    return { readiness: hasReady ? 'ready' : 'not-ready', daemonProtocolVersion: null }
+  }
   const results = await Promise.all(
     assetNames.map((assetName) => getReleaseAssetReadiness(tag, assetName, true, signal))
   )
+  if (!results.includes('ready')) {
+    const assets = await fetchAuthenticatedReleaseAssets(MAIN_RELEASE_REPO, tag, signal)
+    if (assets !== 'not-found' && assets !== 'unavailable') {
+      noteRepoRequiresPrivateAuth(MAIN_RELEASE_REPO)
+      const hasReady = assetNames.some((name) => (assets.get(name)?.size ?? 0) > 0)
+      return { readiness: hasReady ? 'ready' : 'not-ready', daemonProtocolVersion: null }
+    }
+  }
   const readiness: ReleaseReadiness = results.includes('ready')
     ? 'ready'
     : results.includes('unavailable')
@@ -249,15 +257,39 @@ export async function getPlatformManifestStatus(
   if (signal?.aborted) {
     return status('unavailable')
   }
+  const manifestName = getPlatformManifestName()
+  const probeViaApi = async (): Promise<PlatformManifestStatus> => {
+    const result = await fetchAuthenticatedReleaseManifestAndAssets(
+      MAIN_RELEASE_REPO,
+      tag,
+      manifestName,
+      signal
+    )
+    if (result.kind !== 'ok') {
+      return status(result.kind)
+    }
+    noteRepoRequiresPrivateAuth(MAIN_RELEASE_REPO)
+    return await evaluateAuthenticatedManifest(result.manifestText, result.assets, signal)
+  }
   try {
+    if (isRepoConfirmedPrivate(MAIN_RELEASE_REPO)) {
+      return await probeViaApi()
+    }
     // Feed entries may precede manifests or installer assets; do not offer downloads that would 404.
     const manifestUrl = getReleaseManifestUrl(tag)
     const fetchSignal = signal
       ? AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), signal])
       : AbortSignal.timeout(FETCH_TIMEOUT_MS)
     const res = await getMainHttpClient().fetch(manifestUrl, { signal: fetchSignal })
-    if (res.status === 404) {
-      return status('not-ready')
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      await res.body?.cancel().catch(() => undefined)
+      const apiStatus = await probeViaApi()
+      if (apiStatus.readiness === 'ready') {
+        return apiStatus
+      }
+      return res.status === 404 && !isRepoConfirmedPrivate(MAIN_RELEASE_REPO)
+        ? status('not-ready')
+        : apiStatus
     }
     if (!res.ok) {
       return status('unavailable')
