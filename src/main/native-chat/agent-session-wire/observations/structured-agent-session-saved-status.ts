@@ -43,7 +43,10 @@ export function savedStructuredAgentSessionStatus(
   const model = normalizeOptionalField(record.options?.model, AGENT_MODEL_MAX_LENGTH)
   const interactionMode = record.options?.interactionMode
   const launchDirectory = agentSessionPinnedLaunchDirectory(record)
-  const reply = turn?.reply && (botSession ? quietBotResultText(turn.reply).trim() : turn.reply)
+  const allowDirtyTail = turn?.directUserTurn !== true
+  const reply =
+    turn?.reply &&
+    (botSession ? quietBotResultText(turn.reply, { allowDirtyTail }).trim() : turn.reply)
   return {
     sessionId: record.sessionId,
     workspaceId: record.location.workspaceId,
@@ -52,6 +55,7 @@ export function savedStructuredAgentSessionStatus(
     latestPrompt: turn?.prompt ?? '',
     runtimePermission: null,
     ...(reply ? { lastAssistantMessage: reply } : {}),
+    ...(turn?.directUserTurn ? { directUserTurn: true as const } : {}),
     ...(outcome ? { turnOutcome: outcome } : {}),
     ...(outcome === 'interruption' && turn?.interruptedTurnKey
       ? { interruptedTurnKey: turn.interruptedTurnKey }
@@ -115,7 +119,8 @@ export class StructuredAgentSessionSavedStatus {
                     AGENT_SESSION_TURN_PREVIEW_CHARS
                   )
                 }
-              : {})
+              : {}),
+            ...(summary.directUserTurn ? { directUserTurn: true as const } : {})
           }
     const edge = savedTurnEdge(lastTurn)
     const latest = this.queued.get(sessionId)

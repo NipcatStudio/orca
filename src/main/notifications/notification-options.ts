@@ -194,7 +194,7 @@ function buildAgentTaskCompleteRichBody(
   const rawReply = args.agentLastAssistantMessage?.trim()
   if (rawReply) {
     const reply = args.agentBotSession
-      ? quietBotResultText(rawReply).trim()
+      ? quietBotResultText(rawReply, { allowDirtyTail: args.agentDirectUserTurn !== true }).trim()
       : isExactQuietMarker(rawReply)
         ? ''
         : rawReply

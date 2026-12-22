@@ -10,6 +10,8 @@ export type AgentSessionLastTurn = {
   at: number
   prompt?: string
   reply?: string
+  /** Latest bot turn was opened by a direct person message in chat, keeping dirty-tail matching off. */
+  directUserTurn?: true
 }
 
 export const AGENT_SESSION_TURN_PREVIEW_CHARS = 280
@@ -32,7 +34,10 @@ export function isAgentSessionLastTurn(value: unknown): value is AgentSessionLas
       (typeof value.interruptedTurnKey === 'string' &&
         /^[a-f0-9]{64}$/.test(value.interruptedTurnKey))) &&
     (!('prompt' in value) || isPreview(value.prompt)) &&
-    (!('reply' in value) || isPreview(value.reply))
+    (!('reply' in value) || isPreview(value.reply)) &&
+    (!('directUserTurn' in value) ||
+      value.directUserTurn === undefined ||
+      value.directUserTurn === true)
   )
 }
 

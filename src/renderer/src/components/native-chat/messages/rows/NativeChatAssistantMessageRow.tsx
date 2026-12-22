@@ -79,7 +79,8 @@ export function NativeChatAssistantMessageRow({
           botAnswer: inBotChat && !unfoldedForFind,
           streaming,
           inAutomationTurn: props.inAutomationTurn === true,
-          inActingTurn: props.inActingTurn === true
+          inActingTurn: props.inActingTurn === true,
+          allowDirtyTail: props.inDirectUserTurn !== true
         })
       : { quiet: false, words, nothingToReport: false }
   const viewed =
