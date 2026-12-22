@@ -140,6 +140,9 @@ export function createAutomation(
       input.setupDecision
     ),
     reuseSession: input.workspaceMode === 'existing' ? (input.reuseSession ?? false) : false,
+    ...(input.maxReuseContextTokens !== undefined
+      ? { maxReuseContextTokens: Math.max(0, Math.trunc(input.maxReuseContextTokens)) }
+      : {}),
     timezone: input.timezone,
     rrule: canonicalAutomationSchedule(input.rrule),
     dtstart: input.dtstart,

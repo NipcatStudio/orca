@@ -6,7 +6,7 @@ import { isOpenBotItemStatus, type BotItemCommentImage } from '#shared/bots/item
 import type { BotRequestAsker } from '#shared/bots/access/bot-acts-for'
 import { BotItemError } from './bot-item-error'
 import { botItemStillAsks } from './bot-item-still-asks'
-import { assertBotItemVersion } from './bot-items-edits'
+import { assertBotItemVersion } from './bot-item-version'
 import { assertBotItemAttach, type BotItemsTables } from './bot-items-tables'
 import {
   assertBotItemText,
@@ -29,12 +29,12 @@ import type { BotItemTransactions } from './bot-item-transactions'
 
 export class BotItemsWrites {
   constructor(
-    private readonly db: SyncDatabase,
-    private readonly tables: Pick<
+    protected readonly db: SyncDatabase,
+    protected readonly tables: Pick<
       BotItemsTables,
-      'events' | 'links' | 'requireItem' | 'requireOwnerWrite'
+      'events' | 'get' | 'links' | 'requireItem' | 'requireOwnerWrite'
     >,
-    private readonly transactions: Pick<
+    protected readonly transactions: Pick<
       BotItemTransactions,
       'appendEvent' | 'openQuestions' | 'run'
     >,
@@ -50,7 +50,8 @@ export class BotItemsWrites {
     commentText: string,
     actor: BotItemBotActor,
     images: readonly BotItemCommentImage[] = [],
-    now = Date.now()
+    now = Date.now(),
+    targetChatId?: string | null
   ): BotItemWriteOutcome {
     assertBotItemText('text', commentText)
     if (!commentText.trim() && images.length === 0) {
@@ -67,7 +68,7 @@ export class BotItemsWrites {
           `Item ${item.number} belongs to another bot. Read it, or ask its bot.`
         )
       }
-      const mail = !maker && mailsItemChat(item, actor)
+      const mail = !maker && mailsItemChat(item, actor, targetChatId)
       const data = { text: commentText, ...(images.length > 0 ? { images } : {}) }
       const eventId = this.transactions.appendEvent(uid, 'commented', actor, data, mail, now)
       if (maker || item.status !== 'needs_you') {
@@ -103,7 +104,7 @@ export class BotItemsWrites {
         ...(forceReason ? { forceReason } : {}),
         ...(actsFor ? { actsFor } : {})
       }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, options?.targetChatId)
       return { uid, eventId: this.transactions.appendEvent(uid, 'status', actor, data, mail, now) }
     })
   }
@@ -116,7 +117,8 @@ export class BotItemsWrites {
     startedBy: Readonly<Record<string, string | null>> = {},
     now = Date.now(),
     /** Linked automations' names and triggers, kept for the Activity once they are gone. */
-    automations: readonly ItemWaitFacts[] = []
+    automations: readonly ItemWaitFacts[] = [],
+    targetChatId?: string | null
   ): BotItemWriteOutcome {
     return this.transactions.run(() => {
       const item = this.tables.requireItem(uid)
@@ -125,7 +127,7 @@ export class BotItemsWrites {
       if (fresh.length === 0) {
         return { uid, eventId: null, unchanged: true }
       }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, targetChatId)
       const kept = automations.filter((facts) =>
         fresh.some((link) => link.kind === 'automation' && link.ref === facts.id)
       )

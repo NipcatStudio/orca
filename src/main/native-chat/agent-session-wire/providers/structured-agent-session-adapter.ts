@@ -11,10 +11,7 @@ import type { CodexAccountUsageRead } from '../../../rate-limits/providers/codex
 import type { AgentSessionLaunchAccountProof } from '../../../runtime/agent-session/ownership/agent-session-owner-proof'
 import type { StructuredAgentSessionDispatchInput } from './structured-agent-session-dispatch-input'
 import type { StructuredAgentSessionAdapterControls as AdapterControls } from './structured-agent-session-adapter-account'
-import type {
-  AgentSessionRewindFork,
-  AgentSessionRewindSupport
-} from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
+import type * as Rewind from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind'
 import type { AgentSessionRewindReason } from '../../../../shared/agent-session/lifecycle/rewind/agent-session-rewind-reasons'
 // The host owns journal/lease authority; adapters report delivery uncertainty without guessing.
 
@@ -215,7 +212,7 @@ export type StructuredAgentSessionAdapter = AdapterControls & {
   stoppedAcquisition?(sessionId: string): AcquisitionReceipt | undefined
   dispatch(input: StructuredAgentSessionDispatchInput): Promise<AgentSessionDispatchOutcome>
   /** Narrow declared rewind per session; agent supplies the resting-session answer. */
-  rewindSupport?(sessionId: string, agent?: string): AgentSessionRewindSupport
+  rewindSupport?(sessionId: string, agent?: string): Rewind.AgentSessionRewindSupport
   prepareRewind?: PrepareStructuredRewind
   /** Observe lost-reply rewind effects without repeating; keptTurnId null means no turns retained. */
   recoverRewind?(input: {
@@ -237,7 +234,8 @@ export type StructuredAgentSessionAdapter = AdapterControls & {
     beforeMessage: { sessionId: string; uuid: string }
     rewindOperationId: string
   }): Promise<
-    { ok: true; fork: AgentSessionRewindFork } | { ok: false; reason: AgentSessionRewindReason }
+    | { ok: true; fork: Rewind.AgentSessionRewindFork }
+    | { ok: false; reason: AgentSessionRewindReason }
   >
   /** Return provider compaction admission; translator ends the command turn unless child-exit recovery does first. */
   compact?(input: {
@@ -387,6 +385,7 @@ export type StructuredAgentSessionAdapter = AdapterControls & {
   promptSuggestionInterestChanged?(sessionId: string, wanted: boolean): void
   /** A person's client is starting the session's agent and may subscribe only after it has launched. */
   promptSuggestionReaderExpected?(sessionId: string): void
+  archiveAutomationThreadOnClose?(record: AgentSessionRecord): void
   /** Prepare an open provider session for chat deletion before closing it (e.g. interrupt/unsubscribe subtree). */
   prepareChatDelete?(sessionId: string, rootThreadIds?: readonly string[]): Promise<void>
   /** True proves child exit; root/processless verdicts throw only after finalization (stopAgentSessionProviderRoot). */

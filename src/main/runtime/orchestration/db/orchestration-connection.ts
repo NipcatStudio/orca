@@ -13,6 +13,7 @@ import {
 /** The open connection, what it remembers between calls, and who it tells about changes. */
 export abstract class OrchestrationConnection {
   readonly crewChanges = new CrewChanges()
+  laneWorkRevision = 0
   workerStatusRevision = 0
   // Initialize slots up front so subclasses never mutate OrchestrationConnection's shape on connect().
   db: Database.Database = undefined!
@@ -105,6 +106,9 @@ export abstract class OrchestrationConnection {
       },
       () => {
         this.armedAutoReleasePaneIdentities = null
+      },
+      () => {
+        this.laneWorkRevision++
       }
     )
   }
@@ -178,6 +182,7 @@ export abstract class OrchestrationConnection {
   }
 
   close(): void {
+    this.laneWorkRevision++
     this.closed = true
     this.db.onActivity(null)
     this.idleShrink.clear()

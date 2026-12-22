@@ -203,6 +203,7 @@ export async function openCodexStructuredSession(
   current()
   const catalogAccess = codexAcquireCatalogAccess(deps, launch, sessionId)
   const session: sessionState.CodexSession = {
+    threadDisposition: attempt.threadDisposition,
     ...(launch.readOnly ? { readOnly: launch.readOnly } : {}),
     ...(opened.ephemeral ? { ephemeral: true as const } : {}),
     ...(prepared.backgroundCompactionApplied !== undefined
@@ -258,9 +259,7 @@ export async function openCodexStructuredSession(
   }
   current()
   sessions.set(sessionId, session)
-  for (const event of attempt.window.drain()) {
-    event()
-  }
+  attempt.window.drain().forEach((event) => event())
   restateKeptCodexBackgroundWork(
     session.backgroundTasks,
     keptTurns,

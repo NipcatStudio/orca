@@ -10,7 +10,10 @@ import {
 import type { StructuredAgentSessionLifetimeContext } from './structured-agent-session-host-lifetime'
 import type { StructuredAgentSessionProviderChild } from '../host/structured-agent-session-host-types'
 import { stopAgentSessionProviderRoot } from './structured-agent-session-provider-exit-proof'
-import { releaseStoredStructuredAgentSessionOwnerAfterExit } from '../host/structured-agent-session-lease-release'
+import {
+  isOrcaAutomationCodexSession,
+  releaseStoredStructuredAgentSessionOwnerAfterExit
+} from '../host/structured-agent-session-lease-release'
 import { isSurfaceReleasableAgentSessionRecord } from '../../../runtime/agent-session/ownership/agent-session-surface-release-transition'
 import type { StructuredAgentSessionAttachLock } from '../acquisition/structured-agent-session-attach-lock'
 
@@ -132,9 +135,12 @@ function closeProviderRoot(
   if (!adapter.disposeSession && !adapter.closeSession) {
     return Promise.resolve(true)
   }
-  context.deps.store.requireWritableRecord(sessionId)
+  const record = context.deps.store.requireWritableRecord(sessionId)
   const journal = context.sessions.get(sessionId)?.journal
   const moved = journal && moving.get(journal)?.closed
+  if (!child.chatGone && isOrcaAutomationCodexSession(context.deps, record)) {
+    adapter.archiveAutomationThreadOnClose?.(record)
+  }
   return stopAgentSessionProviderRoot(
     async () => {
       const close = adapter.disposeSession ?? adapter.closeSession

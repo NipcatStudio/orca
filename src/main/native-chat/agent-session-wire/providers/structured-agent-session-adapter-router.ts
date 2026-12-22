@@ -276,8 +276,14 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return adapter.copyConversation(input)
   }
 
+  archiveAutomationThreadOnClose: NonNullable<Adapter['archiveAutomationThreadOnClose']> = (r) =>
+    this.liveOwnerOrNull(r.sessionId)?.archiveAutomationThreadOnClose?.(r)
+
   prepareChatDelete: NonNullable<Adapter['prepareChatDelete']> = async (id, roots) =>
-    this.liveOwnerOrNull(id)?.prepareChatDelete?.(id, roots)
+    void (
+      ['live', 'acquiring'].includes(this.routes.get(id)?.state ?? '') &&
+      (await this.routes.get(id)?.registration.adapter.prepareChatDelete?.(id, roots))
+    )
 
   readOwnTitle = async (id: string) => (await this.liveOwnerOrNull(id)?.readOwnTitle?.(id)) ?? null
 
@@ -367,10 +373,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return live ?? (agent ? this.agents.registration(agent) : null)
   }
 
-  private liveOwnerOrNull(sessionId: string): Adapter | null {
-    const route = this.routes.get(sessionId)
-    return route?.state === 'live' ? route.registration.adapter : null
-  }
+  private liveOwnerOrNull = (id: string): Adapter | null =>
+    this.capabilityOwner(id)?.adapter ?? null
 
   private requireAgent(
     identity: Pick<AgentSessionJournalIdentity, 'agent'>
