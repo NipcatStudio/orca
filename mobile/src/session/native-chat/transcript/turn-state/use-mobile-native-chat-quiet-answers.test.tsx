@@ -155,3 +155,56 @@ it('draws an agent row as written outside a bot chat', () => {
   // The marker splits the calls, and a lone call is no run.
   expect(result!.runs).toEqual([])
 })
+
+it('preserves direct-user dirty-tail quotes in mobile turn folding when directUserTurns is passed', () => {
+  const directRows: NativeChatMessage[] = [
+    say('u-quote', 'user', '为什么会出现 NO_REPLY力量？'),
+    say('a-explain', 'assistant', 'Earlier step.'),
+    run('teardown', 'orca task status'),
+    say('a-quote', 'assistant', 'NO_REPLY力量')
+  ]
+  const directTurnKeys = directRows.map(() => 'u-quote')
+  let foldedRows: ReadonlySet<number> = new Set()
+  let undrawn: ReadonlySet<number> = new Set()
+  function DirectHarness() {
+    const answers = useMobileNativeChatQuietAnswers({
+      enabled: true,
+      rows: directRows,
+      turnKeys: directTurnKeys,
+      inLiveWorkingTurn: () => false
+    })
+    const { fold } = useMobileNativeChatTranscriptRows({
+      enabled: true,
+      rows: directRows,
+      turnKeys: directTurnKeys,
+      receipts: null,
+      undrawnRows: answers.undrawnRows,
+      directUserTurns: answers.directUserTurns,
+      completedByTurn: { 'u-quote': { startedAt: 0, workedSeconds: 2, thinking: false } },
+      expandedTurnKeys: new Set(),
+      liveReasoningId: undefined,
+      turnDiffs: new Map(),
+      turnBars: {
+        bars: new Map(),
+        quiet: { ids: new Set(), turns: new Set() },
+        active: null,
+        activeTurnKey: undefined
+      },
+      replyActionIndices: new Set()
+    })
+    foldedRows = fold.foldedRows
+    undrawn = answers.undrawnRows
+    return null
+  }
+  act(() => {
+    renderer = create(
+      createElement(
+        MobileNativeChatBotIdentityContext.Provider,
+        { value: { name: 'Scout', avatar: { kind: 'mascot', id: 'A1' } } },
+        createElement(DirectHarness)
+      )
+    )
+  })
+  expect(undrawn.has(3)).toBe(false)
+  expect(foldedRows.has(3)).toBe(false)
+})

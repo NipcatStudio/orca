@@ -26,6 +26,8 @@ export type MobileNativeChatTurnRow = {
   inAutomationTurn?: true
   /** The turn said something or did something others see. */
   inActingTurn?: true
+  /** The turn was opened by a direct person message in chat, keeping dirty-tail matching off. */
+  inDirectUserTurn?: true
   activeTurnIsWorking: boolean
   /** Not a settled turn's last words, so its copy and ⋯ stay off. */
   withoutMeta: boolean

@@ -33,6 +33,7 @@ import { requireStructuredHost, runtimeBotChats } from './bot-chat-session'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { runtimeBotRunNotStarted, showBotRunNotStarted } from './bot-run-not-started'
 import { isQuietBotResult, quietBotResultText } from '../../shared/bot-quiet-result'
+import { logQuietBotDirtyTail } from './bot-quiet-diagnostic'
 import { structuredAgentSessionRefusalLine } from '../../shared/agent-session/requests/structured-agent-session-turn-failure'
 import { tuiAgentDisplayName } from '../../shared/agent-launch/catalog/tui-agent-display-names'
 import * as resultNote from './bot-run-result-note'
@@ -144,6 +145,9 @@ export async function deliverBotRunResult(
   }
   const raw = ended.message.trim()
   const quiet = isQuietBotResult(raw)
+  if (quiet) {
+    logQuietBotDirtyTail('bot-run-result', raw, { dedupeKey: result.run.id })
+  }
   const message = quiet ? '' : quietBotResultText(raw)
   const outputSnapshot = message
     ? { format: 'plain_text' as const, content: message, capturedAt: Date.now(), truncated: false }

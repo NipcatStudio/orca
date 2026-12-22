@@ -34,12 +34,8 @@ import type { AgentSessionStatusPermissionFields } from './options/permissions/a
 import type { StructuredAgentSessionStagedTargetSelection } from './lifecycle/provider-switch/agent-session-provider-switch'
 import type { StructuredAgentSessionProjectedStatus } from './view/structured-agent-session-projection'
 
-import type {
-  AgentSessionTurnActivity,
-  AgentSessionTurnRetryActivity,
-  AgentSessionTurnRetryKind
-} from './agent-session-turn-activity-wire'
-export type { AgentSessionTurnActivity, AgentSessionTurnRetryActivity, AgentSessionTurnRetryKind }
+import type { AgentSessionTurnActivity } from './agent-session-turn-activity-wire'
+export type * from './agent-session-turn-activity-wire'
 
 /** The agent's guess at the user's next prompt; never journaled, replaced when a turn opens. */
 export type AgentSessionPromptSuggestion = {
@@ -258,6 +254,8 @@ export type AgentSessionStatusSummary = {
   lastAssistantMessage?: string
   /** A bot's chat only: who sent its newest request, skipping Orca's own messages; null if none did. Older hosts omit it. */
   botLatestRequest?: StructuredAgentSessionBotRequest | null
+  /** Latest bot turn was opened by a direct person message in chat, so dirty-tail quiet matching stays off. Older hosts omit it. */
+  directUserTurn?: true
   /** Latest request verdict only while idle; never carry it on running/blocked states. Absent or unknown arms mean unknown, never success. Published as mainAgent.outcome in agent status. */
   turnOutcome?: AgentTurnOutcome
   /** Host-derived, unpersisted Stop progress while working until its turn ends; clear a settled no-op Stop. Older hosts omit it and older clients ignore it. */

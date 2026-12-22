@@ -46,25 +46,26 @@ function mobileNativeChatTurnFold({
   receipts,
   settledTurnKeys,
   expandedTurnKeys,
-  botAnswers
+  botAnswers,
+  directUserTurns
 }: TranscriptRows & {
   settledTurnKeys: ReadonlySet<string>
   expandedTurnKeys: ReadonlySet<string>
   botAnswers: boolean
+  directUserTurns?: ReadonlySet<string>
 }): NativeChatTurnFold {
-  const fold = nativeChatTurnFold({
-    rows: rows.map((message, index) => {
-      const row = nativeChatTurnFoldRow(
-        message,
-        turnKeys[index],
-        receipts?.get(message.id),
-        botAnswers
-      )
-      return { ...row, outlivesTurn: mobileNativeChatOutlivesTurn(message, row.outlivesTurn) }
-    }),
-    settledTurnKeys,
-    expandedTurnKeys
+  const foldRows = rows.map((message, index) => {
+    const key = turnKeys[index]
+    const row = nativeChatTurnFoldRow(
+      message,
+      key,
+      receipts?.get(message.id),
+      botAnswers,
+      !(key !== undefined && directUserTurns?.has(key))
+    )
+    return { ...row, outlivesTurn: mobileNativeChatOutlivesTurn(message, row.outlivesTurn) }
   })
+  const fold = nativeChatTurnFold({ rows: foldRows, settledTurnKeys, expandedTurnKeys })
   // One command, one row: a task row goes while the step that started it shows as its own line.
   const told = mobileNativeChatRowsToldBySteps(
     rows,
@@ -174,6 +175,7 @@ export function useMobileNativeChatTranscriptRows({
   turnKeys,
   receipts,
   undrawnRows,
+  directUserTurns,
   completedByTurn,
   expandedTurnKeys,
   liveReasoningId,
@@ -184,6 +186,8 @@ export function useMobileNativeChatTranscriptRows({
   enabled: boolean
   /** Bot answers that are only the quiet marker, which the list leaves out. */
   undrawnRows: ReadonlySet<number>
+  /** Turns opened by a direct person message in chat, keeping dirty-tail matching off. */
+  directUserTurns?: ReadonlySet<string>
   /** Turn diffs by the row they draw under (undefined: its turn changed nothing); one ends an
    *  item-note cluster there. */
   turnDiffs: ReadonlyMap<string, unknown>
@@ -231,10 +235,20 @@ export function useMobileNativeChatTranscriptRows({
             receipts,
             settledTurnKeys,
             expandedTurnKeys,
-            botAnswers
+            botAnswers,
+            directUserTurns
           })
         : NATIVE_CHAT_EMPTY_TURN_FOLD,
-    [botAnswers, enabled, expandedTurnKeys, receipts, rows, settledTurnKeys, workTurnKeys]
+    [
+      botAnswers,
+      directUserTurns,
+      enabled,
+      expandedTurnKeys,
+      receipts,
+      rows,
+      settledTurnKeys,
+      workTurnKeys
+    ]
   )
   // The turn owns liveness: its frontier stays live between calls, while earlier runs are settled.
   const trailingRunIndex = useMemo(
