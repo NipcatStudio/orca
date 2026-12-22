@@ -3,13 +3,9 @@ import { hasAutomaticInstallBlockingWork } from '../lifecycle/automatic-install-
 import type { TeamUpdateRules } from '../lifecycle/team-update-rules'
 import type { UpdateStatusPublisher } from '../lifecycle/update-status-publisher'
 import type { UpdaterSettings } from '../lifecycle/updater-settings'
-import {
-  PRE_QUIT_CLEANUP_TIMEOUT_MS,
-  REQUIRED_PRE_QUIT_CLEANUP_TIMEOUT_MS,
-  type PreQuitCleanupFailureMode,
-  type UpdateInstallTrigger
-} from '../lifecycle/updater-state'
+import type { PreQuitCleanupFailureMode, UpdateInstallTrigger } from '../lifecycle/updater-state'
 import { chatMoveInstallHeld } from '../lifecycle/chat-move-install-hold'
+import { runBeforeUpdateQuitCleanup } from '../lifecycle/updater-before-quit-cleanup'
 import { wslMoveInstallHold } from '../lifecycle/updater-wsl-move-install-hold'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import { prepareRendererForUpdate } from '../../window/renderer-relays/native-unload-coordinator'
@@ -136,59 +132,9 @@ export class InstallPreparation {
   }
 
   async runBeforeQuitCleanup(): Promise<void> {
-    if (!this.beforeQuit) {
-      return
-    }
-
-    const timeoutMs =
-      this.beforeQuitFailure === 'abort'
-        ? REQUIRED_PRE_QUIT_CLEANUP_TIMEOUT_MS
-        : PRE_QUIT_CLEANUP_TIMEOUT_MS
-    let timeout: ReturnType<typeof setTimeout> | null = null
-    const cleanup = Promise.resolve()
-      .then(() => this.beforeQuit?.())
-      .catch((error) => {
-        recordUpdaterLifecycle(
-          'pre_quit_cleanup_failed',
-          { errorType: error instanceof Error ? error.name : typeof error },
-          {
-            level: 'warn',
-            message:
-              this.beforeQuitFailure === 'abort'
-                ? 'Pre-quit cleanup failed; aborting update install'
-                : 'Pre-quit cleanup failed; continuing update install'
-          }
-        )
-        if (this.beforeQuitFailure === 'abort') {
-          throw error
-        }
-      })
-    const timeoutResult = new Promise<'timeout'>((resolve) => {
-      timeout = setTimeout(() => resolve('timeout'), timeoutMs)
+    await runBeforeUpdateQuitCleanup({
+      onBeforeQuitCleanup: this.beforeQuit,
+      onBeforeQuitFailure: this.beforeQuitFailure
     })
-
-    try {
-      const result = await Promise.race([cleanup.then(() => 'done' as const), timeoutResult])
-      if (result === 'timeout') {
-        recordUpdaterLifecycle(
-          'pre_quit_cleanup_timeout',
-          { timeoutMs },
-          {
-            level: 'warn',
-            message:
-              this.beforeQuitFailure === 'abort'
-                ? `Pre-quit cleanup exceeded ${timeoutMs}ms; aborting update install`
-                : `Pre-quit cleanup exceeded ${timeoutMs}ms; continuing update install`
-          }
-        )
-        if (this.beforeQuitFailure === 'abort') {
-          throw new Error(`Pre-quit cleanup exceeded ${timeoutMs}ms before update install`)
-        }
-      }
-    } finally {
-      if (timeout) {
-        clearTimeout(timeout)
-      }
-    }
   }
 }
