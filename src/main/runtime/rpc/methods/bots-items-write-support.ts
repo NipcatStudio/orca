@@ -24,6 +24,10 @@ import { runtimeBotOwnerNotice } from '../../../bots/bot-could-not-finish'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import type { RpcContext } from '../core'
 import { itemsWriter, type BotItemWriter } from './bots-items-caller'
+import { requireBotLane } from '../../../bots/bot-lanes'
+import { withBotLaneLock } from '../../../bots/bot-lane-lock'
+import { assertLanePeople } from '../../../bots/bot-lane-mail'
+import { botLaneCallerHome } from './bot-lanes'
 import { botItemsForClient } from './bots-items-waiting-compat'
 
 export type BotItemWriteResult = {
@@ -173,4 +177,49 @@ export function parseCursor(
 
 export function pageSize(limit: number | undefined, fallback: number, max: number): number {
   return Math.min(Math.max(1, Math.floor(limit ?? fallback)), max)
+}
+
+export function resolveAuthorizedItemLane(
+  context: RpcContext,
+  writer: BotItemWriter,
+  item: BotItemRecord,
+  laneSlug: string | undefined,
+  callerSessionId: string | undefined
+) {
+  if (laneSlug === undefined) {
+    return undefined
+  }
+  const lane = requireBotLane(
+    context.runtime,
+    writer.bot.id,
+    botLaneCallerHome(context, writer.bot, callerSessionId),
+    laneSlug
+  )
+  assertLanePeople(lane, item.ownerBotId, item.actsForAccounts)
+  return lane
+}
+
+export async function writeBotItemWithOptionalLane(
+  context: RpcContext,
+  writer: BotItemWriter,
+  store: BotItemsRemote,
+  item: BotItemRecord,
+  lane: ReturnType<typeof resolveAuthorizedItemLane>,
+  defined: Record<string, unknown>,
+  expectedVersion: number | undefined
+): Promise<BotItemWriteOutcome> {
+  if (!lane) {
+    return store.set(item.uid, defined, writer.actor)
+  }
+  return withBotLaneLock(lane.botId, lane.homeOf, lane.slug, () => {
+    const current = requireBotLane(context.runtime, lane.botId, lane.homeOf, lane.slug)
+    if (current.id !== lane.id || current.version !== lane.version) {
+      throw new Error('lane_version_conflict')
+    }
+    return store.set(
+      item.uid,
+      { ...defined, laneId: lane.id, expectedVersion: expectedVersion ?? item.version },
+      writer.actor
+    )
+  })
 }

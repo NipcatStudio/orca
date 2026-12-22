@@ -39,6 +39,8 @@ import {
   parseWritableItemLink,
   resolveItem,
   writeResult,
+  resolveAuthorizedItemLane,
+  writeBotItemWithOptionalLane,
   writerOf
 } from './bots-items-write-support'
 
@@ -59,6 +61,13 @@ const SET = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.botItems.store()
     const item = await resolveItem(store, params.item)
+    const lane = resolveAuthorizedItemLane(
+      context,
+      writer,
+      item,
+      params.lane,
+      params.callerSessionId
+    )
     const { expectedVersion, title, description, doneMeans, status, note, reason, force } = params
     let { comment, ask } = params
     if (params.files?.length && !comment?.trim() && !ask) {
@@ -141,7 +150,15 @@ const SET = defineMethod({
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)
     )
-    const outcome = await store.set(item.uid, defined, writer.actor)
+    const outcome = await writeBotItemWithOptionalLane(
+      context,
+      writer,
+      store,
+      item,
+      lane,
+      defined,
+      expectedVersion
+    )
     const result = await writeResult(context, outcome, writer)
     if (closing && !outcome.unchanged) {
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(

@@ -37,6 +37,7 @@ const BOT_ITEM_LIST_CHATS_MAX = 5_000
 
 export const BotItemsAdd = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     ...Caller,
     title: requiredString('Missing --title'),
     description: OptionalString,
@@ -52,6 +53,7 @@ export const BotItemsAdd = lazyZodSchema(() =>
 
 export const BotItemsSet = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     ...Caller,
     item: Item,
     /** The item version that informed this write. Older hosts drop this field. */
@@ -128,6 +130,7 @@ export const BotItemsReassign = lazyZodSchema(() =>
 
 export const BotItemsList = lazyZodSchema(() =>
   z.object({
+    lane: OptionalString,
     callerSessionId: OptionalString,
     botId: OptionalString,
     statuses: z.array(z.enum(BOT_ITEM_STATUSES)).optional(),
@@ -163,6 +166,8 @@ const Owner = {
 export const BotItemsOwnerList = lazyZodSchema(() =>
   z.object({
     botId: requiredString('Missing bot'),
+    /** Only this lane's items, counts included. */
+    laneId: OptionalString,
     /** Only this chat's items, counts included. */
     chatId: OptionalString,
     /** Only these chats' items, counts included; a host before it ignores it, so one chat goes as `chatId`. */
@@ -253,6 +258,31 @@ export const BotItemsOwnerSnooze = lazyZodSchema(() =>
     until: z.number().int().positive().nullable()
   })
 )
+
+export const BotItemsOwnerMoveLane = lazyZodSchema(() => {
+  const lane = {
+    botId: requiredString('Missing bot'),
+    item: Item,
+    expectedVersion: z.number().int().positive(),
+    laneId: z.string().min(1),
+    laneVersion: z.number().int().positive()
+  }
+  return z.discriminatedUnion('action', [
+    z.strictObject({
+      ...lane,
+      action: z.literal('move'),
+      fromLaneId: z.string().min(1).nullable()
+    }),
+    z.strictObject({ ...lane, action: z.literal('undoToChat') }),
+    z.strictObject({
+      ...lane,
+      action: z.literal('handoff'),
+      lastEventId: z.string().regex(/^e[1-9]\d*$/)
+    })
+  ])
+})
+
+export type BotItemsOwnerMoveLaneParams = z.infer<typeof BotItemsOwnerMoveLane>
 
 export const BotItemsOwnerReassign = lazyZodSchema(() =>
   z.object({
