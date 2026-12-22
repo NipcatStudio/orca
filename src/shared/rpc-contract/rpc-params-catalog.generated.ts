@@ -186,6 +186,7 @@ import {
   BotSlackIconUpload,
   BotSlackIconWanted
 } from './bot-avatar-params'
+import { BotLaneParams, BotLanesParams } from './bot-lanes-params'
 import {
   BotOfferKey,
   BotRemoteOfferReceipt,
@@ -264,6 +265,7 @@ import {
   BotItemsOwnerComment,
   BotItemsOwnerList,
   BotItemsOwnerMark,
+  BotItemsOwnerMoveLane,
   BotItemsOwnerOpened,
   BotItemsOwnerReassign,
   BotItemsOwnerShow,
@@ -1626,6 +1628,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.owner.comment': BotItemsOwnerComment,
   'bots.items.owner.list': BotItemsOwnerList,
   'bots.items.owner.mark': BotItemsOwnerMark,
+  'bots.items.owner.moveLane': BotItemsOwnerMoveLane,
   'bots.items.owner.opened': BotItemsOwnerOpened,
   'bots.items.owner.reassign': BotItemsOwnerReassign,
   'bots.items.owner.show': BotItemsOwnerShow,
@@ -1635,6 +1638,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.set': BotItemsSet,
   'bots.items.show': BotItemsShow,
   'bots.kickoff.retry': BotChat,
+  'bots.lane.archive': BotLaneParams,
+  'bots.lane.create': BotLaneParams,
+  'bots.lane.reset': BotLaneParams,
+  'bots.lane.update': BotLaneParams,
+  'bots.lanes': BotLanesParams,
   'bots.lark.cancelQr': BotLarkQrSession,
   'bots.lark.checkApproval': BotLarkAppId,
   'bots.lark.completePairing': BotLarkAppId,
