@@ -64,6 +64,7 @@ const BOT_ITEMS_WRITE_OPS = [
   'waitingCheckBacks',
   'orcaComment',
   'ownerComment',
+  'ownerExternalSync',
   'ownerMoveLane',
   'ownerStatus',
   'ownerSnooze',

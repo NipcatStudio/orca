@@ -1,4 +1,4 @@
-import type { BotLane } from './bot-lanes'
+import type { BotLane } from '../bot-lanes'
 // Bot items: what a bot is doing for its owner and what it needs from them. One list per host; each
 // item belongs to one bot and one of its chats. The host's store is the truth; this is the wire shape.
 import type { AutomationLabelTrigger } from '../../automations/automation-wait-label'
@@ -294,8 +294,12 @@ export type BotItemCommentMail = {
   read?: true
 }
 
+export type BotItemExternalSync = 'inherit' | 'on' | 'off'
+
 export type BotItem = BotItemDescriptionFields & {
-  lane?: Pick<BotLane, 'id' | 'slug' | 'name' | 'state'> | null
+  /** A missing lane has no default, including legacy Home items without a lane id. */
+  externalSync?: BotItemExternalSync
+  lane?: Pick<BotLane, 'id' | 'slug' | 'name' | 'state' | 'externalSyncDefault'> | null
   uid: string
   number: number
   owner: { botId: string; name: string | null }
@@ -338,15 +342,7 @@ export type BotItem = BotItemDescriptionFields & {
 /** How the Items list and item view show an item's number: `#35`. */
 export const formatBotItemNumber = (number: number): string => `#${number}`
 
-export function botItemEventId(id: number): string {
-  return `e${id}`
-}
-
-/** `e41` or `41`; null for anything else. */
-export function parseBotItemEventId(value: string): number | null {
-  const match = /^e?(\d+)$/.exec(value.trim())
-  return match ? Number(match[1]) : null
-}
+export { botItemEventId, parseBotItemEventId } from '../bot-item-event-id'
 
 /** A PR ref as people write it: `owner/repo#41230`. */
 export function parseBotItemPrRef(value: string): { repo: string; number: number } | null {

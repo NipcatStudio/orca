@@ -419,6 +419,7 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'bots.items.link': CALLERS_0,
   'bots.items.list': CALLERS_0,
   'bots.items.owner.comment': CALLERS_9,
+  'bots.items.owner.externalSync': CALLERS_9,
   'bots.items.owner.list': CALLERS_9,
   'bots.items.owner.mark': CALLERS_9,
   'bots.items.owner.moveLane': CALLERS_10,

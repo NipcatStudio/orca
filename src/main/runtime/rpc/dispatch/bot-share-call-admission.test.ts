@@ -48,6 +48,8 @@ import { STATUS_METHODS } from '../methods/host-management/status'
 import { STRUCTURED_AGENT_SESSION_STATUS_METHODS } from '../methods/structured-sessions/subscriptions/structured-agent-session-status-stream'
 import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import { makeTestBot } from '../../../bots/core/bot.test-fixture'
+import { BotItemsStore } from '../../../bots/items/bot-items-store'
+import { memoryBotItemsRemote } from '../methods/orchestration/messaging/bot-recipient.test-fixture'
 import { BOT_ITEMS_METHODS } from '../methods/bots/items/bots-items'
 import { BOT_ITEMS_OWNER_METHODS } from '../methods/bots/items/owner-methods'
 
@@ -317,7 +319,11 @@ beforeEach(() => {
       }),
       ...BOT_METHODS.filter((method) => method.name === 'bots.roster'),
       ...BOT_ITEMS_OWNER_METHODS,
-      ...BOT_ITEMS_METHODS.filter((method) => method.name === 'bots.items.owner.reassign'),
+      ...BOT_ITEMS_METHODS.filter(
+        (method) =>
+          method.name === 'bots.items.owner.reassign' ||
+          method.name === 'bots.items.owner.externalSync'
+      ),
       ...BOT_METHODS.filter((method) => method.name === 'bots.list'),
       // Their real share decisions: every call below is refused before its handler.
       ...STRUCTURED_AGENT_SESSION_OPTIONS_READ_METHODS.filter((method) =>
@@ -399,6 +405,39 @@ const errorCode = (response: Awaited<ReturnType<typeof call>>) =>
   response.ok ? null : response.error.code
 
 describe('the share guard', () => {
+  it('refuses a teammate changing externalSync on another bot’s item', async () => {
+    const store = BotItemsStore.open(':memory:')
+    try {
+      const otherBotsUid = store.add(
+        {
+          ownerBotId: OTHER.id,
+          chatId: ids.alicesChat,
+          source: { kind: 'home', title: null },
+          actsForAccounts: ['acct-alice'],
+          title: 'Another bot’s',
+          status: 'working',
+          links: []
+        },
+        { kind: 'bot', botId: OTHER.id, chatId: ids.alicesChat }
+      ).uid
+      vi.spyOn(runtime.parts.bots.records, 'assertEnabled').mockReturnValue(undefined)
+      vi.spyOn(runtime.parts.bots.botItems, 'store').mockReturnValue(memoryBotItemsRemote(store))
+      vi.spyOn(runtime.parts.bots.botItems, 'changed').mockImplementation(() => {})
+      expect(
+        errorCode(
+          await call('bots.items.owner.externalSync', {
+            botId: SHARED.id,
+            item: otherBotsUid,
+            externalSync: 'on'
+          })
+        )
+      ).toBe('not_found')
+      expect(store.get(otherBotsUid)?.externalSync).toBe('inherit')
+    } finally {
+      store.dispose()
+    }
+  })
+
   // A trusted teammate reaches every chat of the shared agent, whoever it is for; never another agent's.
   it('admits reads and actions in every chat of the shared agent, and none of another agent', async () => {
     const history = (sessionId: string) =>
@@ -675,6 +714,7 @@ describe('the share guard', () => {
         'bots.chats.search',
         'bots.connection.set',
         'bots.items.owner.comment',
+        'bots.items.owner.externalSync',
         'bots.items.owner.list',
         'bots.items.owner.mark',
         'bots.items.owner.moveLane',

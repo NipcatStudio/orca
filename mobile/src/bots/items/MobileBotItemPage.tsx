@@ -6,9 +6,9 @@ import { useCallback, useMemo, useRef } from 'react'
 import { ScrollView, Text, View, type TextInputInstance } from 'react-native'
 import { House, MessageSquare } from 'lucide-react-native'
 import type { ExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
-import type { Bot } from '../../../../src/shared/bot-types'
 import {
   BOTS_ITEM_ATTACHMENT_STAGING_RUNTIME_CAPABILITY,
+  BOTS_ITEM_EXTERNAL_SYNC_CAPABILITY,
   BOTS_ITEM_COMMENT_ATTACHMENTS_RUNTIME_CAPABILITY
 } from '../../../../src/shared/bot-runtime-capabilities'
 import { botItemAttachmentTarget } from '../../../../src/shared/agent-session/agent-session-attachments'
@@ -32,7 +32,6 @@ import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { MobileNativeChatFloatingControls } from '../../session/native-chat/lower-region/MobileNativeChatFloatingControls'
 import type { BotItemQuestionStepsSend } from '../../../../src/shared/bots/items/use-bot-item-question-steps'
 import { mobileBotAvatarSource } from '../host-bot-row-facts'
-import type { PhoneBot } from '../core/host-bots-operations'
 import { MobileBotItemActivity } from './MobileBotItemActivity'
 import { ItemWaitChatOpener } from './MobileItemWaitLines'
 import { MobileBotItemCommentBox } from './MobileBotItemCommentBox'
@@ -46,6 +45,7 @@ import { MobileNativeChatOpenFileContext } from '../../session/native-chat/links
 import type { OpenBotItemFileOptions } from './bot-item-file-open'
 import { useMobileBotItemLinks } from './MobileBotItemLinks'
 import { botItemChatName, type BotItemSheet } from './MobileBotItemSheets'
+import { mobileBotItemSyncRow, type ItemPageBot } from './MobileBotItemSync'
 import { MobileBotItemStatusIcon } from './MobileBotItemStatusIcon'
 import { formatPhoneSnoozeTime } from './bot-item-snooze-time'
 import { useNow } from '../../hooks/use-now'
@@ -94,11 +94,7 @@ export function MobileBotItemPage({
   /** That host's id, which the bot folder's file and skill reads go through. */
   hostId: string
   executionHost?: ExecutionHostId
-  bot: Pick<
-    PhoneBot,
-    'id' | 'name' | 'folderWorkspaceId' | 'agent' | 'avatar' | 'avatarColor' | 'avatarOutfit'
-  > &
-    Pick<Bot, 'shareViewer'>
+  bot: ItemPageBot
   uid: string
   /** Up and down through the list the item opened from; null when it opened from elsewhere. */
   stepper: PhoneBotItemStepper | null
@@ -125,6 +121,7 @@ export function MobileBotItemPage({
   const view = usePhoneBotItemView({ client, itemKey, uid, reads })
   const now = useNow(60_000)
   const lastEventId = view.events.at(-1)?.id ?? ''
+  const takesSync = useRouteCapability(BOTS_ITEM_EXTERNAL_SYNC_CAPABILITY)
   const takesImages = useRouteCapability(BOTS_ITEM_COMMENT_ATTACHMENTS_RUNTIME_CAPABILITY)
   const stagesImages = useRouteCapability(BOTS_ITEM_ATTACHMENT_STAGING_RUNTIME_CAPABILITY)
   const pending = usePhoneBotItemPendingComments({
@@ -297,6 +294,15 @@ export function MobileBotItemPage({
                   disabled={!online}
                   onPress={() => setSheet({ kind: 'status', item })}
                 />
+                {takesSync &&
+                  !closed &&
+                  mobileBotItemSyncRow(bot, itemKey, {
+                    client,
+                    item,
+                    disabled: !online || view.failed,
+                    refresh: view.retry,
+                    showToast
+                  })}
                 {item.snoozedUntil !== null && isBotItemSnoozed(item, now) ? (
                   <ListRow
                     title={t('bots.items.field.snoozed', 'Snoozed')}

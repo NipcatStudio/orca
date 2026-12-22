@@ -47,6 +47,7 @@ import {
   resolveItem,
   startersOf,
   writeResult,
+  maybeSuppressSlackOriginCard,
   resolveAuthorizedItemLane,
   writeBotItemWithOptionalLane,
   writerOf
@@ -122,8 +123,19 @@ const SET = defineMethod({
     const chatQuestion = awaited
       ? { chatQuestion: { sessionId: writer.sessionId, itemId: awaited } }
       : {}
+    const slackCard = await maybeSuppressSlackOriginCard(
+      context,
+      writer,
+      store,
+      item,
+      status,
+      ask !== undefined || Boolean(comment?.trim()),
+      shouldSuppressSlackOriginAsk
+    )
     const question =
-      status === 'needs_you' && (ask !== undefined || Boolean(comment?.trim()))
+      !slackCard.suppressSlackOriginCard &&
+      status === 'needs_you' &&
+      (ask !== undefined || Boolean(comment?.trim()))
         ? await questionInItsChat(context, writer, item)
         : null
     const changes = {
@@ -132,6 +144,7 @@ const SET = defineMethod({
       title,
       description,
       doneMeans,
+      externalSync: params.externalSync,
       status,
       note,
       reason,
@@ -142,7 +155,10 @@ const SET = defineMethod({
       images,
       ...asked,
       ...chatQuestion,
-      suppressSlackOriginCard: question && question.state !== 'ask' ? true : undefined
+      suppressSlackOriginCard:
+        slackCard.suppressSlackOriginCard || (question && question.state !== 'ask')
+          ? true
+          : undefined
     }
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)

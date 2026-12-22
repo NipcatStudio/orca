@@ -28,7 +28,7 @@ import {
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { botItemListScope } from '../../../../../bots/items/bot-item-access'
 import { botHomeFolder } from '../../../../../bots/workspaces/bot-home'
-import { assertBotItemVersion } from '../../../../../bots/items/bot-items-edits'
+import { assertBotItemVersion } from '../../../../../bots/items/bot-item-version'
 import type {
   BotItemReassignTarget,
   BotItemRecord
@@ -40,11 +40,13 @@ import { actingTeammateOf } from '../../../../../bots/team-share/bot-share-chats
 import { SHARE_BY_BOT } from '../../../../../../shared/bots/sharing/bot-share-rpc-methods'
 import { readAgentSessionRecordStore } from '../../../../orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
+import { CHAT_OPEN_TARGET } from './chat-open-target'
 import { defineMethod, type RpcContext } from '../../../core'
 import { attendedChatOf, itemsAccess, itemsReader, itemsWriter } from './items-caller'
 import { assertItemsOfBot, ownerActor } from './owner-person'
 import { BOT_ITEMS_OWNER_METHODS } from './owner-methods'
 import { BOT_ITEMS_WRITE_METHODS } from './write-methods'
+import { BOT_ITEM_OWNER_EXTERNAL_SYNC_METHOD } from '../../bots-items-owner-external-sync'
 import {
   lostItemOf,
   botNamed,
@@ -330,8 +332,9 @@ export const BOT_ITEMS_METHODS = [
   ...BOT_ITEMS_WRITE_METHODS,
   REASSIGN,
   ...BOT_ITEMS_OWNER_METHODS,
+  BOT_ITEM_OWNER_EXTERNAL_SYNC_METHOD,
   OWNER_REASSIGN,
   LIST,
   SHOW,
-  BOT_ITEMS_CHAT_OPEN_TARGET
+  CHAT_OPEN_TARGET
 ]
