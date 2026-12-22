@@ -1,5 +1,5 @@
-import type { StructuredAgentSessionCloseWork } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-close-work'
 import type { StructuredAgentSessionEvictedBy } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-stop-cause'
+import type { StructuredAgentSessionCloseWork } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-close-work'
 import type { StructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { OrcaRuntimeService } from '../../orca-runtime'
@@ -101,7 +101,11 @@ export async function closeStructuredAgentSessionChild(
     })
   let closeFailure: string | undefined
   try {
-    await host.close(sessionId, 'evict', { admit, keepPersonInputAfter, evictedBy })
+    await host.close(sessionId, options.chatGone ? 'delete' : 'evict', {
+      admit,
+      keepPersonInputAfter,
+      evictedBy
+    })
   } catch (error) {
     closeFailure = errorMessage(error)
   } finally {

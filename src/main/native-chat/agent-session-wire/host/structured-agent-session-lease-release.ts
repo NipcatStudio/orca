@@ -1,3 +1,4 @@
+import type { StructuredAgentSessionHostDeps } from './structured-agent-session-host-types'
 import type { StructuredAgentSessionChildExit } from '../termination/structured-agent-session-child-exit-record'
 import type { StructuredAgentSessionChildExitContext } from '../termination/structured-agent-session-child-exit'
 import { evictStructuredAgentSession } from '../termination/structured-agent-session-eviction'
@@ -50,6 +51,21 @@ export async function holdsOnlyAgentMail(
       !pending.some(pendingBlocks),
     () => false
   )
+}
+
+// The provider connection is gone by the time we commit the lease release.
+export function isOrcaAutomationCodexSession(
+  deps: Pick<StructuredAgentSessionHostDeps, 'isAutomationSession' | 'store'>,
+  record: AgentSessionRecord
+): boolean {
+  if (record.provider !== 'codex') {
+    return false
+  }
+  try {
+    return deps.isAutomationSession?.(record, deps.store) === true
+  } catch {
+    return false
+  }
 }
 
 /** Release the observed child; throw agent_session_checkpoint_stale if ownership changed. */

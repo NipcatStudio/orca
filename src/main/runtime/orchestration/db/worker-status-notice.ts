@@ -5,6 +5,28 @@ import { sharedTaskResultSql } from './dispatch-context/dispatch-worker-result'
 const NOTICE_FUNCTION = 'orca_worker_status_changed'
 const DELETE_NOTICE_FUNCTION = 'orca_worker_status_deleted'
 const ARMED_AUTO_RELEASE_FUNCTION = 'orca_armed_auto_release_changed'
+// A late write can invalidate an idle Lane even when it has no Dispatch to notify.
+const LANE_WORK_TRIGGERS = [
+  'runs',
+  'tasks',
+  'messages',
+  'open_bot_requests',
+  'question_threads',
+  'decision_gates',
+  'remote_owned_questions',
+  'remote_run_links',
+  'remote_placements'
+]
+  .flatMap((table) =>
+    ['INSERT', 'UPDATE', 'DELETE'].map(
+      (event) => `
+  CREATE TEMP TRIGGER IF NOT EXISTS orca_lane_work_${table}_${event}
+  AFTER ${event} ON main.${table}
+  BEGIN SELECT orca_lane_work_changed(); END;`
+    )
+  )
+  .join('\n')
+
 const SHARED_RESULT_CHANGED = `(${sharedTaskResultSql('OLD.result')}) IS NOT (${sharedTaskResultSql('NEW.result')})`
 const TASK_DISPLAY_CHANGED = `OLD.spec IS NOT NEW.spec OR OLD.task_title IS NOT NEW.task_title
   OR OLD.display_name IS NOT NEW.display_name OR (${SHARED_RESULT_CHANGED})`
@@ -29,14 +51,20 @@ export type DispatchRowNotice = (
 export function installWorkerStatusNotice(
   db: Database.Database,
   notice: DispatchRowNotice,
-  onArmedAutoReleaseChanged?: () => void
+  onArmedAutoReleaseChanged?: () => void,
+  onLaneWorkChanged?: () => void
 ): void {
+  db.function('orca_lane_work_changed', () => {
+    onLaneWorkChanged?.()
+    return null
+  })
   const tell = (
     dispatchId: unknown,
     change: DispatchRowChange,
     workerSessionId?: string | null
   ) => {
     try {
+      onLaneWorkChanged?.()
       notice(typeof dispatchId === 'string' ? dispatchId : null, change, workerSessionId)
     } catch (error) {
       // A throw here would fail the write that fired it.
@@ -63,6 +91,7 @@ export function installWorkerStatusNotice(
     return null
   })
   db.exec(`
+    ${LANE_WORK_TRIGGERS}
     CREATE TEMP TRIGGER IF NOT EXISTS orca_dispatch_insert_notice
     AFTER INSERT ON main.dispatch_contexts
     BEGIN SELECT ${NOTICE_FUNCTION}(NEW.id, 'inserted'); END;

@@ -1,20 +1,20 @@
 // Making an item and changing its fields or status. A status move can carry a comment (Needs you
 // must: it is the question); any other status clears that question. A closed item reopens here.
-import { updateItemLaneColumn } from './bot-items-lane-migration'
-import type { LaneMoveDetails } from '../../shared/bots/bot-item-lane-move'
+import type { LaneMoveDetails } from '#shared/bots/bot-item-lane-move'
 import { randomUUID } from 'node:crypto'
 import type SyncDatabase from '../../sqlite/sync-database'
-import { BOT_ITEM_LIMITS, isOpenBotItemStatus } from '../../../shared/bots/items/bot-items'
+import { isOpenBotItemStatus } from '../../../shared/bots/items/bot-items'
 import { BotItemError } from './bot-item-error'
 import {
   assertBotItemAddable,
-  assertBotItemCloseForceArgs,
-  assertBotItemText,
+  assertBotItemSetInput,
   assertCheckedLinksUnchanged,
+  BOT_ITEM_WAIT_WORDS,
   botItemCommentData,
   botItemWaitText,
   linkWords,
   resolveBotItemCloseFields,
+  shouldMailLaneAssign,
   uniqueBotItemLinks,
   mailsItemChat,
   type BotItemAddInput,
@@ -23,19 +23,14 @@ import {
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
-import { assertBotItemVersion, storedExternalSync } from './bot-items-external-sync'
-export { assertBotItemVersion }
+import { assertBotItemVersion, storedExternalSync } from './bot-item-version'
+import { writeExternalSyncChange } from '../bot-items-external-sync'
 import type { BotItemRecord } from './bot-items-schema'
 import type { BotItemsTables } from './bot-items-tables'
 import type { BotItemSteps } from './bot-item-steps'
 import type { BotItemTransactions } from './bot-item-transactions'
 
 type TextField = 'title' | 'description' | 'doneMeans'
-
-const WAIT_WORDS = {
-  missing: "--status waiting needs --note '<what it waits on>'.",
-  tooLong: `Keep the wait to one line (up to ${BOT_ITEM_LIMITS.wait} characters); put details in --comment.`
-}
 
 export class BotItemsEdits {
   constructor(
@@ -129,16 +124,16 @@ export class BotItemsEdits {
     actor: BotItemOwnerActor,
     now = Date.now()
   ) {
-    return this.transaction(() => {
-      const item = this.requireItem(uid)
+    return this.transactions.run(() => {
+      const item = this.tables.requireItem(uid)
       assertBotItemVersion(item, expectedVersion)
-      assertCheckedLinksUnchanged(item, this.links(uid), checkedLinks)
+      assertCheckedLinksUnchanged(item, this.tables.links(uid), checkedLinks)
       // Promoting a chat can assign a lane without bumping the item version.
       if ((item.laneId ?? null) !== from || from === to) {
         throw new BotItemError('item_changed', 'The lane changed. Refresh the item.')
       }
       const eventId = this.writeLane(item, to, actor, now, details)
-      return { item: this.requireItem(uid), eventId }
+      return { item: this.tables.requireItem(uid), eventId }
     })
   }
 
@@ -147,10 +142,18 @@ export class BotItemsEdits {
     to: string | null,
     actor: BotItemOwnerActor | BotItemBotActor,
     now: number,
-    details?: LaneMoveDetails
+    details?: LaneMoveDetails,
+    targetLaneChatId?: string | null
   ): number {
-    const data = updateItemLaneColumn(this.db, item.uid, item.laneId ?? null, to, details)
-    return this.appendEvent(item.uid, 'reassigned_lane', actor, data, actor.kind === 'bot', now)
+    this.db.prepare('UPDATE items SET lane_id = ? WHERE uid = ?').run(to, item.uid)
+    return this.transactions.appendEvent(
+      item.uid,
+      'reassigned_lane',
+      actor,
+      { from: item.laneId ?? null, to, ...details },
+      shouldMailLaneAssign(actor, targetLaneChatId),
+      now
+    )
   }
 
   private applySet(
@@ -163,7 +166,7 @@ export class BotItemsEdits {
     this.tables.requireOwnerWrite(item, actor, changes.status)
     assertBotItemVersion(item, changes.expectedVersion)
     const waitNote =
-      changes.status === 'waiting' ? botItemWaitText(changes.note, WAIT_WORDS) : undefined
+      changes.status === 'waiting' ? botItemWaitText(changes.note, BOT_ITEM_WAIT_WORDS) : undefined
     // The owner's open question never hides behind a quieter status.
     if (waitNote !== undefined && item.status === 'needs_you') {
       throw new BotItemError(
@@ -171,7 +174,12 @@ export class BotItemsEdits {
         `Item ${item.number} waits on your owner's answer. It stays Needs you; put the wait in a comment.`
       )
     }
-    const baseMail = mailsItemChat(item, actor)
+    const laneChanged = changes.laneId !== undefined && changes.laneId !== item.laneId
+    const baseMail = mailsItemChat(
+      item,
+      actor,
+      laneChanged ? changes.laneTargetChatId : changes.targetChatId
+    )
     const fields: Partial<
       Record<TextField | 'externalSync', { from: string | null; to: string | null }>
     > = {}
@@ -183,7 +191,7 @@ export class BotItemsEdits {
         fields[field] = { from: item[field], to }
       }
     }
-    this.writeExternalSyncChange(item, changes.externalSync, fields)
+    writeExternalSyncChange(this.db, item, changes.externalSync, fields)
     const edited = Object.keys(fields).length > 0
     const commentText = changes.comment?.trim() ? changes.comment : undefined
     const images = changes.images?.length ? { images: changes.images } : {}
@@ -208,7 +216,6 @@ export class BotItemsEdits {
         (waitNote !== undefined && waitNote !== this.tables.waitText(item)))
         ? changes.status
         : undefined
-    const laneChanged = changes.laneId !== undefined && changes.laneId !== item.laneId
     if (!edited && !laneChanged && status === undefined && commentData === undefined) {
       return { uid, eventId: null, unchanged: true }
     }
@@ -247,7 +254,14 @@ export class BotItemsEdits {
     const reopening = status !== undefined && !isOpenBotItemStatus(item.status)
     let eventId: number | null = reopening ? move(null) : null
     if (laneChanged) {
-      eventId = this.writeLane(item, changes.laneId!, actor, now)
+      eventId = this.writeLane(
+        item,
+        changes.laneId!,
+        actor,
+        now,
+        undefined,
+        changes.laneTargetChatId
+      )
     }
     if (edited) {
       this.writeFields(item, fields)
@@ -282,48 +296,4 @@ export class BotItemsEdits {
   }
 }
 
-export { assertBotItemVersion }
-
-/** What `set` refuses from its input alone, before reading the item. */
-export function assertBotItemSetInput(changes: BotItemSetInput): void {
-  assertBotItemText('title', changes.title)
-  assertBotItemText('description', changes.description)
-  assertBotItemText('doneMeans', changes.doneMeans)
-  assertBotItemText('note', changes.note)
-  assertBotItemText('note', changes.reason)
-  assertBotItemText('text', changes.comment)
-  if (changes.force && changes.status !== 'done' && changes.status !== 'canceled') {
-    throw new BotItemError(
-      'invalid_argument',
-      '--force goes with --status done or --status canceled.'
-    )
-  }
-  if (changes.status === 'done' || changes.status === 'canceled') {
-    assertBotItemCloseForceArgs({
-      to: changes.status,
-      note: changes.note,
-      reason: changes.reason,
-      force: changes.force
-    })
-  } else if (changes.reason !== undefined) {
-    throw new BotItemError(
-      'invalid_argument',
-      '--reason goes with --status canceled, or with --status done --force.'
-    )
-  }
-  if (changes.status === 'waiting') {
-    botItemWaitText(changes.note, WAIT_WORDS)
-  }
-  if (changes.ask !== undefined && changes.status !== 'needs_you') {
-    throw new BotItemError('invalid_argument', '--ask goes with --status needs-you.')
-  }
-  if (changes.comment !== undefined && changes.status === undefined) {
-    throw new BotItemError(
-      'invalid_argument',
-      '--comment goes with --status; otherwise use `orca bot item comment`.'
-    )
-  }
-  if (changes.title !== undefined && !changes.title.trim()) {
-    throw new BotItemError('invalid_argument', 'An item needs a title.')
-  }
-}
+export { assertBotItemSetInput }

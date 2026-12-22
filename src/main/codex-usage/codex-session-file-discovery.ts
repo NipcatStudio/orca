@@ -1,4 +1,5 @@
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { codexRolloutKey } from '../codex/history/rollouts/codex-rollout-thread-id'
 import { existsSync } from 'node:fs'
 import { realpath, readdir, stat } from 'node:fs/promises'
 import {
@@ -89,8 +90,20 @@ function hasLegacyCopiedSessionBridgeMarkers(): boolean {
 
 export async function listCodexSessionFiles(): Promise<string[]> {
   const files: string[] = []
+  const archived: string[] = []
   for (const dirPath of getCodexSessionDirectories()) {
-    appendDiscoveredFiles(files, await walkJsonlFiles(dirPath))
+    appendDiscoveredFiles(
+      basename(dirPath) === 'archived_sessions' ? archived : files,
+      await walkJsonlFiles(dirPath)
+    )
+  }
+  // Prefer live rollouts and preserve split legacy bridge histories.
+  const live = new Set(files.map(codexRolloutKey))
+  for (const path of archived) {
+    const key = codexRolloutKey(path)
+    if (!key || !live.has(key)) {
+      files.push(path)
+    }
   }
   return dedupeCodexSessionFileAliases(files, hasLegacyCopiedSessionBridgeMarkers())
 }
