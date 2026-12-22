@@ -17,6 +17,7 @@ import { botSessionCliCommand } from './bot-session-cli-command'
 import { botNeedsYouInChatNote, botUnansweredQuestionNote } from './bot-unanswered-question-note'
 
 export type BotTurnNoteSources = {
+  isTopicLane?: (sessionId: string) => boolean
   audience: (sessionId: string) => BotTurnAudience
   /** The agent the chat runs on, which quotes others' words its own way; undefined when unknown. */
   agent: (botId: string, sessionId: string) => BotAgent | undefined
@@ -80,8 +81,9 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
     recentChats: async (botId, sessionId) => {
       const audience = sources.audience(sessionId)
       const agent = sources.agent(botId, sessionId)
+      const skipSiblingChats = sources.isTopicLane?.(sessionId) === true
       const [chats, work] = await Promise.all([
-        botTurnScope(audience).ownerChats
+        botTurnScope(audience).ownerChats && !skipSiblingChats
           ? withTimeout(
               sources.recentChats(botId, sessionId, agent),
               BOT_WORK_NOTE_TIMEOUT_MS,

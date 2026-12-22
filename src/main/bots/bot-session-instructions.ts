@@ -1,15 +1,29 @@
 // A bot session's launch instructions, recorded in its turn context as what its agent was given.
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Bot } from '../../shared/bot-types'
+import { botPreambleConnectors, type BotRulesOwner, botSessionPreamble } from './bot-preamble'
 import {
   botConnectedChatApps,
   type BotChatAppLinks,
   type ChatAppSource
 } from '../../shared/connectors/chat-app-registry'
 import type { BotSessionPlace } from './bot-orca-cli-command'
-import { botSessionPreamble, type BotRulesOwner } from './bot-preamble'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
+import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
+
+export function botSessionLane(
+  state: BotLaneStore | undefined,
+  sessionId: string
+): BotLane | undefined {
+  if (!state) {
+    return undefined
+  }
+  const root = createChatOrcaSessionIdResolver()(sessionId)
+  const member = state.memberships.find((entry) => entry.chatId === root)
+  return member && state.lanes.find((lane) => lane.id === member.laneId)
+}
 
 function startsFresh(record: BotSessionLaunch): boolean {
   return record.instructionsEachStart || record.providerHandleChain.length === 0
@@ -46,7 +60,8 @@ type BotSessionLaunch = Pick<
 /** Binds turn context and live iMessage pairing so session launch wiring stays one call. */
 export function createBotSessionInstructionsResolver(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
-  imessageBotId?: () => string | null
+  imessageBotId?: () => string | null,
+  sessionLane?: (sessionId: string) => BotLane | undefined
 ) {
   return (
     bot:
@@ -64,7 +79,9 @@ export function createBotSessionInstructionsResolver(
       bot ? [bot] : [],
       { ...record, instructionsEachStart, imessageBotId: imessageBotId?.() ?? null },
       launchDirectory,
-      linkedSkills
+      linkedSkills,
+      undefined,
+      sessionLane?.(record.sessionId)
     )
 }
 
@@ -81,16 +98,20 @@ export function botTurnChatApps(
 
 /** A bot session's preamble, read from the folder it runs in, recorded as what its agent has. */
 export async function botSessionInstructions(
-  context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
-  bots: readonly (BotRulesOwner &
-    Pick<Bot, 'id' | 'agent' | 'folderWorkspaceId'> &
-    Partial<Pick<Bot, 'skillProjects'>>)[],
+  context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'> &
+    Partial<Pick<BotTurnContext, 'warmPersisted'>>,
+  bots: readonly (Pick<Bot, 'id' | 'name' | 'agent' | 'folderWorkspaceId'> &
+    Partial<
+      Pick<Bot, 'skillProjects' | 'slack' | 'slackApps' | 'linear' | 'linearWorkspaces' | 'github'>
+    >)[],
   record: BotSessionLaunch,
   launchDirectory: string,
   /** How to use its linked projects' skills; a resumed agent gets it on its next turn. */
   linkedSkills: string | null = null,
-  fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem
+  fs: Pick<BotHomeFilesystem, 'readText'> = localBotHomeFilesystem,
+  lane?: BotLane
 ): Promise<string | null> {
+  await context.warmPersisted?.()
   let neverLinked = false
   const preamble = await botSessionPreamble(
     bots,
@@ -106,6 +127,7 @@ export async function botSessionInstructions(
     (bot, files, agent, block, cliCommand) => {
       // Unlinking leaves an empty list, so a bot without one never had linked skills to replace.
       neverLinked = bot.skillProjects === undefined
+      const connectors = botPreambleConnectors(bot)
       context.launched(
         record.sessionId,
         bot.id,
@@ -115,6 +137,8 @@ export async function botSessionInstructions(
         {
           block,
           agent,
+          connectors,
+          lane,
           name: bot.name,
           cliCommand,
           delivered: rulesDelivered(record),
@@ -122,9 +146,11 @@ export async function botSessionInstructions(
           rebuilt: record.instructionsEachStart
         },
         record.providerHandleChain.length > 0,
-        record.botContextKeys
+        record.botContextKeys,
+        { memoryDelivered: false }
       )
-    }
+    },
+    lane
   )
   if (preamble === null) {
     return null

@@ -12,6 +12,12 @@ import { physicalWorkspaceOf } from '../../shared/workspace/identity/person-work
 import { botLinkedSkillsFolder } from '../bots/bot-skill-projects'
 import { mergeBotEffectiveSkillRepoIds } from '../bots/bot-project-runtime-env'
 import type { botStructuredSessionWiring, WiredBot } from '../bots/bot-structured-session-wiring'
+import {
+  botTurnGivenStoreFile,
+  createBotTurnGivenFileIo,
+  createBotTurnGivenStore
+} from '../bots/bot-turn-given-store'
+import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { botChatJournal } from '../bots/bot-chat-reads'
 import { noteBotPermissionPicked } from '../bots/bot-home-permission-sync'
 import type { RuntimeStore } from './construction/runtime-store-contract'
@@ -58,6 +64,9 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
   protected assertStructuredQueuedMessageAllowed(_sessionId: string, _messageId: string): void {}
 
   private readonly wiredBotLookup = createBotLookupIndex(() => this.wiredBots())
+  private readonly botTurnGivenStore = createBotTurnGivenStore(
+    createBotTurnGivenFileIo(() => botTurnGivenStoreFile(getProfileUserDataPath()))
+  )
 
   /** The linked-project skills folder every chat of the bot homed at this workspace loads. */
   botLinkedSkillsFolderOfHome(workspaceId: string | null | undefined): string | null {
@@ -101,7 +110,8 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       pairedBotRosters: this.pairedBotRosters.read,
       clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
       scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
-      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null
+      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
+      givenStore: this.botTurnGivenStore
     })
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>

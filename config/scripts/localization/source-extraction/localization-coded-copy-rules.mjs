@@ -1,6 +1,6 @@
 // Coverage rules for copy the UI shows by key rather than through t() at the string: catalog data
 // that must be a value of the English catalog, and bots UI errors whose message is shown as it is.
-import fs from 'node:fs/promises'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import path from 'node:path'
 import ts from 'typescript-api'
 import {
@@ -84,6 +84,6 @@ export async function readCatalogEnglish(root) {
       Object.values(node).forEach(walk)
     }
   }
-  walk(JSON.parse(await fs.readFile(path.resolve(root, ENGLISH_CATALOG_PATH), 'utf8')))
+  walk(await readCatalog(path.resolve(root, ENGLISH_CATALOG_PATH)))
   return values
 }

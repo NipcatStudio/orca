@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { readCatalog, writeCatalog } from './layered-catalog.mjs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -142,7 +143,7 @@ export async function main(root = process.cwd(), locale = parseLocaleArg(process
   const enPath = path.join(root, LOCALES_DIR, 'en.json')
   const localePath = path.join(root, LOCALES_DIR, `${locale}.json`)
   const cachePath = path.join(root, LOCALES_DIR, config.cacheFile)
-  const enCatalog = JSON.parse(await fs.readFile(enPath, 'utf8'))
+  const enCatalog = await readCatalog(enPath)
   const localeCatalog = structuredClone(enCatalog)
   const leaves = collectStringLeaves(enCatalog)
   const reviewed =
@@ -209,7 +210,7 @@ export async function main(root = process.cwd(), locale = parseLocaleArg(process
     }
   }
 
-  await fs.writeFile(localePath, `${JSON.stringify(localeCatalog, null, 2)}\n`, 'utf8')
+  await writeCatalog(localePath, localeCatalog, { rebuild: true })
   console.log(`Wrote ${localePath}`)
   return 0
 }

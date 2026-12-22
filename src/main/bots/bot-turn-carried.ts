@@ -49,6 +49,16 @@ export function withBotTurnCarried(
     : [...carried, sent].slice(-KEPT_SENDS)
 }
 
+export function carryBotTurn(
+  entry: Pick<BotTurnGiven, 'carried'> | undefined,
+  id: string | undefined,
+  sent: Omit<BotTurnCarried, 'id'>
+): Partial<BotTurnGiven> | null {
+  return entry && id !== undefined && Object.values(sent).some(Boolean)
+    ? { carried: withBotTurnCarried(entry.carried, { id, ...sent }) }
+    : null
+}
+
 /** What the agent holds once `id` is known never to have run, and the receipts to overwrite. */
 export function unrunBotTurn(
   entry: BotTurnGiven,

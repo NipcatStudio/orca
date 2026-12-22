@@ -147,6 +147,7 @@ Run `ORCA skills get orca-cli --reference <page>` and read only the page your jo
 | Find who works on a pull request or issue; link one to a workspace | `links` |
 | Search what agents said in past sessions | `search` |
 | Schedules, reminders, event automations, webhooks, places, waits, `watch-pr` | `automations` |
+| Watching a GitHub pull request with `automations watch-pr` or using the signed-off PR watch prompt | `github-pr` |
 | Install, load, approve or publish a plugin; plugin catalogs. To write one, use the `orca-plugin-authoring` skill | `plugins` |
 | You run as a bot | `bots`, which lists the rest |
 | Tap, type or take pictures in a phone emulator | the `orca-emulator` skill |

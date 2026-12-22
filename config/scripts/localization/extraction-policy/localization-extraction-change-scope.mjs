@@ -31,6 +31,7 @@ export function affectsLocalizationExtraction(paths) {
       // Keep catalogs and future source inputs; skip only configured test exclusions.
       (path.startsWith('src/') && !isIgnoredTestSource(path)) ||
       path.startsWith('config/i18next.') ||
+      path.startsWith('config/scripts/locale-catalog/layered-catalog') ||
       path.startsWith('config/tsconfig') ||
       path.startsWith('config/patches/') ||
       path.startsWith('config/scripts/localization-') ||

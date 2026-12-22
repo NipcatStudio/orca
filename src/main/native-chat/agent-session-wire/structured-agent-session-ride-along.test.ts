@@ -104,6 +104,15 @@ function chat() {
 const text = (blocks: AgentJournalMessageItem['blocks']): string =>
   blocks.map((block) => (block.type === 'text' ? block.text : '')).join('\n')
 
+it('mail carries an outside memory change in a trailing postfix block, after its own blocks', async () => {
+  const bot = chat()
+  bot.edit()
+  const { blocks } = await bot.send(MAIL, 'agent')
+
+  expect(blocks).toHaveLength(2)
+  expect(blocks[0]).toEqual(MAIL.blocks[0])
+  expect(text(blocks.slice(1))).toContain(ADDED)
+})
 it("a taken send writes the change's row, and the next send carries nothing", async () => {
   const bot = chat()
   bot.edit()

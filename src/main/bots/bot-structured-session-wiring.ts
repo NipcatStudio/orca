@@ -4,7 +4,7 @@ import {
   createBotProviderSwitchWiring,
   type BotProviderSwitchSyncOptions
 } from './bot-provider-switch-sync'
-import { BoundedMap } from '../../shared/collections/bounded-map'
+import type { BotLaneStore } from '../../shared/bots/bot-lanes'
 import type { KnownPairedBotRoster } from './hosts/paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
 import { botHomeFolder, localBotHomeFilesystem } from './bot-home'
@@ -15,22 +15,20 @@ import type { BotChatRow } from '../../shared/bots/bot-chat-row'
 import { createBotLookupIndex } from '../../shared/bots/bot-lookup-index'
 import type { BotLookAroundStore } from './bot-look-around-store'
 import type { BotTurnNoteRead } from './bot-idle-items-note'
-import {
-  createSessionLaunchedToolsStore,
-  sessionHostMcpChanges,
-  sessionLaunchToolsChanged,
-  sessionLaunchToolsOutdated,
-  sessionMcpLaunchTools
-} from '../mcp-servers/session-mcp-launch'
-import { sessionHostMcpDelivered } from '../mcp-servers/session-host-mcp-delivery'
+import { createBotSessionMcpWiring } from './bot-session-mcp-filter'
 import { createBotTurnContext } from './bot-turn-context'
+import type { BotTurnGivenStore } from './bot-turn-given-store'
 import type { TurnEndedVerdict } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from './bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from './bot-own-skills-turn-sync'
 import type { BotTurnNotes } from './bot-turn-notes'
 import { botFirstRun } from './bot-first-run'
 import { botOwnSkillFolders } from './bot-own-skills'
-import { botTurnChatApps, createBotSessionInstructionsResolver } from './bot-session-instructions'
+import {
+  createBotSessionInstructionsResolver,
+  botSessionLane,
+  botTurnChatApps
+} from './bot-session-instructions'
 import { createBotSessionMentions } from './bot-session-mentions'
 import type { BotController } from './bot-controller'
 import type { BotWorkRecord } from './bot-work-record'
@@ -48,10 +46,7 @@ import {
   resolveBotSessionEnv,
   type BotProjectRuntimeEnvStore
 } from './bot-project-runtime-env'
-import {
-  appendBotBoundProjectInstructions,
-  getBotMcpWorkspaceKey
-} from './bot-project-session-context'
+import { appendBotBoundProjectInstructions } from './bot-project-session-context'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -65,6 +60,7 @@ export function botStructuredSessionWiring(
     store: () => {
       getBots?: () => readonly Bot[]
       getRepos: () => readonly Repo[]
+      getBotLanes?: () => BotLaneStore
       getSettings?: () => Parameters<typeof botEffectiveLaunchOptions>[0] &
         NewChatPermissionSettings
     } & BotProjectRuntimeEnvStore
@@ -93,7 +89,8 @@ export function botStructuredSessionWiring(
     clientName?: (installationId: string) => string | null
     /** Moves saved values an older Orca left behind out of reach; a launch waits for it. */
     scrubToolSecrets?: (bot: Bot, agent?: BotAgent) => Promise<void>
-    /** Connected iMessage bot id on this host, if paired. */
+    /** Persists per-session delivered `{ soulHash, memoryHash, rulesHash }` across restarts. */
+    givenStore?: BotTurnGivenStore
     imessageBotId?: () => string | null
   }
 ): Required<
@@ -135,16 +132,11 @@ export function botStructuredSessionWiring(
     scrubToolSecrets: deps.scrubToolSecrets,
     platform: deps.platform ?? process.platform
   })
+  const sessionLane = (id: string) => botSessionLane(deps.store().getBotLanes?.(), id)
   const launchScans = new Map<
     string,
     { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
   >()
-  const launchedTools = createSessionLaunchedToolsStore()
-  const launchedBotIds = new BoundedMap<string, string>({ maxEntries: 2_000 })
-  const botKey = (id: string) => {
-    const bot = botById(launchedBotIds.get(id) ?? '')
-    return bot ? getBotMcpWorkspaceKey(bot, deps.store()) : undefined
-  }
   const liveSkills = new Set<string>()
   const disabledOf = (bot: Bot | undefined, store = deps.store()) =>
     bot ? getBotProjectDisabledSkills(bot, store) : undefined
@@ -184,7 +176,9 @@ export function botStructuredSessionWiring(
     deps.unansweredQuestionNote,
     (botId) => botById(botId) ?? null,
     undefined,
-    botTurnChatApps(botById, deps.imessageBotId)
+    botTurnChatApps(botById, deps.imessageBotId),
+    sessionLane,
+    deps.givenStore
   )
   // The host's bots at install move their saved values out now, not when each next launches.
   deps.botsAtInstall?.forEach((bot) => {
@@ -192,6 +186,7 @@ export function botStructuredSessionWiring(
       console.warn("[bots] moving a bot's saved tool values failed; its next launch retries", error)
     })
   })
+  const mcpWiring = createBotSessionMcpWiring({ botOfRecord, botById })
   /** The bot's linked-skills folder brought up to date; rejects when it can't be. */
   const syncLinkedSkills = async (bot: Bot) => {
     const store = deps.store()
@@ -209,11 +204,15 @@ export function botStructuredSessionWiring(
     }
   }
   const mentions = createBotSessionMentions({ botById, ...deps })
-  const baseInstructions = createBotSessionInstructionsResolver(turnContext, deps.imessageBotId)
+  const instructions = createBotSessionInstructionsResolver(
+    turnContext,
+    deps.imessageBotId,
+    sessionLane
+  )
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
       const bot = ownSkills.noteSession(record)
-      const base = await baseInstructions(bot, record, launchDirectory, linkedSkills, eachStart)
+      const base = await instructions(bot, record, launchDirectory, linkedSkills, eachStart)
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },
     resolveSessionEnv: (record, launch) =>
@@ -235,37 +234,7 @@ export function botStructuredSessionWiring(
       getSettings: () => deps.store().getSettings?.() ?? {}
     }),
     onContextCleared: createBotContextClearedHook({ ...deps, botOfRecord }),
-    // Every session: a bot's own tools in its home, and the host's MCP servers where they're on.
-    resolveSessionToolServers: async (record, launchDirectory, relays, spawnToken) => {
-      const bot = botOfRecord(record)
-      const { tools, launched } = await sessionMcpLaunchTools(bot, record, launchDirectory, {
-        relays,
-        ...(spawnToken ? { spawnToken } : {}),
-        isHostMcpEnabled: () => botOfRecord(record)?.hostMcpServers === true,
-        ...(bot ? { workspaceKey: getBotMcpWorkspaceKey(bot, deps.store()) } : {})
-      })
-      launchedTools.set(record.sessionId, launched)
-      if (launched && bot) {
-        launchedBotIds.set(record.sessionId, bot.id)
-      } else {
-        launchedBotIds.delete(record.sessionId)
-      }
-      return tools
-    },
-    launchTools: {
-      changed: async (id) => {
-        const l = launchedTools.get(id)
-        return l ? sessionLaunchToolsChanged(l, sessionHostMcpDelivered(id), botKey(id)) : false
-      },
-      outdated: (id) => {
-        const l = launchedTools.get(id)
-        return l !== undefined && sessionLaunchToolsOutdated(l)
-      },
-      hostChanges: async (id) => {
-        const l = launchedTools.getWithServers(id)
-        return l ? sessionHostMcpChanges(l, sessionHostMcpDelivered(id), botKey(id)) : new Map()
-      }
-    },
+    ...mcpWiring,
     resolveSessionOwnSkills: async (record) => {
       const bot = botOfRecord(record)
       return bot

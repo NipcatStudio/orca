@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { readCatalog, writeCatalog } from './layered-catalog.mjs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -41,14 +42,14 @@ export async function repairLocale(root, locale) {
   const localePath = path.join(root, LOCALES_DIR, `${locale}.json`)
   const cachePath = path.join(root, LOCALES_DIR, LOCALE_CACHE_FILES[locale])
 
-  const enCatalog = JSON.parse(await fs.readFile(enPath, 'utf8'))
-  const localeCatalog = JSON.parse(await fs.readFile(localePath, 'utf8'))
+  const enCatalog = await readCatalog(enPath)
+  const localeCatalog = await readCatalog(localePath)
   const cache = await loadCache(cachePath)
 
   const catalogRepairs = repairCatalog(enCatalog, localeCatalog, locale)
   const cacheRepairs = repairCacheMap(cache, locale)
 
-  await fs.writeFile(localePath, `${JSON.stringify(localeCatalog, null, 2)}\n`, 'utf8')
+  await writeCatalog(localePath, localeCatalog)
   await saveCache(cachePath, cache)
 
   console.log(`Repaired ${locale}.json (${catalogRepairs} leaf updates)`)

@@ -1,0 +1,22 @@
+{
+  "bots": {
+    "items": {
+      "sync": {
+        "on": "开启",
+        "off": "已关闭",
+        "laneOn": "跟随（开）",
+        "laneOff": "跟随（关）",
+        "noLane": "无专线",
+        "enable": "开启同步",
+        "send": "同步到 {{channels}}",
+        "follow": "跟随专线默认",
+        "defaultOn": "{{name}} · 默认开启",
+        "defaultOff": "{{name}} · 默认关闭",
+        "disable": "关闭同步",
+        "stop": "停止同步，并移除对应外部帖子。",
+        "title": "外部同步",
+        "failed": "无法确认同步设置。"
+      }
+    }
+  }
+}
