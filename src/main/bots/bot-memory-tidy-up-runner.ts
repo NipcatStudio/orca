@@ -190,14 +190,15 @@ export class BotTidyUpRunner {
     }
     try {
       const at = tidyUpState(this.deps.store.get(bot.id))
-      const readFrom = at.through ?? at.firstFrom ?? startedAt - TIDY_UP_FIRST_LOOKBACK_MS
+      const first = at.firstFrom ?? startedAt - TIDY_UP_FIRST_LOOKBACK_MS
+      const readFrom = at.through === undefined ? first : at.through + 1
       // Before any run applied, where reading starts is kept first, so a run that fails, can't
       // read its chats, or is cut off by a restart never moves the next one's start later.
       if (at.through === undefined && at.firstFrom === undefined) {
         this.change(bot.id, (state) => ({ ...state, firstFrom: readFrom }))
       }
       const readChats = () =>
-        this.deps.newChats(bot, readFrom).catch((error: unknown) => {
+        this.deps.newChats(bot, readFrom, readAt).catch((error: unknown) => {
           console.warn('[bots] tidy-up could not read its chats', error)
           return null
         })
@@ -218,7 +219,10 @@ export class BotTidyUpRunner {
       // the run, and only its end frees the slot, so no cut-off run can start late beside others.
       reads = new TidyUpReads(this.deps.power, TIDY_UP_RUN_LIMIT_MS)
       // Memory is read with the slot held, so a long wait never works from an old copy.
-      const { memory, files, pilot, names } = await readTidyUpHome(reads, this.deps, folder)
+      const home = await readTidyUpHome(reads, this.deps, folder, bot.id)
+      if (!home) {
+        return stop(TIDY_UP_FAILURES.notApplied)
+      }
       // A Tidy now that waited reads again, so chats spoken while it waited are in it.
       if (waiting.now && this.deps.now() > readAt) {
         readAt = this.deps.now()
@@ -241,22 +245,23 @@ export class BotTidyUpRunner {
         return
       }
       // A pilot bot never falls back to the whole-file reply: it waits until its file fits.
-      if (pilot && !memoryFitsOps(memory)) {
+      if (home.pilot && !memoryFitsOps(home.memory)) {
         return stop(TIDY_UP_FAILURES.notListLines)
       }
       const activeReads = reads
       const stripChats = this.deps.stripExpiredAttachments
       // Strip expired upload paths only from the budgeted chats section so MEMORY.md stays verbatim.
-      const format = await prepareTidyUpFormat({
-        memory,
-        files,
+      const { prompt, apply } = await prepareTidyUpFormat({
+        ...home,
         chats,
         today: botMemoryDate(new Date(this.deps.now())),
-        pilot,
-        exempt: pilot ? salvageCandidateTest(names) : undefined,
+        exempt: home.pilot ? salvageCandidateTest(home.names) : undefined,
         ...(stripChats ? { stripChats: (text) => activeReads.read(stripChats(text)) } : {})
       })
       reads.end()
+      if (!home.current()) {
+        return stop(TIDY_UP_FAILURES.changed)
+      }
       if (stripChats && !(current = isCurrent())) {
         return
       }
@@ -267,13 +272,13 @@ export class BotTidyUpRunner {
       )
       begun = true
       watch = watchBackgroundRun(this.deps.power, sessionId)
-      start = startTidyUpTurn(watch, this.deps, gate, current, sessionId, format.prompt)
+      start = startTidyUpTurn(watch, this.deps, gate, current, sessionId, prompt, home.current)
       gate.attach(start)
       const reply = await tidyUpReply(watch, this.deps, sessionId, start)
       if ('error' in reply) {
         ended = reply
       } else {
-        const { outcome, pending } = await applyTidyUpReply(this.deps, format.apply, {
+        const { outcome, pending } = await applyTidyUpReply(this.deps, apply, {
           botId: bot.id,
           folder,
           reply: reply.text
