@@ -29,6 +29,7 @@ const ITEM_FIELDS = [
   'reassign_event',
   'chat_id',
   'lane_id',
+  'external_sync',
   'source',
   'made_by',
   'acts_for_accounts',
@@ -160,6 +161,8 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     reassignEvent: optionalInteger(row, 'reassign_event'),
     chatId: text(row, 'chat_id'),
     laneId: optionalText(row, 'lane_id'),
+    externalSync:
+      row.external_sync === 'on' || row.external_sync === 'off' ? row.external_sync : 'inherit',
     source: sourceOf(json(row, 'source')),
     madeBy: madeByOf(json(row, 'made_by')),
     actsForAccounts: accountsOf(json(row, 'acts_for_accounts')),

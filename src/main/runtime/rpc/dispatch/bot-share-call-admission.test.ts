@@ -48,6 +48,7 @@ import { STATUS_METHODS } from '../methods/host-management/status'
 import { STRUCTURED_AGENT_SESSION_STATUS_METHODS } from '../methods/structured-sessions/subscriptions/structured-agent-session-status-stream'
 import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import { makeTestBot } from '../../../bots/bot.test-fixture'
+import { BotItemsStore } from '../../../bots/bot-items-store'
 import { BOT_ITEMS_METHODS } from '../methods/bots-items'
 import { BOT_ITEMS_OWNER_METHODS } from '../methods/bots-items-owner-methods'
 
@@ -299,7 +300,11 @@ beforeEach(() => {
       }),
       ...BOT_METHODS.filter((method) => method.name === 'bots.roster'),
       ...BOT_ITEMS_OWNER_METHODS,
-      ...BOT_ITEMS_METHODS.filter((method) => method.name === 'bots.items.owner.reassign'),
+      ...BOT_ITEMS_METHODS.filter(
+        (method) =>
+          method.name === 'bots.items.owner.reassign' ||
+          method.name === 'bots.items.owner.externalSync'
+      ),
       ...BOT_METHODS.filter((method) => method.name === 'bots.list'),
       // Their real share decisions: every call below is refused before its handler.
       ...STRUCTURED_AGENT_SESSION_OPTIONS_READ_METHODS.filter((method) =>
@@ -381,6 +386,42 @@ const errorCode = (response: Awaited<ReturnType<typeof call>>) =>
   response.ok ? null : response.error.code
 
 describe('the share guard', () => {
+  it('refuses a teammate changing externalSync on another bot’s item', async () => {
+    const store = BotItemsStore.open(':memory:')
+    try {
+      const otherBotsUid = store.add(
+        {
+          ownerBotId: OTHER.id,
+          chatId: ids.alicesChat,
+          source: { kind: 'home', title: null },
+          actsForAccounts: ['acct-alice'],
+          title: 'Another bot’s',
+          status: 'working',
+          links: []
+        },
+        { kind: 'bot', botId: OTHER.id, chatId: ids.alicesChat }
+      ).uid
+      vi.spyOn(runtime.bots, 'assertEnabled').mockReturnValue(undefined)
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: externalSync reads only store/changed
+      vi.spyOn(runtime, 'botItems', 'get').mockReturnValue({
+        store: () => store,
+        changed: () => {}
+      } as never)
+      expect(
+        errorCode(
+          await call('bots.items.owner.externalSync', {
+            botId: SHARED.id,
+            item: otherBotsUid,
+            externalSync: 'on'
+          })
+        )
+      ).toBe('not_found')
+      expect(store.get(otherBotsUid)?.externalSync).toBe('inherit')
+    } finally {
+      store.dispose()
+    }
+  })
+
   // A trusted teammate reaches every chat of the shared agent, whoever it is for; never another agent's.
   it('admits reads and actions in every chat of the shared agent, and none of another agent', async () => {
     const history = (sessionId: string) =>
@@ -654,7 +695,7 @@ describe('the share guard', () => {
         'bots.chats.own',
         'bots.chats.search',
         ...['list', 'show', 'opened', 'mark'].map((op) => `bots.items.owner.${op}`),
-        ...['comment', 'moveLane', 'reassign', 'snooze', 'status'].map(
+        ...['comment', 'externalSync', 'moveLane', 'reassign', 'snooze', 'status'].map(
           (op) => `bots.items.owner.${op}`
         ),
         ...['archive', 'create', 'reset', 'update'].map((op) => `bots.lane.${op}`),
