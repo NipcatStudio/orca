@@ -46,6 +46,7 @@ import type { WindowsAntigravityPromptFileTracker } from './windows-antigravity-
 export type TerminalInput = {
   readonly terminalWait: LazyRuntimeTerminalWait
   readonly messageWaiters: RuntimeMessageWaiters
+  hasMessageWaiter(mailbox: string): boolean
   readonly windowsAntigravityPromptFiles: WindowsAntigravityPromptFileTracker
   readonly waitBlockedChecks: WaitBlockedChecks
   readonly agentPromptLifecycles: AgentPromptLifecycles

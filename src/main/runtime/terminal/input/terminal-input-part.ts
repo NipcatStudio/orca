@@ -123,6 +123,10 @@ export class TerminalInputPart implements TerminalInput {
     return this.textSends.writePreview(ptyId, data)
   }
 
+  hasMessageWaiter(mailbox: string): boolean {
+    return this.messageWaiters.has(mailbox)
+  }
+
   /** Input from the CLI or another client can start a command that prints nothing: the pane reads as after its own input. */
   noteRuntimeTerminalInput(ptyId: string): void {
     this.deps.output.terminalSideEffects.record(ptyId, { kind: 'foreground-changed', input: true })
