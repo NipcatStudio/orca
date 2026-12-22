@@ -4,7 +4,7 @@ import {
   createBotProviderSwitchWiring,
   type BotProviderSwitchSyncOptions
 } from './bot-provider-switch-sync'
-import type { BotLaneStore } from '../../../shared/bots/bot-lanes'
+import type { BotLaneStore } from '#shared/bots/bot-lanes'
 import type { KnownPairedBotRoster } from '../hosts/paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../../runtime/agent-session/installation/structured-agent-session-runtime-contract'
 import { botHomeFolder, localBotHomeFilesystem } from '../workspaces/bot-home'
@@ -23,7 +23,10 @@ import {
 import { createBotSessionMcpWiring } from '../bot-session-mcp-filter'
 import { createBotTurnContext } from '../turns/bot-turn-context'
 import type { BotTurnGivenStore } from '../bot-turn-given-store'
-import type { TurnEndedVerdict } from '../../native-chat/agent-session-wire/structured-agent-session-turn-context'
+import type {
+  StructuredAgentSessionTurnContext,
+  TurnEndedVerdict
+} from '../../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from '../turns/bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from '../skills/bot-own-skills-turn-sync'
 import type { BotWriterLines } from '../turns/bot-writer-line'
@@ -62,6 +65,23 @@ const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
 
 /** A bot as the session host's wiring sees it. */
 export type WiredBot = Bot
+
+export function isolatedReplyContext(
+  context: StructuredAgentSessionTurnContext,
+  replyOnly: (id: string) => boolean
+): StructuredAgentSessionTurnContext {
+  return {
+    ...context,
+    plan: async (id, ...args) => (replyOnly(id) ? null : context.plan(id, ...args)),
+    launchUpdate: async (id, ...args) =>
+      replyOnly(id) ? null : (context.launchUpdate?.(id, ...args) ?? null),
+    turnEnded: (id, ...args) => {
+      if (!replyOnly(id)) {
+        context.turnEnded?.(id, ...args)
+      }
+    }
+  }
+}
 
 export function botStructuredSessionWiring(
   deps: BotProviderSwitchSyncOptions & {
@@ -258,6 +278,10 @@ export function botStructuredSessionWiring(
     ...deps,
     sessionLane
   })
+  const sessionContext = isolatedReplyContext(
+    turnContext,
+    (id) => readOnlySession(id) === 'reply-only'
+  )
   return {
     resolveSessionInstructions: (record, ...launch) => {
       deps.writerLines?.forget(record.sessionId)
@@ -322,13 +346,13 @@ export function botStructuredSessionWiring(
       }
     },
     turnContext: {
-      ...turnContext,
+      ...sessionContext,
       plan: (sessionId, ...turn) =>
-        offlineSkills.withNote(sessionId, turnContext.plan(sessionId, ...turn)),
+        offlineSkills.withNote(sessionId, sessionContext.plan(sessionId, ...turn)),
       launchUpdate: (sessionId, ...turn) =>
         offlineSkills.withNote(
           sessionId,
-          turnContext.launchUpdate?.(sessionId, ...turn) ?? Promise.resolve(null)
+          sessionContext.launchUpdate?.(sessionId, ...turn) ?? Promise.resolve(null)
         ),
       mentions,
       writerLine: deps.writerLines?.line,
@@ -347,7 +371,7 @@ export function botStructuredSessionWiring(
       turnEnded: (sessionId, turnId, readItems, writeNote, ended, recordKeys) => {
         deps.work.turnEnded(sessionId)
         deps.requestTurnEnded?.(sessionId, turnId, ended)
-        turnContext.turnEnded?.(sessionId, turnId, readItems, writeNote, ended, recordKeys)
+        sessionContext.turnEnded?.(sessionId, turnId, readItems, writeNote, ended, recordKeys)
       },
       turnReplied: (sessionId, turnId, readItems, placed) => {
         ownSkills.turnReplied(sessionId)

@@ -31,7 +31,8 @@ export function startTidyUpTurn(
   gate: RunGate,
   bot: Bot,
   sessionId: string,
-  prompt: string
+  prompt: string,
+  current: () => boolean
 ): RunStart {
   return startWithinLimit(
     watch,
@@ -46,7 +47,12 @@ export function startTidyUpTurn(
           // The whole Tidy-up prompt is quoted data (the bot's memory and chats), never a command.
           run: { quoted: [[0, prompt.length]] },
           beforeFirstMessage: gate.beforeFirstMessage,
-          beforeDelivery: gate.beforeDelivery,
+          beforeDelivery: () => {
+            if (!current()) {
+              gate.finish()
+            }
+            return gate.beforeDelivery()
+          },
           title: 'Tidy-up',
           actsFor: { actsFor: [...OWNER_ACTS_FOR] }
         })
