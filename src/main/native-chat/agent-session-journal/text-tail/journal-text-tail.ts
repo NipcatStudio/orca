@@ -96,7 +96,7 @@ function tailSkeleton(item: AgentJournalRenderItem, block: { text: string }): st
   })
 }
 
-function textHash(text: string): string {
+export function journalTextHash(text: string): string {
   // UTF-16 code units, so a lone surrogate never hashes like U+FFFD.
   return createHash('sha256').update(text, 'utf16le').digest('base64')
 }
@@ -138,7 +138,7 @@ function readSavedText(
   return {
     chars: stored.folded.length,
     foldedChars: stored.folded.length,
-    hash: textHash(stored.folded),
+    hash: journalTextHash(stored.folded),
     skeleton: stored.skeleton
   }
 }
@@ -173,7 +173,7 @@ export function appendJournalTextTail(
     skeleton !== saved.skeleton ||
     block.text.length < saved.chars ||
     block.text.length - saved.foldedChars >= saved.foldedChars ||
-    textHash(block.text.slice(0, saved.chars)) !== saved.hash
+    journalTextHash(block.text.slice(0, saved.chars)) !== saved.hash
   ) {
     return false
   }
@@ -199,7 +199,7 @@ export function appendJournalTextTail(
     block.text.slice(saved.chars),
     block.text.length,
     saved.foldedChars,
-    textHash(block.text),
+    journalTextHash(block.text),
     skeleton,
     item.turnScope?.kind === 'turn' ? item.turnScope.turnItemId : null
   )

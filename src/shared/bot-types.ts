@@ -151,7 +151,8 @@ export const BOT_WAKE_CONNECTION_FIELDS = [
   'discordServers',
   'teamsCompanies',
   'telegramBots',
-  'larkApps'
+  'larkApps',
+  'localChannels'
 ] as const satisfies readonly (keyof Bot)[]
 
 export type BotWakeConnectionField = (typeof BOT_WAKE_CONNECTION_FIELDS)[number]
@@ -167,7 +168,8 @@ export function botHasWakeConnection(bot: BotWakeConnectionOwner): boolean {
     botDiscordServers({ discordServers: bot.discordServers }).length > 0 ||
     botTeamsCompanies({ teamsCompanies: bot.teamsCompanies }).length > 0 ||
     botTelegramBots({ telegramBots: bot.telegramBots }).length > 0 ||
-    botLarkApps({ larkApps: bot.larkApps }).length > 0
+    botLarkApps({ larkApps: bot.larkApps }).length > 0 ||
+    Object.values(bot.localChannels ?? {}).some((config) => config.enabled !== false)
   )
 }
 

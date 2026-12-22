@@ -24,6 +24,8 @@ import { TELEGRAM_NUMERIC_ID_PATTERN } from '../../connector-bot-telegram-contra
 import { LarkRegionSchema } from '../../connector-bot-lark-contract'
 import { BOT_TEAMS_STATES, TeamsCompanyDomain, TeamsId } from '../../connector-bot-teams-contract'
 import { salvagingArray } from '../../validation/zod-salvage'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../connectors/local-channel-contract'
+import { localChannelConfig } from '../../connectors/local-channel-config'
 
 export { BOT_AGENTS, BOT_HELD_BACK_AGENTS } from './bot-agents'
 
@@ -239,6 +241,10 @@ export const BotSchema = lazyZodSchema(() =>
     larkApps: z
       .array(BotLarkLinkSchema)
       .max(BOT_MAX_CONNECTOR_WORKSPACES)
+      .optional()
+      .catch(undefined),
+    localChannels: z
+      .record(z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN), localChannelConfig)
       .optional()
       .catch(undefined),
     /** Whether a new Slack thread's chat posts the owner's Orca messages back to it; absent is on.

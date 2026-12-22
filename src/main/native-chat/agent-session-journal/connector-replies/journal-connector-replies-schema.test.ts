@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import Database from '../../../sqlite/sync-database'
 import { recordJournalConnectorReplies } from './journal-connector-replies'
-import { readJournalConnectorReplies } from './journal-connector-replies-read'
+import {
+  readJournalConnectorReplies,
+  readOwedJournalConnectorReplies
+} from './journal-connector-replies-read'
 import { ensureJournalConnectorRepliesSchema } from './journal-connector-replies-schema'
 
 let dir = ''
@@ -33,9 +36,41 @@ it('reads a row an older build left as the older quiet rule, and records new row
       deliveryId: 'new'
     }
   })
+  recordJournalConnectorReplies(db, { sessionId: 'side', epoch: 'e' }, 'm2', false, {
+    kind: 'message',
+    role: 'user',
+    blocks: [],
+    connectorDelivery: {
+      account: 'testchan:a',
+      conversation: { source: 'testchan', externalId: 'direct' },
+      deliveryId: 'dm',
+      carried: ['carried'],
+      localOutbox: true,
+      routeKind: 'default_dm'
+    }
+  })
+  db.exec(
+    `UPDATE journal_connector_replies SET outcome='answered', answer_delivery_id='dm', filled_at=1 WHERE session_id='side'`
+  )
+  const routes = readOwedJournalConnectorReplies(db, 'testchan:a', null, 10).map((row) => [
+    row.deliveryId,
+    row.routeKind
+  ])
   const rules = Object.fromEntries(
-    readJournalConnectorReplies(db).map((row) => [row.deliveryId, row.quietRule ?? null])
+    readJournalConnectorReplies(db).map((row) => [
+      row.deliveryId,
+      [row.quietRule ?? null, row.routeKind]
+    ])
   )
   db.close()
-  expect(rules).toEqual({ old: null, new: 'trailing' })
+  expect(rules).toEqual({
+    old: [null, undefined],
+    new: ['trailing', undefined],
+    dm: ['trailing', 'default_dm'],
+    carried: ['trailing', 'default_dm']
+  })
+  expect(routes).toEqual([
+    ['carried', 'default_dm'],
+    ['dm', 'default_dm']
+  ])
 })

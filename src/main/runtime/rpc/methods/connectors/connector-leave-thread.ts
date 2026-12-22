@@ -69,7 +69,21 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
     const seam = runtime.getExternalConversationSeam()
     const target = seam?.replyTarget(chatPaneKey(sessionId)) ?? null
     const key = target?.key
-    if (!seam || !key) {
+    // The channel's own provider says whether this conversation is a thread it can leave.
+    const localAdapter =
+      key !== undefined ? (runtime.getLocalChannelRegistry?.()?.get(key.source) ?? null) : null
+    const isBuiltInSource =
+      key?.source === 'slack' ||
+      key?.source === 'discord' ||
+      key?.source === 'lark' ||
+      key?.source === 'teams' ||
+      key?.source === 'telegram'
+    const isLocalThread =
+      key !== undefined &&
+      localAdapter !== null &&
+      ((await localAdapter.canLeaveThread?.({ source: key.source, externalId: key.externalId })) ??
+        false)
+    if (!seam || !key || (!isBuiltInSource && !isLocalThread)) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }
     const store = runtime.requireStore()
@@ -80,7 +94,8 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
           (typeof thread === 'object' && thread !== null ? thread.slackPlace : undefined))
         : undefined
     const allowedThread =
-      key.source === 'slack'
+      isLocalThread ||
+      (key.source === 'slack'
         ? isBotSlackChannelThread({ ...key, ...(slackPlace ? { slackPlace } : {}) }, true)
         : key.source === 'discord'
           ? parseDiscordGuildThread(key) !== null
@@ -88,7 +103,7 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
             ? isKnownLarkGroupThread(key, runtime.larkHost?.stateStore)
             : key.source === 'teams'
               ? typeof thread === 'object' && thread?.teamsChannel === true
-              : key.source === 'telegram' && isTelegramGroupThread(key)
+              : key.source === 'telegram' && isTelegramGroupThread(key))
     if (!allowedThread || !thread || thread === 'not_bot' || thread.botId !== bot.id) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }
@@ -114,6 +129,12 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
     const release = reserveThreadMuteSave(key)
     try {
       await leaveFrom(runtime, sessionId, key, slackPlace, turnId, seam, store)
+      if (isLocalThread) {
+        localAdapter?.onThreadMuteChanged?.(
+          { source: key.source, externalId: key.externalId },
+          true
+        )
+      }
     } finally {
       release()
     }

@@ -11,6 +11,9 @@ import type { BotGroup } from '../bots/groups/bot-group-record-schema'
 import type { BotImportSource } from '../bots/create/bot-import'
 import type { BotListWaits } from '../bots/automations/bot-list-waits'
 import type { Bot } from '../bots/core/bot-record-schemas'
+import type { BotLane, BotLaneUpdateResult, BotLaneView } from '../bots/bot-lanes'
+import type { GeminiWebConnectorStatus } from '../connectors/gemini-web-connector-types'
+import type { LocalChannelStatusSummary } from '../connectors/local-channel-contract'
 import type { BotRequestCardReading } from '../bots/requests/bot-request-card'
 import type { BotShareReview } from '../bots/sharing/bot-share-received'
 import type { BotOwnedShare } from '../bots/sharing/bot-share-status'
@@ -82,6 +85,24 @@ export type BotRpcResults = {
   'bots.access.redeem': BotAccessRedeemOutcome
   'bots.agentChoices': BotAgentChoicesAnswer
   'bots.asks': { bot: string; asks: BotAskRow[] }
+  'bots.channels.catalog': {
+    channels: {
+      source: string
+      displayName: string
+      pluginKey?: string
+      settingsPanelId?: string
+      capabilities: {
+        outbox: boolean
+        leaveThread: boolean
+        askerImages: boolean
+        itemTopics: boolean
+        nativeCardFormats?: readonly string[]
+        readOnlyVerbs?: readonly string[]
+      }
+    }[]
+  }
+  'bots.channels.invoke': { ok: true; result?: unknown }
+  'bots.channels.status': LocalChannelStatusSummary | null
   'bots.chat.open': { sessionId: string }
   'bots.chat.reset': { sessionId: string }
   'bots.chats': { bot: string; chats: BotChatRow[] }
@@ -101,6 +122,8 @@ export type BotRpcResults = {
   'bots.create': { bot: Bot }
   'bots.createOffer': { offered: boolean; message: string }
   'bots.discord.state': BotSlackResult<ConnectorDiscordState>
+  'bots.geminiWeb.rotateKey': GeminiWebConnectorStatus
+  'bots.geminiWeb.status': GeminiWebConnectorStatus
   'bots.googleSetup.read': BotGoogleSetupAnswer
   'bots.googleSetup.write':
     | BotGoogleSetupAnswer
@@ -124,6 +147,11 @@ export type BotRpcResults = {
   'bots.items.reassign': BotItemWriteAnswer
   'bots.items.set': BotItemWriteAnswer
   'bots.items.show': Omit<BotItemShown, 'item'> & { item: BotItemAnswer; nextCursor?: string }
+  'bots.lane.archive': BotLane
+  'bots.lane.create': BotLane
+  'bots.lane.reset': BotLaneView
+  'bots.lane.update': BotLaneUpdateResult
+  'bots.lanes': { lanes: BotLaneView[] }
   'bots.list': BotsListAnswer
   'bots.lookAround.set': { change: string }
   'bots.memory.forget': { forgot: boolean }
