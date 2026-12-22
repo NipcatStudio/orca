@@ -53,6 +53,7 @@ export class ConnectorActiveConversations {
       case 'linked':
       case 'prompt':
       case 'activity':
+      case 'turn-progress':
         break
     }
   }

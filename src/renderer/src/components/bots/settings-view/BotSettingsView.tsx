@@ -1,7 +1,10 @@
 // A bot's settings: one view with a root and drill-in subpages, shown by two hosts, the bot's right panel
 // (its header gear) and Settings › Bots. Hosts differ only in width, scrolling and where Back goes from the root.
 import { SettingsSubpageHeading } from '@/components/settings/navigation/SettingsBackButton'
-import { useResetOtherBotConnectorPage } from '../connectors/bot-connector-page'
+import {
+  openBotConnectorPage,
+  useResetOtherBotConnectorPage
+} from '../connectors/bot-connector-page'
 import { botPanelHistory } from '../bot-panel-history'
 import { useCallback, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { ChevronLeft, CloudOff } from 'lucide-react'
@@ -242,6 +245,17 @@ export function BotSettingsView({
         return
       }
       if (hasVisibleOverlay()) {
+        return
+      }
+      const detail =
+        page === 'connectors' && screenRef.current?.querySelector('[data-connector-detail]')
+      if (detail) {
+        // Let controls inside the detail consume Escape before it bubbles to the section.
+        if (event.target instanceof Node && detail.contains(event.target)) {
+          return
+        }
+        event.preventDefault()
+        openBotConnectorPage(null)
         return
       }
       event.preventDefault()

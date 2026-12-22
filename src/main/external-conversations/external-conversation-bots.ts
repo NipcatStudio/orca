@@ -13,7 +13,8 @@ import type { StructuredAgentSessionTargetSelection } from '../../shared/agent-s
 import { linkedChat, type LinkableChat } from './external-conversation-chat-delivery'
 import { findLink, type ExternalConversationLinkStore } from './external-conversation-links'
 import { writeLinkFact } from './external-conversation-link-writes'
-import type { Bot } from '../../shared/bot-types'
+import { isBotAgent, type Bot } from '../../shared/bot-types'
+import type { BotSessionOverrides } from '../../shared/bots/bot-session-overrides'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { isBotItemAskChoicePostId } from '../bots/bot-item-question-origin-card'
 import {
@@ -24,6 +25,39 @@ import {
   type Delivery,
   type ReplyTarget
 } from './external-conversation-types'
+
+export type ConnectorSessionOverrides =
+  | { ok: true; overrides: BotSessionOverrides | undefined }
+  | { ok: false; refusal: 'unsupported_agent'; overrides: undefined }
+
+/** New-topic launch overrides: blank fields inherit; an unknown agent refuses the start. */
+export function connectorSessionOverrides(
+  overrides: BotSessionOverrides | undefined
+): ConnectorSessionOverrides {
+  const agent = overrides?.agent?.trim()
+  const model = overrides?.model?.trim()
+  const effort = overrides?.effort?.trim()
+  if (!agent && !model && !effort) {
+    return { ok: true, overrides: undefined }
+  }
+  if (agent && !isBotAgent(agent)) {
+    return { ok: false, refusal: 'unsupported_agent', overrides: undefined }
+  }
+  return {
+    ok: true,
+    overrides: {
+      ...(agent ? { agent } : {}),
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {})
+    }
+  }
+}
+
+export class ConversationLaunchRefusal extends Error {
+  constructor(readonly reason: 'invalid_effort') {
+    super(reason)
+  }
+}
 
 export type ConversationBots = {
   /** Why the bot takes no conversation now; null when it does. */
@@ -57,7 +91,7 @@ export async function botChatFor(
   bots: ConversationBots | undefined,
   key: ConversationKey,
   bot: ExternalConversationBot,
-  message: Pick<ConversationOpener, 'asker' | 'memorySource'> &
+  message: Pick<ConversationOpener, 'asker' | 'memorySource' | 'overrides'> &
     Pick<ConnectorMessage, 'choice'> & { deliveryId?: string },
   signal?: AbortSignal
 ): Promise<LinkableChat | Delivery> {
@@ -140,7 +174,27 @@ export async function botChatFor(
         : {})
     }
   }
-  return { ...(await bots.open(bot, { key, ...message })), bot }
+  const { overrides, ...opener } = message
+  if (bot.kind !== 'bot') {
+    return { ...(await bots.open(bot, { key, ...opener })), bot }
+  }
+  const launch = connectorSessionOverrides(overrides)
+  if (!launch.ok) {
+    return refused(launch.refusal)
+  }
+  try {
+    const chat = await bots.open(bot, {
+      key,
+      ...opener,
+      ...(launch.overrides ? { overrides: launch.overrides } : {})
+    })
+    return { ...chat, bot }
+  } catch (error) {
+    if (error instanceof ConversationLaunchRefusal) {
+      return refused(error.reason)
+    }
+    throw error
+  }
 }
 
 /**

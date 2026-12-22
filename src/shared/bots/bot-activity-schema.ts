@@ -3,7 +3,7 @@
 import * as z from 'zod'
 import type { AgentDotState } from '../agent-dot-state'
 import type { AutomationRunStatus } from '../automations/history/automation-run'
-import { CONNECTOR_SOURCES } from '../connectors/external-conversation-link'
+import { conversationSourceSchema } from '../connectors/external-conversation-link'
 import {
   hostUnionArms,
   openEnum,
@@ -47,7 +47,7 @@ const dot = openEnum(DOT_STATES, 'idle')
 const originSchema = lazyZodSchema(() =>
   z.discriminatedUnion('kind', [
     z.looseObject({ kind: z.literal('chat') }),
-    z.looseObject({ kind: z.literal('thread'), source: openEnum(CONNECTOR_SOURCES, undefined) }),
+    z.looseObject({ kind: z.literal('thread'), source: conversationSourceSchema }),
     z.looseObject({ kind: z.literal('automation'), name: z.string() }),
     z.looseObject({ kind: z.literal('session'), label: z.string() })
   ])
@@ -83,7 +83,7 @@ const threadRowSchema = lazyZodSchema(() =>
     kind: z.literal('thread'),
     key: z.string(),
     title: z.string(),
-    source: openEnum(CONNECTOR_SOURCES, undefined),
+    source: conversationSourceSchema,
     dot
   })
 )

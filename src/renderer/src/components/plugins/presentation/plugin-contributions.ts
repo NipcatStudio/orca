@@ -1,5 +1,4 @@
 import type { PluginCatalogType } from '../../../../../shared/plugins/catalog/plugin-catalog-release'
-import { PLUGIN_LANGUAGE_PACK_MIN_COVERAGE } from '../../../../../shared/plugins/languages/plugin-language-pack-usability'
 import type { PluginContributionSummaryItem } from '../../../../../shared/plugins/contributions/plugin-contribution-summary'
 import {
   PLUGIN_CONTRIBUTION_POINT_POLICY,
@@ -11,6 +10,8 @@ import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { languageDisplayName } from '@/i18n/ui-intl-formatters'
 import { customEditorTakeover } from './plugin-custom-editor-takeover'
+import { languageDetail } from './plugin-language-contribution-detail'
+import { localChannelContributionRows } from './plugin-local-channel-rows'
 import { fileList } from './plugin-contribution-file-list'
 import {
   fontContributionRows,
@@ -66,6 +67,8 @@ export type PluginContributionSource = {
   statusBarItems: readonly string[]
   /** Each server's name with its URL or the command line that starts it. */
   mcpServers: readonly { name: string; detail: string }[]
+  /** Each locally hosted Bot channel's name with its source id. */
+  localChannels: readonly { displayName: string; source: string }[]
 }
 
 export const EMPTY_CONTRIBUTION_SOURCE: PluginContributionSource = {
@@ -80,7 +83,8 @@ export const EMPTY_CONTRIBUTION_SOURCE: PluginContributionSource = {
   vmRecipes: [],
   newFiles: [],
   statusBarItems: [],
-  mcpServers: []
+  mcpServers: [],
+  localChannels: []
 }
 
 /** "recipes/ubuntu-dev.json" → "Ubuntu dev"; manifests name these files by path only. */
@@ -116,7 +120,11 @@ export function manifestContributionSource(manifest: PluginManifest): PluginCont
     vmRecipes: contributes.vmRecipes.map((recipe) => nameFromContributionPath(recipe.path)),
     newFiles: contributes.newFiles,
     statusBarItems: statusBarItemTitles(contributes.statusBarItems),
-    mcpServers: contributes.mcpServers.map(pluginMcpServerListing)
+    mcpServers: contributes.mcpServers.map(pluginMcpServerListing),
+    localChannels: contributes.localChannels.map((channel) => ({
+      displayName: channel.displayName,
+      source: channel.source
+    }))
   }
 }
 
@@ -159,38 +167,11 @@ export function summaryContributionSource(
     statusBarItems: of('statusBarItems').map((item) => item.name),
     // Why no detail: install checks a summary's names, not its details, so a catalog's address or
     // command line could differ from what runs.
-    mcpServers: of('mcpServers').map((item) => ({ name: item.name, detail: '' }))
-  }
-}
-
-function languageDetail(
-  coverage: number | undefined,
-  t: Translate = translate
-): Pick<PluginContribution, 'detail' | 'tone'> {
-  const label = t(
-    'auto.components.settings.PluginDetailSections.typeLanguagePack',
-    'Interface language'
-  )
-  if (coverage === undefined) {
-    return { detail: label, tone: 'default' }
-  }
-  if (coverage < PLUGIN_LANGUAGE_PACK_MIN_COVERAGE) {
-    return {
-      detail: t(
-        'auto.components.settings.pluginContributions.languageIncomplete',
-        '{{value0}}% translated, too incomplete to use as Orca’s language',
-        { value0: coverage }
-      ),
-      tone: 'warning'
-    }
-  }
-  return {
-    detail: t(
-      'auto.components.settings.pluginContributions.languageCoverage',
-      'Interface language · {{value0}}% translated',
-      { value0: coverage }
-    ),
-    tone: 'default'
+    mcpServers: of('mcpServers').map((item) => ({ name: item.name, detail: '' })),
+    localChannels: of('localChannels').map((item) => ({
+      displayName: item.name,
+      source: item.detail ?? ''
+    }))
   }
 }
 
@@ -301,6 +282,7 @@ export function describePluginContributions(
       tone: 'default'
     })
   }
+  rows.push(...localChannelContributionRows(source.localChannels, t))
   rows.push(...statusBarContributionRows(source.statusBarItems, t))
   rows.push(...mcpServerContributionRows(source.mcpServers, t))
   rows.push(...vmRecipeContributionRows(source.vmRecipes, t))

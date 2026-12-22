@@ -12,6 +12,9 @@ import { personSendsOf, typedInOrcaByPerson, type PersonSends } from '../bot-typ
 import { isRootTurnRecord, turnMessages } from '../bot-turn-messages'
 import {
   askedInThread,
+  isBuiltInThreadedChannel,
+  isThreadedChannel,
+  mayAsk,
   type LeaveThreadConversation
 } from '../../external-conversations/external-conversation-leave-eligibility'
 import { readAutomationRunMessage } from '../../../shared/automations/automation-run-message'
@@ -47,7 +50,9 @@ function eligible(
     return false
   }
   return (
-    askedInThread(body.asker, conversation) &&
+    (isBuiltInThreadedChannel(conversation.source)
+      ? askedInThread(body.asker, conversation)
+      : isThreadedChannel(conversation.source) && mayAsk(body.asker)) &&
     body.connectorConversation?.source === conversation.source &&
     body.connectorConversation.externalId === conversation.externalId &&
     // Every message of its batch was such a person's too, as Orca found when it delivered it.

@@ -3,9 +3,10 @@ import {
   JOURNAL_CONNECTOR_REPLY_PROSE_BYTES,
   type JournalConnectorReplyFill,
   type JournalConnectorReplyKey,
-  type JournalConnectorReplyReadOptions,
+  type JournalConnectorReplyReader,
   type JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
+import { threadAnsweredDmHomeMatcher } from '../../shared/agent-session/journal/journal-connector-reply-dm-home'
 import {
   connectorReplyConversationKey,
   connectorReplyTurnOutcome,
@@ -18,6 +19,7 @@ import { capAnswer } from '../connector-cloud/connector-snapshot'
 import type { AgentSessionJournalReads } from '../native-chat/agent-session-journal/journal-reads'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
 import { isSlackDirectMessage } from '../../shared/connectors/slack-direct-message'
+import type { ReplyHandoff } from './external-conversation-reply-handoff'
 import type { EmptyTurnRetry } from './external-conversation-reply-empty-retry'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
@@ -93,7 +95,10 @@ export function journalAskedByOwner(
 }
 
 /** Fills an ended turn's outbox rows, the first fill winning. */
-export type ConversationReplyFill = (turn: EndedTurnReplies) => Promise<FilledTurn>
+export type ConversationReplyFill = (
+  turn: EndedTurnReplies,
+  pass?: ReplyHandoff
+) => Promise<FilledTurn>
 
 /** Cuts a usage-limit turn's own rows when its continue is pending; false fills them as failed. */
 export type UsageLimitPause = (
@@ -103,7 +108,7 @@ export type UsageLimitPause = (
 
 const keyOf = (account: string, deliveryId: string): string => `${account}\0${deliveryId}`
 const groupOf = (row: Pick<JournalConnectorReplyRow, 'account' | 'conversation'>) =>
-  JSON.stringify([row.account, row.conversation])
+  connectorReplyConversationKey(row.account, row.conversation)
 const LEGACY_QUIET_ENDING = /(?:^|\s)[`*_]*NO_REPLY[`*_.!]*\s*$/
 
 /**
@@ -111,12 +116,7 @@ const LEGACY_QUIET_ENDING = /(?:^|\s)[`*_]*NO_REPLY[`*_.!]*\s*$/
  * conversations (external ids) those rows cover: their answer goes through the outbox, never the
  * legacy turn end.
  */
-type ReplyFillJournal = Omit<ConnectorReplyJournal, 'read'> & {
-  read(
-    sessionId?: string,
-    options?: JournalConnectorReplyReadOptions
-  ): Promise<JournalConnectorReplyRow[]>
-}
+type ReplyFillJournal = Omit<ConnectorReplyJournal, 'read'> & JournalConnectorReplyReader
 
 export function conversationReplyFill(
   journal: () => ReplyFillJournal | null,
@@ -124,12 +124,13 @@ export function conversationReplyFill(
   pause?: UsageLimitPause,
   askedByOwner?: AskedByOwner,
   retry?: EmptyTurnRetry,
+  liveHandoff?: ReplyHandoff,
   leftThread?: (
     conversation: JournalConnectorReplyRow['conversation'],
     turn: EndedTurnReplies
   ) => boolean
 ): ConversationReplyFill {
-  return async (turn) => {
+  return async (turn, handoff = liveHandoff) => {
     if (turn.stamps.length === 0) {
       const cut =
         turn.reportUsageLimit &&
@@ -145,7 +146,13 @@ export function conversationReplyFill(
     const order = new Map<string, number>()
     const keys: JournalConnectorReplyKey[] = []
     const ownerAsked = new Set<string>()
+    // A partial fill or a deleted row never moves the group's earliest answer key.
+    const answers = new Map<string, string>()
     for (const stamp of turn.stamps) {
+      const group = groupOf(stamp)
+      if (!answers.has(group)) {
+        answers.set(group, stamp.deliveryId)
+      }
       for (const deliveryId of [stamp.deliveryId, ...(stamp.carried ?? [])]) {
         const key = keyOf(stamp.account, deliveryId)
         if (!order.has(key)) {
@@ -159,31 +166,13 @@ export function conversationReplyFill(
     }
     const rows = (await store.read(turn.sessionId, { keys }))
       .filter((row) => order.has(keyOf(row.account, row.deliveryId)))
-      .sort(
-        (a, b) =>
-          (order.get(keyOf(a.account, a.deliveryId)) ?? 0) -
-          (order.get(keyOf(b.account, b.deliveryId)) ?? 0)
-      )
-    // The group's head keys its answer: its earliest stamp per conversation, filled or sent or not,
-    // so a partial fill or a deleted row never moves the key.
-    const answers = new Map<string, string>()
-    for (const stamp of turn.stamps) {
-      const conversation = groupOf(stamp)
-      if (!answers.has(conversation)) {
-        answers.set(conversation, stamp.deliveryId)
-      }
-    }
+      .sort((a, b) => (order.get(keyOf(a.account, a.deliveryId)) ?? 0) - (order.get(keyOf(b.account, b.deliveryId)) ?? 0))
     const covered = new Set(rows.map((row) => row.conversation.externalId))
-    // A row a continuation claimed is that continuation's turn's to fill; one a cut still owes is
-    // its continuation's or its close's.
     const claimedHere = (row: JournalConnectorReplyRow) =>
-      row.claimMessageId !== undefined &&
-      agentJournalSubmissionKey(row.claimMessageId) === turn.openerItemId
+      row.claimMessageId !== undefined && agentJournalSubmissionKey(row.claimMessageId) === turn.openerItemId
     const cutHere = ({ fill, cut }: JournalConnectorReplyRow) =>
       !fill && cut?.kind === 'usage_limit' && cut.turnId === turn.turnItemId
-    const own = rows.filter(
-      (row) => !row.fill && (claimedHere(row) || (row.claimMessageId === undefined && !row.cut))
-    )
+    const own = rows.filter((row) => !row.fill && (claimedHere(row) || (row.claimMessageId === undefined && !row.cut)))
     if (own.some((row) => retry?.sending(row))) {
       return { covered, paused: false }
     }
@@ -211,18 +200,22 @@ export function conversationReplyFill(
         }
       }
     }
-    const superseded = new Set(turn.supersededEmpty)
-    const isSuperseded = (row: JournalConnectorReplyRow) =>
-      superseded.has(connectorReplyConversationKey(row.account, row.conversation))
+    const groups = new Map(own.map((row) => [groupOf(row), row]))
+    const owed = own.some((row) => directed.get(groupOf(row)) === false)
+    const superseded = new Set(handoff ? undefined : turn.supersededEmpty)
+    const pending = new Set<string>()
+    const isSuperseded = (row: JournalConnectorReplyRow) => superseded.has(groupOf(row))
+    const empty = !turn.prose.trim() || (owed && isQuietBotResult(turn.prose))
     const mayYield =
       turn.outcome === 'cancellation'
         ? turn.steered === true
-        : turn.outcome === 'success' && !turn.prose.trim()
+        : turn.outcome === 'success' && own.length > 0 && empty
     if (mayYield && own.some((row) => !isSuperseded(row))) {
-      const open = await store.read(turn.sessionId, { unfilledOnly: true })
+      const open = handoff ? [] : await store.read(turn.sessionId, { unfilledOnly: true })
       for (const row of open) {
         if (
           !row.fill &&
+          row.epoch === own[0]?.epoch &&
           !row.cut &&
           row.claimMessageId === undefined &&
           row.queued &&
@@ -230,22 +223,28 @@ export function conversationReplyFill(
           !turn.nonLiveMessageIds?.has(row.messageId) &&
           !turn.startedMessageIds?.has(row.messageId)
         ) {
-          superseded.add(connectorReplyConversationKey(row.account, row.conversation))
+          superseded.add(groupOf(row))
+        }
+      }
+      const check = await handoff?.(turn.turnItemId, turn.sessionId)
+      for (const [group, row] of groups) {
+        if (superseded.has(group) || directed.get(group) === true) {
+          continue
+        }
+        const state = check?.(row)
+        if (state) {
+          const target = state === 'taken' ? superseded : pending
+          target.add(group)
         }
       }
     }
-    const owed = own.some((row) => directed.get(groupOf(row)) === false)
     const noAnswer =
       isQuietBotResult(turn.prose) ||
       (!turn.prose.trim() && (!turn.earlierProse?.trim() || isQuietBotResult(turn.earlierProse)))
     const acknowledgement = noAnswer && owed
     const alreadyAcknowledged = own.some((row) => directed.get(groupOf(row)) === true)
-    const retryable = !own.some(isSuperseded)
-    if (
-      !alreadyAcknowledged &&
-      retryable &&
-      (await retry?.hold(turn, own, acknowledgement, owed))
-    ) {
+    const retryable = !alreadyAcknowledged && !pending.size && !own.some(isSuperseded)
+    if (retryable && (await retry?.hold(turn, own, acknowledgement, owed))) {
       return { covered, paused: false }
     }
     // No retry asks again: words before the last tool answer, except where the chat posted its own,
@@ -262,23 +261,18 @@ export function conversationReplyFill(
     // still kept, filled or not). A row an older build admitted read the bot's last message alone
     // (its newest prose, once it answered): a marker ending it silences the whole reply, though the
     // answer leaves out a message of only the marker, except to its owner in their own DM.
-    const filling = new Set(own.map(groupOf))
     const silencedWhole = new Map<string, boolean>()
     for (const row of rows) {
       const conversation = groupOf(row)
-      if (!filling.has(conversation) || silencedWhole.has(conversation)) {
+      if (!groups.has(conversation) || silencedWhole.has(conversation)) {
         continue
       }
       const answered = answeredIn(row).prose
       const legacy = row.quietRule === undefined
-      const quiet =
-        turn.bot &&
-        turn.outcome === 'success' &&
-        (legacy
-          ? LEGACY_QUIET_ENDING.test(turn.prose ? (turn.earlierProse ?? turn.prose) : answered)
-          : isQuietBotResult(answered))
+      const quiet = turn.bot && turn.outcome === 'success' && (legacy
+        ? LEGACY_QUIET_ENDING.test(turn.prose ? (turn.earlierProse ?? turn.prose) : answered)
+        : isQuietBotResult(answered))
       if (!quiet) {
-        // Every row heard the same answer: its head's rule decides, not a later older row's.
         if (answered) {
           silencedWhole.set(conversation, false)
         }
@@ -291,6 +285,7 @@ export function conversationReplyFill(
           (await askedByOwner?.(turn.sessionId, row.messageId).catch(() => false)) === true)
       silencedWhole.set(conversation, legacy && !ownerDm)
     }
+    const threadAnsweredHome = threadAnsweredDmHomeMatcher(rows)
     const fills: JournalConnectorReplyFill[] = []
     for (const row of own) {
       const conversation = groupOf(row)
@@ -307,12 +302,15 @@ export function conversationReplyFill(
           : handled === false && answer.outcome === 'quiet'
             ? 'no_answer'
             : answer.outcome
+      const suppressed = threadAnsweredHome(row)
+      if (!suppressed && baseOutcome === 'no_answer' && pending.has(conversation)) {
+        continue
+      }
       const outcome =
-        answer.outcome === 'no_answer' && baseOutcome === 'no_answer' && isSuperseded(row)
+        suppressed || (baseOutcome === 'no_answer' && isSuperseded(row))
           ? 'unattributed'
           : baseOutcome
-      const { prose } = answer
-      const answerDeliveryId = answers.get(conversation) ?? row.deliveryId
+      const prose = suppressed ? undefined : answer.prose
       // A leave stands on its own; an acknowledgement refused before this write does not.
       const acknowledged =
         outcome === 'quiet' &&
@@ -325,7 +323,7 @@ export function conversationReplyFill(
         deliveryId: row.deliveryId,
         ...(claimedHere(row) ? { expect: { claimMessageId: row.claimMessageId! } } : {}),
         outcome,
-        answerDeliveryId,
+        answerDeliveryId: answers.get(conversation) ?? row.deliveryId,
         turnItemId: turn.turnItemId,
         ...(prose ? { prose: capAnswer(prose, JOURNAL_CONNECTOR_REPLY_PROSE_BYTES) } : {}),
         ...(outcome === 'failed' && turn.failure ? { failure: turn.failure } : {}),
@@ -339,7 +337,7 @@ export function conversationReplyFill(
         ...(acknowledged ? { acknowledged: true as const } : {})
       })
     }
-    if (await store.fillOutcomes(fills)) {
+    if (fills.length && (await store.fillOutcomes(fills))) {
       filled()
     }
     return { covered, paused: false }

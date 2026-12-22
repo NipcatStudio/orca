@@ -7,7 +7,7 @@ import {
   PLUGIN_TERMINAL_ID_MAX_LENGTH,
   PLUGIN_WORKSPACE_LABEL_MAX_LENGTH,
   pluginWorkspaceContextSchema
-} from '../workers/plugin-host-api'
+} from '../workers/plugin-host-api-workspace-context'
 import { pluginEditorTypographySchema } from '../workers/plugin-host-api-editor-typography'
 import { pluginWorkspaceIdSchema } from '../workers/plugin-host-api-workspace-methods'
 import { pluginAgentSessionIdSchema } from '../workers/plugin-host-api-panel-methods'

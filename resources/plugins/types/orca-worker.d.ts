@@ -78,6 +78,24 @@ declare module 'orca/worker' {
     | PluginHooks[H]['result']
     | void
     | Promise<HookContinue | PluginHooks[H]['result'] | void>
+  export type ChannelWorkerMethod =
+    | 'status'
+    | 'statusSummary'
+    | 'sendReply'
+    | 'act'
+    | 'react'
+    | 'downloadAskerImage'
+    | 'threadKeyOfRef'
+    | 'wakingMessageRef'
+    | 'canLeaveThread'
+    | 'threadMuteChanged'
+    | 'settingsInvoke'
+    | 'botsChanged'
+    | 'itemsChanged'
+    | 'drainReplies'
+    | 'seamEvent'
+    | 'outboxSettled'
+    | 'stop'
   export type OrcaWorkerApi = {
     readonly api: HostApiVersion
     readonly commands: {
@@ -100,6 +118,13 @@ declare module 'orca/worker' {
        *  to pass. Plugins run in turn, then Orca acts; past 2 s, or on a throw, Orca carries on as
        *  if this plugin passed and logs it. */
       on<H extends PluginHookName>(hook: H, handler: HookHandler<H>): Disposable
+    }
+    /** Respond to host calls for this plugin's declared local channels. */
+    readonly channels: {
+      handle(
+        method: ChannelWorkerMethod,
+        handler: (params: unknown, context: { source: string; signal: AbortSignal }) => unknown
+      ): Disposable
     }
     readonly host: HostApi<'worker'>
     /** This plugin's panels and custom editors. */

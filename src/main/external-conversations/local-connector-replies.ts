@@ -274,6 +274,11 @@ type LeaveLineLink = { source: ConnectorSource; externalId: string; sessionId: s
 type LeaveLineJournal = ConnectorReplyJournal & {
   unsentAnswer?: (sessionId: string, link: ConversationKey, turnId: number) => Promise<boolean>
 }
+type LocalLeaveAdapter = {
+  sendReply: (args: {
+    conversation: ConversationKey; replyId: string; turnId: number; text: string; turnFor: 'none'
+  }) => Promise<{ ok: boolean; permanent?: boolean }>
+}
 
 /** Builds the journal-backed `localReply` and `answerPending` callbacks for `leaveLines`. */
 export function localLeaveLineJournalDeps(
@@ -305,4 +310,27 @@ export function localLeaveLineJournalDeps(
     answerPending: async (link: LeaveLineLink, turnId: number) =>
       (await (await ready())?.unsentAnswer?.(link.sessionId, link, turnId)) === true
   }
+}
+
+export async function deliverLocalLeaveLine(input: {
+  adapter: LocalLeaveAdapter | null
+  localReply?: (link: LeaveLineLink, turnId: number, text: string) => Promise<boolean>
+  link: LeaveLineLink
+  replyId: string
+  turnId: number
+  text: string
+}): Promise<'settled' | 'retry' | 'drop'> {
+  if (input.adapter) {
+    const conversation = { source: input.link.source, externalId: input.link.externalId }
+    const sent = await input.adapter
+      .sendReply({ conversation, replyId: input.replyId, turnId: input.turnId, text: input.text, turnFor: 'none' })
+      .catch(() => null)
+    return sent?.ok || (sent !== null && !sent.ok && sent.permanent) ? 'settled' : 'retry'
+  }
+  if (!input.localReply) {
+    return 'drop'
+  }
+  return (await input.localReply(input.link, input.turnId, input.text).catch(() => false))
+    ? 'settled'
+    : 'retry'
 }

@@ -1,5 +1,6 @@
 // A conversation's message sent into its native chat, with the messages of the conversation that
 // failed to start carried ahead of it (external-conversation-returned-carry).
+import { isLocalOutboxSource } from '../../shared/agent-session/journal/journal-connector-reply'
 import { randomUUID } from 'node:crypto'
 import { leaveEligibleBatch } from './external-conversation-leave-eligibility'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
@@ -177,16 +178,18 @@ async function sendConnectorTurn(
         ...(link.bot
           ? { connectorConversation: { source: link.source, externalId: link.externalId } }
           : {}),
-        ...leaveEligibleBatch(link, asker, [
+        ...(await leaveEligibleBatch(link, asker, [
           ...carried.askers.map((each) => ({ asker: each })),
           ...(delivery.later ?? [])
-        ]),
+        ])),
         ...carriedFields(carried),
         // Its reply outbox rows commit with this admission.
         ...(delivery.reply && delivery.deliveryId
           ? {
               connectorDelivery: {
                 account: delivery.reply.account,
+                ...(isLocalOutboxSource(link.source) ? { localOutbox: true as const } : {}),
+                ...(delivery.reply.routeKind ? { routeKind: delivery.reply.routeKind } : {}),
                 conversation: { source: link.source, externalId: link.externalId },
                 deliveryId: delivery.deliveryId,
                 ...(delivery.reply.bindingId ? { bindingId: delivery.reply.bindingId } : {}),

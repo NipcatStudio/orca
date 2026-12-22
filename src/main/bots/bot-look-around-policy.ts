@@ -9,6 +9,7 @@ import {
   type LookAroundShell,
   powerShellWordRefusal,
   shellSyntaxRefusal,
+  subcommandWords,
   TRAILING_REDIRECT,
   trimBlanks,
   unwrapShell,
@@ -42,6 +43,8 @@ const READ_COMMANDS: Record<string, readonly (readonly string[])[]> = {
         .filter((verb) => !app.verbs || app.verbs.includes(verb))
         .map((verb) => [app.command!, verb])
     ),
+    // A locally hosted channel, whichever source it is: the source word is skipped.
+    ...(['status', 'find', 'read', 'check'] as const).map((verb) => ['channel', '*', verb]),
     ['bot', 'connectors'],
     ['bot', 'list'],
     ['bot', 'chats'],
@@ -150,11 +153,6 @@ const BARE_PROGRAM = /^[A-Za-z][A-Za-z0-9._-]*$/
 const LEADING_FLAG = /^(?:--[A-Za-z0-9-]*|-[A-Za-z0-9])/
 
 /** The words after the program that read as subcommands, at most three. */
-function subcommandWords(rest: readonly string[]): string[] {
-  const end = rest.findIndex((word) => !/^[a-z][a-z-]*$/.test(word))
-  return rest.slice(0, Math.min(3, end === -1 ? 3 : end))
-}
-
 function disallowedCommandRefusal(program: string, rest: readonly string[]): string {
   const flag = readCommands(program) && LEADING_FLAG.exec(rest[0] ?? '')?.[0]
   return notARead(
@@ -173,7 +171,7 @@ function unparsedCommandRefusal(command: string): string {
   const couldBeRead =
     !LEADING_FLAG.test(rest[0] ?? '') &&
     readCommands(program)?.some((path) =>
-      path.every((word, index) => index >= sub.length || sub[index] === word)
+      path.every((word, index) => index >= sub.length || word === '*' || sub[index] === word)
     )
   return BARE_PROGRAM.test(program) && !couldBeRead
     ? disallowedCommandRefusal(program, rest)
@@ -195,7 +193,9 @@ function partRefusal(part: string, shell: LookAroundShell): string | null {
   // A bare name, so PATH picks the real program, not `./gh` or `node_modules/.bin/git`; an
   // environment assignment (`FOO=1 gh`) is no name at all.
   const path = readCommands(program)?.find((candidate) =>
-    candidate.every((word, index) => rest[index] === word)
+    candidate.every((word, index) =>
+      word === '*' ? rest[index] !== undefined : rest[index] === word
+    )
   )
   if (!path) {
     return disallowedCommandRefusal(program, rest)
