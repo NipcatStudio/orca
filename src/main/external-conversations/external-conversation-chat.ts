@@ -1,4 +1,5 @@
 // A conversation's native chat (structured session): its deliveries, prompts, turns and Stop.
+import { registerWatch } from './external-conversation-watch'
 import { randomUUID } from 'node:crypto'
 import {
   openerAnswerDeliveryId,
@@ -46,6 +47,7 @@ export type ConversationChat = StructuredAgentTurnHost &
     | 'cancel'
     | 'subscribeTurnCompletions'
     | 'journalReads'
+    | 'observeJournalPublications'
     | 'currentWork'
     | 'publishedWork'
     | 'conversation'
@@ -105,6 +107,24 @@ export function sessionProviderOf(
   sessionId: string
 ): string | undefined {
   return chats?.current()?.deps?.store?.getConversation(sessionId)?.provider
+}
+/** The journal wiring live turn progress reads only when a source asked for thinking. */
+export function chatProgressReads(chats: ConversationChatHost | undefined): {
+  observeJournalPublications: (sessionId: string, observer: () => void) => () => void
+  latestRunningMessageText: (
+    sessionId: string,
+    role: 'reasoning' | 'assistant',
+    maxChars: number
+  ) => Promise<string>
+} {
+  return {
+    observeJournalPublications: (sessionId, observer) =>
+      currentChat(chats)?.observeJournalPublications(sessionId, observer) ?? (() => {}),
+    latestRunningMessageText: async (sessionId, role, maxChars) => {
+      const reads = await currentChat(chats)?.journalReads(sessionId)
+      return (await reads?.latestRunningMessageText(role, maxChars)) ?? ''
+    }
+  }
 }
 
 /** A chat's prompt raised or turn ended, as its host's own feed reports it. */
@@ -174,15 +194,16 @@ export function watchChatNews(
         }
       }
     }) ?? (() => {})
-  let release = subscribe(chats.current())
-  const stopFollowing = chats.onChanged(() => {
-    release()
-    release = subscribe(chats.current())
+  return registerWatch((cleanup) => {
+    let release = subscribe(chats.current())
+    cleanup.defer(() => release())
+    cleanup.defer(
+      chats.onChanged(() => {
+        release()
+        release = subscribe(chats.current())
+      })
+    )
   })
-  return () => {
-    stopFollowing()
-    release()
-  }
 }
 
 /** Whether mail finishing its conversation's ask (isConversationReport) opened the chat's running turn;

@@ -342,4 +342,12 @@ describe('lookAroundToolDecision', () => {
       }
     }
   })
+
+  it('reports shell syntax errors for wildcard channel read commands', () => {
+    const answer = lookAroundToolDecision('Bash', { command: 'orca channel feishu read $(foo)' })
+    expect(answer.decision).toBe('deny')
+    if (answer.decision === 'deny') {
+      expect(answer.reason).not.toContain("isn't a read")
+    }
+  })
 })

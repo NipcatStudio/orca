@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/connector-cloud-features'
 import {
   CONNECTOR_SOURCE_NAMES,
+  isBuiltInConnectorSource,
   type ConnectorSource
 } from '../../../../shared/connectors/external-conversation-link'
 import {
@@ -72,7 +73,9 @@ export function localConnectorTextOnly(
   paneKey: string
 ): ConnectorActError | null {
   const key = runtime.getExternalConversationSeam()?.replyTarget(paneKey)?.key
-  return key && localReplyAccount(key) ? localTextOnlyRefusal(key.source) : null
+  return key && isBuiltInConnectorSource(key.source) && localReplyAccount(key)
+    ? localTextOnlyRefusal(key.source)
+    : null
 }
 
 export function localTextOnlyRefusal(source: ConnectorSource): ConnectorActError {

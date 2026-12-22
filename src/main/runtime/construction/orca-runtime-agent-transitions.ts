@@ -1,6 +1,6 @@
 import { watchHookRowsForCrews } from '../orchestration/crew/crew-changes'
 import type { PairedDeviceAccountLookup } from '../rpc/server/pairing/device-entry'
-import { worktreesUnderHomes } from '../../bots/bot-handed-workspaces'
+import { botForWorkspace } from '../../bots/bot-handed-workspaces'
 import { forgetPairedReads } from '../../bots/bot-paired-handed-agents'
 import type { SlackMirror } from '../../external-conversations/slack-mirror'
 import type { AdmittedMessage } from '../../native-chat/agent-session-wire/host/structured-agent-session-host-types'
@@ -15,11 +15,11 @@ import type { ConnectorCloud } from '../../connector-cloud/connector-cloud'
 import { botsCloudClient } from '../../connector-cloud/bots-cloud-client'
 import type { ConnectorCloudFeature } from '../../../shared/connectors/connector-cloud-contract'
 import { cloudTriggerPeopleSearch } from '../../automations/bot-trigger-people'
+import { LocalChannelRegistry } from '../../external-conversations/local-channel-registry'
 import type { ExternalConversationSeam } from '../../external-conversations/external-conversation-seam'
 import { deferredExternalConversations } from './deferred-external-conversations'
 import { HEADLESS_RUNTIME_WINDOW_ID } from '../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { parsePaneKey } from '../../../shared/workspace-layout/stable-pane-id'
-import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import {
   OrcaRuntimeWithTerminalWorkerRestartResume,
   unrefTimer
@@ -39,10 +39,7 @@ import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../shared/sidebar-list/feed/s
 import { WorktreeRowsChanges } from '../client/events/worktree-rows-change-events'
 import { readTerminalAgentWorkspaceLabels } from '../push/notifications/terminal-agent-workspace-labels'
 import { isOwnerFiled } from '../terminal/records/pty-audience'
-import {
-  TerminalAgentPhonePush,
-  type TerminalAgentWorkspaceLabels
-} from '../push/notifications/terminal-agent-phone-push'
+import { TerminalAgentPhonePush } from '../push/notifications/terminal-agent-phone-push'
 import { TerminalUsageLimit } from '../terminal/recovery/terminal-usage-limit'
 
 /** All hosts/builds own transition detection and windowless phone pushes. */
@@ -69,8 +66,15 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
         ? this.rendererGraphEpoch === 0
         : this.authoritativeWindowId !== HEADLESS_RUNTIME_WINDOW_ID,
     readNotificationSettings: () => this.store?.getSettings().notifications,
-    readWorkspaceLabels: (worktreeId, paneKey) =>
-      this.readTerminalAgentWorkspaceLabels(worktreeId, paneKey),
+    readWorkspaceLabels: (worktreeId, paneKey) => {
+      const tabId = parsePaneKey(paneKey)?.tabId
+      const fallback =
+        (tabId ? this.tabs.get(tabId)?.title?.trim() : undefined) ||
+        this.agentTransitions.latestRow(paneKey)?.agentType ||
+        'workspace'
+      const listed = this.resolvedWorktrees.peek()?.worktrees
+      return readTerminalAgentWorkspaceLabels(this.store, listed, worktreeId, fallback)
+    },
     isWorkspaceMuted: (worktreeId) => this.isWorkspaceNotificationMuted(worktreeId),
     readBotWorkspacePlace: (id, host) => this.readBotWorkspacePlace(id, host),
     readOrchestration: (paneKey) => this.getAgentStatusOrchestrationContextForPaneKey(paneKey),
@@ -116,6 +120,10 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
     markApprovalReported: (approvalId) => this.terminalWorkerApprovals.markReported(approvalId)
   })
 
+  private readonly localChannels = new LocalChannelRegistry()
+
+  readonly getLocalChannelRegistry = () => this.localChannels
+
   private readonly externalConversations = deferredExternalConversations(this.store, this)
 
   // The sidebar feed's activity facts already announce row changes when it is on.
@@ -143,22 +151,8 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
 
   /** The bot whose home a worktree is, or whose home it sits under (its agents work for that bot). */
   private botOfWorkspace(worktreeId: string): string | null {
-    const homes = new Map<string, string>(
-      this.bots.list().map((bot) => [folderWorkspaceKey(bot.folderWorkspaceId), bot.id])
-    )
-    const home = homes.get(worktreeId)
-    if (home) {
-      return home
-    }
-    const handed = worktreesUnderHomes(this.store?.getAllWorkspaceLineage?.() ?? {}, [
-      ...homes.keys()
-    ])
-    for (const [homeKey, ids] of handed) {
-      if (ids.has(worktreeId)) {
-        return homes.get(homeKey) ?? null
-      }
-    }
-    return null
+    const lineage = () => this.store?.getAllWorkspaceLineage?.() ?? {}
+    return botForWorkspace(worktreeId, this.bots.list(), lineage)
   }
 
   onChatMessageAdmitted(message: AdmittedMessage): void {
@@ -322,18 +316,5 @@ export abstract class OrcaRuntimeWithAgentTransitions extends OrcaRuntimeWithTer
       detachTransitions()
       store.setHookRowWorkspace?.(null)
     }
-  }
-
-  private readTerminalAgentWorkspaceLabels(
-    worktreeId: string,
-    paneKey: string
-  ): TerminalAgentWorkspaceLabels {
-    const tabId = parsePaneKey(paneKey)?.tabId
-    const fallback =
-      (tabId ? this.tabs.get(tabId)?.title?.trim() : undefined) ||
-      this.agentTransitions.latestRow(paneKey)?.agentType ||
-      'workspace'
-    const listed = this.resolvedWorktrees.peek()?.worktrees
-    return readTerminalAgentWorkspaceLabels(this.store, listed, worktreeId, fallback)
   }
 }

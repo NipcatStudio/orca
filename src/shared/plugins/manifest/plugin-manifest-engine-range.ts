@@ -1,3 +1,4 @@
+import { isNipcatStableVersion } from '../../updater/release-channel'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 
@@ -33,5 +34,8 @@ export function satisfiesOrcaEngineRange(hostVersion: string, range: string): bo
       return a > b
     }
   }
-  return !/^[^+]*-/.test(hostVersion.replace(LOCAL_BUILD_SUFFIX, ''))
+  return (
+    !/^[^+]*-/.test(hostVersion.replace(LOCAL_BUILD_SUFFIX, '')) ||
+    isNipcatStableVersion(hostVersion.split('+')[0]!)
+  )
 }

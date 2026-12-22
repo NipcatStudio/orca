@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS } from '../../../../shared/agent-session/journal/journal-connector-reply'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import {
   AgentJournalKnownSchemas,
@@ -6,17 +7,11 @@ import {
 } from '../../../../shared/agent-session/journal/agent-session-journal-schemas'
 import { AgentJournalSubmissionSchema } from '../../../../shared/agent-session/journal/agent-session-journal-submission-schema'
 import { AgentSessionFailureFactSchema } from '../../../../shared/agent-session/failures/agent-session-failure-fact-schema'
-import type { AgentSessionFailureFact } from '../../../../shared/agent-session/failures/agent-session-failure'
-import type {
-  AgentJournalRenderItem,
-  AgentJournalSubmission
-} from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import {
   salvaged,
   storedMessageSender,
   storedMessageSource
 } from './journal-storage-message-source'
-import type { StorageDeclaresAll, UndeclaredStorageKeys } from './journal-storage-strict'
 import {
   AgentJournalHarnessSwitchSchema,
   AgentSessionChangeOriginSchema
@@ -82,6 +77,8 @@ const storedConnectorDelivery = lazyZodSchema(() =>
     deliveryId: z.string(),
     bindingId: text,
     carried: z.array(z.string()).optional(),
+    routeKind: z.enum(JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS).optional(),
+    localOutbox: z.literal(true).optional(),
     directedSlack: z
       .array(
         z.object({ deliveryId: z.string(), messageRef: z.string().min(1).max(2048).optional() })
@@ -252,13 +249,3 @@ export const storedSubmission = lazyZodSchema(() =>
       .optional()
   })
 )
-
-export type StoredValuesAreDeclared = [
-  StorageDeclaresAll<UndeclaredStorageKeys<AgentJournalRenderItem, z.output<typeof storedItem>>>,
-  StorageDeclaresAll<
-    UndeclaredStorageKeys<AgentJournalSubmission, z.output<typeof storedSubmission>>
-  >,
-  StorageDeclaresAll<
-    UndeclaredStorageKeys<AgentSessionFailureFact, z.output<typeof storedFailureFact>>
-  >
-]

@@ -86,6 +86,25 @@ describe('DeliveryReceipts ledger capacity', () => {
     db.close()
   })
 
+  it('settles a late-mounted channel after restart without settling a live delivery', async () => {
+    const { path, db } = fileDb()
+    const key = { source: 'testchan', externalId: 'room' }
+    void new DeliveryReceipts(() => db).run(key, 'old', 'connector.send', [], never)
+    db.close()
+    const reopened = new OrchestrationDb(path)
+    try {
+      const receipts = new DeliveryReceipts(() => reopened)
+      void receipts.run(KEY, 'live', 'connector.send', [], never)
+      await expect(receipts.recorded(key, 'old')).resolves.toEqual({
+        outcome: 'unknown',
+        reason: 'replayed_after_restart'
+      })
+      expect(reopened.countPendingMutationReceipts(['connector:slack'])).toBe(1)
+    } finally {
+      reopened.close()
+    }
+  })
+
   it('settles a previous process’s pending deliveries as unknown, without replaying them', async () => {
     const { path, db } = fileDb()
     const before = new DeliveryReceipts(() => db)

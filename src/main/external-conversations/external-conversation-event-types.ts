@@ -3,6 +3,7 @@ import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/
 import type { AgentPaneChange } from '../agent-hooks/observations/agent-transition-detector'
 import type { PendingPrompt } from '../../shared/agent-status/contracts/agent-pending-prompt'
 import type { AgentStatusIpcPayload } from '../../shared/agent-status/contracts/agent-status-ipc-payload'
+import type { TurnProgressEvent } from './external-conversation-turn-progress'
 import type { AgentTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import type {
   ConnectorActsFor,
@@ -78,6 +79,7 @@ export type ConversationEvent =
       NonNullable<WorkersSnapshot['workers']> & { kind: 'workers'; running: boolean })
   // What a heard turn is doing now (the tool it is inside), a few seconds apart at most.
   | ActivityEvent
+  | TurnProgressEvent
 
 export type ConversationSnapshot = {
   kind: 'snapshot'
@@ -133,6 +135,16 @@ export type ConversationEventsDeps = {
   runningTurnReported: (sessionId: string) => boolean
   /** The pull requests a bot conversation's work opened, read once per ended turn. */
   workLinks: (link: ExternalConversationLink) => Promise<ConnectorWorkLink[]>
+  /** The progress mode a source's watch asked for; absent is off. */
+  progressFor?: (source: string) => 'off' | 'status' | 'thinking'
+  /** Watches a chat's journal publications, for the reasoning tail only. */
+  observeJournalPublications?: (sessionId: string, observer: () => void) => () => void
+  /** The newest still-running message's text tail, bounded before main reads it. */
+  latestRunningMessageText?: (
+    sessionId: string,
+    role: 'reasoning' | 'assistant',
+    maxChars: number
+  ) => Promise<string>
   workerActivities: ConversationWorkersDeps['workerActivities']
   /** Whether the cloud routes a bot's prompts by who raised them (prompts.audience). */
   promptsAudience: () => boolean
