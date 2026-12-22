@@ -27,6 +27,7 @@ import type { BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
 import { suggestBotLaneSlug } from '../../../../shared/bots/bot-lane-chat-membership'
 import type { BotLane, BotLaneView } from '../../../../shared/bots/bot-lanes'
 import { botAgentLabel, botErrorMessage } from './bot-presentation'
+import { useItemTopicChannels } from './use-item-topic-channels'
 import { createBotLaneRpc, updateBotLaneRpc } from './use-bot-lanes'
 
 export type BotLaneDialogMode =
@@ -48,6 +49,11 @@ export function BotLaneDialog({
   onCreated?: (lane: BotLane) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const { supported, names } = useItemTopicChannels(bot)
+  const [externalSyncDefault, setExternalSyncDefault] = useState(
+    mode.kind === 'edit' && mode.lane.externalSyncDefault === true
+  )
+
   const initialName =
     mode.kind === 'edit' ? mode.lane.name : mode.kind === 'promote' ? mode.chat.title : ''
   const initialSlug =
@@ -115,27 +121,27 @@ export function BotLaneDialog({
         await updateBotLaneRpc(bot, mode.lane.slug, {
           name: trimmedName,
           purpose: trimmedPurpose,
+          ...(supported ? { externalSyncDefault } : {}),
           charter: charter.trim() || undefined,
           ...(hasDefaults ? { defaults } : {})
         })
-        onClose()
-        return
+      } else {
+        const created = await createBotLaneRpc(bot, {
+          slug: trimmedSlug,
+          name: trimmedName,
+          purpose: trimmedPurpose,
+          ...(supported ? { externalSyncDefault } : {}),
+          ...(charter.trim() ? { charter: charter.trim() } : {}),
+          ...(hasDefaults ? { defaults } : {}),
+          ...(mode.kind === 'promote' ? { fromChat: mode.chat.chatId, migrateOpenItems } : {})
+        })
+        onCreated?.(created)
       }
-      const created = await createBotLaneRpc(bot, {
-        slug: trimmedSlug,
-        name: trimmedName,
-        purpose: trimmedPurpose,
-        ...(charter.trim() ? { charter: charter.trim() } : {}),
-        ...(hasDefaults ? { defaults } : {}),
-        ...(mode.kind === 'promote' ? { fromChat: mode.chat.chatId, migrateOpenItems } : {})
-      })
-      onCreated?.(created)
       onClose()
     } catch (error) {
       toast.error(botErrorMessage(error))
-    } finally {
-      setSaving(false)
     }
+    setSaving(false)
   }
 
   const title =
@@ -192,7 +198,7 @@ export function BotLaneDialog({
                 value={slug}
                 disabled={mode.kind === 'edit'}
                 aria-invalid={slugInvalid}
-                placeholder="orca-tools"
+                placeholder={t('bots.lanes.dialog.slugPlaceholder', 'orca-tools')}
                 onChange={(event) => {
                   setSlugEdited(true)
                   setSlug(event.target.value)
@@ -306,6 +312,24 @@ export function BotLaneDialog({
                 </div>
               ) : null}
             </div>
+            {supported && (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={externalSyncDefault}
+                  disabled={saving}
+                  onCheckedChange={(value) => setExternalSyncDefault(value === true)}
+                />
+                <span className="min-w-0 wrap-anywhere">
+                  {names
+                    ? t(
+                        'bots.lanes.dialog.syncNamed',
+                        'Sync new items to {{channels}} by default',
+                        { channels: names }
+                      )
+                    : t('bots.lanes.dialog.sync', 'Sync new items to external channels by default')}
+                </span>
+              </label>
+            )}
             {mode.kind === 'promote' ? (
               <label className="flex items-center gap-2 text-[13px]">
                 <Checkbox

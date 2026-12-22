@@ -223,3 +223,38 @@ export async function writeBotItemWithOptionalLane(
     )
   })
 }
+
+export async function maybeSuppressSlackOriginCard(
+  context: RpcContext,
+  writer: BotItemWriter,
+  store: BotItemsRemote,
+  item: BotItemRecord,
+  status: string | undefined,
+  hasPrompt: boolean,
+  shouldSuppress: (
+    runtime: RpcContext['runtime'],
+    db: ReturnType<RpcContext['runtime']['getOrchestrationDb']>,
+    sessionId: string,
+    chatId: string,
+    slackOrigin: NonNullable<Awaited<ReturnType<BotItemsRemote['itemSlackOrigin']>>>
+  ) => Promise<boolean>
+): Promise<{ suppressSlackOriginCard?: true }> {
+  if (status !== 'needs_you' || !hasPrompt) {
+    return {}
+  }
+  const slackOrigin = await store.itemSlackOrigin(item.uid)
+  if (
+    slackOrigin &&
+    writer.actor.chatId === item.chatId &&
+    (await shouldSuppress(
+      context.runtime,
+      context.runtime.getOrchestrationDb(),
+      writer.sessionId,
+      writer.actor.chatId,
+      slackOrigin
+    ))
+  ) {
+    return { suppressSlackOriginCard: true }
+  }
+  return {}
+}

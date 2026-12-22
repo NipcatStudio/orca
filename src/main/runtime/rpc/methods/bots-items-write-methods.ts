@@ -39,6 +39,7 @@ import {
   parseWritableItemLink,
   resolveItem,
   writeResult,
+  maybeSuppressSlackOriginCard,
   resolveAuthorizedItemLane,
   writeBotItemWithOptionalLane,
   writerOf
@@ -112,29 +113,22 @@ const SET = defineMethod({
     const chatQuestion = awaited
       ? { chatQuestion: { sessionId: writer.sessionId, itemId: awaited } }
       : {}
-    let suppressSlackOriginCard: true | undefined
-    if (status === 'needs_you' && (ask !== undefined || Boolean(comment?.trim()))) {
-      const slackOrigin = await store.itemSlackOrigin(item.uid)
-      if (
-        slackOrigin &&
-        writer.actor.chatId === item.chatId &&
-        (await shouldSuppressSlackOriginAsk(
-          context.runtime,
-          context.runtime.getOrchestrationDb(),
-          writer.sessionId,
-          writer.actor.chatId,
-          slackOrigin
-        ))
-      ) {
-        suppressSlackOriginCard = true
-      }
-    }
+    const slackCard = await maybeSuppressSlackOriginCard(
+      context,
+      writer,
+      store,
+      item,
+      status,
+      ask !== undefined || Boolean(comment?.trim()),
+      shouldSuppressSlackOriginAsk
+    )
     const changes = {
       ...(closing ? { closedFor: await closingChatActsFor(context, writer, item.uid) } : {}),
       expectedVersion,
       title,
       description,
       doneMeans,
+      externalSync: params.externalSync,
       status,
       note,
       reason,
@@ -145,7 +139,7 @@ const SET = defineMethod({
       images,
       ...asked,
       ...chatQuestion,
-      ...(suppressSlackOriginCard ? { suppressSlackOriginCard } : {})
+      ...slackCard
     }
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)

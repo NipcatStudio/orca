@@ -56,6 +56,9 @@ function statusWord(value: unknown, t: Translate): string {
 }
 
 function fieldName(field: string, t: Translate): string {
+  if (field === 'externalSync') {
+    return t('bots.items.sync.title', 'External sync')
+  }
   return field === 'doneMeans'
     ? t('bots.items.field.doneMeans', 'Done means')
     : field === 'description'

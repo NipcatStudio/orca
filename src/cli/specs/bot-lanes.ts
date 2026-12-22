@@ -11,10 +11,11 @@ export const BOT_LANE_COMMAND_SPECS: CommandSpec[] = [
   ...['create', 'update', 'reset', 'archive'].map((action): CommandSpec => ({
     path: ['bot', 'lane', action],
     summary: `${action} a dedicated bot lane`,
-    usage: `orca bot lane ${action} ${action === 'create' ? '--slug <slug> --name <name> --purpose <text>' : '<slug>'}`,
+    usage: `orca bot lane ${action} ${action === 'create' ? '--slug <slug> --name <name> --purpose <text>' : '<slug>'}${action === 'create' || action === 'update' ? ' [--external-sync on|off]' : ''}`,
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'bot',
+      ...(action === 'create' || action === 'update' ? ['external-sync'] : []),
       'slug',
       'name',
       'purpose',

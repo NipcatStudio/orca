@@ -63,6 +63,7 @@ export async function addItem(
   const fields = {
     title: params.title,
     ...(params.description !== undefined ? { description: params.description } : {}),
+    ...(params.externalSync ? { externalSync: params.externalSync } : {}),
     ...(params.doneMeans !== undefined ? { doneMeans: params.doneMeans } : {}),
     status: params.status ?? 'planned',
     links,
