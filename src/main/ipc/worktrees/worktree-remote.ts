@@ -678,6 +678,7 @@ async function performLocalWorktreeCreate(
     onCheckoutProgress: args.creationId
       ? (progress) => emitLocalCreateProgress(create, 'creating', { checkout: progress })
       : undefined,
+    onCreatorProgress: (progress) => emitLocalCreateProgress(create, 'creating', { progress }),
     allowPreparedCheckout: !taskFolderPlan,
     pathExists: async (path) => existsSync(path),
     rearm,
@@ -710,6 +711,7 @@ async function performLocalWorktreeCreate(
     worktreeId,
     createdAt,
     checkout: created,
+    creationMetadata: checkout.creationMetadata,
     name,
     base,
     pushTarget: checkout.configuredPushTarget,

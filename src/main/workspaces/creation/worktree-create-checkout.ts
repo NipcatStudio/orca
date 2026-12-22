@@ -16,6 +16,9 @@ import type { Repo } from '../../../shared/repository/repo-types'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { CreateWorktreeArgs } from '../../../shared/worktree/create-types'
 import type { GitPushTarget, GitWorktreeInfo } from '../../../shared/worktree/types'
+import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
+import { createWorktreeWithStrategy } from '../../worktree-creation/service'
+import type { CreationProgressEvent } from '../../worktree-creation/types'
 import {
   failedWorktreeCreationNeedsRetirement,
   retireGeneratedWorktreeName
@@ -49,6 +52,8 @@ export type LocalWorktreeCheckoutArgs = {
   generatedNameToRetire: string | undefined
   gitOptions: LocalGitExecOptions
   onCheckoutProgress: WorktreeCheckoutProgressListener | undefined
+  onCreatorProgress?: (progress: CreationProgressEvent) => void
+  signal?: AbortSignal
   allowPreparedCheckout: boolean
   pathExists: (path: string) => Promise<boolean>
   /** Only assigned here: its reset --hard must wait until the caller's whole create settles. */
@@ -58,6 +63,7 @@ export type LocalWorktreeCheckoutArgs = {
 
 export type LocalWorktreeCheckout = {
   addResult: AddWorktreeResult
+  creationMetadata: Partial<WorktreeMeta>
   configuredPushTarget: GitPushTarget | undefined
   created: GitWorktreeInfo
   worktrees: readonly GitWorktreeInfo[]
@@ -75,10 +81,28 @@ export async function addLocalWorktreeCheckout(
     }
   }
   let addResult: AddWorktreeResult
+  let creationMetadata: Partial<WorktreeMeta> = {}
+  const branchPolicy = buildAddWorktreeOptions(args)
   try {
     // The mutation's trailing invalidation drops scans started before the new worktree appeared.
     addResult = await runOrcaWorktreeMutation(repo.id, () =>
-      timing.time('git_worktree_add', () => runWorktreeAdd(args))
+      timing.time('git_worktree_add', async () => {
+        const result = await createWorktreeWithStrategy({
+          repo,
+          targetPath: worktreePath,
+          signal: args.signal,
+          onProgress: args.onCreatorProgress,
+          branch: branchName,
+          baseRef: args.baseBranch,
+          reuseExistingBranch: args.checkoutExistingBranch,
+          branchPolicy,
+          sparseDirectories: args.sparseDirectories,
+          wslDistro: gitOptions.wslDistro,
+          defaultCreate: () => runWorktreeAdd(args, branchPolicy)
+        })
+        creationMetadata = result.metadata
+        return result.gitResult
+      })
     )
   } catch (error) {
     if (failedWorktreeCreationNeedsRetirement(error)) {
@@ -111,10 +135,40 @@ export async function addLocalWorktreeCheckout(
   if (listingComplete) {
     timing.recordWorktreeCount(worktrees.length)
   }
-  return { addResult, configuredPushTarget, created, worktrees, listingComplete }
+  return {
+    addResult,
+    creationMetadata,
+    configuredPushTarget,
+    created,
+    worktrees,
+    listingComplete
+  }
 }
 
-async function runWorktreeAdd(args: LocalWorktreeCheckoutArgs): Promise<AddWorktreeResult> {
+function buildAddWorktreeOptions(args: LocalWorktreeCheckoutArgs): AddWorktreeOptions {
+  const refreshLocalBaseRef = args.settings.refreshLocalBaseRefOnWorktreeCreate
+  const suggestLocalBaseRefUpdate =
+    !refreshLocalBaseRef &&
+    !args.settings.localBaseRefSuggestionDismissed &&
+    Boolean(args.remoteTrackingBase)
+  return {
+    ...(args.remoteTrackingBase ? { remoteTrackingBase: args.remoteTrackingBase } : {}),
+    ...(suggestLocalBaseRefUpdate ? { suggestLocalBaseRefUpdate } : {}),
+    ...args.gitOptions,
+    ...(args.onCheckoutProgress ? { onCheckoutProgress: args.onCheckoutProgress } : {}),
+    pathProvenAbsent: true,
+    ...(args.verifiedBase ? { verifiedBase: args.verifiedBase } : {}),
+    ...(args.checkoutExistingBranch ? { checkoutExistingBranch: args.checkoutExistingBranch } : {}),
+    ...(args.branchIntent === 'open-existing-v2' && !args.checkoutExistingBranch
+      ? { trackRemoteBranch: true }
+      : {})
+  }
+}
+
+async function runWorktreeAdd(
+  args: LocalWorktreeCheckoutArgs,
+  addOptions: AddWorktreeOptions
+): Promise<AddWorktreeResult> {
   const {
     repo,
     worktreePath,
@@ -126,16 +180,13 @@ async function runWorktreeAdd(args: LocalWorktreeCheckoutArgs): Promise<AddWorkt
     timing
   } = args
   const refreshLocalBaseRef = args.settings.refreshLocalBaseRefOnWorktreeCreate
-  const suggestLocalBaseRefUpdate =
-    !refreshLocalBaseRef &&
-    !args.settings.localBaseRefSuggestionDismissed &&
-    Boolean(args.remoteTrackingBase)
-  const preparedOptions: AddWorktreeOptions = {
-    ...(args.remoteTrackingBase ? { remoteTrackingBase: args.remoteTrackingBase } : {}),
-    ...(suggestLocalBaseRefUpdate ? { suggestLocalBaseRefUpdate } : {}),
-    ...args.gitOptions,
-    ...(args.onCheckoutProgress ? { onCheckoutProgress: args.onCheckoutProgress } : {})
-  }
+  const {
+    pathProvenAbsent: _pathProvenAbsent,
+    verifiedBase: _verifiedBase,
+    checkoutExistingBranch: _checkoutExistingBranch,
+    trackRemoteBranch: _trackRemoteBranch,
+    ...preparedOptions
+  } = addOptions
   const sparse = sparseDirectories.length > 0
   // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
   if (
@@ -166,15 +217,6 @@ async function runWorktreeAdd(args: LocalWorktreeCheckoutArgs): Promise<AddWorkt
       status: 'miss',
       reason: sparse ? 'sparse_checkout' : 'checkout_existing_branch'
     })
-  }
-  const addOptions: AddWorktreeOptions = {
-    ...preparedOptions,
-    pathProvenAbsent: true,
-    ...(args.verifiedBase ? { verifiedBase: args.verifiedBase } : {}),
-    ...(checkoutExistingBranch ? { checkoutExistingBranch } : {}),
-    ...(branchIntent === 'open-existing-v2' && !checkoutExistingBranch
-      ? { trackRemoteBranch: true }
-      : {})
   }
   return sparse
     ? addSparseWorktree(

@@ -43,7 +43,9 @@ export abstract class RuntimeWorkspaceMetadata extends OrcaRuntimeWithActivateMa
         invalidateWorktrees: () => this.invalidateResolvedWorktreeCache(),
         invalidateScan: (repoId) => this.invalidateWorktreeScanCacheForRepo(repoId),
         notifyWorktrees: (repoId) => this.notifyWorktreesChanged(repoId),
-        emitLifecycle: (event) => this.emitWorktreeLifecycle(event)
+        emitLifecycle: (event) => this.emitWorktreeLifecycle(event),
+        emitCreatorProgress: (repoId, progress) =>
+          this.emitClientEvent({ type: 'worktreeCreationProgress', repoId, progress })
       }
     },
     this.startupPlans,
@@ -96,6 +98,20 @@ export abstract class RuntimeWorkspaceMetadata extends OrcaRuntimeWithActivateMa
 
   createManagedWorktree(args: RuntimeManagedWorktreeCreateArgs): Promise<CreateWorktreeResult> {
     return this.worktreeCreation.create(args)
+  }
+
+  async previewManagedWorktree(args: {
+    repoSelector: RuntimeManagedWorktreeCreateArgs['repoSelector']
+    name?: string
+    baseBranch?: string
+    branchNameOverride?: string
+  }) {
+    const { previewWorktreeCreator } = await import('./creation/runtime-worktree-creator-preview')
+    return previewWorktreeCreator(
+      await this.resolveRepoSelector(args.repoSelector),
+      this.requireStore(),
+      args
+    )
   }
 
   updateManagedWorktreeMeta(...args: Parameters<ManagedWorktreeMetadataUpdates['update']>) {

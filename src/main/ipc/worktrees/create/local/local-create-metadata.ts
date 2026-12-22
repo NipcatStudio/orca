@@ -1,4 +1,5 @@
 import { isTuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent-config'
+import type { WorktreeMeta } from '../../../../../shared/worktree/meta-types'
 import type { GitPushTarget, GitWorktreeInfo, Worktree } from '../../../../../shared/worktree/types'
 import { hostWorktreeTargetForRepo } from '../../../../persistence/host-qualified-worktree-meta'
 import { mergeWorktree } from '../../../../workspaces/catalog/worktree-metadata-merge'
@@ -49,6 +50,7 @@ export async function persistLocalCreate(
     worktreeId: string
     createdAt: number
     checkout: GitWorktreeInfo
+    creationMetadata?: Partial<WorktreeMeta>
     name: LocalCreateName
     base: LocalCreateBase
     pushTarget: GitPushTarget | undefined
@@ -70,6 +72,7 @@ export async function persistLocalCreate(
     ...buildCreatedWorktreeMeta({
       request: args,
       source: 'desktop',
+      creationMetadata: created.creationMetadata,
       repo,
       projectHostSetups: store.getProjectHostSetups(),
       settings,

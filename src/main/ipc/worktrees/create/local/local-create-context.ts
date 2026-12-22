@@ -97,7 +97,7 @@ export function localCreatePath(
 export function emitLocalCreateProgress(
   { mainWindow, args }: LocalWorktreeCreate,
   phase: CreateWorktreeProgressEvent['phase'],
-  detail?: Pick<CreateWorktreeProgressEvent, 'checkout' | 'worktreeId'>
+  detail?: Pick<CreateWorktreeProgressEvent, 'checkout' | 'worktreeId' | 'progress'>
 ): void {
   const event: CreateWorktreeProgressEvent = { creationId: args.creationId, phase, ...detail }
   broadcastToFullWindowsOrFallback(mainWindow, 'createWorktree:progress', event)

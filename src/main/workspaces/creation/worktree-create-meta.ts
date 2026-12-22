@@ -38,6 +38,7 @@ export function buildCreatedWorktreeMeta(args: {
   request: RequestedMeta &
     Pick<CreateWorktreeArgs, 'branchIntent' | 'compareBaseRef' | 'pendingFirstAgentMessageRename'>
   source: NonNullable<WorktreeMeta['orcaCreationSource']>
+  creationMetadata?: Partial<WorktreeMeta>
   repo: Repo
   projectHostSetups: readonly ProjectHostSetup[]
   settings: Parameters<typeof getWorktreeCreationLayout>[1]
@@ -77,6 +78,7 @@ export function buildCreatedWorktreeMeta(args: {
     // createdAt protects the new worktree from ambient PTY bumps for CREATE_GRACE_MS.
     createdAt,
     orcaCreatedAt: createdAt,
+    ...args.creationMetadata,
     orcaCreationSource: args.source,
     orcaCreationWorkspaceLayout: getWorktreeCreationLayout(repo, args.settings),
     baseRef,

@@ -1,3 +1,4 @@
+import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { GitWorktreeInfo, GitPushTarget, Worktree } from '../../../../shared/worktree/types'
@@ -28,6 +29,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   settings: Parameters<typeof getWorktreeCreationLayout>[1] & {
     refreshLocalBaseRefOnWorktreeCreate?: boolean
   }
+  creationMetadata?: Partial<WorktreeMeta>
   created: GitWorktreeInfo
   remoteTrackingBase: RemoteTrackingBase | null
   sparseDirectories: string[]
@@ -96,6 +98,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
         ...buildCreatedWorktreeMeta({
           request,
           source: 'runtime',
+          creationMetadata: args.creationMetadata,
           repo,
           projectHostSetups: store.getProjectHostSetups(),
           settings,

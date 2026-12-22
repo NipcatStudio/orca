@@ -10,6 +10,7 @@ import type { recordCreatedWorktreeLineage } from '../lineage/runtime-worktree-l
 import type { RuntimeRepoSelector } from '../catalog/runtime-repo-selector'
 import type { WorkspaceLifecycleQueue } from '../lifecycle/workspace-lifecycle-queue'
 import type { RuntimeWorktreeLifecycleEvent } from '../lifecycle/worktree-lifecycle-event'
+import type { CreationProgressEvent } from '../../../worktree-creation/types'
 
 export type ManagedWorktreeCreationHost = {
   requireStore(): RuntimeStore
@@ -35,5 +36,6 @@ export type ManagedWorktreeCreationHost = {
     invalidateScan(repoId: string): void
     notifyWorktrees(repoId: string): void
     emitLifecycle(event: RuntimeWorktreeLifecycleEvent): void
+    emitCreatorProgress(repoId: string, progress: CreationProgressEvent): void
   }
 }

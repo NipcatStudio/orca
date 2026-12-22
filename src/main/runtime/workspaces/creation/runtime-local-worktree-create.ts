@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { CreationProgressEvent } from '../../../worktree-creation/types'
 import { worktreeCreateGit } from '../../../git/worktrees/creation/worktree-create-git-executor'
 import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
 import { resolveTaskFolderForCheckout } from '../task-folder/task-folder-initial-commits'
@@ -68,6 +69,7 @@ type RuntimeLocalWorktreeCreateArgs<T> = RemoteTrackingBaseProbes & {
   ) => Promise<RemoteFetchResult>
   fetchRemote: (path: string, remote: string, options?: LocalGitExecOptions) => Promise<void>
   onWorktreeMetadataPersisted: (worktree: Worktree) => T
+  onCreatorProgress?: (progress: CreationProgressEvent) => void
   rearm: PreparationRearmHolder
   timing: WorktreeCreateTimingRecorder
 }
@@ -219,47 +221,45 @@ async function performRuntimeLocalWorktreeCreate<T>(
     worktreeGitOptions
   )
   try {
-    const git = await createRuntimeLocalGitWorktree({
+    const creation = {
       request,
       repo,
       store,
       settings,
-      base,
-      workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
       branchName: candidate.branchName,
-      worktreePath: effectiveWorktreePath,
       effectiveSanitizedName: candidate.effectiveSanitizedName,
       checkoutExistingBranch: candidate.checkoutExistingBranch,
       gitOptions: worktreeGitOptions,
       baseRefRefresh,
       rearm: args.rearm,
       timing: args.timing
+    }
+    const git = await createRuntimeLocalGitWorktree({
+      ...creation,
+      base,
+      workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
+      worktreePath: effectiveWorktreePath,
+      onCreatorProgress: args.onCreatorProgress
     })
     const materialized = await materializeRuntimeLocalWorktree({
-      request,
-      repo,
-      store,
-      settings,
+      ...creation,
+      localWorktreeGitOptions: worktreeGitOptions,
+      creationMetadata: git.creationMetadata,
       created: git.created,
       remoteTrackingBase: base.remoteTrackingBase,
       sparseDirectories: git.sparseDirectories,
       configuredPushTarget: git.configuredPushTarget,
-      checkoutExistingBranch: candidate.checkoutExistingBranch,
       baseBranch: base.baseBranch,
-      branchName: candidate.branchName,
       effectiveRequestedName: candidate.effectiveRequestedName,
       requestedDisplayName: candidate.requestedDisplayName,
       displayNameKind: candidate.displayNameKind,
-      effectiveSanitizedName: candidate.effectiveSanitizedName,
       effectiveCreatedWithAgent: args.createdWithAgent,
-      localWorktreeGitOptions: worktreeGitOptions,
       multiMemberPlan,
       taskFolderRootPath,
       onMetadataPersisted: (worktree) => {
         releaseInFlightHold()
         return args.onWorktreeMetadataPersisted(worktree)
-      },
-      timing: args.timing
+      }
     })
     const staleBaseWarning = [git.staleBaseWarning, materialized.staleBaseWarning]
       .filter(Boolean)

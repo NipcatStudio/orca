@@ -105,6 +105,8 @@ docs/**
 !docs/bug-reproductions/**
 !docs/STYLEGUIDE.md
 !docs/ARCHITECTURE.md
+!docs/reference/
+!docs/reference/custom-worktree-creators.md
 !docs/development.md
 !docs/styleguide/
 !docs/styleguide/**
