@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { withUpdaterSpan } from '../../observability/instrumentation'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
+import { clearReleaseApiTokenNegativeCache } from '../releases/updater-release-api-token'
 import type { InstallHandoff } from '../install/install-handoff'
 import type { MacStagingWatch } from '../install/mac-staging-watch'
 import type { TeamUpdateRules } from '../lifecycle/team-update-rules'
@@ -168,6 +169,7 @@ export class UpdateChecks {
       status.send({ state: 'not-available', userInitiated: true })
       return
     }
+    clearReleaseApiTokenNegativeCache()
     const team = settings.teamPolicy()
     if (isTeamUpdatesDisabled(team, app.getVersion())) {
       status.send({

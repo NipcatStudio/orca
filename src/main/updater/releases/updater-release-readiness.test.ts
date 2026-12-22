@@ -21,11 +21,17 @@ vi.mock('../../../shared/app-lifecycle/app-environment', () => ({
 vi.mock('../../network/http-client', () => ({
   getMainHttpClient: () => ({ fetch: mainHttpFetchMock, proxySession: () => null })
 }))
+vi.mock('./updater-release-api-token', () => ({
+  resolveReleaseApiToken: vi.fn(async () => null),
+  rejectReleaseApiToken: vi.fn()
+}))
+
+import { MAIN_RELEASE_REPO_URL } from '#shared/updater/release-channel'
 
 const ORIGINAL_PLATFORM = process.platform
 const ORIGINAL_ARCH = process.arch
 const ORIGINAL_RESOURCES_PATH = process.resourcesPath
-const RELEASES = 'https://github.com/stablyai/orca/releases'
+const RELEASES = `${MAIN_RELEASE_REPO_URL}/releases`
 
 const tempDirs: string[] = []
 

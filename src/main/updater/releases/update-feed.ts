@@ -105,6 +105,16 @@ export class UpdateFeed {
     }
   }
 
+  applyNipcatStablePrerelease(isNipcatStable: boolean): void {
+    const updater = this.autoUpdater()
+    if (isNipcatStable) {
+      // SemVer parses -nipcat.N as a prerelease identifier; allow electron-updater to accept pinned Nipcat stable tags.
+      updater.allowPrerelease = true
+    } else if (!this.teamControlsPrereleases) {
+      updater.allowPrerelease = this.includesPrereleases
+    }
+  }
+
   allowPrereleaseManifests(): void {
     this.autoUpdater().allowPrerelease = true
   }

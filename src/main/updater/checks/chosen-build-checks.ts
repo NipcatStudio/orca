@@ -24,6 +24,8 @@ import {
   type ReleaseBuildListOptions
 } from '../releases/updater-release-build-cache'
 import { listReleaseBuilds, resolveTargetBuild } from '../releases/updater-release-builds'
+import { resolveReleaseFeedUrlForRepo } from '../releases/updater-github-private-feed-server'
+import { clearReleaseApiTokenNegativeCache } from '../releases/updater-release-api-token'
 import { getPlatformManifestName, requestReleaseHead } from '../releases/updater-release-readiness'
 import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
 import type { UpdateCheckResults } from './update-check-results'
@@ -110,6 +112,9 @@ export class ChosenBuildChecks {
   }
 
   async list(channel: ReleaseChannel, options?: ReleaseBuildListOptions): Promise<ReleaseBuild[]> {
+    if (options?.force) {
+      clearReleaseApiTokenNegativeCache()
+    }
     return this.releaseBuildCache.list(channel, options)
   }
 
@@ -154,6 +159,7 @@ export class ChosenBuildChecks {
     }
     feed.startSelecting('pinned')
     try {
+      clearReleaseApiTokenNegativeCache()
       const target = resolveTargetBuild(channel, tag)
       const compatibilityError = profileStateRollbackError(target.version)
       if (compatibilityError) {
@@ -174,12 +180,16 @@ export class ChosenBuildChecks {
       // Begin the pinned attempt before any async probe so a failing background preflight
       // cannot clear isPinnedBuild / allowDowngrade while we await HEAD.
       const attemptId = check.begin()
+      const feedUrl = await resolveReleaseFeedUrlForRepo(target.repo, target.tag)
+      if (!check.attempts.isActive(attemptId)) {
+        return
+      }
       let useLegacyWindowsChannel = false
       if (process.platform === 'win32' && !hasDedicatedReleaseRepo(channel)) {
         // Pre-bridge historical tags only published latest*.yml; only fall back on a confirmed 404
         // so bridge/post-switch releases always read stable*.yml.
         const bridgeHead = await requestReleaseHead(
-          `${target.feedUrl}/${getPlatformManifestName()}`,
+          `${feedUrl}/${getPlatformManifestName()}`,
           'manual'
         )
         if (!check.attempts.isActive(attemptId)) {
@@ -192,9 +202,9 @@ export class ChosenBuildChecks {
       updater.allowDowngrade = true
       updater.disableDifferentialDownload = true
       updater.allowPrerelease = true
-      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${target.feedUrl}`)
+      console.info(`[updater] pinned to ${channel} build ${target.tag} → ${feedUrl}`)
       updater.setFeedURL(
-        getGenericUpdateFeedOptions(target.feedUrl, {
+        getGenericUpdateFeedOptions(feedUrl, {
           releaseChannel: channel,
           useLegacyWindowsChannel
         })

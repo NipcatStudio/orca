@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { MAIN_RELEASE_REPO } from '#shared/updater/release-channel'
 import type { UpdateCheckRun } from '../checks/update-check-run'
 import type { TeamUpdateRules } from '../lifecycle/team-update-rules'
 import { UpdaterCodedError } from '../lifecycle/updater-coded-error'
@@ -10,7 +11,11 @@ import type { UpdateFeed } from './update-feed'
 import { holdForDaemonProtocol } from './updater-daemon-protocol-hold'
 import { resolveHostPinnedRemoteTarget } from './updater-pinned-remote-target'
 import { managesUpdates } from './updater-release-policy'
-import { getReleaseDownloadUrl } from './updater-release-readiness'
+import {
+  githubAuthRequiredForUpdatesMessage,
+  wasPrivateReleaseAuthMissing
+} from './updater-github-private-releases'
+import { resolveReleaseFeedUrlForRepo } from './updater-github-private-feed-server'
 
 /** Picks the release a check looks at and pins the feed to its tag. */
 export class ReleaseFeedPin {
@@ -110,6 +115,13 @@ export class ReleaseFeedPin {
       return 'not-available'
     }
     if (result.kind === 'not-ready') {
+      if (wasPrivateReleaseAuthMissing()) {
+        throw new ReleaseFeedPreflightError(
+          'auth-required',
+          variant,
+          githubAuthRequiredForUpdatesMessage(MAIN_RELEASE_REPO)
+        )
+      }
       throw new ReleaseFeedPreflightError(
         'release-not-ready',
         result.channel,
@@ -118,9 +130,11 @@ export class ReleaseFeedPin {
     }
     if (result.kind === 'unavailable') {
       throw new ReleaseFeedPreflightError(
-        'manifest-unavailable',
+        wasPrivateReleaseAuthMissing() ? 'auth-required' : 'manifest-unavailable',
         variant,
-        'Unable to find latest version on GitHub'
+        wasPrivateReleaseAuthMissing()
+          ? githubAuthRequiredForUpdatesMessage(MAIN_RELEASE_REPO)
+          : 'Unable to find latest version on GitHub'
       )
     }
     if (result.kind === 'daemon-protocol-held') {
@@ -133,7 +147,10 @@ export class ReleaseFeedPin {
       feed.allowPrereleaseManifests()
     }
     check.clearFeedFallbacks()
-    const url = getReleaseDownloadUrl(result.tag)
+    const url = await resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, result.tag)
+    if (!check.attempts.isActive(attemptId)) {
+      return 'not-available'
+    }
     console.info(
       `[updater] remote pinned target feed: current=${currentVersion} tag=${result.tag} → ${url}`
     )
