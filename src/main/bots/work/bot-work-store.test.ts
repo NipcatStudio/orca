@@ -107,6 +107,19 @@ describe('BotWorkStore', () => {
     expect(store.addressRows('bot-1', THREAD)).toHaveLength(2)
   })
 
+  it('round-trips a local channel address across restarts without a mounted provider', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bot-work-channel-'))
+    dirs.push(dir)
+    const path = botWorkStoreFile(dir)
+    const address = { source: 'testchan', externalId: 'thread-2' }
+    const store = BotWorkStore.open(path)
+    const row = store.bind(bind({ address }))!
+    store.dispose()
+    const reopened = openStore(path)
+    expect(reopened.live('bot-1', address)?.address).toEqual(address)
+    expect(reopened.isOpenBatch([row])).toEqual([true])
+  })
+
   it('prunes old closed rows via idx_bot_work_closed_at in bounded batches and drains under continuous worker reads', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bot-work-prune-'))
     dirs.push(dir)

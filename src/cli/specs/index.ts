@@ -22,6 +22,7 @@ import { DISCORD_COMMAND_SPECS } from './discord'
 import { LARK_COMMAND_SPECS } from './lark'
 import { TEAMS_COMMAND_SPECS } from './teams'
 import { TELEGRAM_COMMAND_SPECS } from './telegram'
+import { CHANNEL_COMMAND_SPECS } from './channel'
 import { GOOGLE_COMMAND_SPECS } from './google'
 import { GOOGLE_READ_COMMAND_SPECS } from './google-read'
 import { GOOGLE_FILES_COMMAND_SPECS } from './google-files'
@@ -83,6 +84,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   ...LARK_COMMAND_SPECS,
   ...TELEGRAM_COMMAND_SPECS,
   ...TEAMS_COMMAND_SPECS,
+  ...CHANNEL_COMMAND_SPECS,
   ...GOOGLE_COMMAND_SPECS,
   ...GOOGLE_READ_COMMAND_SPECS,
   ...GOOGLE_FILES_COMMAND_SPECS,

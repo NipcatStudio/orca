@@ -36,6 +36,7 @@ import {
   pluginWorkerHookParamsSchema,
   runPluginWorkerHookHandlers
 } from '../../../../shared/plugins/workers/plugin-worker-hooks'
+import { answerPluginChannelCall } from './plugin-channel-call-answer'
 import {
   createPluginWorkerApiTables,
   createPluginWorkerOrcaApi,
@@ -175,6 +176,15 @@ export function createPluginWorkerRuntime(
     }
     if (request.method === WORKER_METHODS.panelRequest) {
       await answerPanelRequest(request)
+      return
+    }
+    if (request.method === WORKER_METHODS.channelCall) {
+      await answerPluginChannelCall({
+        request,
+        send,
+        handlers: tables.channelHandlers,
+        runWithSignal: withCancelSignal
+      })
       return
     }
     if (request.method === WORKER_METHODS.runHook) {

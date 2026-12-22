@@ -210,5 +210,10 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     name: 'teams',
     keys: ['teams find', 'teams read', 'teams post', 'teams react'],
     load: async () => (await import('../teams/teams.js')).TEAMS_HANDLERS
+  },
+  {
+    name: 'channel',
+    keys: ['channel'],
+    load: async () => (await import('../channels/channel.js')).CHANNEL_HANDLERS
   }
 ]

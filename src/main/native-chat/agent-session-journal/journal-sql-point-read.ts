@@ -264,6 +264,7 @@ function read(
         operation
       )
     case 'latest-prompt':
+    case 'latest-running-message-text':
     case 'restart-progress':
     case 'outgrown-child':
     case 'execution-output-matches':

@@ -90,10 +90,12 @@ const WORKSPACE_CHANGE_DEBOUNCE_MS = 150
 export function pluginRuntimeDelegate(
   runtime: RuntimeDelegateSource,
   agentStatuses: () => readonly PluginAgentStatusRow[],
-  callRuntime?: PluginRuntimeRpc
+  callRuntime?: PluginRuntimeRpc,
+  channels?: PluginRuntimeDelegate['channels']
 ): PluginRuntimeDelegate {
   return {
     ...(callRuntime ? { callRuntime } : {}),
+    ...(channels ? { channels } : {}),
     resolveActiveWorktreeContext: () => runtime.parts.workers.resolveActiveWorktreeContext(),
     listTerminals: (...args) => runtime.parts.queries.listTerminals(...args),
     sendTerminal: (...args) => runtime.parts.input.sendTerminal(...args),
@@ -129,7 +131,8 @@ export function bindPluginRuntime(
     | DispatcherOptions['methods']
     | Pick<DispatcherOptions, 'methods' | 'lazyGroups'> = DEFAULT_RPC_DISPATCH_CONFIG,
   lazyGroups?: DispatcherOptions['lazyGroups'],
-  registerCleanup?: (cleanup: () => void) => void
+  registerCleanup?: (cleanup: () => void) => void,
+  channels?: PluginRuntimeDelegate['channels']
 ): PluginRuntimeDelegate {
   const statuses = pluginAgentStatuses(hookServer)
   const resolved =
@@ -137,7 +140,8 @@ export function bindPluginRuntime(
   const delegate = pluginRuntimeDelegate(
     runtime,
     statuses,
-    pluginRuntimeRpc(runtime, resolved.methods, resolved.lazyGroups)
+    pluginRuntimeRpc(runtime, resolved.methods, resolved.lazyGroups),
+    channels
   )
   service.setRuntimeDelegate(delegate)
   installPluginHookRunner(service, runtime.parts.records)

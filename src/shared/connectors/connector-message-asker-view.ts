@@ -1,13 +1,13 @@
 // What a chat draws for a message Orca delivered from a connector, on desktop and phone alike: the
 // "Sam Lee · Slack" tag over it and the folded lines from people without access that came with it.
 import type { ConnectorMessageAsker, ConnectorNoAccessLine } from '../connector-message-asker'
-import { connectorSourceName, type ConnectorSource } from './external-conversation-link'
+import { connectorSourceName, type ConversationSource } from './external-conversation-link'
 import { slackMarkupPlainText } from './slack-message-markup'
 
 type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string
 
 export type ConnectorAskerTagView = {
-  source: ConnectorSource
+  source: ConversationSource
   /** The owner reads as "You" and draws no avatar. */
   own: boolean
   name: string

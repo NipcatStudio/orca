@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginWorkerManager } from './plugin-worker-manager'
 import { PluginWorkerRefusedError } from './worker-supervision/plugin-worker-refused-error'
-import type { PluginWorkerSpawnSpec } from './worker-supervision/plugin-worker-startup'
+import type {
+  PluginWorkerFactory,
+  PluginWorkerSpawnSpec
+} from './worker-supervision/plugin-worker-startup'
 import { PLUGIN_CHAT_APPS_SINCE } from '#shared/plugins/manifest/plugin-schema-field-docs'
 
 type FakeWorker = {
@@ -41,6 +44,7 @@ function createManager(onStart: (worker: FakeWorker) => void = () => undefined) 
         deliverEvent: () => undefined,
         requestFromPanel: async () => null,
         runHook: async () => null,
+        requestChannel: async () => undefined,
         notifyDataChanged: () => undefined,
         lastActivityAt: () => Date.now(),
         inFlightCount: () => 0,
@@ -187,5 +191,53 @@ describe('PluginWorkerManager', () => {
       keepWarm: true,
       holdsConnection: true
     })
+  })
+
+  it('starts a fresh activation instead of joining one that is being cancelled', async () => {
+    let releaseCancelled!: () => void
+    const cancelledSettles = new Promise<void>((resolve) => (releaseCancelled = resolve))
+    let starts = 0
+    const workerFactory = vi.fn<PluginWorkerFactory>(async (options) => {
+      if (++starts > 1) {
+        return {
+          commands: [],
+          invokeCommand: async () => undefined,
+          deliverEvent: () => undefined,
+          requestFromPanel: async () => undefined,
+          runHook: async () => undefined,
+          requestChannel: async () => undefined,
+          notifyDataChanged: () => undefined,
+          lastActivityAt: () => 0,
+          inFlightCount: () => 0,
+          dispose: async () => undefined,
+          kill: () => undefined,
+          onExit: () => undefined
+        }
+      }
+      await new Promise<void>((resolve) =>
+        options.signal.addEventListener('abort', () => resolve(), { once: true })
+      )
+      await cancelledSettles
+      throw new Error('aborted')
+    })
+    const manager = new PluginWorkerManager({
+      entryPath: '',
+      workerFactory,
+      executeHostCall: vi.fn(),
+      log: () => () => undefined,
+      onWorkerStateChange: () => undefined
+    })
+
+    const first = manager.ensureActive(ORDINARY)
+    const firstSettled = first.catch(() => undefined)
+    await vi.waitFor(() => expect(workerFactory).toHaveBeenCalledTimes(1))
+    const stopped = manager.deactivate(ORDINARY.pluginKey)
+    const second = manager.ensureActive(ORDINARY)
+    releaseCancelled()
+    await Promise.all([stopped, firstSettled])
+
+    await expect(first).rejects.toThrow('plugin worker activation was cancelled')
+    await expect(second).resolves.toBeDefined()
+    await manager.disposeAll()
   })
 })

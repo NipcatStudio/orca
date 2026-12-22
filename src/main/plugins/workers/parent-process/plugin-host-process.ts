@@ -22,6 +22,7 @@ import {
 import type { PluginWorkerHandle, StartPluginWorkerOptions } from './plugin-host-process-types'
 import {
   requestError,
+  sendPluginChannelCall,
   sendPluginWorkerRequest,
   type PendingCall,
   type PluginWorkerRequestChannel
@@ -33,8 +34,6 @@ import { createPluginWorkerEventWindow } from './plugin-worker-event-window'
 import { createPluginWorkerChatConnections } from './plugin-worker-chat-connections'
 import { createPluginWorkerCloseDeadline } from './plugin-worker-close-deadline'
 import { endPluginWorkerTree, reapPluginWorkerGroup } from './plugin-worker-tree-end'
-
-const PLUGIN_WORKER_EVENT_TIMEOUT_MS = 5 * 60_000
 
 /** Fork the unpacked entry because Node cannot execute inside app.asar. */
 export function resolvePluginHostEntryPath(appPath: string, isPackaged: boolean): string {
@@ -75,7 +74,7 @@ export async function startPluginWorker(
   const { pluginId, rootDir, mainEntry, entryPath, log } = options
   const readyTimeoutMs = options.readyTimeoutMs ?? PLUGIN_WORKER_READY_TIMEOUT_MS
   const invokeTimeoutMs = options.invokeTimeoutMs ?? PLUGIN_WORKER_INVOKE_TIMEOUT_MS
-  const eventTimeoutMs = options.eventTimeoutMs ?? PLUGIN_WORKER_EVENT_TIMEOUT_MS
+  const eventTimeoutMs = options.eventTimeoutMs ?? 5 * 60_000
   const holdsConnection = options.holdsConnection === true
   const shutdownGraceMs = holdsConnection
     ? PLUGIN_CONNECTION_SHUTDOWN_GRACE_MS
@@ -330,6 +329,7 @@ export async function startPluginWorker(
         `hook ${event}`
       )
     },
+    requestChannel: (request) => sendPluginChannelCall(requests, request),
     notifyDataChanged(change) {
       if (!exited && !disposed) {
         sendToChild(pluginEvent(WORKER_EVENTS.dataChanged, change))

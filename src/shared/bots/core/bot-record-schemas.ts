@@ -28,6 +28,8 @@ import { TELEGRAM_NUMERIC_ID_PATTERN } from '../../connector-bot-telegram-contra
 import { LarkRegionSchema } from '../../connector-bot-lark-contract'
 import { BOT_TEAMS_STATES, TeamsCompanyDomain, TeamsId } from '../../connector-bot-teams-contract'
 import { salvagingArray } from '../../validation/zod-salvage'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../connectors/local-channel-contract'
+import { localChannelConfig } from '../../connectors/local-channel-config'
 
 export {
   BOT_AGENTS,
@@ -277,6 +279,10 @@ export const BotSchema = lazyZodSchema(() =>
       .catch(undefined),
     /** Accounts connected through plugins; absent on older records. Only the host writes them. */
     pluginAccounts: salvagingArray(BotPluginAccountSchema).optional().catch(undefined),
+    localChannels: z
+      .record(z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN), localChannelConfig)
+      .optional()
+      .catch(undefined),
     /** Whether a new Slack thread's chat posts the owner's Orca messages back to it; absent is on.
      *  Teammates' DMs and group DMs start off whatever this says. */
     slackMirror: z.boolean().optional().catch(undefined),

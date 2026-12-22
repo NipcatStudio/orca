@@ -1,5 +1,4 @@
 import type { PluginCatalogType } from '../../../../../shared/plugins/catalog/plugin-catalog-release'
-import { PLUGIN_LANGUAGE_PACK_MIN_COVERAGE } from '../../../../../shared/plugins/languages/plugin-language-pack-usability'
 import type { PluginContributionSummaryItem } from '../../../../../shared/plugins/contributions/plugin-contribution-summary'
 import {
   PLUGIN_CONTRIBUTION_POINT_POLICY,
@@ -11,6 +10,8 @@ import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { languageDisplayName } from '@/i18n/ui-intl-formatters'
 import { customEditorTakeover } from './plugin-custom-editor-takeover'
+import { languageDetail } from './plugin-language-contribution-detail'
+import { localChannelContributionRows } from './plugin-local-channel-rows'
 import { fileList } from './plugin-contribution-file-list'
 import {
   chatAppContributionRows,
@@ -68,6 +69,8 @@ export type PluginContributionSource = {
   /** Each server's name with its URL or the command line that starts it. */
   mcpServers: readonly { name: string; detail: string }[]
   chatApps: readonly string[]
+  /** Each locally hosted Bot channel's name with its source id. */
+  localChannels: readonly { displayName: string; source: string }[]
 }
 
 export const EMPTY_CONTRIBUTION_SOURCE: PluginContributionSource = {
@@ -83,7 +86,8 @@ export const EMPTY_CONTRIBUTION_SOURCE: PluginContributionSource = {
   newFiles: [],
   statusBarItems: [],
   mcpServers: [],
-  chatApps: []
+  chatApps: [],
+  localChannels: []
 }
 
 /** "recipes/ubuntu-dev.json" → "Ubuntu dev"; manifests name these files by path only. */
@@ -120,7 +124,11 @@ export function manifestContributionSource(manifest: PluginManifest): PluginCont
     newFiles: contributes.newFiles,
     statusBarItems: statusBarItemTitles(contributes.statusBarItems),
     mcpServers: contributes.mcpServers.map(pluginMcpServerListing),
-    chatApps: contributes.chatApps?.map((chatApp) => chatApp.name) ?? []
+    chatApps: contributes.chatApps?.map((chatApp) => chatApp.name) ?? [],
+    localChannels: contributes.localChannels.map((channel) => ({
+      displayName: channel.displayName,
+      source: channel.source
+    }))
   }
 }
 
@@ -164,38 +172,11 @@ export function summaryContributionSource(
     // Why no detail: install checks a summary's names, not its details, so a catalog's address or
     // command line could differ from what runs.
     mcpServers: of('mcpServers').map((item) => ({ name: item.name, detail: '' })),
-    chatApps: of('chatApps').map((item) => item.name)
-  }
-}
-
-function languageDetail(
-  coverage: number | undefined,
-  t: Translate = translate
-): Pick<PluginContribution, 'detail' | 'tone'> {
-  const label = t(
-    'auto.components.settings.PluginDetailSections.typeLanguagePack',
-    'Interface language'
-  )
-  if (coverage === undefined) {
-    return { detail: label, tone: 'default' }
-  }
-  if (coverage < PLUGIN_LANGUAGE_PACK_MIN_COVERAGE) {
-    return {
-      detail: t(
-        'auto.components.settings.pluginContributions.languageIncomplete',
-        '{{value0}}% translated, too incomplete to use as Orca’s language',
-        { value0: coverage }
-      ),
-      tone: 'warning'
-    }
-  }
-  return {
-    detail: t(
-      'auto.components.settings.pluginContributions.languageCoverage',
-      'Interface language · {{value0}}% translated',
-      { value0: coverage }
-    ),
-    tone: 'default'
+    chatApps: of('chatApps').map((item) => item.name),
+    localChannels: of('localChannels').map((item) => ({
+      displayName: item.name,
+      source: item.detail ?? ''
+    }))
   }
 }
 
@@ -306,6 +287,7 @@ export function describePluginContributions(
       tone: 'default'
     })
   }
+  rows.push(...localChannelContributionRows(source.localChannels, t))
   rows.push(...statusBarContributionRows(source.statusBarItems, t))
   rows.push(...mcpServerContributionRows(source.mcpServers, t))
   rows.push(...chatAppContributionRows(source.chatApps, t))
