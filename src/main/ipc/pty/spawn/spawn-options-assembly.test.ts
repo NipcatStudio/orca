@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type * as WindowsCpuAffinityModule from '../../../windows/windows-cpu-affinity'
 import * as gitBash from '../../../pty/shell-startup/git-bash'
 import * as hostReadableTranscriptPath from '../../../native-chat/transcript-discovery/host-readable-transcript-path'
 import * as wslDistroGate from '../../../wsl/discovery/wsl-background-distro-gate'
@@ -10,6 +11,17 @@ import { agentLaunchQuotingShell } from '../../../../shared/agent-launch/startup
 import { resolvePtySpawnStartupTarget } from '../host-env/spawn-startup-target'
 import { assemblePtySpawnLaunchOptions } from './spawn-options-assembly'
 import { setAgentFullAccessPolicy } from '../../../../shared/agent-launch/permissions/agent-full-access-policy'
+
+const affinity = vi.hoisted(() => ({
+  getActiveWindowsAgentAffinityMask: vi.fn<() => string | null>(() => null)
+}))
+vi.mock('../../../windows/windows-cpu-affinity', async (importOriginal) => {
+  const actual = await importOriginal<typeof WindowsCpuAffinityModule>()
+  return {
+    ...actual,
+    getActiveWindowsAgentAffinityMask: affinity.getActiveWindowsAgentAffinityMask
+  }
+})
 
 const assemble = (overrides: Partial<Parameters<typeof assemblePtySpawnLaunchOptions>[0]> = {}) =>
   assemblePtySpawnLaunchOptions({
@@ -44,6 +56,8 @@ beforeEach(() => {
   // A root CI container may export these; the gate must be tested apart from the runner's env.
   vi.stubEnv('IS_SANDBOX', '')
   vi.stubEnv('CLAUDE_CODE_BUBBLEWRAP', '')
+  affinity.getActiveWindowsAgentAffinityMask.mockReset()
+  affinity.getActiveWindowsAgentAffinityMask.mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -164,14 +178,14 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const result = await assemble({
       launchCommand: 'claude',
-      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "C:\\Users\\dev\\bob's plugin" },
+      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "D:\\demo\\bob's plugin" },
       shellOverride: 'git-bash',
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads terminalWindowsShell in this test.
       getSettings: () => ({ terminalWindowsShell: 'git-bash' }) as never
     })
 
     expect(result.spawnOptions.shellOverride).toBe('powershell.exe')
-    expect(result.spawnOptions.command).toBe("claude --plugin-dir 'C:\\Users\\dev\\bob''s plugin'")
+    expect(result.spawnOptions.command).toBe("claude --plugin-dir 'D:\\demo\\bob''s plugin'")
   })
 
   it('keeps POSIX quoting and git-bash shellOverride when Git Bash is installed', async () => {
@@ -185,7 +199,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const result = await assemble({
       launchCommand: 'claude',
-      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "C:\\Users\\dev\\bob's plugin" },
+      env: { ORCA_CLAUDE_AGENT_VIEW_PLUGIN_DIR: "D:\\demo\\bob's plugin" },
       shellOverride: 'git-bash',
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads terminalWindowsShell in this test.
       getSettings: () => ({ terminalWindowsShell: 'git-bash' }) as never
@@ -193,7 +207,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     expect(result.spawnOptions.shellOverride).toBe('git-bash')
     expect(result.spawnOptions.command).toBe(
-      `claude --plugin-dir 'C:'"\\\\"'Users'"\\\\"'dev'"\\\\"'bob'"'"'s plugin'`
+      `claude --plugin-dir 'D:'"\\\\"'demo'"\\\\"'bob'"'"'s plugin'`
     )
   })
 
@@ -243,7 +257,7 @@ describe('Windows missing Git Bash fallback during spawn preparation', () => {
 
     const sshRemote = await resolvePtySpawnStartupTarget({
       ...baseArgs,
-      cwd: '/home/dev/repo',
+      cwd: '/tmp/project/repo',
       connectionId: 'ssh-host',
       projectRuntimeSource: { kind: 'sent', projectRuntime: undefined }
     })
@@ -287,6 +301,47 @@ describe('Claude agent-view plugin launch arg ordering', () => {
     expect(result.spawnOptions.command).toBe(
       `claude '--dangerously-skip-permissions' '--resume' 'session-1' '--fork-session' --plugin-dir '${pluginDir}'`
     )
+  })
+})
+describe('Windows CPU affinity spawn option propagation', () => {
+  it('leaves a user shell unrestricted with affinity enabled', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue('0xffff0000')
+    const { spawnOptions } = await assemble({
+      args: { cols: 80, rows: 24 },
+      launchCommand: undefined
+    })
+    expect(spawnOptions.windowsAffinityMask).toBeUndefined()
+  })
+  it('passes the resolved affinity mask explicitly without injecting env vars', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue('0xfff000')
+
+    const result = await assemble({
+      launchCommand: undefined,
+      env: { EXISTING: '1' },
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads affinity fields here.
+      getSettings: () => ({ windowsAgentCpuAffinityMode: 'custom-mask' }) as never
+    })
+
+    expect(result.spawnOptions.windowsAffinityMask).toBe('0xfff000')
+    expect(result.spawnOptions.env?.ORCA_WINDOWS_CPU_AFFINITY_MODE).toBeUndefined()
+    expect(result.spawnOptions.env?.ORCA_WINDOWS_CPU_AFFINITY_MASK).toBeUndefined()
+    expect(result.env?.ORCA_WINDOWS_CPU_AFFINITY_MODE).toBeUndefined()
+    expect(result.env?.ORCA_WINDOWS_CPU_AFFINITY_MASK).toBeUndefined()
+  })
+
+  it('passes explicit null when affinity is disabled so the daemon does not fall back to auto', async () => {
+    stubPlatform('win32')
+    affinity.getActiveWindowsAgentAffinityMask.mockReturnValue(null)
+
+    const result = await assemble({
+      launchCommand: undefined,
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: assemblePtySpawnLaunchOptions only reads affinity fields here.
+      getSettings: () => ({ windowsAgentCpuAffinityMode: 'disabled' }) as never
+    })
+
+    expect(result.spawnOptions.windowsAffinityMask).toBeNull()
   })
 })
 

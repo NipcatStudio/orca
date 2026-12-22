@@ -59,6 +59,7 @@ export const settingsApi = {
       callback(status)
     ),
 
+  windowsAgentCpu: () => ipcRenderer.invoke('settings:windowsAgentCpu'),
   listFonts: (): Promise<string[]> => ipcRenderer.invoke('settings:listFonts'),
 
   previewGhosttyImport: (

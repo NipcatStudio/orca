@@ -1,3 +1,4 @@
+import type { WindowsAffinityHost } from '../../../shared/settings/windows-cpu-affinity-policy'
 import type { KeybindingActionId, KeybindingFileSnapshot } from '../../../shared/keybindings/types'
 import type {
   WarpThemeImportPreview,
@@ -35,6 +36,7 @@ export type SettingsApi = {
     environmentId: string | null
   }) => Promise<GlobalSettings>
   updatePRBotAuthorOverride: (args: { author: string; isBot: boolean }) => Promise<GlobalSettings>
+  windowsAgentCpu: () => Promise<WindowsAffinityHost>
   listFonts: () => Promise<string[]>
   /** Desktop only: rereads settings.json. `create` makes the file when there is none. */
   getFileStatus?: (args?: { create?: boolean }) => Promise<SettingsFileStatus | null>
