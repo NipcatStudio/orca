@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotRef } from '@/lib/bot-hosts'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   hasPendingBotItemOpenRequest,
   openBotItem,
@@ -15,7 +16,16 @@ import { BotSettingsView } from './BotSettingsView'
 const guard = vi.hoisted((): { current: BotSettingsLeaveGuard | null } => ({ current: null }))
 
 vi.mock('@/store', () => ({
-  useAppStore: { getState: () => ({ setRightSidebarTab: () => {}, setRightSidebarOpen: () => {} }) }
+  useAppStore: {
+    subscribeKeys: () => () => {},
+    getState: () => ({
+      isNavigatingHistory: false,
+      activeWorktreeId: null,
+      recordViewVisit: () => {},
+      setRightSidebarTab: () => {},
+      setRightSidebarOpen: () => {}
+    })
+  }
 }))
 vi.mock('../bot-connector-page', () => ({ useResetOtherBotConnectorPage: () => {} }))
 vi.mock('@/lib/bot-host-views', () => ({ useBotHostOffline: () => false }))
@@ -41,8 +51,12 @@ function TakeAsks(): null {
   return null
 }
 
+function renderSettings(view: React.JSX.Element) {
+  return render(view, { wrapper: TooltipProvider })
+}
+
 function renderPanel(): void {
-  render(
+  renderSettings(
     <BotSettingsView
       bot={bot}
       host="panel"

@@ -2,6 +2,7 @@
 import {
   CHAT_TREE_CAPS,
   botOwnChatTree,
+  chatIsGoing,
   type BotChatTreeChat,
   type BotChatTreeWorker
 } from './bot-chat-tree'
@@ -212,6 +213,21 @@ export function botChatListView(
   }
 }
 
+/** The viewer's own live Home Chat, which the Chats tab pins above every other chat. */
+export function isPinnedHomeChat(chat: BotChatTreeChat): boolean {
+  return chat.origin === 'home' && !chat.closed && !chat.homeOf
+}
+
+/** The Chats tab's one list: the live Home Chat first, so no page folds it away; then chats with
+ *  something going (replying, waiting on the owner, or a worker running), then the rest; newest first. */
+export function orderChatsTab(chats: readonly BotChatTreeChat[]): BotChatTreeChat[] {
+  return [...chats].sort(
+    (a, b) =>
+      Number(isPinnedHomeChat(b)) - Number(isPinnedHomeChat(a)) ||
+      Number(chatIsGoing(b)) - Number(chatIsGoing(a)) ||
+      b.lastActiveAt - a.lastActiveAt
+  )
+}
 /** An unfolded chat's workers in the Chats tab before Show more. */
 export const CHATS_TAB_FIRST_WORKERS = 5
 

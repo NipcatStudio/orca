@@ -1,5 +1,6 @@
 import { app, nativeTheme, powerMonitor, shell } from 'electron'
 import { performance } from 'node:perf_hooks'
+import { join } from 'node:path'
 import { initializeSharedCodexServerRollout } from '../codex/app-server/shared-servers/codex-shared-server-rollout'
 import { prepareBunAotRuntimeForBoot, startBunAotRuntimeLifecycle } from '../ipc/bun-aot-runtime'
 import { shouldLoadRealtimeSchedulingGuard } from './linux-runtime/linux-rttime-limit'
@@ -32,18 +33,12 @@ import {
   type DesktopCoreNative
 } from '../core-desktop/desktop-core-composition'
 import { WORKTREE_TRASH_SWEEP_FALLBACK_MS } from '../core-desktop/desktop-core-deferred-maintenance'
-import { recordDurableCrashBreadcrumb } from '../crash-reporting/breadcrumbs/durable-crash-breadcrumb'
-import {
-  showMainWindowFromTray,
-  showMessageBoxOnMainWindow
-} from './main-window/main-window-actions'
-import { readInstalledBundleChange } from './quit/installed-bundle-replacement'
-import { installedBundleRestart, isQuittingOrUpdating } from './quit/installed-bundle-restart'
 import { createElectronRuntimeDesktopHostPorts } from '../host/electron-runtime-host-ports'
 import type { Store } from '../persistence/loading-store/store'
 import type { RuntimeDesktopWindowStatus } from '../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { windowHearsPty } from '../runtime/client/events/window-relay-guard'
 import { getWslHostService } from '../wsl/host-lifecycle/wsl-host-service-instance'
+import { startInstalledBundleReplacedWatch } from './main-process-installed-bundle-watch'
 
 function getDesktopWindowStatus(): RuntimeDesktopWindowStatus {
   const activation = state.desktopActivationGate
@@ -198,43 +193,6 @@ function desktopCoreNative(store: Store): DesktopCoreNative {
   }
 }
 
-function startInstalledBundleReplacedWatch(fallbackMs: number): void {
-  if (!app.isPackaged) {
-    return
-  }
-  runAfterFirstWindowShown(() => {
-    void import('./quit/installed-bundle-replaced-prompt')
-      .then(({ createInstalledBundleReplacedWatch }) => {
-        const watch = createInstalledBundleReplacedWatch({
-          readChange: readInstalledBundleChange,
-          isQuitting: isQuittingOrUpdating,
-          showMessageBox: (options) => {
-            const win = mainWindow()
-            if (win && !win.isDestroyed()) {
-              showMainWindowFromTray()
-            }
-            return showMessageBoxOnMainWindow(options)
-          },
-          restart: () => {
-            // Shares the renderer-exit relaunch guard so accepting during its quit cannot register twice.
-            void installedBundleRestart.requestRestart().catch((error: unknown) => {
-              console.warn('[app] Failed to restart for replaced bundle:', error)
-            })
-          },
-          recordBreadcrumb: (change) =>
-            recordDurableCrashBreadcrumb('installed_bundle_replaced', {
-              runningVersion: change.runningVersion,
-              installedVersion: change.installedVersion
-            })
-        })
-        app.on('browser-window-focus', watch.onAppFocused)
-      })
-      .catch((error: unknown) =>
-        console.warn('[startup] Could not load installed bundle replaced watch:', error)
-      )
-  }, fallbackMs)
-}
-
 export async function initializeReadyRuntimeServices(): Promise<void> {
   const store = state.store
   if (!store) {
@@ -268,4 +226,17 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
   await startBunAotRuntimeLifecycle(store)
   // Offer a restart once the bundle on disk stops matching this process, before a lazy chunk fails.
   startInstalledBundleReplacedWatch(WORKTREE_TRASH_SWEEP_FALLBACK_MS)
+  if (process.platform === 'darwin') {
+    void import('../ipc/keyboard/macos-dictation-key-remap')
+      .then(({ installMacDictationKeyRemap }) =>
+        installMacDictationKeyRemap({
+          dictationEnabled: () => store.getSettings().voice?.enabled === true,
+          onSettingsChanged: (listener) => store.onSettingsChanged(listener),
+          markerPath: join(app.getPath('userData'), 'dictation-key-remap.marker')
+        })
+      )
+      .catch((error: unknown) =>
+        console.warn('[dictation-key] Could not load the dictation key remap:', error)
+      )
+  }
 }
