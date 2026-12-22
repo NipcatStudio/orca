@@ -127,7 +127,9 @@ export function pluginApprovalGrants(manifest: PluginManifest): PluginApprovalGr
   const execution = pluginExecutionProfile(manifest)
   return {
     execution,
-    executionDescription: EXECUTION_DESCRIPTIONS[execution],
+    executionDescription: manifest.contributes.mcpServers.some((server) => server.entry)
+      ? `${EXECUTION_DESCRIPTIONS[execution]} Agents can run bundled JavaScript MCP servers with your account’s access to files, programs and the network.`
+      : EXECUTION_DESCRIPTIONS[execution],
     capabilities: uniqueCapabilities(manifest.capabilities).map((capability) => ({
       kind: capability.kind,
       description: PLUGIN_CAPABILITY_DESCRIPTIONS[capability.kind]
@@ -181,9 +183,10 @@ export function buildPluginApprovalRequest(
   const grants = pluginApprovalGrants(subject.manifest)
   const approvalFingerprint = pluginApprovalFingerprint(subject)
   const approveFlag = `--approve ${approvalFingerprint}`
-  const devNote = subject.isDev
-    ? ' Later code edits in this development folder run without asking again; new access, a higher execution level, or changed commands and shortcuts need a new approval.'
-    : ''
+  const devNote =
+    subject.isDev && !subject.manifest.contributes.mcpServers.some((server) => server.entry)
+      ? ' Later code edits in this development folder run without asking again; new access, a higher execution level, or changed commands and shortcuts need a new approval.'
+      : ''
   return {
     pluginKey: subject.pluginKey,
     name: subject.manifest.name,
