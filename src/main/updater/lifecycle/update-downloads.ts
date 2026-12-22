@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { prestageBunAotRuntimeForUpdate } from '../../bun-runtime/bun-aot-runtime-lifecycle'
 import type {
   ChangelogData,
@@ -17,6 +17,10 @@ import type { RequiredTeamRestart } from '../install/required-team-restart'
 import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
 import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-recovery'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
+import {
+  hasMacDeveloperIdSignature,
+  resolveUnsignedMacReleaseDownloadUrl
+} from '../mac-install/macos-squirrel-signature'
 import type { UpdateFeed } from '../releases/update-feed'
 import { isPerfPrereleaseTag } from '../releases/updater-prerelease-feed'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
@@ -47,6 +51,7 @@ export class UpdateDownloads {
   private activeDownload: ActiveDownload | null = null
   private activeNativeDownload: ActiveDownload | null = null
   private pendingRetry: ActiveDownload | null = null
+  private macDeveloperIdSigned: boolean | null = null
 
   constructor(
     private readonly updater: {
@@ -216,6 +221,15 @@ export class UpdateDownloads {
     status.send(manualOffer)
   }
 
+  primeMacSignature(): void {
+    if (process.platform !== 'darwin') {
+      return
+    }
+    void hasMacDeveloperIdSignature().then((signed) => {
+      this.macDeveloperIdSigned = signed
+    })
+  }
+
   private acceptDownloadingUpdate(
     download: Extract<UpdateStatus, { state: 'downloading' }>,
     transferred?: number
@@ -247,7 +261,9 @@ export class UpdateDownloads {
 
   private canDownloadAutomatically(version: string): boolean {
     const { settings, feed, available, quitTimeInstall } = this.updater
+    const signed = process.platform !== 'darwin' || this.macDeveloperIdSigned === true
     return (
+      signed &&
       app.isPackaged &&
       settings.isAutomaticDownloadAndInstallEnabled() &&
       quitTimeInstall.isSupported &&
@@ -447,6 +463,35 @@ export class UpdateDownloads {
     this.updater.macStaging.finish()
     if (this.activeDownload) {
       this.invalidateActiveAttempt()
+    }
+    if (process.platform === 'darwin' && feed.source !== 'local') {
+      if (this.macDeveloperIdSigned === null) {
+        available.beginDownload(version, automatic)
+        void hasMacDeveloperIdSignature()
+          .catch(() => false)
+          .then((signed) => {
+            this.macDeveloperIdSigned = signed
+            available.endDownload()
+            this.download(automatic)
+          })
+        return
+      }
+      if (!this.macDeveloperIdSigned) {
+        if (automatic) {
+          return
+        }
+        // Ad-hoc/unsigned macOS builds cannot use ShipIt; open the matching .dmg asset or release page instead.
+        available.beginDownload(version, false)
+        void resolveUnsignedMacReleaseDownloadUrl(version)
+          .then((url) => shell.openExternal(url))
+          .finally(() => {
+            available.endDownload()
+            if (status.current.state === 'available') {
+              status.send({ ...status.current }, { force: true })
+            }
+          })
+        return
+      }
     }
     this.nextAttemptId += 1
     const attempt = createActiveDownload({

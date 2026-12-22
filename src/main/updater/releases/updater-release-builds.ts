@@ -14,6 +14,7 @@ import {
   recordGhPrimaryRateLimit
 } from '../../git/command-runner/hosted-cli/gh-rate-limit-breaker'
 import { isValidVersion } from './updater-fallback'
+import { githubAuthRequiredForUpdatesMessage } from './updater-github-private-releases'
 import { rejectReleaseApiToken, resolveReleaseApiToken } from './updater-release-api-token'
 import { UpdaterCodedError } from '../lifecycle/updater-coded-error'
 import { rateLimitResetAtMs } from '../../github/api/github-rate-limit-reset'
@@ -83,6 +84,9 @@ function releaseListError(
   signedIn: boolean
 ): Error {
   if (res.status === 404) {
+    if (!signedIn) {
+      return new Error(githubAuthRequiredForUpdatesMessage(repo))
+    }
     return new UpdaterCodedError('releaseRepoNotFound', { repo })
   }
   if (isRateLimited(res)) {
@@ -254,9 +258,11 @@ export async function listMainRepoReleaseBuildsUntil(
 }
 
 export type ResolvedTargetBuild = {
+  repo: string
   tag: string
   version: string
   feedUrl: string
+  releaseUrl: string
 }
 
 export function resolveTargetBuild(channel: ReleaseChannel, tag: string): ResolvedTargetBuild {
@@ -265,5 +271,11 @@ export function resolveTargetBuild(channel: ReleaseChannel, tag: string): Resolv
     throw new UpdaterCodedError('invalidReleaseTag', { tag })
   }
   const repo = getReleaseRepoForChannel(channel)
-  return { tag, version, feedUrl: getReleaseDownloadUrlForRepo(repo, tag) }
+  return {
+    repo,
+    tag,
+    version,
+    feedUrl: getReleaseDownloadUrlForRepo(repo, tag),
+    releaseUrl: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`
+  }
 }
