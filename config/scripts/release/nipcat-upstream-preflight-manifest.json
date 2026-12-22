@@ -1,0 +1,90 @@
+{
+  "protectedTables": {
+    "count": 24,
+    "paths": [
+      "src/renderer/src/i18n/locales",
+      "src/renderer/src/i18n/en-runtime-required.json",
+      "mobile/src/i18n/locales",
+      "mobile/src/i18n/en-runtime-required.json"
+    ]
+  },
+  "workflows": ["nipcat-release.yml", "nipcat-macos-backfill.yml", "sync-upstream.yml"],
+  "retired": {
+    "src/main/bots": ["bot-turn-given-state.ts", "bot-turn-lifecycle.ts"],
+    "src/renderer/src/components/bots": ["bot-chat-tab-open.ts"],
+    "src/shared/bots": ["bot-item-field-name.ts"],
+    "src/renderer/src/components/native-chat/markdown": ["native-chat-markdown-extensions.ts"],
+    "config/scripts/release/operations": [
+      "nipcat-follow-upstream-release.mjs",
+      "nipcat-follow-upstream-release.test.mjs"
+    ],
+    "connectors": ["orca-discord-connector"]
+  },
+  "anchors": {
+    "D01": {
+      "check": "queuedCarry",
+      "paths": ["src/main/bots/bot-lane-reset.ts"],
+      "expect": "Every carryQueuedMessages call includes at least four arguments."
+    },
+    "D02": {
+      "check": "completionPlace",
+      "paths": ["src/main/automations/dispatch/automation-launch-runner.ts"],
+      "expect": "launchPlaceOf returns a literal without chatSessionId, including spreads."
+    },
+    "D03": {
+      "check": "turnContext",
+      "paths": ["src/main/bots/bot-turn-context.ts"],
+      "expect": "createBotTurnContext owns recordListInvalidation, isCurrent, uncertain and one given Map passed to ./nipcat-given-persistence createGivenPersistence."
+    },
+    "D04": {
+      "check": "replyIsolation",
+      "paths": ["src/main/bots/bot-structured-session-wiring.ts"],
+      "expect": "Wrap turnContext with isolatedReplyContext for reply-only sessions; no sessionProviders Map."
+    },
+    "D05": {
+      "check": "ownerMemory",
+      "paths": [
+        "src/main/bots/bot-memory-tidy-up-chats.ts",
+        "src/main/bots/bot-memory-tidy-up-forgotten.ts",
+        "src/main/bots/bot-items-owner.ts",
+        "src/main/bots/bot-items-reads.ts"
+      ],
+      "expect": "Gate ownerSourced on write and read, reject fake owner cards and hide/block forgotten facts unless genuinely restated."
+    },
+    "D06": {
+      "check": "chatAdmission",
+      "paths": ["src/renderer/src/components/bots/bot-session-open.ts"],
+      "expect": "Keep openBotChatTab, routeBotOpen and recordWorkerVisit in place; openReviewedBotChat and openBotSession guard markSeen with opened === true."
+    },
+    "D07": {
+      "check": "markdown",
+      "paths": ["src/renderer/src/components/native-chat/markdown/NativeChatMarkdown.tsx"],
+      "expect": "Use isBoldOnlyParagraph and return appendNipcatReviewLinks from withFileDestinations."
+    },
+    "D08": {
+      "check": "settingsHost",
+      "paths": ["src/renderer/src/components/bots/BotActivityPanel.tsx"],
+      "expect": "Every non-null setBotSettingsPlace destination explicitly includes hostId."
+    },
+    "D09": {
+      "check": "localWake",
+      "paths": ["src/shared/bot-types.ts"],
+      "expect": "botHasWakeConnection examines localChannels with enabled !== false."
+    },
+    "D10": {
+      "check": "connectorOrder",
+      "paths": ["src/main/runtime/rpc/methods/connector-act.ts"],
+      "expect": "actAsBot handles if (localChannel) before enforceScopedSource."
+    },
+    "D11": {
+      "check": "siblingScope",
+      "paths": ["src/main/bots/bot-turn-notes.ts"],
+      "expect": "In recentChats, skipSiblingChats gates sibling reads independently of activeWorkSlot."
+    },
+    "D12": {
+      "check": "snapshotAgent",
+      "paths": ["src/main/external-conversations/external-conversation-events-snapshot.ts"],
+      "expect": "conversationSnapshot sets agent via liveLinkAgent(deps.agentOf, link)."
+    }
+  }
+}

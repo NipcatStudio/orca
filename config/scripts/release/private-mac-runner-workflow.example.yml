@@ -1,0 +1,166 @@
+name: Private Nipcat macOS builder
+run-name: Private macOS Build ${{ github.event.client_payload.tag || inputs.tag }}
+on:
+  repository_dispatch:
+    types: [nipcat-macos-backfill]
+  workflow_dispatch:
+    inputs:
+      tag:
+        type: string
+        required: true
+      source_repo:
+        type: string
+        required: true
+        default: NipcatStudio/orca
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nipcat-private-macos-${{ github.event.client_payload.tag || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: NipcatStudio/orca
+  TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+
+jobs:
+  preflight:
+    if: github.event.repository.private && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      pipeline: ${{ steps.pipeline.outputs.commit }}
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Enforce the public source and dispatch contract
+        shell: bash
+        env:
+          SOURCE: ${{ github.event.client_payload.source_repo || inputs.source_repo }}
+          EXPECTED: ${{ github.event.client_payload.commit_sha }}
+        run: |
+          [[ "$SOURCE" == NipcatStudio/orca ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nipcat\.[0-9]+$ ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]
+
+      - uses: actions/checkout@v6
+        id: pipeline
+        with:
+          repository: NipcatStudio/orca
+          ref: main
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Check published release readiness on hosted runner
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --preflight
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.skip != 'true'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 95
+    outputs:
+      commit_sha: ${{ steps.verify.outputs.commit_sha }}
+      already_ready: ${{ steps.ready.outputs.already_ready }}
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_PUBLISH_OWNER: NipcatStudio
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: NipcatStudio/orca
+          ref: ${{ needs.preflight.outputs.pipeline }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Check public assets before packaging
+        id: ready
+        run: node config/scripts/release/nipcat-mac-race.mjs --check
+      - name: Verify tag and privacy before building
+        id: verify
+        if: steps.ready.outputs.already_ready != 'true'
+        env:
+          EXPECTED: ${{ github.event.client_payload.commit_sha }}
+        run: bash config/scripts/release/nipcat-mac-source.sh
+
+      - name: Check out verified source
+        if: steps.ready.outputs.already_ready != 'true'
+        env:
+          COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          git switch --detach "$COMMIT_SHA"
+          git sparse-checkout disable
+          [[ "$(git rev-parse HEAD)" == "$COMMIT_SHA" ]]
+
+      - name: Configure persistent native build caches
+        if: steps.ready.outputs.already_ready != 'true'
+        shell: bash
+        env:
+          CACHE_DIR: ${{ vars.NIPCAT_MAC_BUILD_DIR }}
+        run: |
+          root="${NIPCAT_MAC_BUILD_DIR:-$CACHE_DIR}"
+          if [[ -n "$root" ]]; then
+            [[ "$root" == /* ]]
+            mkdir -p "$root"
+            echo "CARGO_HOME=$root/cargo-home" >>"$GITHUB_ENV"
+            echo "ELECTRON_CACHE=$root/electron" >>"$GITHUB_ENV"
+            echo "ELECTRON_BUILDER_CACHE=$root/electron-builder" >>"$GITHUB_ENV"
+            echo "ORCA_NODE_RUNTIME_CACHE_DIR=$root/node-runtime" >>"$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v6
+        if: steps.ready.outputs.already_ready != 'true'
+        with:
+          repository: NipcatStudio/orca
+          ref: ${{ needs.preflight.outputs.pipeline }}
+          path: .pipeline
+          sparse-checkout: .github/actions/nipcat-build-macos
+          persist-credentials: false
+
+      - uses: ./.pipeline/.github/actions/nipcat-build-macos
+        if: steps.ready.outputs.already_ready != 'true'
+        env:
+          ORCA_BUILD_COMMIT: ${{ steps.verify.outputs.commit_sha }}
+          ORCA_NIPCAT_BUILD_VERSION: ${{ steps.verify.outputs.version }}
+        with:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  upload:
+    needs: [preflight, build]
+    if: needs.preflight.outputs.skip != 'true' && needs.build.outputs.already_ready != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: NipcatStudio/orca
+          ref: ${{ needs.preflight.outputs.pipeline }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Verify tagged source
+        env:
+          EXPECTED: ${{ needs.build.outputs.commit_sha }}
+        run: bash config/scripts/release/nipcat-mac-source.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: nipcat-macos-arm64-${{ env.TAG }}
+          path: release-assets
+      - name: Upload missing assets and refresh downloads
+        id: upload
+        env:
+          GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --publish
+      - name: Cancel redundant public runs
+        if: steps.upload.outputs.published == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.NIPCAT_PUBLIC_ACTIONS_CANCEL_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --cancel-public

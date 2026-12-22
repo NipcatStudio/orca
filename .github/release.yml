@@ -1,0 +1,12 @@
+changelog:
+  exclude:
+    labels: [dependencies, dependabot, automated, automation, skip-changelog]
+  categories:
+    - title: ✨ 新增
+      labels: [feature, feat]
+    - title: ⚡ 优化
+      labels: [enhancement, performance, perf, ui, refactor]
+    - title: 🐛 修复
+      labels: [bug, fix, bugfix]
+    - title: 📦 维护与其它
+      labels: ['*']

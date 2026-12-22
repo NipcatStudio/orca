@@ -1,0 +1,308 @@
+name: Sync Upstream & Auto-Cut Nipcat Release
+
+run-name: Nipcat Sync ${{ inputs.upstream_tag || 'latest stable' }} (${{ inputs.custom_branch || 'main' }})
+
+on:
+  schedule:
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Specific upstream tag to sync (e.g. v1.4.310); empty uses latest stable tag
+        required: false
+        default: ''
+        type: string
+      force_release:
+        description: Cut a new -nipcat.N build even if -nipcat.1 already exists for this upstream tag
+        required: false
+        default: false
+        type: boolean
+      custom_branch:
+        description: Custom Nipcat branch carrying fork commits
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: nipcat-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'NipcatStudio/orca'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      should_release: ${{ steps.finalize.outputs.should_release }}
+      release_tag: ${{ steps.finalize.outputs.release_tag }}
+      release_version: ${{ steps.finalize.outputs.release_version }}
+      release_sha: ${{ steps.finalize.outputs.release_sha }}
+    env:
+      CUSTOM_BRANCH: ${{ inputs.custom_branch || 'main' }}
+      REQUESTED_TAG: ${{ inputs.upstream_tag || '' }}
+      FORCE_RELEASE: ${{ inputs.force_release && 'true' || 'false' }}
+      UPSTREAM_GIT_URL: ${{ github.server_url }}/stablyai/orca.git
+      ORCA_BACKGROUND_LAUNCH: '1'
+    steps:
+      - name: Checkout custom branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.custom_branch || 'main' }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Configure Git identity and fetch upstream
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "WAIXv"
+          git config user.email "93478503+WAIXv@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_GIT_URL"
+          git check-ref-format --branch "$CUSTOM_BRANCH"
+          git ls-remote --tags --refs upstream 'refs/tags/v*' |
+            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($2,11)}' |
+            sort -Vr >"$RUNNER_TEMP/stable-tags"
+          TARGET_TAG="${REQUESTED_TAG:-$(head -n1 "$RUNNER_TEMP/stable-tags")}"
+          [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fxq "$TARGET_TAG" "$RUNNER_TEMP/stable-tags"
+          echo "target_tag=$TARGET_TAG" >>"$GITHUB_OUTPUT"
+          echo "original=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          existing="$(git tag --list "$TARGET_TAG-nipcat.*" | awk -F'nipcat\\.' '$2 ~ /^[0-9]+$/ {print $2}' | sort -nr | sed -n '1p')"
+          if [[ "$FORCE_RELEASE" != true && -n "$existing" ]]; then
+            echo "Already released $TARGET_TAG-nipcat.$existing" >>"$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+            --jq '.[] | [.head.repo.full_name,.head.ref,.number] | @tsv' >"$RUNNER_TEMP/prs"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=sync-upstream-conflict&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | [.number,.title] | @tsv' >"$RUNNER_TEMP/issues" 2>/dev/null || true
+          pr="$(awk -F'\t' -v repo="$GITHUB_REPOSITORY" -v tag="$TARGET_TAG" '$1==repo && ($2=="nipcat/upstream-"tag || $2=="nipcat/verify-failed-"tag) {print $3;exit}' "$RUNNER_TEMP/prs")"
+          issue="$(awk -v tag="$TARGET_TAG" 'index($0,tag) && substr($0,index($0,tag)+length(tag),1) !~ /[0-9]/ {print $1;exit}' "$RUNNER_TEMP/issues")"
+          echo "issue=$issue" >>"$GITHUB_OUTPUT"
+          if [[ "$FORCE_RELEASE" != true && -n "$pr$issue" ]]; then
+            echo "Skipping $TARGET_TAG while sync blocker #${pr:-$issue} is open." >>"$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mapfile -t refs < <(sed 's|.*|+refs/tags/&:refs/tags/&|' "$RUNNER_TEMP/stable-tags")
+          git fetch --no-tags upstream "+refs/heads/main:refs/remotes/upstream/main" "${refs[@]}"
+          version="${TARGET_TAG#v}-nipcat.$((${existing:-0}+1))"
+          echo "nipcat_version=$version" >>"$GITHUB_OUTPUT"
+          echo "nipcat_tag=v$version" >>"$GITHUB_OUTPUT"
+
+      - name: Replay custom commits and enforce the workflow allowlist
+        if: steps.discover.outputs.skip != 'true'
+        id: replay
+        env:
+          TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          status=0
+          node config/scripts/release/nipcat-sync-replay.mjs "$TARGET_TAG" --upstream-main refs/remotes/upstream/main 2>&1 | tee "$RUNNER_TEMP/replay.log" || status=$?
+          if [[ "$status" == 2 ]]; then
+            echo "conflict=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$status" == 3 ]]; then
+            echo "nonlinear=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$status" == 4 ]]; then
+            echo "topology=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$status" == 0 ]]
+          node config/scripts/release/nipcat-privacy-gate.mjs --base "refs/tags/$TARGET_TAG"
+          echo "ready=true" >>"$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        if: steps.replay.outputs.ready == 'true'
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Setup Node.js
+        if: steps.replay.outputs.ready == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies for verification gates
+        if: steps.replay.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build internal workspace packages & run lint + targeted unit tests
+        id: verify
+        if: steps.replay.outputs.ready == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm run --if-present build:packages
+          pnpm exec oxlint \
+            src/shared/history-swipe \
+            src/shared/connectors/external-conversation-link.ts \
+            src/shared/updater/release-channel.ts \
+            src/main/local-bridge-connector \
+            src/main/external-conversations \
+            src/shared/connectors/local-channel-contract.ts \
+            src/main/runtime/rpc/methods/bots-channels.ts \
+            src/cli/channels \
+            src/main/connector-cloud/connector-host-install.ts \
+            src/main/runtime/rpc/methods/connectors/connector.ts \
+            src/main/window/main-window/main-window-swipe-navigation.ts \
+            src/main/updater/mac-install/macos-squirrel-signature.ts \
+            src/main/updater/releases/updater-release-readiness.ts \
+            src/main/updater/releases/updater-latest-stable-release.ts \
+            src/main/updater/releases/updater-release-feed-fetch.ts \
+            src/main/updater/releases/updater-prerelease-feed.ts \
+            src/preload/history-swipe/history-swipe-wheel.ts \
+            src/main/browser/guest-lifecycle/input/history-swipe-tracking.ts
+          pnpm run check:process-host-imports
+          pnpm exec vitest run --config config/vitest.config.ts --maxWorkers=2 \
+            config/scripts/release/nipcat-*.test.mjs \
+            src/main/external-conversations/local-channel-plugin-channel.test.ts \
+            src/main/external-conversations/local-channel-reply-outbox.test.ts \
+            src/shared/plugins/manifest/plugin-manifest-local-channels.test.ts \
+            src/main/local-bridge-connector/local-bridge-connector.test.ts \
+            src/main/browser/guest-lifecycle/input/history-swipe-tracking.test.ts \
+            src/shared/updater/release-channel.test.ts \
+            src/main/updater/mac-install/macos-squirrel-signature.test.ts \
+            src/main/updater/releases/updater-release-feed-fetch.test.ts \
+            src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
+            src/main/updater/releases/remote-server-release-policy.test.ts
+
+      - name: Push rebased branch, stamp release tag, and emit outputs
+        id: finalize
+        if: steps.replay.outputs.ready == 'true' && steps.verify.outcome == 'success'
+        shell: bash
+        env:
+          ORIGINAL: ${{ steps.discover.outputs.original }}
+          GH_TOKEN: ${{ secrets.NIPCAT_SYNC_TOKEN || github.token }}
+          TAG_TOKEN: ${{ github.token }}
+          NIPCAT_VERSION: ${{ steps.discover.outputs.nipcat_version }}
+          NIPCAT_TAG: ${{ steps.discover.outputs.nipcat_tag }}
+        run: |
+          set -euo pipefail
+          # Keep the working branch clean of version-bump commits so future upstream rebases never conflict on package.json.
+          if ! git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force-with-lease="refs/heads/${CUSTOM_BRANCH}:$ORIGINAL" origin "HEAD:refs/heads/${CUSTOM_BRANCH}"; then
+            echo "push_blocked=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git checkout --detach HEAD
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.NIPCAT_VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+          git add package.json
+          git commit -m "chore(release): ${NIPCAT_TAG}"
+          RELEASE_SHA="$(git rev-parse HEAD)"
+          git tag -a "$NIPCAT_TAG" -m "Nipcat Studio Orca ${NIPCAT_TAG}"
+          # Use the workflow token so the tag push does not start a duplicate release.
+          GH_TOKEN="$TAG_TOKEN" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "refs/tags/${NIPCAT_TAG}"
+
+          echo "should_release=true" >>"$GITHUB_OUTPUT"
+          echo "release_tag=$NIPCAT_TAG" >>"$GITHUB_OUTPUT"
+          echo "release_version=$NIPCAT_VERSION" >>"$GITHUB_OUTPUT"
+          echo "release_sha=$RELEASE_SHA" >>"$GITHUB_OUTPUT"
+
+      - name: Record one blocker for this upstream version
+        if: >-
+          steps.replay.outputs.conflict == 'true' || steps.replay.outputs.nonlinear == 'true' ||
+          steps.replay.outputs.topology == 'true' || steps.verify.outcome == 'failure' ||
+          steps.finalize.outputs.push_blocked == 'true'
+        env:
+          TARGET_TAG: ${{ steps.discover.outputs.target_tag }}
+          ISSUE: ${{ steps.discover.outputs.issue }}
+          CONFLICT: ${{ steps.replay.outputs.conflict }}
+          NONLINEAR: ${{ steps.replay.outputs.nonlinear }}
+          TOPOLOGY: ${{ steps.replay.outputs.topology }}
+          PUSH_BLOCKED: ${{ steps.finalize.outputs.push_blocked }}
+          GH_TOKEN: ${{ secrets.NIPCAT_SYNC_TOKEN || github.token }}
+          ISSUE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/blocker.md"
+          echo "Publication blocked for $TARGET_TAG in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >"$body"
+          echo "**Do NOT click Merge or Squash on GitHub.**" >>"$body"
+          if [[ "$PUSH_BLOCKED" == true ]]; then
+            echo "Branch push rejected. Check the lease and repository permissions before retrying." >>"$body"
+          elif [[ "$CONFLICT" == true || "$NONLINEAR" == true || "$TOPOLOGY" == true ]]; then
+            branch="nipcat/upstream-$TARGET_TAG"
+            candidate="$(git rev-parse "refs/tags/$TARGET_TAG^{commit}")"
+            if [[ "$TOPOLOGY" == true ]]; then
+              echo "**topology** — Check the target version and both stable tags against upstream/main before retrying." >>"$body"
+            elif [[ "$NONLINEAR" == true ]]; then
+              echo "**nonlinear** — Linearize the custom history locally and preserve all merge resolutions." >>"$body"
+            else
+              echo "**conflict** — Resolve the conflicting files locally and preserve prior resolutions." >>"$body"
+            fi
+            echo "Once the target is verified, rebase or cherry-pick custom commits onto refs/tags/$TARGET_TAG. Verify the workflow allowlist and update $CUSTOM_BRANCH before closing this PR or issue." >>"$body"
+            echo '~~~' >>"$body"
+            if [[ "$CONFLICT" == true ]]; then
+              sed -n '/^Conflict at /,$p' "$RUNNER_TEMP/replay.log" >>"$body"
+            else
+              tail -n 5 "$RUNNER_TEMP/replay.log" >>"$body"
+            fi
+            echo '~~~' >>"$body"
+          else
+            branch="nipcat/verify-failed-$TARGET_TAG"
+            candidate="$(git rev-parse HEAD)"
+            echo "Verification failed after replay." >>"$body"
+          fi
+          if [[ "$PUSH_BLOCKED" != true ]]; then
+            pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$CUSTOM_BRANCH" --state open --json number --jq '.[0].number // empty' || true)"
+            if [[ -n "$pr" ]]; then
+              echo "Existing PR #$pr tracks $TARGET_TAG." >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force-with-lease origin "$candidate:refs/heads/$branch" &&
+               gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$CUSTOM_BRANCH" \
+                 --title "chore(sync): review upstream $TARGET_TAG" --body-file "$body"; then
+              echo "Review $branch before releasing." >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "Configure NIPCAT_SYNC_TOKEN as a fine-grained PAT scoped to this repository with Contents, Pull requests and Workflows write permissions." >>"$body"
+          cat "$body" >>"$GITHUB_STEP_SUMMARY"
+          export GH_TOKEN="$ISSUE_TOKEN"
+          if [[ -n "$ISSUE" ]]; then
+            echo "Existing issue #$ISSUE tracks $TARGET_TAG." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          has_issues="$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues 2>/dev/null || echo false)"
+          if [[ "$has_issues" != true ]]; then
+            echo "::warning::Issues are disabled or unavailable. No sync blocker recorded for $TARGET_TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh label create sync-upstream-conflict --repo "$GITHUB_REPOSITORY" --color D93F0B --force ||
+             ! gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync blocked for $TARGET_TAG" --label sync-upstream-conflict --body-file "$body"; then
+            echo "::warning::Could not record a sync blocker for $TARGET_TAG. Check issue permissions." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    uses: ./.github/workflows/nipcat-release.yml
+    secrets: inherit
+    with:
+      tag: ${{ needs.sync.outputs.release_tag }}
+      version: ${{ needs.sync.outputs.release_version }}
+      ref: ${{ needs.sync.outputs.release_sha }}
+      platforms: windows
+      dispatch_macos_backfill: true
