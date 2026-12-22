@@ -1,0 +1,185 @@
+name: Nipcat macOS Backfill
+run-name: >-
+  Nipcat macOS Backfill ${{ inputs.tag }}${{ inputs.request_id && format(' #{0}', inputs.request_id) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+      force_cloud:
+        type: boolean
+        default: false
+      request_id:
+        type: string
+        default: ''
+      cloud_attempt:
+        type: string
+        default: '1'
+      skip_private_dispatch:
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nipcat-macos-backfill-${{ inputs.tag }}-${{ inputs.cloud_attempt }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  verify-and-route:
+    if: github.repository == 'NipcatStudio/orca' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+      commit_sha: ${{ steps.verify.outputs.commit_sha }}
+      version: ${{ steps.verify.outputs.version }}
+      route: ${{ steps.route.outputs.route }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Check release assets and retry limit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUD_ATTEMPT: ${{ inputs.cloud_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$CLOUD_ATTEMPT" =~ ^[123]$ ]]
+          node config/scripts/release/nipcat-mac-race.mjs --preflight
+      - name: Audit the tagged source
+        id: verify
+        if: steps.check.outputs.skip != 'true'
+        run: bash config/scripts/release/nipcat-mac-source.sh
+      - name: Dispatch private build or choose cloud
+        if: steps.check.outputs.skip != 'true'
+        id: route
+        env:
+          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
+          NIPCAT_MAC_BUILDER_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
+          NIPCAT_MAC_BUILDER_LABELS: ${{ vars.NIPCAT_MAC_BUILDER_LABELS }}
+          SKIP_PRIVATE_DISPATCH: ${{ inputs.skip_private_dispatch }}
+          FORCE_CLOUD: ${{ inputs.force_cloud }}
+          COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
+          REQUEST_ID: ${{ inputs.request_id || github.run_id }}
+        run: node config/scripts/release/nipcat-mac-runner-route.mjs --dispatch
+
+  build-macos:
+    needs: verify-and-route
+    if: needs.verify-and-route.outputs.skip != 'true' && (needs.verify-and-route.outputs.route == 'cloud' || needs.verify-and-route.outputs.route == 'race')
+    outputs:
+      already_ready: ${{ steps.ready.outputs.already_ready }}
+    runs-on: macos-15
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_PUBLISH_OWNER: ${{ github.repository_owner }}
+      ORCA_BUILD_COMMIT: ${{ needs.verify-and-route.outputs.commit_sha }}
+      ORCA_NIPCAT_BUILD_VERSION: ${{ needs.verify-and-route.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Check public assets before packaging
+        id: ready
+        run: node config/scripts/release/nipcat-mac-race.mjs --check
+      - uses: actions/checkout@v6
+        if: steps.ready.outputs.already_ready != 'true'
+        with:
+          ref: ${{ needs.verify-and-route.outputs.commit_sha }}
+          persist-credentials: false
+      - name: Check out packaging action
+        if: steps.ready.outputs.already_ready != 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .pipeline
+          sparse-checkout: .github/actions/nipcat-build-macos
+          persist-credentials: false
+      - uses: ./.pipeline/.github/actions/nipcat-build-macos
+        if: steps.ready.outputs.already_ready != 'true'
+        with:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  upload-macos:
+    needs: [verify-and-route, build-macos]
+    if: needs.build-macos.outputs.already_ready != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Verify tagged source
+        env:
+          EXPECTED: ${{ needs.verify-and-route.outputs.commit_sha }}
+        run: bash config/scripts/release/nipcat-mac-source.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: nipcat-macos-arm64-${{ env.TAG }}
+          path: release-assets
+      - name: Upload missing assets and refresh downloads
+        id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --publish
+      - name: Cancel redundant private runs
+        if: steps.upload.outputs.published == 'true'
+        continue-on-error: true
+        env:
+          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
+          GH_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --cancel-private
+
+  reconcile-cloud:
+    needs: [verify-and-route, build-macos, upload-macos]
+    if: >-
+      always() && needs.verify-and-route.outputs.skip != 'true' &&
+      (needs.verify-and-route.outputs.route == 'cloud' || needs.verify-and-route.outputs.route == 'race') &&
+      needs.build-macos.result == 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: Retry only unassigned cloud jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIP: ${{ needs.verify-and-route.outputs.skip }}
+          ROUTE: ${{ needs.verify-and-route.outputs.route }}
+          BUILD_RESULT: ${{ needs.build-macos.result }}
+          CLOUD_ATTEMPT: ${{ inputs.cloud_attempt }}
+          REQUEST_ID: ${{ inputs.request_id || github.run_id }}
+          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
+          NIPCAT_MAC_BUILDER_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
+        run: node config/scripts/release/nipcat-mac-race.mjs --reconcile
