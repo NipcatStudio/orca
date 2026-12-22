@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { prestageBunAotRuntimeForUpdate } from '../../bun-runtime/bun-aot-runtime-lifecycle'
 import { errorMessage } from '../../../shared/errors/error-message'
 import type { UpdateStatus } from '../../../shared/updater/update-status-types'
@@ -14,6 +14,10 @@ import type { RequiredTeamRestart } from '../install/required-team-restart'
 import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
 import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-recovery'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
+import {
+  hasMacDeveloperIdSignature,
+  resolveUnsignedMacReleaseDownloadUrl
+} from '../mac-install/macos-squirrel-signature'
 import type { UpdateFeed } from '../releases/update-feed'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import type { AvailableUpdate } from './available-update'
@@ -25,6 +29,8 @@ import { AUTO_UPDATE_RETRY_INTERVAL_MS } from './updater-state'
 
 /** Offers a found update, downloads it, and passes a finished download on to be installed. */
 export class UpdateDownloads {
+  private macDeveloperIdSigned: boolean | null = null
+
   constructor(
     private readonly updater: {
       settings: Pick<UpdaterSettings, 'isAutomaticDownloadAndInstallEnabled'>
@@ -127,9 +133,20 @@ export class UpdateDownloads {
     }
   }
 
+  primeMacSignature(): void {
+    if (process.platform !== 'darwin') {
+      return
+    }
+    void hasMacDeveloperIdSignature().then((signed) => {
+      this.macDeveloperIdSigned = signed
+    })
+  }
+
   private canDownloadAutomatically(version: string): boolean {
     const { settings, feed, available, quitTimeInstall } = this.updater
+    const signed = process.platform !== 'darwin' || this.macDeveloperIdSigned === true
     return (
+      signed &&
       app.isPackaged &&
       settings.isAutomaticDownloadAndInstallEnabled() &&
       quitTimeInstall.isSupported &&
@@ -188,6 +205,35 @@ export class UpdateDownloads {
     }
     if (preparation.deferUnsupervisedServe('download', version)) {
       return
+    }
+    if (process.platform === 'darwin' && feed.source !== 'local') {
+      if (this.macDeveloperIdSigned === null) {
+        available.beginDownload(version, automatic)
+        void hasMacDeveloperIdSignature()
+          .catch(() => false)
+          .then((signed) => {
+            this.macDeveloperIdSigned = signed
+            available.endDownload()
+            this.download(automatic)
+          })
+        return
+      }
+      if (!this.macDeveloperIdSigned) {
+        if (automatic) {
+          return
+        }
+        // Ad-hoc/unsigned macOS builds cannot use ShipIt; open the matching .dmg asset or release page instead.
+        available.beginDownload(version, false)
+        void resolveUnsignedMacReleaseDownloadUrl(version)
+          .then((url) => shell.openExternal(url))
+          .finally(() => {
+            available.endDownload()
+            if (status.current.state === 'available') {
+              status.send({ ...status.current }, { force: true })
+            }
+          })
+        return
+      }
     }
     macStaging.finish()
     available.beginDownload(version, automatic)

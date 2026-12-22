@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { isNipcatStableVersion } from '#shared/updater/release-channel'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import type { UpdateCheckRun } from '../checks/update-check-run'
 import type { UpdateCheckSchedule } from '../checks/update-check-schedule'
@@ -36,6 +37,7 @@ export class TeamUpdateRules {
     tags: readonly string[]
   ): void {
     this.approval = { policy, tags }
+    this.updater.feed.applyNipcatStablePrerelease(tags.some((tag) => isNipcatStableVersion(tag)))
     this.updater.feed.pointAt(url)
   }
 

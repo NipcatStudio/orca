@@ -1,6 +1,10 @@
 import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
-import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASE_REPO_URL,
+  type ReleaseBuild,
+  type ReleaseChannel
+} from '../../../shared/updater/release-channel'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import type { ReleaseBuildListOptions } from '../releases/updater-release-build-cache'
 import {
@@ -224,6 +228,7 @@ export class UpdaterSetup {
       return
     }
 
+    this.updater.downloads.primeMacSignature()
     const autoUpdater = feed.autoUpdater()
     configureMacShipItScheduling()
     // Start automatic downloads after Orca publishes the offer and finishes release checks.
@@ -253,7 +258,7 @@ export class UpdaterSetup {
 
     // Security: never re-add a verifyUpdateCodeSignature override — a no-op disables electron-updater's built-in Authenticode check and accepts any installer.
     if (feed.source === 'release') {
-      feed.pointAt('https://github.com/stablyai/orca/releases/latest/download')
+      feed.pointAt(`${MAIN_RELEASE_REPO_URL}/releases/latest/download`)
     }
     if (this.isInitialized) {
       return

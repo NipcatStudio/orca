@@ -1,6 +1,16 @@
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASE_REPO,
+  MAIN_RELEASE_REPO_URL,
+  isNipcatStableVersion,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
+import {
+  fetchAuthenticatedLatestStableTag,
+  isRepoConfirmedPrivate,
+  noteRepoRequiresPrivateAuth
+} from './updater-github-private-releases'
 import {
   getPlatformManifestStatus,
   requestReleaseHead,
@@ -9,7 +19,8 @@ import {
 import { raceWithAbort } from './updater-release-delay'
 import { isHeldForDaemonProtocol } from './updater-daemon-protocol-hold'
 
-const LATEST_RELEASE_URL = 'https://github.com/stablyai/orca/releases/latest'
+const LATEST_RELEASE_URL = `${MAIN_RELEASE_REPO_URL}/releases/latest`
+const LATEST_RELEASE_TAG_PREFIX = `/${MAIN_RELEASE_REPO}/releases/tag/`
 let inFlightLatestReleaseTag: Promise<string | null> | null = null
 
 async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string | null> {
@@ -22,19 +33,35 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
   }
   const load = (async (): Promise<string | null> => {
     try {
+      if (isRepoConfirmedPrivate(MAIN_RELEASE_REPO)) {
+        return await fetchAuthenticatedLatestStableTag(MAIN_RELEASE_REPO, signal)
+      }
       // Resolve only the release-page redirect; installer redirects continue on to signed storage URLs.
       const response = await requestReleaseHead(LATEST_RELEASE_URL, 'manual')
+      if (
+        response &&
+        (response.statusCode === 401 || response.statusCode === 403 || response.statusCode === 404)
+      ) {
+        const authenticatedTag = await fetchAuthenticatedLatestStableTag(MAIN_RELEASE_REPO, signal)
+        if (authenticatedTag) {
+          noteRepoRequiresPrivateAuth(MAIN_RELEASE_REPO)
+        }
+        return authenticatedTag
+      }
       if (!response?.redirectUrl || response.statusCode < 300 || response.statusCode >= 400) {
         return null
       }
       const target = new URL(response.redirectUrl, LATEST_RELEASE_URL)
-      const match = target.pathname.match(/^\/stablyai\/orca\/releases\/tag\/([^/]+)$/)
-      if (target.origin !== 'https://github.com' || !match) {
+      const rawTag = target.pathname.startsWith(LATEST_RELEASE_TAG_PREFIX)
+        ? target.pathname.slice(LATEST_RELEASE_TAG_PREFIX.length)
+        : ''
+      if (target.origin !== 'https://github.com' || !rawTag || rawTag.includes('/')) {
         return null
       }
-      const tag = decodeURIComponent(match[1])
+      const tag = decodeURIComponent(rawTag)
       const version = normalizeTagToVersion(tag)
-      return !isValidVersion(version) || isPrereleaseVersion(version) ? null : tag
+      const disallowedPrerelease = isPrereleaseVersion(version) && !isNipcatStableVersion(version)
+      return !isValidVersion(version) || disallowedPrerelease ? null : tag
     } catch {
       return null
     }

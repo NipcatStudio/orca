@@ -1,4 +1,5 @@
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
+import { MAIN_RELEASE_REPO } from '#shared/updater/release-channel'
 import type { AvailableUpdate } from '../lifecycle/available-update'
 import type { UpdateStatusPublisher } from '../lifecycle/update-status-publisher'
 import type { UpdaterSettings } from '../lifecycle/updater-settings'
@@ -11,7 +12,7 @@ import type { UpdateNudgeCampaign } from '../nudges/update-nudge-campaign'
 import { getCheckFailureKey } from '../releases/prerelease-fallback'
 import type { UpdateFeed } from '../releases/update-feed'
 import { isBenignCheckFailure } from '../releases/updater-fallback'
-import { getReleaseDownloadUrl } from '../releases/updater-release-readiness'
+import { resolveReleaseFeedUrlForRepo } from '../releases/updater-github-private-feed-server'
 import type { UpdateCheckResults } from './update-check-results'
 import type { UpdateCheckRun } from './update-check-run'
 import type { UpdateCheckSchedule } from './update-check-schedule'
@@ -19,8 +20,16 @@ import type { UpdateCheckSchedule } from './update-check-schedule'
 function isRetryableReleaseFeedPreflightFailure(sourceError: unknown): boolean {
   return (
     sourceError instanceof ReleaseFeedPreflightError &&
-    (sourceError.reason === 'release-not-ready' || sourceError.reason === 'manifest-unavailable')
+    (sourceError.reason === 'release-not-ready' ||
+      sourceError.reason === 'manifest-unavailable' ||
+      sourceError.reason === 'auth-required')
   )
+}
+
+function isAuthRequiredPreflightFailure(
+  sourceError: unknown
+): sourceError is ReleaseFeedPreflightError {
+  return sourceError instanceof ReleaseFeedPreflightError && sourceError.reason === 'auth-required'
 }
 
 function isStableReleaseNotReadyFailure(sourceError: unknown): boolean {
@@ -85,6 +94,14 @@ export class UpdateCheckFailures {
         available.clear()
         schedule.scheduleIn(AUTO_UPDATE_RETRY_INTERVAL_MS)
         if (userInitiated) {
+          if (isAuthRequiredPreflightFailure(sourceError)) {
+            status.sendSettledCheck({
+              state: 'error',
+              message: sourceError.message,
+              userInitiated: true
+            })
+            return
+          }
           // User clicks need visible feedback distinguishing incomplete releases from transport failure.
           status.sendSettledCheck({
             state: 'error',
@@ -145,14 +162,19 @@ export class UpdateCheckFailures {
     if (!retry) {
       return false
     }
-    const url = getReleaseDownloadUrl(retry.fallbackTag)
-    console.info(
-      `[updater] prerelease manifest missing for ${retry.primaryTag}; retrying once against ${url}`
-    )
-    feed.pointAt(url)
-    void check
-      .relaunch(attemptId, Boolean(userInitiated))
-      .then(() => results.settleAfterGrace(attemptId))
+    void resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, retry.fallbackTag)
+      .then((url) => {
+        if (!check.attempts.isActive(attemptId)) {
+          return undefined
+        }
+        console.info(
+          `[updater] prerelease manifest missing for ${retry.primaryTag}; retrying once against ${url}`
+        )
+        feed.pointAt(url)
+        return check
+          .relaunch(attemptId, Boolean(userInitiated))
+          .then(() => results.settleAfterGrace(attemptId))
+      })
       .catch((err) => {
         if (!check.attempts.isActive(attemptId)) {
           return
