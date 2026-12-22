@@ -31,6 +31,8 @@ export type CreateOrAttachOptions = {
   terminalShellArgs?: string[]
   terminalWindowsWslDistro?: string | null
   terminalWindowsPowerShellImplementation?: 'auto' | 'powershell.exe' | 'pwsh.exe'
+  /** Optional Windows CPU affinity mask resolved by the host; null explicitly disables affinity. */
+  windowsAffinityMask?: string | null
   shellReadySupported?: boolean
   shellReadyTimeoutMs?: number
   historySeedChunks?: readonly string[]

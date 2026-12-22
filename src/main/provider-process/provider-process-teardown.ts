@@ -32,6 +32,8 @@ export type ProviderProcessTeardownDeps = {
   supervised?: boolean
   captureDescendants?: (rootPid: number) => Promise<DescendantSnapshot | null>
   terminateDescendants?: (snapshot: DescendantSnapshot) => Promise<DescendantTreeVerdict>
+  /** Preferred Windows tree kill via Job Object TerminateJobObject; falls back to taskkill when absent/false. */
+  terminateWindowsJob?: () => boolean
   /** Resolves true only when taskkill reports the whole tree terminated. */
   terminateWindowsTree?: (rootPid: number, deps?: { site?: string }) => Promise<boolean>
   signalProcessGroup?: (pgid: number, signal: NodeJS.Signals) => void
@@ -186,15 +188,26 @@ async function terminateOnce(
     return 'unverifiable'
   }
   if ((deps.platform ?? process.platform) === 'win32') {
-    const terminate = deps.terminateWindowsTree ?? terminateWindowsProcessTree
-    const treeTerminated = await terminate(rootPid, { site: deps.site })
-    // Always stop the held root, even when taskkill fails.
+    let jobTerminated = false
+    if (deps.terminateWindowsJob) {
+      try {
+        jobTerminated = deps.terminateWindowsJob()
+      } catch {
+        jobTerminated = false
+      }
+    }
+    // Post-spawn assignment cannot exclude an earlier escape from a launcher.
+    const treeTerminated =
+      !jobTerminated &&
+      (await (deps.terminateWindowsTree ?? terminateWindowsProcessTree)(rootPid, {
+        site: deps.site
+      }))
+    // Always stop the held root, even when taskkill/job termination fails.
     try {
       child.kill('SIGKILL')
     } catch {
       // Exact-root cleanup cannot retract successful tree termination.
     }
-    // The root may be a cmd.exe shim, so only taskkill proves the writer was terminated.
     return treeTerminated ? { tree: 'exited', killDelivered: true } : 'unverifiable'
   }
   // Group absence retires the numeric writer even if its actual wait status was lost.

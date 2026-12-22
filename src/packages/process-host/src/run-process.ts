@@ -1,9 +1,12 @@
 import { launchOrSpawnProcess, terminateChild } from './spawn-process'
-import { createPosixGroupTermination, PROCESS_EXIT_GRACE_MS } from './posix-group-termination'
-import { forceTerminateProcessTree, signalProcessTree } from './process-tree-termination'
+import { PROCESS_EXIT_GRACE_MS } from './posix-group-termination'
 import { inFlightWindowsTreeKill } from './windows-tree-kill'
 import { createOutputSink } from './bounded-output-sink'
 import { createChildTerminationReporter } from './child-termination-reporter'
+import {
+  resolveProcessGroupTermination,
+  requestBarrierTermination
+} from './process-group-termination'
 
 import type { ProcessSpec, ProcessResult } from './process-spec'
 import { DEFAULT_PROCESS_TIMEOUT_MS, DEFAULT_MAX_OUTPUT_BYTES } from './process-spec'
@@ -20,7 +23,6 @@ export function runProcess(
     spec.onTreeTerminationVerified?.()
     return Promise.resolve({ code: null, signal: null, stdout: '', stderr: '', timedOut: false })
   }
-  const waitForPosixGroup = spec.terminationBarrier === 'wait-for-posix-group'
   const maxOutputBytes = spec.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES
 
   return new Promise<ProcessResult>((resolve, reject) => {
@@ -56,17 +58,18 @@ export function runProcess(
     let deferredError: Error | null = null
     let rootExitedBeforeBarrier = false
     const onGroupTerminated = (): void => {
-      treeTerminationReporter.report()
       if (barrierStopping) {
         markBarrierTerminationVerified()
+      } else {
+        terminationReporter.report()
       }
     }
-    launched?.ownedGroup?.onTerminated(onGroupTerminated)
-    const nativeGroupTermination =
-      launched?.ownedGroup ??
-      ((spec.terminationBarrier === true || waitForPosixGroup) && process.platform !== 'win32'
-        ? createPosixGroupTermination(child, onGroupTerminated, waitForPosixGroup)
-        : undefined)
+    const nativeGroupTermination = resolveProcessGroupTermination(
+      child,
+      spec,
+      launched?.ownedGroup,
+      onGroupTerminated
+    )
 
     const settle = (act: () => void): void => {
       if (settled) {
@@ -103,17 +106,6 @@ export function runProcess(
 
     let graceTimer: ReturnType<typeof setTimeout> | undefined
     let barrierDeadlineTimer: ReturnType<typeof setTimeout> | undefined
-    const signalBarrierTree = (signal?: NodeJS.Signals): Promise<boolean> =>
-      (typeof spec.terminationBarrier === 'object'
-        ? spec.terminationBarrier.signal(child, signal)
-        : signalProcessTree(child, signal)
-      ).catch(() => false)
-    const forceBarrierTree = (): Promise<boolean> =>
-      (typeof spec.terminationBarrier === 'object'
-        ? spec.terminationBarrier.force(child)
-        : forceTerminateProcessTree(child)
-      ).catch(() => false)
-
     const resolveFromClose = (code: number | null, signal: NodeJS.Signals | null): void =>
       settle(() =>
         resolve({
@@ -176,6 +168,9 @@ export function runProcess(
         barrierStopping = true
         void nativeGroupTermination.stop().then((verified) => {
           barrierAttemptComplete = true
+          if (process.platform === 'win32') {
+            return settleBarrierOutcome()
+          }
           barrierTerminationVerified = verified
           resolveBarrierIfSafe()
         })
@@ -183,12 +178,14 @@ export function runProcess(
       }
       if (spec.terminationBarrier) {
         barrierStopping = true
-        initialBarrierTermination ??= signalBarrierTree()
+        initialBarrierTermination ??= requestBarrierTermination(child, spec, 'signal')
         if (process.platform === 'win32') {
           // The tracked taskkill outlives the caller's wait; a late success still verifies.
-          void inFlightWindowsTreeKill(child)?.then(
-            (verdict) => verdict === 'exited' && markBarrierTerminationVerified()
-          )
+          if (typeof spec.terminationBarrier !== 'object') {
+            void inFlightWindowsTreeKill(child)?.then(
+              (verdict) => verdict === 'exited' && markBarrierTerminationVerified()
+            )
+          }
           void initialBarrierTermination.then(
             (terminated) => terminated && markBarrierTerminationVerified()
           )
@@ -201,18 +198,19 @@ export function runProcess(
           const initialTermination = initialBarrierTermination ?? Promise.resolve(false)
           if (process.platform === 'win32') {
             if (typeof spec.terminationBarrier === 'object') {
-              void Promise.all([initialTermination, forceBarrierTree()]).then(
-                ([initialTerminated, forceTerminated]) => {
-                  barrierAttemptComplete = true
-                  barrierTerminationVerified = initialTerminated || forceTerminated
-                  treeTerminationReporter.reportIf(barrierTerminationVerified)
-                  if (!barrierTerminationVerified) {
-                    // Unverified termination must not leave the root running beyond abort/timeout.
-                    killRootUnlessTreeKillInFlight()
-                  }
-                  resolveBarrierIfSafe()
+              void Promise.all([
+                initialTermination,
+                requestBarrierTermination(child, spec, 'force')
+              ]).then(([initialTerminated, forceTerminated]) => {
+                barrierAttemptComplete = true
+                barrierTerminationVerified = initialTerminated || forceTerminated
+                treeTerminationReporter.reportIf(barrierTerminationVerified)
+                if (!barrierTerminationVerified) {
+                  // Unverified termination must not leave the root running beyond abort/timeout.
+                  killRootUnlessTreeKillInFlight()
                 }
-              )
+                resolveBarrierIfSafe()
+              })
               return
             }
             void initialTermination.then((terminated) => {
@@ -226,17 +224,18 @@ export function runProcess(
             })
             return
           }
-          void Promise.all([initialTermination, forceBarrierTree()]).then(
-            ([_initialTerminated, forceTerminated]) => {
-              barrierAttemptComplete = true
-              barrierTerminationVerified = forceTerminated
-              treeTerminationReporter.reportIf(barrierTerminationVerified)
-              if (!barrierTerminationVerified) {
-                terminateChild(child, 'SIGKILL')
-              }
-              resolveBarrierIfSafe()
+          void Promise.all([
+            initialTermination,
+            requestBarrierTermination(child, spec, 'force')
+          ]).then(([_initialTerminated, forceTerminated]) => {
+            barrierAttemptComplete = true
+            barrierTerminationVerified = forceTerminated
+            treeTerminationReporter.reportIf(barrierTerminationVerified)
+            if (!barrierTerminationVerified) {
+              terminateChild(child, 'SIGKILL')
             }
-          )
+            resolveBarrierIfSafe()
+          })
           return
         }
         terminateChild(child, 'SIGKILL')
@@ -308,10 +307,9 @@ export function runProcess(
     })
     child.once('close', (code, signal) => {
       deferredClose = { code, signal }
-      if (nativeGroupTermination) {
-        nativeGroupTermination.close()
-      } else {
-        ;(barrierStopping ? terminationReporter : treeTerminationReporter).report()
+      nativeGroupTermination?.close()
+      if (process.platform === 'win32' || !nativeGroupTermination) {
+        terminationReporter.report()
       }
       if (!barrierStopping) {
         rootExitedBeforeBarrier = true

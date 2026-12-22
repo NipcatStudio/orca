@@ -784,6 +784,9 @@ mod win32 {
         pub cols: u16,
         pub rows: u16,
         pub active_process_limit: Option<u32>,
+        pub affinity_mask: Option<usize>,
+        pub kill_on_job_close: bool,
+        pub allow_breakaway: Option<bool>,
         pub conpty_dll_path: Option<&'a str>,
         pub prefer_system_conpty: bool,
     }
@@ -987,12 +990,26 @@ mod win32 {
 
         let proc_handle = OwnedHandle(pi.h_process);
         let thread_handle = OwnedHandle(pi.h_thread);
-        let allow_breakaway = !is_msys_or_cygwin_shell(&resolved_file);
+        // Keep breakaway policy independent of CCD topology: interactive non-MSYS shells preserve
+        // breakaway so MSIX/Store aliases and CLI-spawned daemons can break away cleanly, while
+        // MSYS/Cygwin shells and explicit kill-on-close sessions disallow breakaway by default.
+        let allow_breakaway = cfg
+            .allow_breakaway
+            .unwrap_or_else(|| !cfg.kill_on_job_close && !is_msys_or_cygwin_shell(&resolved_file));
         let job = crate::process_inspect::OwnedWinJobHandle::create_and_assign_handle(
             proc_handle.0,
-            cfg.active_process_limit,
-            allow_breakaway,
+            crate::process_inspect::WinJobCreateOptions {
+                active_process_limit: cfg.active_process_limit,
+                allow_breakaway,
+                kill_on_close: cfg.kill_on_job_close,
+                affinity_mask: cfg.affinity_mask,
+            },
         );
+        if job.is_none() {
+            if let Some(mask) = cfg.affinity_mask.filter(|&m| m != 0) {
+                crate::process_inspect::record_affinity(proc_handle.0, mask, false);
+            }
+        }
         if cfg.active_process_limit.is_some_and(|l| l > 0) && job.is_none() {
             drop(thread_handle);
             // SAFETY: proc_handle.0 is our owned suspended process handle; never resume without its ceiling job.

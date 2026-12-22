@@ -3,7 +3,10 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { runProcessSync } from '@orca/process-host'
 import { ORCAD_WINDOWS_SECURITY_FILENAME } from '../../../../src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts'
-import { windowsSecurityAddonOutput } from '../../native-build/windows/build-windows-security-addon.mjs'
+import {
+  validWindowsSecurityAddon,
+  windowsSecurityAddonOutput
+} from '../../native-build/windows/build-windows-security-addon.mjs'
 
 const { PE_MACHINE, describePeMachine, readPeMachine } = createRequire(import.meta.url)(
   '../../native-build/windows/windows-pe-machine.cjs'
@@ -23,7 +26,17 @@ export function stageOrcadWindowsSecurity(
   }
   const arch = target.slice('win32-'.length)
   const source = windowsSecurityAddonOutput(root, arch)
-  if (!existsSync(source)) {
+  // Cross builds cannot execute the target module, so always compile from current sources.
+  const canProbe = host.platform === 'win32' && arch === process.arch
+  const valid = () =>
+    validWindowsSecurityAddon(
+      options.runtimePath ?? process.execPath,
+      source,
+      arch,
+      options.run,
+      root
+    )
+  if (!existsSync(source) || !canProbe || !valid()) {
     if (host.platform !== 'win32') {
       throw new Error(
         `Orcad ${target} requires the Windows security addon. On Windows, run: ` +
@@ -31,6 +44,9 @@ export function stageOrcadWindowsSecurity(
       )
     }
     compile(root, arch, options)
+    if (canProbe && !valid()) {
+      throw new Error('Stale Windows security addon')
+    }
   }
   const machine = readPeMachine(source)
   if (machine !== PE_MACHINE[arch]) {

@@ -9,6 +9,8 @@ import {
 } from '../../terminal-authority/release/worker-terminal-ownership'
 import { OrchestrationError } from '../../orchestration-error'
 import { generateId } from '../generated-id'
+import { parseWorkerTerminalPriorOwnerIds } from '../pane-key-match'
+import { writtenRow } from '../remote-owned/written-row'
 import { WORKER_TERMINAL_RESOURCE_COLUMN_LIST } from '../row-column-lists'
 import { formerlyOwnedResourceIdSql } from './worker-terminal-prior-owner-index'
 import { workerTerminalProcessBootId } from '../../terminal-authority/release/worker-terminal-boot-exit-proof'
@@ -97,7 +99,7 @@ export class WorkerTerminalStore extends OrchestrationStore {
           params.ownership,
           params.ownership === 'external' ? 'external_terminal' : null
         )
-      return this.getWorkerTerminalResource(id) as WorkerTerminalResourceRow
+      return writtenRow(this.getWorkerTerminalResource(id), `Worker terminal ${id}`)
     })
   }
 
@@ -196,7 +198,10 @@ export class WorkerTerminalStore extends OrchestrationStore {
           `Worker terminal resource ${params.resourceId} was not found.`
         )
       }
-      const priorOwners = JSON.parse(resource.prior_owner_dispatch_ids) as string[]
+      const priorOwners = parseWorkerTerminalPriorOwnerIds(resource.prior_owner_dispatch_ids)
+      if (!priorOwners) {
+        throw new Error(`Invalid prior owners for worker terminal ${resource.id}`)
+      }
       priorOwners.push(resource.owner_dispatch_id)
       // Keep open, from the user or the coordinator, belongs to the worker until it is released.
       this.db
@@ -226,7 +231,10 @@ export class WorkerTerminalStore extends OrchestrationStore {
           params.hostScope,
           params.resourceId
         )
-      return this.getWorkerTerminalResource(params.resourceId) as WorkerTerminalResourceRow
+      return writtenRow(
+        this.getWorkerTerminalResource(resource.id),
+        `Worker terminal ${resource.id}`
+      )
     })
   }
 
