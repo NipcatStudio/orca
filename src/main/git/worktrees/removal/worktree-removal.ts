@@ -35,8 +35,8 @@ import { bumpWorktreeScanGeneration, listWorktreeGraph } from '../catalog/worktr
 import { invalidateSparseCheckoutState } from '../sparse-checkout/worktree-sparse-checkout-cache'
 import { runUnderWorktreeDeleteLimit } from './worktree-delete-limit'
 import { recheckSubmoduleCheckoutBeforeForce } from './worktree-removal-preflight'
+import { assertWindowsCheckoutMissing, creatorManifestRemoval } from './worktree-removal-creator'
 import { removeWindowsCheckout, usesNativeWindowsRemoval } from './windows-worktree-removal'
-import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
 import { readCheckoutMarkerState } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import { runKeyedSerializedOperation } from '../../../../shared/concurrency/keyed-serialized-operations'
 import {
@@ -120,6 +120,11 @@ async function performRemoveWorktree(
 
   // Enforce locks even for callers that bypass IPC/runtime preflight.
   assertWorktreeUnlockedForRemoval(removedWorktree ?? undefined)
+
+  const creatorRemoval = creatorManifestRemoval(options, worktreePath, force)
+  if (creatorRemoval) {
+    return creatorRemoval
+  }
 
   // Avoid default deadlines during large deletes.
   const finalizationOptions = {
@@ -214,12 +219,6 @@ async function performRemoveWorktree(
   }
 
   return deleteBranchOfRemovedWorktree(repoPath, branchName, branchHead, options)
-}
-
-async function assertWindowsCheckoutMissing(worktreePath: string): Promise<void> {
-  if (!(await isWorktreePathMissing(worktreePath))) {
-    throw new Error(`Worktree path appeared during deletion: ${worktreePath}. Retry deletion.`)
-  }
 }
 
 function deleteBranchOfRemovedWorktree(

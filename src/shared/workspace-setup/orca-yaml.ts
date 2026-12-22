@@ -1,4 +1,5 @@
 import type { ORCA_YAML_TOP_LEVEL_KEYS } from './orca-yaml-top-level-keys'
+import { normalizeCustomWorktreeCreator } from '../worktree-creator-config'
 import { parseDocument } from 'yaml'
 import { isOrcaYamlConversionWithinLimit } from './orca-yaml-merge-expansion'
 import type { OrcaHooks, OrcaVmRecipe, OrcaVmRecipeDiagnostic } from './orca-yaml-hook-types'
@@ -235,6 +236,10 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
   const environmentRecipes = environmentRecipeParse.recipes
   const environmentRecipeDiagnostics = environmentRecipeParse.diagnostics
   const worktreeRecord = asRecord(record.worktree)
+  const creator =
+    worktreeRecord?.creator === undefined
+      ? undefined
+      : normalizeCustomWorktreeCreator(worktreeRecord.creator)
   const sharedDirectories = worktreeRecord
     ? normalizeSharedDirectories(worktreeRecord.sharedDirectories)
     : []
@@ -253,7 +258,8 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
     environmentRecipes.length === 0 &&
     environmentRecipeDiagnostics.length === 0 &&
     sharedDirectories.length === 0 &&
-    worktreeInclude.length === 0
+    worktreeInclude.length === 0 &&
+    !creator
   ) {
     return null
   }
@@ -272,11 +278,12 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
     ...(secrets.length > 0 ? { secrets } : {}),
     ...(environmentRecipes.length > 0 ? { environmentRecipes } : {}),
     ...(environmentRecipeDiagnostics.length > 0 ? { environmentRecipeDiagnostics } : {}),
-    ...(sharedDirectories.length > 0 || worktreeInclude.length > 0
+    ...(sharedDirectories.length > 0 || worktreeInclude.length > 0 || creator
       ? {
           worktree: {
             ...(sharedDirectories.length > 0 ? { sharedDirectories } : {}),
-            ...(worktreeInclude.length > 0 ? { include: worktreeInclude } : {})
+            ...(worktreeInclude.length > 0 ? { include: worktreeInclude } : {}),
+            ...(creator ? { creator } : {})
           }
         }
       : {})

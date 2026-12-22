@@ -25,7 +25,6 @@ import {
   WorktreePreviewNestedRemoval,
   WorktreeResolveMrBase,
   WorktreeResolvePrBase,
-  WorktreeRunApprovedSetup,
   WorktreeSortOrder,
   WorktreeTeardownMissingTerminalsParams,
   WorktreeResolveCallerParent
@@ -43,7 +42,7 @@ import { WORKTREE_SLEEP_METHOD } from './worktree-sleep-method'
 import { WORKTREE_SHOW_METHOD } from './worktree-show-method'
 import { WORKTREE_ACTIVATE_METHOD } from './worktree-activate-method'
 import { WORKTREE_SET_METHOD } from './worktree-set-method'
-import { runApprovedCreatedWorktreeSetup } from '../../../workspaces/creation/created-worktree-approved-setup'
+import { WORKTREE_APPROVED_SETUP_METHOD } from './worktree-approved-setup-method'
 import { worktreeCreateDedupeOptions } from '../../../workspaces/creation/worktree-create-idempotency'
 
 function removalSelector(
@@ -77,15 +76,7 @@ export const WORKTREE_METHODS = [
         params.connectionId
       )
   }),
-  defineMethod({
-    name: 'worktree.runApprovedSetup',
-    ...notShared('workspace'),
-    params: WorktreeRunApprovedSetup,
-    handler: async (params, { runtime }) =>
-      runApprovedCreatedWorktreeSetup(runtime, params.worktree, params.approvedSetupHash, {
-        wslUserAct: true
-      })
-  }),
+  WORKTREE_APPROVED_SETUP_METHOD,
   defineMethod({
     name: 'worktree.lineageList',
     ...notShared('workspace'),
@@ -117,54 +108,62 @@ export const WORKTREE_METHODS = [
     ...notShared('workspace'),
     params: WorktreeCreate,
     handler: async (params, context) =>
-      // Mobile and CLI retries share clientMutationId; return the same pending/created worktree. Callers without keys run plainly.
-      context.runtime.dedupeWorktreeCreate(
-        worktreeCreateDedupeOptions(params, context.pairedDeviceId),
-        async () => {
-          const { runtime } = context
-          const repo = await runtime.showRepo(worktreeCreateRepoSelector(params))
-          const automationProvenance =
-            resolveAutomationWorkspaceProvenance({
-              authority: runtime,
-              repoSelector: params.repo,
-              repo,
-              request: params.automationProvenanceRequest,
-              ignoreUnknownAutomation: true
-            }) ??
-            resolveClientAutomationWorkspaceProvenance({
-              authority: runtime,
-              provenance: params.clientAutomationProvenance
-            })
-          // Reserve provenance before create for recovery, but release failed reservations so retry is safe.
-          try {
-            const result = await createWorktreeWithStartupAgent(
-              runtime,
-              buildManagedWorktreeCreateArgs(
-                params,
-                {
-                  automationProvenance,
-                  cliProvenance: buildCliWorkspaceProvenance(params.cliProvenanceRequest, {
-                    startupAgent: params.startupAgent ?? params.createdWithAgent,
-                    createdAt: Date.now()
-                  }),
-                  creatorProvenance: resolveRpcWorkspaceCreatorProvenance(context)
-                },
-                context
-              )
-            )
-            finishAutomationWorkspaceProvenanceRequest(params.automationProvenanceRequest)
-            // Create notification already bumped generation; stamp the catalog containing the new worktree.
-            const stamped = { ...result, catalogVersion: getLocalWorktreeCatalogVersion(repo.id) }
-            // Agent callers need a stable target without duplicate terminal-list layout entries.
-            return params.startupAgent && result.startupTerminal?.handle
-              ? { ...stamped, agentTerminalHandle: result.startupTerminal.handle }
-              : stamped
-          } catch (error) {
-            releaseAutomationWorkspaceProvenanceRequest(params.automationProvenanceRequest)
-            throw error
-          }
-        }
-      )
+      params.dryRun
+        ? context.runtime.previewManagedWorktree({
+            ...params,
+            repoSelector: worktreeCreateRepoSelector(params)
+          })
+        : // Mobile and CLI retries share clientMutationId; return the same pending/created worktree. Callers without keys run plainly.
+          context.runtime.dedupeWorktreeCreate(
+            worktreeCreateDedupeOptions(params, context.pairedDeviceId),
+            async () => {
+              const { runtime } = context
+              const repo = await runtime.showRepo(worktreeCreateRepoSelector(params))
+              const automationProvenance =
+                resolveAutomationWorkspaceProvenance({
+                  authority: runtime,
+                  repoSelector: params.repo,
+                  repo,
+                  request: params.automationProvenanceRequest,
+                  ignoreUnknownAutomation: true
+                }) ??
+                resolveClientAutomationWorkspaceProvenance({
+                  authority: runtime,
+                  provenance: params.clientAutomationProvenance
+                })
+              // Reserve provenance before create for recovery, but release failed reservations so retry is safe.
+              try {
+                const result = await createWorktreeWithStartupAgent(
+                  runtime,
+                  buildManagedWorktreeCreateArgs(
+                    params,
+                    {
+                      automationProvenance,
+                      cliProvenance: buildCliWorkspaceProvenance(params.cliProvenanceRequest, {
+                        startupAgent: params.startupAgent ?? params.createdWithAgent,
+                        createdAt: Date.now()
+                      }),
+                      creatorProvenance: resolveRpcWorkspaceCreatorProvenance(context)
+                    },
+                    context
+                  )
+                )
+                finishAutomationWorkspaceProvenanceRequest(params.automationProvenanceRequest)
+                // Create notification already bumped generation; stamp the catalog containing the new worktree.
+                const stamped = {
+                  ...result,
+                  catalogVersion: getLocalWorktreeCatalogVersion(repo.id)
+                }
+                // Agent callers need a stable target without duplicate terminal-list layout entries.
+                return params.startupAgent && result.startupTerminal?.handle
+                  ? { ...stamped, agentTerminalHandle: result.startupTerminal.handle }
+                  : stamped
+              } catch (error) {
+                releaseAutomationWorkspaceProvenanceRequest(params.automationProvenanceRequest)
+                throw error
+              }
+            }
+          )
   }),
   WORKTREE_PROVISIONED_ROOT_METHOD,
   defineMethod({
