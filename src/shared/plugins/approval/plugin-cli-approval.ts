@@ -129,10 +129,18 @@ export function pluginNeedsCliApproval(manifest: PluginManifest): boolean {
 
 export function pluginApprovalGrants(manifest: PluginManifest): PluginApprovalGrants {
   const execution = pluginExecutionProfile(manifest)
+  const extraDescriptions = [
+    ...(manifest.contributes.chatApps?.length ? [CHAT_APP_DESCRIPTION] : []),
+    ...(manifest.contributes.mcpServers.some((server) => server.entry)
+      ? [
+          'Agents can run bundled JavaScript MCP servers with your account’s access to files, programs and the network.'
+        ]
+      : [])
+  ]
   return {
     execution,
-    executionDescription: manifest.contributes.chatApps?.length
-      ? `${EXECUTION_DESCRIPTIONS[execution]} ${CHAT_APP_DESCRIPTION}`
+    executionDescription: extraDescriptions.length
+      ? `${EXECUTION_DESCRIPTIONS[execution]} ${extraDescriptions.join(' ')}`
       : EXECUTION_DESCRIPTIONS[execution],
     capabilities: uniqueCapabilities(manifest.capabilities).map((capability) => ({
       kind: capability.kind,
@@ -187,9 +195,10 @@ export function buildPluginApprovalRequest(
   const grants = pluginApprovalGrants(subject.manifest)
   const approvalFingerprint = pluginApprovalFingerprint(subject)
   const approveFlag = `--approve ${approvalFingerprint}`
-  const devNote = subject.isDev
-    ? ' Later code edits in this development folder run without asking again; new access, a higher execution level, or changed commands and shortcuts need a new approval.'
-    : ''
+  const devNote =
+    subject.isDev && !subject.manifest.contributes.mcpServers.some((server) => server.entry)
+      ? ' Later code edits in this development folder run without asking again; new access, a higher execution level, or changed commands and shortcuts need a new approval.'
+      : ''
   return {
     pluginKey: subject.pluginKey,
     name: subject.manifest.name,

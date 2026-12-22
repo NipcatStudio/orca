@@ -16,6 +16,9 @@ function parentSource(backend: boolean): string {
 import { fork } from 'node:child_process'
 const options = ${JSON.stringify(pluginWorkerLaunchOptions({}, true, backend))}
 const child = fork(process.argv[2], [], {
+  // The Windows parent job would otherwise kill the worker before it observes IPC EOF.
+  detached: process.platform === 'win32',
+  windowsHide: true,
   ...options,
   execArgv: ['--import', 'tsx'],
   serialization: 'advanced',
