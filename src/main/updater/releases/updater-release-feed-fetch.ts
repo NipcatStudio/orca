@@ -1,13 +1,24 @@
 import { getMainHttpClient } from '../../network/http-client'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import {
+  MAIN_RELEASE_REPO,
+  MAIN_RELEASE_REPO_URL,
+  normalizeTagToVersion
+} from '../../../shared/updater/release-channel'
 import { compareVersions, isValidVersion } from './updater-fallback'
+import {
+  fetchAuthenticatedReleaseFeedTags,
+  isRepoConfirmedPrivate,
+  notePrivateReleaseAuthMissing,
+  noteRepoRequiresPrivateAuth
+} from './updater-github-private-releases'
 import { raceWithAbort, type DatedReleaseTag } from './updater-release-delay'
 import { FETCH_TIMEOUT_MS } from './updater-release-readiness'
 
-const ATOM_FEED_URL = 'https://github.com/stablyai/orca/releases.atom'
+const ATOM_FEED_URL = `${MAIN_RELEASE_REPO_URL}/releases.atom`
+const ESCAPED_REPO_URL = MAIN_RELEASE_REPO_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Atom includes stable and prerelease tags without channel filtering.
 const ENTRY_RE = /<entry>([\s\S]*?)<\/entry>/g
-const TAG_HREF_RE = /href="https:\/\/github\.com\/stablyai\/orca\/releases\/tag\/([^"]+)"/
+const TAG_HREF_RE = new RegExp(`href="${ESCAPED_REPO_URL}/releases/tag/([^"]+)"`)
 const ENTRY_UPDATED_RE = /<updated>([^<]+)<\/updated>/
 // Why: the feed is ~3 MB uncompressed and GitHub can take seconds to render it, so a total 5 s
 // deadline failed slow links mid-body (#55015). Only a body stall fails fast; retries and the
@@ -53,6 +64,10 @@ async function loadReleaseFeedTags(): Promise<DatedReleaseTag[] | null> {
 }
 
 async function fetchReleaseFeedOnce(deadline: AbortSignal): Promise<DatedReleaseTag[] | null> {
+  notePrivateReleaseAuthMissing(false)
+  if (isRepoConfirmedPrivate(MAIN_RELEASE_REPO)) {
+    return fetchAuthenticatedReleaseFeedTags(MAIN_RELEASE_REPO, deadline)
+  }
   const stalled = new AbortController()
   let stallTimer: ReturnType<typeof setTimeout> | undefined
   const armStallTimer = (): void => {
@@ -66,6 +81,14 @@ async function fetchReleaseFeedOnce(deadline: AbortSignal): Promise<DatedRelease
     })
     if (!res.ok || !res.body) {
       res.body?.cancel().catch(() => {})
+      // Private GitHub repos return 404 on unauthenticated Atom feeds; fall back to authenticated REST API.
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        const authenticated = await fetchAuthenticatedReleaseFeedTags(MAIN_RELEASE_REPO, deadline)
+        if (authenticated) {
+          noteRepoRequiresPrivateAuth(MAIN_RELEASE_REPO)
+        }
+        return authenticated
+      }
       // GitHub 5xx is transient and retries below; a 4xx will not change on retry.
       if (res.status >= 500) {
         throw new Error(`Release feed HTTP ${res.status}`)

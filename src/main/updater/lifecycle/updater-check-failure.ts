@@ -8,7 +8,17 @@ export abstract class UpdaterCheckFailure extends UpdaterReleaseFeed {
   protected isRetryableReleaseFeedPreflightFailure(sourceError: unknown): boolean {
     return (
       sourceError instanceof ReleaseFeedPreflightError &&
-      (sourceError.reason === 'release-not-ready' || sourceError.reason === 'manifest-unavailable')
+      (sourceError.reason === 'release-not-ready' ||
+        sourceError.reason === 'manifest-unavailable' ||
+        sourceError.reason === 'auth-required')
+    )
+  }
+
+  protected isAuthRequiredPreflightFailure(
+    sourceError: unknown
+  ): sourceError is ReleaseFeedPreflightError {
+    return (
+      sourceError instanceof ReleaseFeedPreflightError && sourceError.reason === 'auth-required'
     )
   }
 
@@ -79,6 +89,14 @@ export abstract class UpdaterCheckFailure extends UpdaterReleaseFeed {
         this.clearAvailableUpdateContext()
         this.scheduleAutomaticUpdateCheck(this.getAutomaticRetryInterval())
         if (userInitiated) {
+          if (this.isAuthRequiredPreflightFailure(sourceError)) {
+            this.sendSettledCheckStatus({
+              state: 'error',
+              message: sourceError.message,
+              userInitiated: true
+            })
+            return
+          }
           // User clicks need visible feedback distinguishing incomplete releases from transport failure.
           this.sendSettledCheckStatus({
             state: 'error',
