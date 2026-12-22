@@ -56,6 +56,7 @@ export type StructuredAgentSessionTurnContext = {
   /** An interrupted provider may have lost input already accepted on write. */
   providerDisconnected?: (sessionId: string) => void
   /** The provider compacted this conversation; earlier turn updates may have been summarized away. */
+  instructionsFrozen?: (sessionId: string) => void
   compacted?: (sessionId: string) => void
   /** Monotonic per-session compaction counter; lets an in-flight turn drop stale keys in `taken`. */
   compactionGeneration?: (sessionId: string) => number

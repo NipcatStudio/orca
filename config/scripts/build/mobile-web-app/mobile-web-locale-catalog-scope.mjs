@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { collectKeyLiterals } from '../../localization/source-extraction/verify-localization-extraction.mjs'
 import { sha256Hex } from './mobile-web-bundle-manifest.mjs'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 
 // The page draws only the screens it bundles, so its UI-language catalogs keep just the keys those
 // screens can name. Native-only screens (shell state, notifications, terminal toolbar settings, …)
@@ -12,18 +13,32 @@ import { sha256Hex } from './mobile-web-bundle-manifest.mjs'
 
 const PLURAL_FAMILY_RE = /^(.*)_(?:zero|one|two|few|many|other)$/
 const SOURCE_INPUT_RE = /\.[cm]?[jt]sx?$/
+const LOCALE_CATALOG_INPUT = /(^|\/)src\/i18n\/locales\/[^/]+\.json$/
+
+export function localeCatalogOutputs(metafile) {
+  return new Set(
+    Object.entries(metafile.outputs)
+      .filter(([, output]) => {
+        const inputs = Object.keys(output.inputs ?? {})
+        return inputs.length > 0 && inputs.every((input) => LOCALE_CATALOG_INPUT.test(input))
+      })
+      .map(([output]) => basename(output))
+  )
+}
 // esbuild names a plugin's virtual module `namespace:path`; the files they wrap are inputs of their own.
 const VIRTUAL_INPUT_RE = /^[\w-]{2,}:/
 
 /** Key evidence from every source module in `metafile`, read from `absWorkingDir`. */
 export async function pageCatalogKeyEvidence(metafile, absWorkingDir) {
   const evidence = { literals: new Set(), dynamicPrefixes: new Set() }
-  const sources = Object.keys(metafile.inputs).filter(
-    (input) =>
-      !input.includes('node_modules') &&
-      !VIRTUAL_INPUT_RE.test(input) &&
-      SOURCE_INPUT_RE.test(input)
-  )
+  const sources = Object.keys(metafile.inputs)
+    .filter(
+      (input) =>
+        !input.includes('node_modules') &&
+        !VIRTUAL_INPUT_RE.test(input) &&
+        SOURCE_INPUT_RE.test(input)
+    )
+    .sort()
   for (const input of sources) {
     collectKeyLiterals(await readFile(resolve(absWorkingDir, input), 'utf8'), evidence)
   }
@@ -66,14 +81,17 @@ export function localeCatalogScopePlugin(catalogDir, keep) {
   return {
     name: 'orca-locale-catalog-scope',
     setup(build) {
+      build.initialOptions.define ??= {}
+      build.initialOptions.define['process.env.ORCA_SCOPED_LOCALE_CATALOGS'] = '"1"'
       // esbuild may hand back the resolved path of a symlinked checkout.
       const dirs = new Set([catalogDir, realpathSync(catalogDir)])
       build.onLoad({ filter: /[\\/]locales[\\/][^\\/]+\.json$/ }, async ({ path }) => {
         if (!dirs.has(dirname(path)) || basename(path) === 'en.json') {
           return undefined
         }
-        const catalog = JSON.parse(await readFile(path, 'utf8'))
-        return { contents: JSON.stringify(scopeLocaleCatalog(catalog, keep)), loader: 'json' }
+        const catalog = await readCatalog(path)
+        const scoped = keep ? scopeLocaleCatalog(catalog, keep) : catalog
+        return { contents: JSON.stringify(scoped), loader: 'json' }
       })
     }
   }
@@ -89,7 +107,7 @@ export async function readLocaleCatalogs(directory, keep = null) {
   return Promise.all(
     names.map(async (name) => {
       // Minify: the host sends and the phone keeps the parsed object, not the source layout.
-      const catalog = JSON.parse(await readFile(join(directory, name), 'utf8'))
+      const catalog = await readCatalog(join(directory, name))
       const bytes = Buffer.from(
         JSON.stringify(keep ? scopeLocaleCatalog(catalog, keep) : catalog),
         'utf8'

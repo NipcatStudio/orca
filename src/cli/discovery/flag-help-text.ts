@@ -43,6 +43,10 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
   'include-visual-layouts': '--include-visual-layouts Include tab and pane topology in JSON output',
   interrupt: '--interrupt            Send as an interrupt-style input when supported',
   'keep-open': '--keep-open            Stay open after the worker finishes',
+  'keep-chat-agent':
+    '--keep-chat-agent      Keep the promoted chat session running even when its agent or model differs from lane defaults',
+  'reset-if-changed':
+    '--reset-if-changed     Start a new lane session when the active session differs from the updated lane defaults',
   'spec-file': '--spec-file <path|->  Read the spec from a file or stdin',
   id: '--id <id>             Identifier for a target item or permission',
   issue: '--issue <number|null>  Linked GitHub issue number',
@@ -135,6 +139,8 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
     '--extra-agent-args=<args> Extra agent arguments for fresh runs; empty clears',
   'workspace-mode': '--workspace-mode <mode> existing or new-per-run',
   'missed-run-grace-minutes': '--missed-run-grace-minutes <n> Missed-run grace window',
+  'max-reuse-context-tokens':
+    '--max-reuse-context-tokens <n> Max reused session context tokens before rollover (0 disables)',
   'value-stdin': '--value-stdin          Read value payload from stdin',
   'window-id': '--window-id <id>      Target a window id from list-windows',
   'window-index': '--window-index <n>   Target a window index from list-windows',

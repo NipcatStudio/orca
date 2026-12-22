@@ -11,11 +11,13 @@ export const BOT_LANE_COMMAND_SPECS: CommandSpec[] = [
   ...['create', 'update', 'reset', 'archive'].map((action): CommandSpec => ({
     path: ['bot', 'lane', action],
     summary: `${action} a dedicated bot lane`,
-    usage: `orca bot lane ${action} ${action === 'create' ? '--slug <slug> --name <name> --purpose <text>' : '<slug>'}${action === 'create' || action === 'update' ? ' [--external-sync on|off]' : ''}`,
+    usage: `orca bot lane ${action} ${action === 'create' ? '--slug <slug> --name <name> --purpose <text> [--keep-chat-agent]' : `<slug>${action === 'update' ? ' [--reset-if-changed]' : ''}`}${action === 'create' || action === 'update' ? ' [--external-sync on|off]' : ''}`,
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'bot',
       ...(action === 'create' || action === 'update' ? ['external-sync'] : []),
+      ...(action === 'create' ? ['keep-chat-agent'] : []),
+      ...(action === 'update' ? ['reset-if-changed'] : []),
       'slug',
       'name',
       'purpose',
@@ -31,7 +33,13 @@ export const BOT_LANE_COMMAND_SPECS: CommandSpec[] = [
       'handover',
       'no-handover'
     ],
-    booleanFlags: ['handover', 'no-handover', 'migrate-open-items'],
+    booleanFlags: [
+      'handover',
+      'no-handover',
+      'migrate-open-items',
+      ...(action === 'create' ? ['keep-chat-agent'] : []),
+      ...(action === 'update' ? ['reset-if-changed'] : [])
+    ],
     ...(action === 'create' ? {} : { positionalArgs: ['slug'] })
   }))
 ]

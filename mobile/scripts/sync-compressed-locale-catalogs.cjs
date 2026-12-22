@@ -2,12 +2,19 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { gzipSync } = require('node:zlib')
+const { mergeLocaleCatalog } = require('../../src/shared/i18n/merge-locale-catalog.ts')
 
 const mobileRoot = path.resolve(__dirname, '..')
 const repoRoot = path.resolve(mobileRoot, '..')
 const localesDir = path.join(mobileRoot, 'src', 'i18n', 'locales')
 const enRuntimeRequiredPath = path.join(mobileRoot, 'src', 'i18n', 'en-runtime-required.json')
 const outputDir = path.join(mobileRoot, 'src', 'i18n', 'locales-compressed')
+const overlayDir = path.join(mobileRoot, 'src', 'i18n', 'nipcat-overlays')
+
+function overlaySource(file) {
+  const overlay = path.join(overlayDir, path.basename(file))
+  return fs.existsSync(overlay) ? fs.readFileSync(overlay, 'utf8') : '{}'
+}
 
 const BUNDLED_LOCALES = ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'tr', 'zh', 'zh-Hant']
 const RESOLVE_EXTS = [
@@ -68,7 +75,12 @@ function collectNativeAppEntries(dir, out) {
 }
 
 function collectNativeKeyFilter() {
-  const queue = [path.join(mobileRoot, 'index.js')]
+  const items = path.join(mobileRoot, 'src', 'bots', 'items')
+  const queue = [
+    path.join(mobileRoot, 'index.js'),
+    path.join(items, 'bot-item-activity-words.ts'),
+    path.join(items, 'MobileBotItemSync.tsx')
+  ]
   collectNativeAppEntries(path.join(mobileRoot, 'app'), queue)
 
   const visited = new Set()
@@ -76,7 +88,10 @@ function collectNativeKeyFilter() {
   const dynamicPrefixes = new Set()
 
   // Always retain every key present in en-runtime-required.json as a floor.
-  const enRequired = JSON.parse(fs.readFileSync(enRuntimeRequiredPath, 'utf8'))
+  const enRequired = mergeLocaleCatalog(
+    JSON.parse(fs.readFileSync(enRuntimeRequiredPath, 'utf8')),
+    JSON.parse(overlaySource(enRuntimeRequiredPath))
+  )
   const addLeaves = (obj, prefix) => {
     for (const [k, v] of Object.entries(obj)) {
       const full = prefix ? `${prefix}.${k}` : k
@@ -174,29 +189,30 @@ function pruneCatalog(obj, prefix, exactStrings, dynamicPrefixes) {
 function ensureCompressedLocaleCatalogsSync() {
   fs.mkdirSync(outputDir, { recursive: true })
   const { exactStrings, dynamicPrefixes, filterDigest } = collectNativeKeyFilter()
-  const filterHeader = `// Native key filter: ${filterDigest}`
 
   for (const locale of BUNDLED_LOCALES) {
     const srcPath = path.join(localesDir, `${locale}.json`)
     const outPath = path.join(outputDir, `${locale}.generated.ts`)
-    const srcStat = fs.statSync(srcPath)
+    const raw = fs.readFileSync(srcPath, 'utf8')
+    const overlay = overlaySource(srcPath)
+    const digest = crypto
+      .createHash('sha256')
+      .update(raw)
+      .update(overlay)
+      .digest('hex')
+      .slice(0, 16)
+    const filterHeader = `// Native key filter: ${filterDigest} sources: ${digest}`
     let needsBuild = true
     try {
-      const outStat = fs.statSync(outPath)
-      if (outStat.mtimeMs >= srcStat.mtimeMs) {
-        const head = fs.readFileSync(outPath, 'utf8').slice(0, 260)
-        if (head.includes(filterHeader)) {
-          needsBuild = false
-        }
-      }
+      needsBuild = !fs.readFileSync(outPath, 'utf8').slice(0, 260).includes(filterHeader)
     } catch {
       needsBuild = true
     }
     if (!needsBuild) {
       continue
     }
-    const raw = fs.readFileSync(srcPath, 'utf8')
-    const pruned = pruneCatalog(JSON.parse(raw), '', exactStrings, dynamicPrefixes).out
+    const catalog = mergeLocaleCatalog(JSON.parse(raw), JSON.parse(overlay))
+    const pruned = pruneCatalog(catalog, '', exactStrings, dynamicPrefixes).out
     const minified = JSON.stringify(pruned)
     const encoded = gzipSync(Buffer.from(minified, 'utf8'), { level: 9 }).toString('base64')
     const source = [

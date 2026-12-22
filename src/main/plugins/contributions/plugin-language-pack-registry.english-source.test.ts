@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { mergeLocaleCatalog } from '../../../shared/i18n/merge-locale-catalog'
+import overlay from '../../../renderer/src/i18n/nipcat-overlays/en.json'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -74,7 +76,9 @@ function tree(entries: [string, string][]): Record<string, unknown> {
   return root
 }
 
-const ENGLISH_LEAVES = leafPaths(JSON.parse(readFileSync(ENGLISH_PATH, 'utf8')))
+const ENGLISH_LEAVES = leafPaths(
+  mergeLocaleCatalog(JSON.parse(readFileSync(ENGLISH_PATH, 'utf8')), overlay)
+)
 const ELIGIBLE = ENGLISH_LEAVES.filter(
   ([path, value]) => value.length > 0 && !isProtectedPluginTranslationPath(path)
 )

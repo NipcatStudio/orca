@@ -7,6 +7,7 @@ import type {
   BotLane,
   BotLaneDefaults,
   BotLaneEdit,
+  BotLaneUpdateResult,
   BotLaneView
 } from '../../../../shared/bots/bot-lanes'
 import { reuseEqualJson } from '../../../../shared/reuse-equal-json'
@@ -31,7 +32,12 @@ export type BotLaneCreateInput = {
   defaults?: BotLaneDefaults
   externalSyncDefault?: boolean
   fromChat?: string
+  keepChatAgent?: boolean
   migrateOpenItems?: boolean
+}
+
+export type BotLaneUpdateInput = BotLaneEdit & {
+  resetIfChanged?: boolean
 }
 
 function isMethodNotFound(error: unknown): boolean {
@@ -112,9 +118,9 @@ export async function createBotLaneRpc(bot: BotRef, input: BotLaneCreateInput): 
 export async function updateBotLaneRpc(
   bot: BotRef,
   slug: string,
-  input: BotLaneEdit
-): Promise<BotLane> {
-  const lane = await callBotRpc<BotLane>(bot, 'bots.lane.update', {
+  input: BotLaneUpdateInput
+): Promise<BotLaneUpdateResult> {
+  const lane = await callBotRpc<BotLaneUpdateResult>(bot, 'bots.lane.update', {
     botId: bot.id,
     slug,
     ...input

@@ -115,8 +115,8 @@ const transforms = {
             `export default require.resolve(${JSON.stringify(`@vscode/tree-sitter-wasm/wasm/${fileName}`)})`
           ].join('\n')
         }
-        if (/\/i18n\/locales\/[A-Za-z-]+\.json\?url$/.test(id)) {
-          const catalog = readFileSync(id.slice(0, -4)).toString('base64')
+        if (/\/i18n\/(?:locales|nipcat-overlays)\/[A-Za-z-]+\.json\?url(?:&no-inline)?$/.test(id)) {
+          const catalog = readFileSync(id.slice(0, id.indexOf('?'))).toString('base64')
           return `export default ${JSON.stringify(`data:application/json;base64,${catalog}`)}`
         }
         // Main reads `?asset` catalogs from disk; emit no absolute path so cached transforms stay relocatable.

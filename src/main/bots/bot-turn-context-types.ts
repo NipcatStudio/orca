@@ -1,3 +1,4 @@
+import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionBotContextKeys } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type {
   StructuredAgentSessionTurnContext,
@@ -5,6 +6,16 @@ import type {
 } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotHomeFiles } from './bot-preamble'
 import type { BotLaunchedRules } from './bot-turn-rules-update'
+
+export type BotWorkNote = (
+  sessionId: string,
+  message: AgentJournalMessageItem
+) => Promise<string | null>
+
+export type BotTurnLaunchOptions = {
+  /** False when the static system preamble omitted MEMORY.md so Turn 1 attaches an initial snapshot. */
+  memoryDelivered?: boolean
+}
 
 export type BotTurnContext = StructuredAgentSessionTurnContext & {
   /** The session's agent started; `delivered` when its instructions carried these files, `resumed`
@@ -17,10 +28,13 @@ export type BotTurnContext = StructuredAgentSessionTurnContext & {
     delivered: boolean,
     rules: BotLaunchedRules,
     resumed: boolean,
-    recordedKeys?: AgentSessionBotContextKeys
+    recordedKeys?: AgentSessionBotContextKeys,
+    options?: BotTurnLaunchOptions
   ) => void
   /** The launch's linked-skills section; `delivered` when its instructions carried it. */
   linkedSkillsLaunched: (sessionId: string, section: string | null, delivered: boolean) => void
+  /** Ensures persisted turn hashes are loaded from disk before a resumed launch inspects them. */
+  warmPersisted?: () => Promise<void>
 }
 
 export type BotFirstRun = {

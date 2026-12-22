@@ -41,6 +41,7 @@ describe('per-bot chat app rules outside the shared preamble cache', () => {
       chatApps: ['slack']
     })
     const base = buildBotPreamble({
+      connectors: { slack: true },
       name: 'SlackBot',
       agent: 'claude',
       soul: null,
@@ -114,7 +115,9 @@ describe('per-bot chat app rules outside the shared preamble cache', () => {
     expect(plainPreamble).not.toContain('Slack is always you, the bot:')
     expect(plainPreamble).not.toContain('--leave-thread')
     expect(botRulesBlock('claude')).toBe(botRulesSections('claude').block)
-    expect(botRulesBlock('claude', null, ['slack'])).toBe(botRulesSections('claude').block)
+    expect(botRulesBlock('claude', null, ['slack'])).toBe(
+      botRulesSections('claude', { slack: true }).block
+    )
     expect(botRulesBlock('claude', null, [])).not.toContain('Slack is always you, the bot:')
   })
 
