@@ -34,7 +34,7 @@ export function botSettingsKey(bot: BotRef): string {
 export type BotSettingsPlace = {
   botKey: string
   page: BotSettingsPage | null
-  memoryTab?: 'history'
+  memoryTab?: 'memory' | 'history'
 }
 
 let places: Record<BotSettingsHost, BotSettingsPlace | null> = { panel: null, page: null }

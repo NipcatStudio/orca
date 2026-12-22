@@ -198,7 +198,10 @@ export function BotChatTreeGroup({
   onFold,
   loadMore,
   hidePerson = false,
-  underNewerRun = false
+  underNewerRun = false,
+  onPromoteToLane,
+  laneTag = null,
+  laneSlug = null
 }: {
   bot: Bot
   workspaceId?: string
@@ -211,6 +214,10 @@ export function BotChatTreeGroup({
   loadMore: (chatId: string) => void
   /** An older run in its newest run's open fold, whose icon stands for it. */
   underNewerRun?: boolean
+  onPromoteToLane?: (chat: BotChatTreeChat) => void
+  laneTag?: string | null
+  /** The lane this chat is a chat of (its current or a retired one): drawn with the lane's glyph. */
+  laneSlug?: string | null
 }): React.JSX.Element {
   const intlLocale = useIntlLocale()
   const t = useTranslate()
@@ -260,6 +267,7 @@ export function BotChatTreeGroup({
         bot={bot}
         chat={chat}
         onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+        onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
       >
         <div className="group/bot-chat relative flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 hover:bg-accent has-focus-visible:bg-accent has-[[data-chat-menu]_[data-state=open]]:bg-accent">
           <button
@@ -282,6 +290,7 @@ export function BotChatTreeGroup({
             <BotChatStatusSlot
               chat={chat}
               stop={stop ?? null}
+              laneSlug={laneSlug}
               className="h-5 w-4 cursor-pointer"
               iconClassName="size-3.5"
               onClick={pressRow}
@@ -302,6 +311,11 @@ export function BotChatTreeGroup({
                   {t('bots.chats.newTag', 'New')}
                 </span>
               ) : null}
+              {laneTag ? (
+                <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
+                  {laneTag}
+                </span>
+              ) : null}
               <BotChatRowEnd
                 className="-my-0.5 ml-auto"
                 text={age}
@@ -312,6 +326,7 @@ export function BotChatTreeGroup({
                       bot={bot}
                       chat={chat}
                       onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+                      onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
                     />
                   ) : null
                 }

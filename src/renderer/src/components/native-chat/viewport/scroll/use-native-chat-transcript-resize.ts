@@ -13,7 +13,8 @@ export function useNativeChatTranscriptResize({
   followingRef,
   followTo,
   animateGrowth,
-  syncScrollState
+  syncScrollState,
+  isFollowHeld
 }: {
   scrollRef: RefObject<HTMLDivElement | null>
   contentRef: RefObject<HTMLDivElement | null>
@@ -23,6 +24,7 @@ export function useNativeChatTranscriptResize({
   followTo: (offset?: number) => boolean
   animateGrowth: boolean
   syncScrollState: (knownGeometry?: ScrollGeometry) => ScrollGeometry | null
+  isFollowHeld?: () => boolean
 }) {
   useEffect(() => {
     const element = scrollRef.current
@@ -81,7 +83,7 @@ export function useNativeChatTranscriptResize({
       observeResize(geometry)
       const stableViewport = viewportHeight === geometry.clientHeight && viewportHeight > 0
       viewportHeight = geometry.clientHeight
-      if (followingRef.current) {
+      if (followingRef.current && !isFollowHeld?.()) {
         if (
           animateGrowth &&
           stableViewport &&
@@ -120,6 +122,7 @@ export function useNativeChatTranscriptResize({
     syncScrollState,
     isVisibleRef,
     observeResize,
-    followingRef
+    followingRef,
+    isFollowHeld
   ])
 }

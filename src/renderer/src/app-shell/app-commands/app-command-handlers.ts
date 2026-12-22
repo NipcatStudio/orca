@@ -11,6 +11,7 @@ import { workspaceRenameUnsupportedReason } from '@/lib/app-commands/workspace-r
 import { requestVirtualizedScrollAnchorRecord } from '@/lib/list-interaction/virtualized-scrolling/requestVirtualizedScrollAnchorRecord'
 import { setShowSleepingWorkspacesKeepingActiveRow } from '@/components/sidebar/worktree-list/controls/sleeping-workspaces-visibility'
 import { showTerminalShortcutCaptureNotification } from '@/lib/notifications/terminal-shortcut-capture-notification'
+import { handlePanelShortcut } from '@/components/bots/bot-panel-input'
 import { canNavigateWorktreeHistory } from '@/app-shell/chrome/titlebar-worktree-history-controls'
 import { TOGGLE_WORKSPACE_BOARD_EVENT } from '@/components/sidebar/workspace-board/surface/useWorkspaceBoardPanel'
 import {
@@ -110,33 +111,25 @@ export function createAppCommandHandlers(
         })
       : false
 
+  const history = (direction: 'back' | 'forward'): boolean => {
+    if (input && handlePanelShortcut(direction)) {
+      input.preventDefault()
+      return true
+    }
+    const store = useAppStore.getState()
+    if (
+      selectPendingCreationShown(store) ||
+      !canNavigateWorktreeHistory({ activeView, activeModal: store.activeModal })
+    ) {
+      return false
+    }
+    return direction === 'back'
+      ? claim('worktree.history.back', () => store.goBackWorktree())
+      : claim('worktree.history.forward', () => store.goForwardWorktree())
+  }
   return new Map<KeybindingActionId, () => boolean>([
-    [
-      'worktree.history.back',
-      () => {
-        const store = useAppStore.getState()
-        if (
-          selectPendingCreationShown(store) ||
-          !canNavigateWorktreeHistory({ activeView, activeModal: store.activeModal })
-        ) {
-          return false
-        }
-        return claim('worktree.history.back', () => useAppStore.getState().goBackWorktree())
-      }
-    ],
-    [
-      'worktree.history.forward',
-      () => {
-        const store = useAppStore.getState()
-        if (
-          selectPendingCreationShown(store) ||
-          !canNavigateWorktreeHistory({ activeView, activeModal: store.activeModal })
-        ) {
-          return false
-        }
-        return claim('worktree.history.forward', () => useAppStore.getState().goForwardWorktree())
-      }
-    ],
+    ['worktree.history.back', () => history('back')],
+    ['worktree.history.forward', () => history('forward')],
     [
       'sidebar.left.toggle',
       () =>
