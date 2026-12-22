@@ -36,6 +36,7 @@ const Files = lazyZodSchema(() =>
 export const BotItemsAdd = lazyZodSchema(() =>
   z.object({
     lane: OptionalString,
+    externalSync: z.enum(['inherit', 'on', 'off']).optional(),
     ...Caller,
     title: requiredString('Missing --title'),
     description: OptionalString,
@@ -52,6 +53,7 @@ export const BotItemsAdd = lazyZodSchema(() =>
 export const BotItemsSet = lazyZodSchema(() =>
   z.object({
     lane: OptionalString,
+    externalSync: z.enum(['inherit', 'on', 'off']).optional(),
     ...Caller,
     item: Item,
     /** The item version that informed this write. Older hosts drop this field. */
@@ -256,6 +258,15 @@ export const BotItemsOwnerSnooze = lazyZodSchema(() =>
       .min(1, 'Name the items')
       .max(200),
     until: z.number().int().positive().nullable()
+  })
+)
+
+export const BotItemsOwnerExternalSync = lazyZodSchema(() =>
+  z.strictObject({
+    botId: requiredString('Missing bot'),
+    item: Item,
+    expectedVersion: z.number().int().positive().optional(),
+    externalSync: z.enum(['inherit', 'on', 'off'])
   })
 )
 

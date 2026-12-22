@@ -1,7 +1,7 @@
 // One event in an item's Activity as its card: the sentence, its actor first, heads it (each locale's
 // words are written around the actor); a status note and an edit's before and after go in its body.
 // Orca's own events stay one muted line on the rail, with no card.
-import { BotItemLaneChange } from './BotItemLaneChange'
+import { BotItemLaneChange } from '../BotItemLaneChange'
 import { useContext, useState } from 'react'
 import {
   AlarmClock,
@@ -50,6 +50,9 @@ function statusWord(value: unknown, t: Translate): string {
 }
 
 function fieldName(field: string, t: Translate): string {
+  if (field === 'externalSync') {
+    return t('bots.items.sync.title', 'External sync')
+  }
   return field === 'doneMeans'
     ? t('bots.items.field.doneMeans', 'Done means')
     : field === 'description'

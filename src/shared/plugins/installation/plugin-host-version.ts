@@ -23,7 +23,10 @@ import { PLUGIN_COMMAND_REPLACES_SINCE } from '../contributions/plugin-command-c
 import { PLUGIN_APPEARANCE_SINCE } from '../workers/plugin-host-api-appearance'
 import { PLUGIN_CHAT_APPS_ENABLED } from '../contributions/plugin-chat-app-contribution'
 import { PLUGIN_FONTS_SINCE } from '../contributions/plugin-font-contribution'
-import { PLUGIN_MCP_SERVERS_SINCE } from '../contributions/plugin-mcp-server-contribution'
+import {
+  PLUGIN_MCP_ENTRY_SINCE,
+  PLUGIN_MCP_SERVERS_SINCE
+} from '../contributions/plugin-mcp-server-contribution'
 import { PLUGIN_EDITOR_TYPOGRAPHY_SINCE } from '../workers/plugin-host-api-editor-typography'
 import { PLUGIN_HOST_API_1_7_SINCE } from '../workers/plugin-host-api-workspace-methods'
 import { PLUGIN_HOST_API_1_8_SINCE } from '../workers/plugin-host-api-1-8'
@@ -63,7 +66,8 @@ export const PLUGIN_SCHEMA_NEWEST_SINCE = [
   PLUGIN_HOST_API_1_12_SINCE,
   PLUGIN_HOST_API_1_13_SINCE,
   PLUGIN_MCP_SERVERS_SINCE,
-  ...(PLUGIN_CHAT_APPS_ENABLED ? [PLUGIN_CHAT_APPS_SINCE] : [])
+  ...(PLUGIN_CHAT_APPS_ENABLED ? [PLUGIN_CHAT_APPS_SINCE] : []),
+  PLUGIN_MCP_ENTRY_SINCE
 ].reduce((newest, version) => (satisfiesOrcaEngineRange(version, `>=${newest}`) ? version : newest))
 
 /**

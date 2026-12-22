@@ -1,3 +1,4 @@
+import { itemTopicChannels } from '#shared/bots/bot-item-topic-channels'
 import { SHARE_SCOPED } from '#shared/bots/sharing/bot-share-rpc-methods'
 import { botShareScopeOf } from '../../../../../bots/team-share/bot-share-chats'
 import { botShareScopedView } from '../../../../../bots/team-share/bot-share-scoped-view'
@@ -46,6 +47,7 @@ export const BOT_LIST_METHOD = defineMethod({
       }
     }
     const ui = runtime.parts.commands.getUIState()
+    const catalog = runtime.getLocalChannelRegistry?.()?.catalog() ?? []
     const viewer = itemsViewerOf(context)
     const webhooks = runtime.parts.commands.automations.getWebhooks()
     const signInServer = orcaSignInServer(runtime.parts.host)
@@ -55,6 +57,7 @@ export const BOT_LIST_METHOD = defineMethod({
       bots: listing.bots.map((bot) => ({
         ...bot,
         workChoiceDefaults,
+        itemTopicChannels: itemTopicChannels(bot, catalog),
         itemsSeen: itemsSeenForViewer(viewer, bot),
         itemActivityMarks: bot.itemActivityMarks ?? {}
       })),
