@@ -1,3 +1,5 @@
+import type { GeminiWebConnector } from '../gemini-web-connector/gemini-web-connector'
+import type { LocalBridgeConnector } from '../local-bridge-connector/local-bridge-connector'
 import type { StatsCollector } from '../stats/collector'
 import { attachAgentStatusStore } from './agent-session/status/attach-agent-status-store'
 import { installCommandSurfaces } from './construction/install-command-surfaces'
@@ -33,6 +35,25 @@ export class OrcaRuntimeService {
 
   attachAgentStatusStore(store: AgentStatusStoreView): () => void {
     return attachAgentStatusStore(this.parts, store)
+  }
+
+  private localBridgeConnector: LocalBridgeConnector | null = null
+  private geminiWebConnector: GeminiWebConnector | null = null
+
+  getLocalBridgeConnector(): LocalBridgeConnector | null {
+    return this.localBridgeConnector
+  }
+
+  setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
+    this.localBridgeConnector = connector
+  }
+
+  getGeminiWebConnector(): GeminiWebConnector | null {
+    return this.geminiWebConnector
+  }
+
+  setGeminiWebConnector(connector: GeminiWebConnector | null): void {
+    this.geminiWebConnector = connector
   }
 }
 

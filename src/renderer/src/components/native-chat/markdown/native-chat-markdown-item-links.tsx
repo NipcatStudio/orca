@@ -10,6 +10,7 @@ import {
 } from 'react'
 import type { Components, ExtraProps } from 'react-markdown'
 import type { CommentMarkdownExtension } from '@/components/comment-markdown/CommentMarkdown'
+import { isBotPanelTarget } from '#shared/history-swipe/history-swipe-surface-targets'
 import {
   openBotItemNumber,
   runBotItemLinkOpen,
@@ -76,12 +77,18 @@ function chatGroup(
 // Activity floats over an unrelated workspace, even when the item belongs to another computer.
 export const ActivityItemLinkBotContext = createContext<Bot | null>(null)
 
-function openChatItem(home: BotItemLinkHome, number: number, always?: Bot): void {
+function openChatItem(
+  home: BotItemLinkHome,
+  number: number,
+  panelOnly: boolean,
+  always?: Bot
+): void {
+  // A newer click or navigation cancels it, so a slower read can't replace the item shown.
   void runBotItemLinkOpen(
     [home.bot.hostId, home.bot.id, 'item', number],
     async (signal, openPage) =>
       sayBotItemNotOpened(
-        await openBotItemNumber(home, number, openPage, { signal, always }),
+        await openBotItemNumber(home, number, openPage, { signal, always, panelOnly }),
         home.bot.hostId
       )
   )
@@ -91,7 +98,7 @@ function WordsLink({
   onOpen,
   children
 }: {
-  onOpen: () => void
+  onOpen: (event: React.SyntheticEvent) => void
   children: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -102,7 +109,7 @@ function WordsLink({
       onClick={onOpen}
       onKeyDown={(event: KeyboardEvent) => {
         if (event.key === 'Enter') {
-          onOpen()
+          onOpen(event)
         }
       }}
     >
@@ -167,11 +174,9 @@ export function createNativeChatItemLinkExtension(
     if (!home) {
       return <>{children}</>
     }
-    return (
-      <WordsLink onOpen={() => openChatItem(home, number, activityBot ?? undefined)}>
-        {children}
-      </WordsLink>
-    )
+    const open = (event: React.SyntheticEvent): void =>
+      openChatItem(home, number, isBotPanelTarget(event.currentTarget), activityBot ?? undefined)
+    return <WordsLink onOpen={open}>{children}</WordsLink>
   }
   function ItemLinkSpan({
     node: _node,
