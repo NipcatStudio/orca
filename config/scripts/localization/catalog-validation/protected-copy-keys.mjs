@@ -2,6 +2,7 @@
 // Usage: node config/scripts/localization/catalog-validation/protected-copy-keys.mjs [--fix]
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -220,7 +221,7 @@ async function readSources(root) {
 }
 
 export async function main(root = process.cwd(), args = process.argv.slice(2), sharedSources) {
-  const english = JSON.parse(await fs.readFile(path.join(root, EN_CATALOG_PATH), 'utf8'))
+  const english = await readCatalog(path.join(root, EN_CATALOG_PATH))
   const englishPaths = flattenCatalog(english)
   const sources = sharedSources ?? (await readSources(root))
   const generated = collectProtectedCopyKeys(sources, englishPaths)

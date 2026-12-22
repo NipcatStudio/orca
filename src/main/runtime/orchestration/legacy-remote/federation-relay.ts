@@ -8,6 +8,7 @@ import {
   publishFederatedLifecycleSettlement,
   type FederatedLifecycleSettlement
 } from './federation-lifecycle-settlement'
+import { reconsiderWorkerRest } from '../workers/turn-stops/worker-presence-report'
 import type { RpcMethod } from '../../rpc/core'
 import { defineOrchestrationMethod } from '../../rpc/methods/orchestration/access/orchestration-method-access'
 import {
@@ -112,6 +113,15 @@ export const ORCHESTRATION_FEDERATION_RELAY_METHODS = [
           settlement.sequence,
           settlement.lifecycle as FederatedLifecycleSettlement
         )
+      }
+      if (terminalSettlements.length === 0) {
+        const db = runtime.parts.orchestration.getOrchestrationDb()
+        reconsiderWorkerRest(db, params.dispatchId, {
+          getDb: () => db,
+          isWaitingForMail: (mailbox) => runtime.parts.input.hasMessageWaiter(mailbox),
+          notify: (handle, type, id) => runtime.parts.mail.notifyMessageArrived(handle, type, id),
+          coordinatorApprovals: () => runtime.parts.orchestration.coordinatorApprovalsEnabled()
+        })
       }
       return { dispatchId: params.dispatchId, acknowledgedThrough: params.throughSequence }
     }

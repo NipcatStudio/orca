@@ -3,6 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { repairTranslatedValue } from './locale-translation-policy.mjs'
+import { readCatalog, writeCatalog } from './layered-catalog.mjs'
 
 const LOCALES_DIR = path.join('src', 'renderer', 'src', 'i18n', 'locales')
 const SUPPORTED_LOCALES = new Set(['de', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'tr', 'zh', 'zh-Hant'])
@@ -46,7 +47,7 @@ async function main() {
   const root = process.cwd()
   const translationsPath = process.argv[2] ?? '/tmp/translations.json'
   const translations = JSON.parse(await fs.readFile(translationsPath, 'utf8'))
-  const enCatalog = JSON.parse(await fs.readFile(path.join(root, LOCALES_DIR, 'en.json'), 'utf8'))
+  const enCatalog = await readCatalog(path.join(root, LOCALES_DIR, 'en.json'))
 
   for (const [locale, entries] of Object.entries(translations)) {
     // Why: the locale becomes a path segment, so an unchecked key could write outside LOCALES_DIR.
@@ -54,7 +55,7 @@ async function main() {
       throw new Error(`Unsupported locale: ${locale}`)
     }
     const localePath = path.join(root, LOCALES_DIR, `${locale}.json`)
-    const localeCatalog = JSON.parse(await fs.readFile(localePath, 'utf8'))
+    const localeCatalog = await readCatalog(localePath)
     let added = 0
     let skipped = 0
     for (const [key, rawValue] of Object.entries(entries)) {
@@ -88,10 +89,7 @@ async function main() {
       setEntry(localeCatalog, key, repaired)
       added += 1
     }
-    // Why: write-then-rename so an interrupted run can't leave the catalog truncated.
-    const tmpPath = `${localePath}.${process.pid}.tmp`
-    await fs.writeFile(tmpPath, `${JSON.stringify(localeCatalog, null, 2)}\n`, 'utf8')
-    await fs.rename(tmpPath, localePath)
+    await writeCatalog(localePath, localeCatalog)
     console.log(`[${locale}] added ${added}, skipped ${skipped}`)
   }
 }
