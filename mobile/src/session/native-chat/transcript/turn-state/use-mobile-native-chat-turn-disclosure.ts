@@ -164,6 +164,7 @@ export function useMobileNativeChatTurnDisclosure({
       rows,
       turnKeys,
       receipts,
+      directUserTurns: answers.directUserTurns,
       completedByTurn,
       expandedTurnKeys: expandedTurnIds,
       liveReasoningId,
@@ -180,17 +181,15 @@ export function useMobileNativeChatTurnDisclosure({
     listMessages: waiting.listMessages,
     liveRun: { trailingRunIndex, inLiveWorkingTurn }
   })
-  const liveLine = useMemo(
-    () =>
-      mobileNativeChatLiveLineView(line, {
-        awaitsAgent: gate.awaitsAgent,
-        placement: linePlacement,
-        expandedReasoning,
-        rows,
-        listMessages: waiting.listMessages
-      }),
-    [expandedReasoning, gate.awaitsAgent, line, linePlacement, rows, waiting.listMessages]
-  )
+  const liveLine = useMemo(() => {
+    const view = {
+      awaitsAgent: gate.awaitsAgent,
+      placement: linePlacement,
+      expandedReasoning,
+      rows
+    }
+    return mobileNativeChatLiveLineView(line, { ...view, listMessages: waiting.listMessages })
+  }, [expandedReasoning, gate.awaitsAgent, line, linePlacement, rows, waiting.listMessages])
   const footerGap = useMemo(
     () => mobileNativeChatFooterGap(waiting.listMessages, waiting.indexById, rowGaps.bottoms),
     [rowGaps, waiting]
@@ -228,12 +227,12 @@ export function useMobileNativeChatTurnDisclosure({
         // Pass row keys to one stable handler; per-row closures defeat memoization and render-time ref caches can leak discarded state.
         turnKey: turnKey && fold.foldableTurnKeys.has(turnKey) ? turnKey : undefined,
         ...(turnKey === message.id ? { opensTurn: true as const } : {}),
-        ...(turnKey !== undefined && answers.automationTurns.has(turnKey)
-          ? { inAutomationTurn: true as const }
-          : {}),
-        ...(turnKey !== undefined && answers.actingTurns.has(turnKey)
-          ? { inActingTurn: true as const }
-          : {}),
+        ...(turnKey !== undefined &&
+          answers.automationTurns.has(turnKey) && { inAutomationTurn: true as const }),
+        ...(turnKey !== undefined &&
+          answers.actingTurns.has(turnKey) && { inActingTurn: true as const }),
+        ...(turnKey !== undefined &&
+          answers.directUserTurns.has(turnKey) && { inDirectUserTurn: true as const }),
         // A bot's answer that drew only its marker keeps just its turn's bar, as a folded row does.
         ...(fold.foldedRows.has(index) || drawn.undrawnRows.has(index) ? { foldedAway: true } : {}),
         ...(receipts?.has(message.id) ? { hasReceipt: true } : {}),

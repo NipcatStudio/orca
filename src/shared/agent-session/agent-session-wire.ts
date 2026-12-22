@@ -39,12 +39,7 @@ import type { AgentSessionAwaitedQuestion } from './view/structured-agent-sessio
 export type { AgentSessionAwaitedQuestion }
 
 import type { AgentSessionTurnActivity } from './agent-session-turn-activity-wire'
-export type {
-  AgentSessionTurnActivity,
-  AgentSessionTurnRetryActivity,
-  AgentSessionTurnRetryKind,
-  AgentSessionTurnRetryReason
-} from './agent-session-turn-activity-wire'
+export type * from './agent-session-turn-activity-wire'
 export type { AgentSessionNamingError }
 
 /** The agent's guess at the user's next prompt; never journaled, replaced when a turn opens. */
@@ -255,6 +250,8 @@ export type AgentSessionStatusSummary = {
   lastAssistantMessage?: string
   /** A bot's chat only: who sent its newest request, skipping Orca's own messages; null if none did. Older hosts omit it. */
   botLatestRequest?: StructuredAgentSessionBotRequest | null
+  /** Latest bot turn was opened by a direct person message in chat, so dirty-tail quiet matching stays off. Older hosts omit it. */
+  directUserTurn?: true
   /** Latest request verdict only while idle; never carry it on running/blocked states. Absent or unknown arms mean unknown, never success. Published as mainAgent.outcome in agent status. */
   turnOutcome?: AgentTurnOutcome
   /** Host-derived, unpersisted Stop progress while working until its turn ends; clear a settled no-op Stop. Older hosts omit it and older clients ignore it. */

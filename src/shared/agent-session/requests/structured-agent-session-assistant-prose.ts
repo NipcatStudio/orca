@@ -4,7 +4,11 @@ import { codexBrowserCompletionTitle } from '../journal/codex-browser-completion
 import { withoutNativeChatVisualDirectiveLines } from '../../native-chat/visuals/native-chat-visual-directive'
 import { withoutCodexAutomationCardBlocks } from '../view/messages/codex-automation-cards'
 import { antigravityAssistantEchoDisplayText } from '../view/messages/antigravity-task-notice-echo-display-text'
-import { isQuietBotMessageBlocks, isQuietBotResult } from '../../bot-quiet-result'
+import {
+  isQuietBotMessageBlocks,
+  isQuietBotResult,
+  type QuietBotResultOptions
+} from '../../bot-quiet-result'
 import type { NativeChatBlock } from '../../native-chat/native-chat-types'
 
 // The cloud redacts webhook keys from every post, so one the blocks split must reach it whole. A key
@@ -94,10 +98,11 @@ export function rootAssistantProse(source: AgentJournalRenderItem): string {
 
 export function isQuietAssistantRow(
   item: AgentJournalRenderItem | undefined,
-  prose: string
+  prose: string,
+  options?: QuietBotResultOptions
 ): boolean {
   return (
-    isQuietBotResult(prose) ||
-    (item?.body.kind === 'message' && isQuietBotMessageBlocks(item.body.blocks))
+    isQuietBotResult(prose, options) ||
+    (item?.body.kind === 'message' && isQuietBotMessageBlocks(item.body.blocks, options))
   )
 }

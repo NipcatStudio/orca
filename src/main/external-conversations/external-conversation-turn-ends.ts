@@ -7,16 +7,12 @@ import type { ConversationEvent } from './external-conversation-events'
 import { connectorFailure } from './external-conversation-failure'
 import type { SlackMirrorTurn } from './slack-mirror'
 import type { EndedChatTurn } from './external-conversation-ended-turn'
-import type {
-  ConversationReplyFill,
-  EndedTurnReplies,
-  FilledTurn
-} from './external-conversation-reply-fill'
-import type { AgentJournalItemBody } from '../../shared/agent-session/journal/agent-session-journal-types'
+import type { ConversationReplyFill, FilledTurn } from './external-conversation-reply-fill'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
 import type { ConnectorWorkLink } from '../../shared/connector-work-link-contract'
 import { BOT_QUIET_MARKER } from '../../shared/bot-quiet-result'
 import { connectorReplyWords } from '../../shared/agent-session/journal/journal-connector-reply-turn'
+import { logQuietBotDirtyTail } from '../bots/bot-quiet-diagnostic'
 import { isSlackDirectMessage } from '../../shared/connectors/slack-direct-message'
 import type { TurnLeave } from './external-conversation-thread-leaves'
 export type { SlackMirrorTurn } from './slack-mirror'
@@ -177,6 +173,9 @@ export async function endRepliedTurn(
   let threw = false
   const stamps = turn.stamps ?? []
   const rawProse = (link.bot ? turn.turnBotProse : turn.turnProse) ?? ''
+  if (link.bot && end.news.outcome === 'success') {
+    logQuietBotDirtyTail('connector-reply-fill', rawProse, { dedupeKey: turn.turnItemId })
+  }
   const prose = turn.promptShown && link.bot && !rawProse.trim() ? BOT_QUIET_MARKER : rawProse
   const { covered, paused, resumesAt } = await fill({
     sessionId: end.news.sessionId,
@@ -318,36 +317,15 @@ export function turnReply(link: ExternalConversationLink, turn: EndedChatTurn): 
     return turn.lastAssistantMessage
   }
   const message = turn.turnBotProse || turn.lastAssistantMessage
-  return message ? (connectorReplyWords(message, { bot: true }) ?? undefined) : undefined
+  if (!message) {
+    return undefined
+  }
+  const words = connectorReplyWords(message, { bot: true }) ?? undefined
+  if (words === undefined) {
+    logQuietBotDirtyTail('external-turn-reply', message, { dedupeKey: turn.turnItemId })
+  }
+  return words
 }
 
-/** How a retry of the turn is asked, only when one request opened it (or a continuation of one cut
- *  request) and the turn answered no other. A turn that answered several requests gets no retry. */
-export function retryAskerOf(
-  body: AgentJournalItemBody | undefined,
-  stamps: readonly { account: string; deliveryId: string; carried?: readonly string[] }[]
-): Pick<EndedTurnReplies, 'askedBy'> {
-  const opener = body?.kind === 'message' ? body : undefined
-  const claimed = opener?.connectorClaim?.origin
-  const one = opener?.connectorDelivery ?? claimed?.[0]
-  if (
-    !opener ||
-    !one ||
-    // A carried delivery is another request folded into this one: no single request then.
-    one.carried?.length ||
-    !stamps.every(
-      (stamp) =>
-        stamp.account === one.account &&
-        stamp.deliveryId === one.deliveryId &&
-        !stamp.carried?.length
-    )
-  ) {
-    return {}
-  }
-  // Orca's own ask, like its continuations: no person's name on it, so the chat never shows it as
-  // theirs, and it acts for someone Orca can't name, never the owner.
-  const { connectorConversation } = opener
-  return {
-    askedBy: { origin: 'connector', ...(connectorConversation ? { connectorConversation } : {}) }
-  }
-}
+import { retryAskerOf } from './external-conversation-turn-end-helpers'
+export { retryAskerOf }

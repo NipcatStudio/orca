@@ -139,13 +139,14 @@ function dispatchStructuredAttention(
     : undefined
   const rawLastAssistantMessage = statusSummary?.lastAssistantMessage ?? row?.lastAssistantMessage
   const isBotSession = botHome !== null || isBotGroupMemberSession(sessionId) || matchedBot !== null
+  const quietOptions = { allowDirtyTail: statusSummary?.directUserTurn !== true }
   if (
     isBotSession &&
     edge.type === 'completion' &&
     news.agentState === 'done' &&
     news.outcome === 'success' &&
     rawLastAssistantMessage &&
-    isQuietBotResult(rawLastAssistantMessage)
+    isQuietBotResult(rawLastAssistantMessage, quietOptions)
   ) {
     return
   }
@@ -221,6 +222,11 @@ function dispatchStructuredAttention(
           ? { executionHostId: null, runtimeEnvironmentId: subscriptionTarget.environmentId }
           : resolveNotificationTabOwner(state, tab)
       const executionHost = notificationExecutionHostForOwner(owner)
+      const lastReply = rawLastAssistantMessage
+        ? isBotSession
+          ? quietBotResultText(rawLastAssistantMessage, quietOptions).trim()
+          : rawLastAssistantMessage
+        : ''
       deliverAgentAttentionNotification(
         {
           source: 'agent-task-complete',
@@ -255,15 +261,9 @@ function dispatchStructuredAttention(
           ...(news.agentState === 'blocked' && statusSummary
             ? agentSessionPendingQuestionFields(statusSummary)
             : {}),
-          ...(rawLastAssistantMessage
-            ? (() => {
-                const text = isBotSession
-                  ? quietBotResultText(rawLastAssistantMessage).trim()
-                  : rawLastAssistantMessage
-                return text ? { agentLastAssistantMessage: text } : {}
-              })()
-            : {}),
+          ...(lastReply ? { agentLastAssistantMessage: lastReply } : {}),
           ...(isBotSession ? { agentBotSession: true as const } : {}),
+          ...(statusSummary?.directUserTurn ? { agentDirectUserTurn: true as const } : {}),
           ...(isSlackThreadSession(state, tab.worktreeId, sessionId)
             ? { agentRepliesInSlack: true as const }
             : {})
