@@ -143,6 +143,7 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
    *  workspace rename that CLI agents get from their hooks. */
   onSessionStatusChanged?: StructuredAgentSessionHostDeps['onSessionStatusChanged']
   onSessionAtRest?: StructuredAgentSessionHostDeps['onSessionAtRest']
+  isAutomationSession?: StructuredAgentSessionHostDeps['isAutomationSession']
   bindWorkerRuntime?: StructuredAgentSessionHostDeps['bindWorkerRuntime']
   readWorkerDockPresence?: StructuredAgentSessionHostDeps['readWorkerDockPresence']
   sessionMembershipCurrent?: StructuredAgentSessionHostDeps['sessionMembershipCurrent']

@@ -41,6 +41,7 @@ import { WorkerDockSourcePresence } from './worker-dock-source-presence'
 import { registerOrchestrationDbClass } from './orchestration-db-class'
 
 class OrchestrationDbCore {
+  laneWorkRevision = 0
   readonly crewChanges = new CrewChanges()
   workerStatusRevision = 0
   db!: Database.Database
@@ -180,6 +181,9 @@ class OrchestrationDbCore {
       },
       () => {
         this.armedAutoReleasePaneIdentities = null
+      },
+      () => {
+        this.laneWorkRevision++
       }
     )
     hardenOrchestrationDatabaseFiles(dbPath)
@@ -252,6 +256,7 @@ class OrchestrationDbCore {
   }
 
   close(): void {
+    this.laneWorkRevision++
     this.closed = true
     this.db.onActivity(null)
     this.idleShrink.clear()

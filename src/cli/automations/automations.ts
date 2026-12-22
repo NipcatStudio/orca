@@ -109,6 +109,14 @@ async function resolveAutomationMutationState(
   return result.result
 }
 
+const readStateLimits = (flags: Map<string, string | boolean>) => ({
+  reuseSession: getReuseSessionFlag(flags),
+  ...getTimezoneFlags(flags),
+  enabled: getEnabledFlag(flags),
+  missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
+  maxReuseContextTokens: getOptionalNonNegativeIntegerFlag(flags, 'max-reuse-context-tokens')
+})
+
 export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
   ...AUTOMATION_EVENT_TRIGGER_HANDLERS,
   ...AUTOMATION_RUN_CANCEL_HANDLERS,
@@ -155,10 +163,7 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
       workspace: target.workspace,
       workspaceMode,
       baseBranch: getBaseBranchFlag(flags) ?? undefined,
-      reuseSession: getReuseSessionFlag(flags),
-      ...getTimezoneFlags(flags),
-      enabled: getEnabledFlag(flags),
-      missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
+      ...readStateLimits(flags),
       ...schedule
     } satisfies AutomationCreateParams
     const result = await createRepoAutomation(client, target, create)
@@ -199,10 +204,7 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
       workspace: target.workspace,
       workspaceMode: getWorkspaceModeFlag(flags),
       baseBranch: getBaseBranchFlag(flags),
-      reuseSession: getReuseSessionFlag(flags),
-      ...getTimezoneFlags(flags),
-      enabled: getEnabledFlag(flags),
-      missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
+      ...readStateLimits(flags),
       ...(on ? { on } : {}),
       ...(once ? { once } : {}),
       ...schedule
@@ -278,23 +280,19 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
     const automationId = getPresentStringFlag(flags, 'id')
     const limit = getOptionalPositiveIntegerValueFlag(flags, 'limit')
     const cursor = getPresentStringFlag(flags, 'cursor')
+    const rpc = automationRunsRpc(client)
     if (limit === undefined && cursor === undefined) {
-      printResult(
-        await readAllAutomationRuns(automationRunsRpc(client), automationId),
-        json,
-        formatAutomationRuns
-      )
+      printResult(await readAllAutomationRuns(rpc, automationId), json, formatAutomationRuns)
       return
     }
-    const page = await readAutomationRunsPage(automationRunsRpc(client), {
+    const page = await readAutomationRunsPage(rpc, {
       automationId,
       limit: limit ?? AUTOMATION_RUNS_PAGE_SIZE,
       cursor
     })
-    printResult(
-      { ...page, result: { runs: page.result.runs, nextCursor: page.result.nextCursor ?? null } },
-      json,
-      (value) => formatAutomationRunsPage(value, { automationId, limit })
+    const nextCursor = page.result.nextCursor ?? null
+    printResult({ ...page, result: { runs: page.result.runs, nextCursor } }, json, (value) =>
+      formatAutomationRunsPage(value, { automationId, limit })
     )
   }
 }

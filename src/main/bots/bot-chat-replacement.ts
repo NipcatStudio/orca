@@ -7,18 +7,37 @@ import { restoreGoogleSetupCard } from '../google/google-setup-chat-cards'
 import { googleSetupRuns } from '../google/google-setup-runs'
 import { sameBotHome, type BotHomeOf } from '../../shared/bots/bot-home-of'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { closeStructuredAgentSessionChild } from '../runtime/agent-session/lifecycle/structured-agent-session-close'
+import {
+  closeStructuredAgentSessionChild,
+  type StructuredAgentSessionCloseOptions,
+  type StructuredAgentSessionCloseOutcome
+} from '../runtime/agent-session/lifecycle/structured-agent-session-close'
 import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { retireChatRuns } from '../runtime/orchestration/db/runs/retired-coordinator-runs'
 import { findLinkForSession } from '../external-conversations/external-conversation-links'
 import { handOverBotChatToHome } from './bot-side-chat-handover'
 
-export const closeReplacedBotChat = (runtime: OrcaRuntimeService, sessionId: string) =>
-  closeStructuredAgentSessionChild(sessionId, {
+type Closed = Pick<StructuredAgentSessionCloseOutcome, 'stopped' | 'reason'>
+
+export async function closeReplacedBotChat(
+  runtime: OrcaRuntimeService,
+  sessionId: string,
+  close: (
+    id: string,
+    opts: Pick<
+      StructuredAgentSessionCloseOptions,
+      'evictedBy' | 'runtime' | 'skipBotHandover' | 'closesHeldTab' | 'admitClose'
+    >
+  ) => Promise<Closed> = closeStructuredAgentSessionChild,
+  admitClose?: StructuredAgentSessionCloseOptions['admitClose']
+): Promise<Closed> {
+  return close(sessionId, {
     evictedBy: 'bot-chat-replaced',
     runtime,
-    skipBotHandover: true
+    skipBotHandover: true,
+    ...(admitClose ? { closesHeldTab: true as const, admitClose } : {})
   })
+}
 
 export async function handOverReplacedBotChatRuns(
   runtime: OrcaRuntimeService,
