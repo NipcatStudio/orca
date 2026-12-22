@@ -38,6 +38,7 @@ import type { SentSessionRequestReceiptKey } from '../../../../orchestration/db/
 import type { z } from 'zod'
 
 export function sendPointToPointMessage(args: {
+  validateRecipient?: () => void
   params: z.infer<typeof SendParams>
   runtime: OrcaRuntimeService
   db: OrchestrationDb
@@ -63,7 +64,6 @@ export function sendPointToPointMessage(args: {
   const { params, runtime, db, from, to, dispatchId, messageRunId, senderPaneKey } = args
   const {
     legacyCoordinatorRunId,
-    resolveProcessIncarnation,
     recordMutationReceipt,
     markWorkerDoneMutationEffectFree,
     sentSessionRequest,
@@ -73,7 +73,7 @@ export function sendPointToPointMessage(args: {
   args.revalidateLegacyCoordinator?.()
   const messageType = (params.type ?? 'status') as MessageType
   const processIncarnation = isDispatchMutationMessageType(messageType)
-    ? resolveProcessIncarnation()
+    ? args.resolveProcessIncarnation()
     : undefined
   const commitMessage = (): {
     receipt: OrchestrationSendResult
@@ -111,6 +111,7 @@ export function sendPointToPointMessage(args: {
     const senderDispatchId =
       dispatch && isDispatchAssignee(dispatch, from, senderPaneKey) ? dispatch.id : undefined
     const deliveryRun = messageRunId ?? legacyCoordinatorRunId
+    args.validateRecipient?.()
     const msg = db.messages.insertMessage({
       from,
       to,

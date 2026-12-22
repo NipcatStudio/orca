@@ -36,7 +36,8 @@ export class BotItemOrcaWrites {
     uid: string,
     dispatchId: string,
     starter: { botId: string | null; chatId: string | null; resumeWait?: number },
-    now = Date.now()
+    now = Date.now(),
+    targetChatId?: string | null
   ): number | null {
     return this.transactions.run(() => {
       const item = this.tables.get(uid)
@@ -49,7 +50,7 @@ export class BotItemOrcaWrites {
         .some((l) => l.kind === 'dispatch' && l.ref === dispatchId)
       const actor: BotItemActor =
         botId && chatId ? { kind: 'bot', botId, chatId } : { kind: 'orca', why: 'worker-start' }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, targetChatId)
       let eventId: number | null = null
       if (resumeWait !== undefined) {
         // A newer wait takes precedence over a follow-up still launching.

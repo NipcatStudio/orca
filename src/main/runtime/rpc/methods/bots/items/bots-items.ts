@@ -12,6 +12,8 @@ import {
 } from '../../../../../../shared/bots/items/bot-items'
 import type { RuntimeBotsPart } from '../../../../agent-session/runtime-bots-part'
 import type { Bot } from '../../../../../../shared/bot-types'
+import { requireBotLane } from '../../../../../bots/bot-lanes'
+import { botLaneCallerHome } from '../../bot-lanes'
 import {
   BotItemsList,
   BotItemsOwnerReassign,
@@ -32,7 +34,6 @@ import type {
   BotItemRecord
 } from '../../../../../bots/items/bot-items-schema'
 import { assertBotItemOwnerWrite } from '../../../../../bots/items/bot-items-tables'
-import { CHAT_OPEN_TARGET } from './chat-open-target'
 import { botHomeMailSession } from '../../../../../bots/chats/bot-mail-chat'
 import { isBotOwnChat } from '../../../../../bots/chats/bot-own-chat'
 import { actingTeammateOf } from '../../../../../bots/team-share/bot-share-chats'
@@ -84,6 +85,16 @@ const LIST = defineMethod({
     const cursor = parseCursor(params.cursor)
     const link = params.link !== undefined ? parseItemLink(params.link) : undefined
     const page = await runtime.parts.bots.botItems.store().list({
+      ...(params.lane !== undefined
+        ? {
+            laneId: requireBotLane(
+              runtime,
+              bot.id,
+              botLaneCallerHome(context, bot, params.callerSessionId),
+              params.lane
+            ).id
+          }
+        : {}),
       botId: bot.id,
       statuses,
       ...botItemListScope(itemsAccess(context), params.everyone === true),
@@ -322,5 +333,5 @@ export const BOT_ITEMS_METHODS = [
   OWNER_REASSIGN,
   LIST,
   SHOW,
-  CHAT_OPEN_TARGET
+  BOT_ITEMS_CHAT_OPEN_TARGET
 ]

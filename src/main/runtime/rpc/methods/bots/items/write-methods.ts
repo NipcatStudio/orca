@@ -8,10 +8,7 @@ import {
   BotItemsSet
 } from '../../../../../../shared/rpc-contract/bots-items-params'
 
-import {
-  dispatchStarterBotId,
-  linksOutsideLinkedChains
-} from '../../../../../bots/items/bot-item-dispatch-facts'
+import { linksOutsideLinkedChains } from '../../../../../bots/items/bot-item-dispatch-facts'
 import { defineMethod, type RpcContext } from '../../../core'
 import { addItem } from './items-add'
 import { admitBotItemFiles } from './bot-files'
@@ -25,18 +22,7 @@ import {
   assertBotItemAttach,
   assertBotItemOwnerWrite
 } from '../../../../../bots/items/bot-items-tables'
-import {
-  assertBotItemLinkRoom,
-  uniqueBotItemLinks,
-  type BotItemLinkInput
-} from '../../../../../bots/items/bot-items-input'
-import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
-import type { Bot } from '../../../../../../shared/bot-types'
-import type { Automation } from '../../../../../../shared/automations/automation-definition'
-import {
-  itemWaitFacts,
-  type ItemWaitFacts
-} from '../../../../../../shared/automations/item-wait-events'
+import { assertBotItemLinkRoom } from '../../../../../bots/items/bot-items-input'
 import { commentAsMaker, requireMakerCommentChat } from './maker-comment'
 import { runtimeChatHost } from '../../../../../external-conversations/external-conversation-chat'
 import { getStructuredAgentSessionHost } from '../../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -45,10 +31,14 @@ import { checkBotItemCloseGuard } from './close-guard'
 import { shouldSuppressSlackOriginAsk } from '../../orchestration/messaging/bot-turn-origin'
 import { withNeedsYouTip } from './needs-you-tip'
 import {
+  linkedAutomationFacts,
   lostItemOf,
   parseWritableItemLink,
   resolveItem,
+  startersOf,
   writeResult,
+  resolveAuthorizedItemLane,
+  writeBotItemWithOptionalLane,
   writerOf
 } from './write-support'
 
@@ -71,6 +61,13 @@ const SET = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.parts.bots.botItems.store()
     const item = await resolveItem(store, params.item, () => lostItemOf(context, writer.bot))
+    const lane = resolveAuthorizedItemLane(
+      context,
+      writer,
+      item,
+      params.lane,
+      params.callerSessionId
+    )
     const { expectedVersion, title, description, doneMeans, status, note, reason, force } = params
     let { comment, ask } = params
     if (params.files?.length && !comment?.trim() && !ask) {
@@ -153,7 +150,15 @@ const SET = defineMethod({
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)
     )
-    const outcome = await store.set(item.uid, defined, writer.actor)
+    const outcome = await writeBotItemWithOptionalLane(
+      context,
+      writer,
+      store,
+      item,
+      lane,
+      defined,
+      expectedVersion
+    )
     const result = await writeResult(context, outcome, writer)
     if (closing && !outcome.unchanged) {
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
@@ -293,36 +298,5 @@ const LINK = defineMethod({
     return writeResult(context, outcome, writer)
   }
 })
-
-/** Each linked automation's name and triggers, kept on the item for when it is gone. */
-function linkedAutomationFacts(
-  runtime: { showAutomation: (id: string) => Pick<Automation, 'id' | 'name' | 'on'> },
-  links: readonly BotItemLinkInput[]
-): ItemWaitFacts[] {
-  return links.flatMap((link) => {
-    if (link.kind !== 'automation') {
-      return []
-    }
-    try {
-      return [itemWaitFacts(runtime.showAutomation(link.ref))]
-    } catch {
-      // Already gone: the link keeps only its id, as before.
-      return []
-    }
-  })
-}
-
-/** Who started each worker named, read only for a link to someone else's item. */
-function startersOf(
-  db: OrchestrationDb,
-  links: readonly BotItemLinkInput[],
-  bots: readonly Bot[]
-): Record<string, string | null> {
-  return Object.fromEntries(
-    links.flatMap((link) =>
-      link.kind === 'dispatch' ? [[link.ref, dispatchStarterBotId(db, link.ref, bots)]] : []
-    )
-  )
-}
 
 export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK]

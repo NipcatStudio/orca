@@ -270,6 +270,7 @@ export const ORCHESTRATION_SEND_METHODS = [
           assertDispatchMailboxDeliverable(runtime, db, addressedDispatchId)
         }
         const sent = sendPointToPointMessage({
+          validateRecipient: botRoute.validate,
           params,
           runtime,
           db,

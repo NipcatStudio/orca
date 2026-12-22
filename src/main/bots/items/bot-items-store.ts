@@ -27,8 +27,13 @@ import { BotItemsOwner } from './bot-items-owner'
 import { siblingChatOfAsk } from './bot-item-chat-questions'
 import type { BotItemRecord } from './bot-items-schema'
 import { BotItemsTables } from './bot-items-tables'
+import { peopleScope } from './bot-items-list-read'
 import { readOwnerStatusTargets } from './bot-items-view-rows'
 import { BotItemsWrites } from './bot-items-writes'
+import { isOpenBotItemStatus, type BotItemExternalSync } from '#shared/bots/items/bot-items'
+import { BotItemError } from './bot-item-error'
+import type { BotItemOwnerActor } from './bot-items-input'
+import { assertBotItemVersion, storedExternalSync } from './bot-item-version'
 
 type AnswerChats = { chatId: string; sibling: string | null }
 
@@ -191,11 +196,31 @@ export class BotItemsStore {
     this.readSnapshot(() => this.reads.viewRows(...args))
   showRows: BotItemsReads['showRows'] = (...args) => this.reads.showRows(...args)
   ownerShowRows: BotItemsReads['ownerShowRows'] = (...args) => this.reads.ownerShowRows(...args)
+  ownerAnswersSince: BotItemsReads['ownerAnswersSince'] = (...args) =>
+    this.reads.ownerAnswersSince(...args)
   latestEventId: BotItemsReads['latestEventId'] = (...args) => this.reads.latestEventId(...args)
 
   /** Resolves owner-status targets in one worker call without reading descriptions or events. */
   ownerStatusTargets(refs: readonly string[], includeWorkLinks = false) {
     return readOwnerStatusTargets(this.db, this.canMutateSchema, refs, includeWorkLinks)
+  }
+
+  promoteChatItems(
+    botId: string,
+    chatId: string,
+    laneId: string,
+    accounts: readonly string[] | null
+  ): number {
+    return this.transactions.run(() => {
+      const people = peopleScope({ actsForAccounts: accounts })
+      return Number(
+        this.db
+          .prepare(`UPDATE items SET lane_id = ?
+        WHERE owner_bot_id = ? AND chat_id = ? AND lane_id IS NULL
+          AND status IN ('planned', 'working', 'waiting', 'needs_you')${people.sql}`)
+          .run(laneId, botId, chatId, ...people.args).changes
+      )
+    })
   }
 
   /** Visible Needs you counts and newest non-owner events, plus the next time to refresh. */
@@ -234,6 +259,35 @@ export class BotItemsStore {
     this.ownerWrites.ownerCommentByRequest(...args)
   ownerStatus: BotItemsOwner['ownerStatus'] = (...args) => this.ownerWrites.ownerStatus(...args)
   ownerSnooze: BotItemsOwner['ownerSnooze'] = (...args) => this.ownerWrites.ownerSnooze(...args)
+  ownerExternalSync(
+    uid: string,
+    botId: string,
+    expectedVersion: number | undefined,
+    externalSync: BotItemExternalSync,
+    actor: BotItemOwnerActor,
+    now = Date.now()
+  ): BotItemRecord {
+    return this.transactions.run(() => {
+      const item = this.tables.requireItem(uid)
+      if (item.ownerBotId !== botId) {
+        throw new BotItemError('not_found', 'No such item.')
+      }
+      assertBotItemVersion(item, expectedVersion)
+      if (!isOpenBotItemStatus(item.status)) {
+        throw new BotItemError('item_closed', 'This item is closed.')
+      }
+      if (item.externalSync === externalSync) {
+        return item
+      }
+      this.db
+        .prepare('UPDATE items SET external_sync = ? WHERE uid = ?')
+        .run(storedExternalSync(externalSync), uid)
+      const fields = { externalSync: { from: item.externalSync, to: externalSync } }
+      this.transactions.appendEvent(uid, 'edited', actor, { fields }, false, now)
+      return this.tables.requireItem(uid)
+    })
+  }
+  ownerMoveLane: BotItemsEdits['ownerMoveLane'] = (...args) => this.edits.ownerMoveLane(...args)
 
   // Mail and the uploads it holds
   owedMail: BotItemMailOutbox['owedMail'] = (...args) => this.mail.owedMail(...args)

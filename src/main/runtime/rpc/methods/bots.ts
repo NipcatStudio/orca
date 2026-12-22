@@ -46,6 +46,8 @@ import { createChatOrcaSessionIdResolver } from '../../orchestration/addressing/
 import { namedOrCallerBot } from './bots/access/caller-bot'
 import { ownerOnly } from './bots/access/caller-gates'
 import { deleteBotHandler } from './bots/roster/delete-cleanup'
+import { BOT_LANE_METHODS } from './bot-lanes'
+import { resetBotLane } from '../../../bots/bot-lanes'
 import { defineMethod, type RpcContext, notShared } from '../core'
 import { botSkillProjectViews } from '../../../bots/skills/bot-skill-projects'
 import { botOwnSkillsView } from '../../../bots/skills/bot-own-skills'
@@ -72,12 +74,18 @@ async function newHomeChat(params: BotChatResetParams, context: RpcContext) {
     rootOf: createChatOrcaSessionIdResolver()
   })
   // Its old Home's queued messages move over; requests it never read are dropped.
-  const sessionId = await runtimeBotChats(runtime).reset(bot.id, of, caller)
+  const sessionId = params.handover
+    ? (await resetBotLane(runtime, bot, of, 'home', { handover: true })).currentChatId
+    : await runtimeBotChats(runtime).reset(bot.id, of)
+  if (!sessionId) {
+    throw new Error('lane_reset_failed')
+  }
   return { sessionId }
 }
 
 // Off, nothing creates a bot or opens its Chat; listing, editing and deleting stay.
 export const BOT_METHODS = [
+  ...BOT_LANE_METHODS,
   BOT_LIST_METHOD,
   defineMethod({
     name: 'bots.roster',

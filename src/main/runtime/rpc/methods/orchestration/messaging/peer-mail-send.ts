@@ -162,6 +162,13 @@ export function withPeerMailSend<R>(
   ctx: RpcContext
 ) => Promise<R | OrchestrationSendResult | { expired: true }> {
   return async (params, ctx) => {
+    if (params.lane !== undefined && (params.onClient !== undefined || params.on !== undefined)) {
+      throw new OrchestrationError(
+        'lane_cross_host_not_supported_yet',
+        'Lane addressing is local until paired hosts support lanes.',
+        NOTHING_SENT
+      )
+    }
     const notice = receivePeerQuestionNotice(params, ctx)
     if (notice) {
       return notice

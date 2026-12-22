@@ -1,4 +1,6 @@
 import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
+import { BotItemWriteRevisions } from '../../../../../bots/items/bot-item-write-revisions'
+import { emptyBotLanes } from '../../../../../persistence/loading-store/bot-state/bot-lane-state'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -132,9 +134,11 @@ beforeEach(async () => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only these ports are used, over real item, attachment and mail stores.
   runtime = {
     parts: {
+      host: { requireStore: () => ({ getBotLanes: emptyBotLanes }) },
       bots: {
         lookAround: { botOfLook: (id: string) => looks.get(id) ?? null, botOfTidyUp: () => null },
         botItems: {
+          itemWrites: new BotItemWriteRevisions(),
           store: () => memoryBotItemsRemote(items),
           showView: async (item: BotItemRecord, after: number, limit: number) => {
             const { rows, events } = items.showRows(item.uid, after, limit)
