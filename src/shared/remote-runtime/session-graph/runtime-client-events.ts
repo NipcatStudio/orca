@@ -1,4 +1,5 @@
 import type { BrowserSessionProfileChange } from '../../browser/workspaces/browser-workspace-types'
+import type { WorktreeCreationProgress } from '../../worktree-creator-config'
 import type { BotChangeScope } from '../../bots/core/bot-change-scope'
 import type { NotificationAttentionAcknowledgement } from '../../notifications/notification-settings-types'
 import type { CreateWorktreeResult } from '../../worktree/create-types'
@@ -19,6 +20,11 @@ import type { AgentHeldForUnsentTextEvent } from '../../agent-accounts/usage-lim
 import type { WorkspaceCleanupRunFinishedEvent } from '../../workspace-cleanup/workspace-cleanup-run'
 
 export type RuntimeClientEvent =
+  | {
+      type: 'worktreeCreationProgress'
+      repoId: string
+      progress: WorktreeCreationProgress
+    }
   | {
       type: 'notificationAttentionAcknowledged'
       acknowledgement: NotificationAttentionAcknowledgement

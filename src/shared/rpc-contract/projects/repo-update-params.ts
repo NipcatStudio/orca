@@ -1,3 +1,4 @@
+import { normalizeRepoWorktreeCreator } from '../../worktree-creator-config'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { normalizeRepoSourceControlAiOverrides } from '../../source-control/ai/settings/source-control-ai-repo-settings'
@@ -70,6 +71,7 @@ export function createRepoUpdateSchema<T extends Readonly<Record<string, z.ZodTy
         .transform((value) => sanitizeRepoIcon(value))
         .optional(),
       upstream: RepoUpstream,
+      worktreeCreator: z.unknown().transform(normalizeRepoWorktreeCreator).optional(),
       hookSettings: z.unknown().optional(),
       // Change only these hook settings on the row as saved now; older hosts strip them and change nothing.
       ...hookSettingsChangeFields(),

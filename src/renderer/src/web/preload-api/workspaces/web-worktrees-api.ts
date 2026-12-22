@@ -118,6 +118,9 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
         },
         WORKTREE_CREATE_TIMEOUT_MS
       )
+      if ('dryRun' in owned.result) {
+        throw new Error('Unexpected dry-run preview response from worktree.create')
+      }
       return {
         ...owned.result,
         worktree: withRuntimeWorktreeOwner(owned.result.worktree, owned.hostId)

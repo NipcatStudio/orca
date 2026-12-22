@@ -80,7 +80,9 @@ export class WorkspaceCreationsPart implements WorkspaceCreations {
           invalidateWorktrees: () => deps.catalog.invalidateResolvedWorktreeCache(),
           invalidateScan: (repoId) => deps.catalog.invalidateWorktreeScanCacheForRepo(repoId),
           notifyWorktrees: (repoId) => deps.events.notifyWorktreesChanged(repoId),
-          emitLifecycle: (event) => deps.events.emitWorktreeLifecycle(event)
+          emitLifecycle: (event) => deps.events.emitWorktreeLifecycle(event),
+          emitCreatorProgress: (repoId, progress) =>
+            deps.events.emitClientEvent({ type: 'worktreeCreationProgress', repoId, progress })
         }
       },
       deps.startupPrompts.startupPlans,
@@ -92,6 +94,20 @@ export class WorkspaceCreationsPart implements WorkspaceCreations {
 
   createManagedWorktree(args: RuntimeManagedWorktreeCreateArgs): Promise<CreateWorktreeResult> {
     return this.worktreeCreation.create(args)
+  }
+
+  async previewManagedWorktree(args: {
+    repoSelector: RuntimeManagedWorktreeCreateArgs['repoSelector']
+    name?: string
+    baseBranch?: string
+    branchNameOverride?: string
+  }) {
+    const { previewWorktreeCreator } = await import('./runtime-worktree-creator-preview')
+    return previewWorktreeCreator(
+      await this.deps.catalog.resolveRepoSelector(args.repoSelector),
+      this.deps.host.requireStore(),
+      args
+    )
   }
 
   /** Repeats of a create that worked share its answer; a failed one is forgotten, so a retry starts afresh. */
