@@ -1,4 +1,4 @@
 provider: github
-owner: stablyai
+owner: NipcatStudio
 repo: orca
 updaterCacheDirName: orca-updater
