@@ -78,6 +78,8 @@ export function conversationPlaceLabel(
       // When a group lacks a title, telegram-bridge falls back to @botUsername; don't show that as a place.
       return title && !TELEGRAM_BOT_HANDLE_FALLBACK.test(title) ? title : null
     }
+    case 'bridge':
+      return null
     case 'discord': {
       if (!isChannelPlace(place)) {
         const name = cleanPlaceLabel(asker?.name)

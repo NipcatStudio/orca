@@ -44,6 +44,7 @@ import {
 } from './native-chat-markdown-file-destinations'
 import { isBoldOnlyParagraph } from './native-chat-bold-paragraph'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
+import { appendNipcatReviewLinks } from './native-chat-markdown-review-links'
 import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'
 import {
@@ -123,7 +124,7 @@ function withFileDestinations(
   const items = createNativeChatItemLinkExtension(
     mentions?.components.span ?? visualExtension?.components.span
   )
-  return {
+  return appendNipcatReviewLinks({
     remarkPlugins: [
       ...(visualExtension?.remarkPlugins ?? []),
       remarkNativeChatFileDestinations,
@@ -144,7 +145,7 @@ function withFileDestinations(
       ]
     },
     components: { ...visualExtension?.components, ...mentions?.components, ...items.components }
-  }
+  })
 }
 
 type MarkdownElementProps = { node?: { tagName: string }; children?: ReactNode }

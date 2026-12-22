@@ -10,6 +10,8 @@ import {
   paneConversation,
   paneLiveSessions
 } from '../orchestration/workers/restart-resume/pane-runs-conversation'
+import type { GeminiWebConnector } from '../../gemini-web-connector/gemini-web-connector'
+import type { LocalBridgeConnector } from '../../local-bridge-connector/local-bridge-connector'
 import { OrcaRuntimeWithWindowlessTerminalActivity } from '../sidebar-inputs/temporal/orca-runtime-windowless-terminal-activity'
 
 type RestartResumeRuntime = Pick<
@@ -152,4 +154,23 @@ export abstract class OrcaRuntimeWithTerminalWorkerRestartResume extends OrcaRun
     resume: this.terminalWorkerRestartResume,
     failLost: (dispatchId) => this.failLostRestartWorker(dispatchId)
   })
+
+  private localBridgeConnector: LocalBridgeConnector | null = null
+  private geminiWebConnector: GeminiWebConnector | null = null
+
+  getLocalBridgeConnector(): LocalBridgeConnector | null {
+    return this.localBridgeConnector
+  }
+
+  setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
+    this.localBridgeConnector = connector
+  }
+
+  getGeminiWebConnector(): GeminiWebConnector | null {
+    return this.geminiWebConnector
+  }
+
+  setGeminiWebConnector(connector: GeminiWebConnector | null): void {
+    this.geminiWebConnector = connector
+  }
 }
