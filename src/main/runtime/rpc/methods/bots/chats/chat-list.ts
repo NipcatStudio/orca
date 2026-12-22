@@ -4,6 +4,7 @@ import { botHomeRoots, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
 import type { AgentSessionConversationView } from '#shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { BotRosterEntry } from '#shared/bot-roster'
 import { botOfHomeWorkspace } from '#shared/bots/workspaces/bot-homes'
+import { quietBotResultText } from '#shared/bot-quiet-result'
 import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import {
   formatOrcaSessionAddress,
@@ -133,12 +134,15 @@ export function botChatRecordRow(
   const id = rootOf(record.sessionId)
   const turn = record.lastTurn
   const homeOf = homeRoots.get(id)
+  const said = turn?.reply
+    ? quietBotResultText(turn.reply, { allowDirtyTail: turn.directUserTurn !== true }).trim()
+    : ''
   return {
     id,
     title: record.conversationName ?? null,
     lastActivityAt: turn?.at ?? record.updatedAt,
     lastAsked: turn?.prompt ?? null,
-    lastSaid: turn?.reply ?? null,
+    lastSaid: said || null,
     ...(turn
       ? {
           lastTurn: {
