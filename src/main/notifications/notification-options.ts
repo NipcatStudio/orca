@@ -193,7 +193,9 @@ function buildAgentTaskCompleteRichBody(
   }
   const rawReply = args.agentLastAssistantMessage?.trim()
   if (rawReply) {
-    const reply = args.agentBotSession ? quietBotResultText(rawReply).trim() : rawReply
+    const reply = args.agentBotSession
+      ? quietBotResultText(rawReply, { allowDirtyTail: args.agentDirectUserTurn !== true }).trim()
+      : rawReply
     if (!reply) {
       return null
     }

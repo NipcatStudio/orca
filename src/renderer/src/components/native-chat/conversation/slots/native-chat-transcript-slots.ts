@@ -4,16 +4,10 @@ import type {
   NativeChatMessage,
   NativeChatSubagentEntry
 } from '../../../../../../shared/native-chat/native-chat-types'
-import { nativeChatAutomationTurnKeys } from '../../../../../../shared/native-chat/transcript/turns/native-chat-automation-turns'
-import { nativeChatActingTurnKeys } from '../../../../../../shared/native-chat/transcript/turns/native-chat-acting-turns'
 import { isNativeChatOrcaCard } from '../../../../../../shared/native-chat/native-chat-orca-card'
 import type { NativeChatTurnStatus } from '../../../../../../shared/native-chat/transcript/turns/native-chat-turn-status'
 import { isNativeChatRowInLiveWorkingTurn } from '../../../../../../shared/native-chat/transcript/turns/native-chat-live-turn-membership'
 import { nativeChatTurnBarRows } from '../../../../../../shared/native-chat/transcript/turns/native-chat-turn-grouping'
-import {
-  nativeChatTurnFold,
-  nativeChatTurnFoldRow
-} from '../../../../../../shared/native-chat/transcript/folding/native-chat-turn-fold'
 import { nativeChatRowRendersContent } from '../../../../../../shared/native-chat/transcript/row-content/native-chat-row-content'
 import { drawsNonSuppressedUsageLimitRow } from './native-chat-usage-limit-notice-row'
 import { nativeChatMarkdownImageSources } from '../../markdown/native-chat-markdown-image-sources'
@@ -49,7 +43,11 @@ import {
 import { chargeNativeChatResponseControls } from './native-chat-response-controls-height'
 import { markNativeChatTurnBarJoins } from './native-chat-turn-bar-joins'
 import { nativeChatBotIntroTurn, nativeChatShownRows } from './native-chat-quiet-turn-rows'
-import { nativeChatUndrawnAnswerSlots } from './native-chat-undrawn-quiet-answers'
+import {
+  nativeChatBotTurnSets,
+  nativeChatFoldTranscriptRows,
+  nativeChatUndrawnAnswerSlots
+} from './native-chat-undrawn-quiet-answers'
 import type { Translate } from '../../../../i18n/use-translate'
 
 export type NativeChatTranscriptSlot = NativeChatMessageSlot | NativeChatSubagentHeadSlot
@@ -98,6 +96,8 @@ export type NativeChatMessageSlot = {
   inAutomationTurn?: boolean
   /** Its turn did something others see, such as changing an item or posting. */
   inActingTurn?: boolean
+  /** Its turn was opened by a direct person message in chat, keeping dirty-tail matching off. */
+  inDirectUserTurn?: boolean
   /** In a turn: whether this row holds its response actions, even when tools or thoughts follow:
    *  the last drawn response with words, else the last with images. Absent outside a turn. */
   endsResponse?: boolean
@@ -117,12 +117,10 @@ export type NativeChatMessageSlot = {
 
 const NO_SUBAGENT_HEADS: readonly NativeChatSubagentHead[] = []
 
-export function buildNativeChatTranscriptSlots(
+export const buildNativeChatTranscriptSlots = (
   input: NativeChatTranscriptSlotsInput,
   t?: Translate
-): NativeChatTranscriptSlot[] {
-  return buildNativeChatTranscript(input, t).slots
-}
+): NativeChatTranscriptSlot[] => buildNativeChatTranscript(input, t).slots
 
 /** The transcript's slots and, when asked (`forkOffer`), where a side chat forks. */
 export function buildNativeChatTranscript(
@@ -158,8 +156,10 @@ export function buildNativeChatTranscript(
       .map(([turnKey]) => turnKey)
   )
   const { quiet, leaving, messages } = nativeChatShownRows(input, settledTurnKeys, imageSources)
-  const automationTurns = nativeChatAutomationTurnKeys(messages, turnKeys)
-  const actingTurns = nativeChatActingTurnKeys(messages, turnKeys)
+  const { automationTurns, actingTurns, directUserTurns } = nativeChatBotTurnSets(
+    messages,
+    turnKeys
+  )
   const working = input.isWorking || input.lifecycleWorking
   const unsettledTurnKey = nativeChatUnsettledTurnKey(liveTurnKey, working, input.queueSendsNext)
   const workingRows = messages.map((message, index) =>
@@ -173,6 +173,7 @@ export function buildNativeChatTranscript(
   const undrawn = nativeChatUndrawnAnswerSlots(input, messages, {
     automationTurns,
     actingTurns,
+    directUserTurns,
     workingRows,
     hidden: quiet.rows
   })
@@ -183,14 +184,12 @@ export function buildNativeChatTranscript(
       nativeChatRowSpeaksOrActs(row, nativeChatRowRendersProse(row), receipts)
   )
   // Share row rendering facts with fold selection so answer detection agrees with visible prose.
-  const foldRows = messages.map((message, index) =>
-    nativeChatTurnFoldRow(message, turnKeys[index], receipts.get(message.id), input.botAnswers)
+  const { foldedRows, foldableTurnKeys } = nativeChatFoldTranscriptRows(
+    messages,
+    turnKeys,
+    receipts,
+    { botAnswers: input.botAnswers, directUserTurns, settledTurnKeys, expandedTurnKeys }
   )
-  const { foldedRows, foldableTurnKeys } = nativeChatTurnFold({
-    rows: foldRows,
-    settledTurnKeys,
-    expandedTurnKeys
-  })
   const bars = nativeChatTurnBarRows(messages, turnKeys)
   const introTurn = nativeChatBotIntroTurn(input, messages)
   // Turn rows can interleave with other prompts; emit one rollup after their last row.
@@ -264,6 +263,7 @@ export function buildNativeChatTranscript(
         turnFolds: turnKey !== undefined && foldableTurnKeys.has(turnKey),
         ...(turnKey !== undefined && automationTurns.has(turnKey) && { inAutomationTurn: true }),
         ...(turnKey !== undefined && actingTurns.has(turnKey) && { inActingTurn: true }),
+        ...(turnKey !== undefined && directUserTurns.has(turnKey) && { inDirectUserTurn: true }),
         turnDiff,
         openedPullRequests,
         estimatedHeight: nativeChatMessageSlotHeight(
@@ -305,13 +305,12 @@ export function buildNativeChatTranscript(
       lastImageByTurn.set(slot.turnKey, slot)
     }
   }
-  for (const slot of lastWordsByTurn.values()) {
+  for (const [turnKey, slot] of lastWordsByTurn) {
     slot.endsResponse = true
+    lastImageByTurn.delete(turnKey)
   }
-  for (const [turnKey, slot] of lastImageByTurn) {
-    if (!lastWordsByTurn.has(turnKey)) {
-      slot.endsResponse = true
-    }
+  for (const slot of lastImageByTurn.values()) {
+    slot.endsResponse = true
   }
   const latestResponse = drawn.findLast(
     (slot) =>

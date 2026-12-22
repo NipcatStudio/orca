@@ -73,7 +73,8 @@ export function NativeChatAssistantMessageRow({
     botAnswer: inBotChat && message.role === 'assistant' && !unfoldedForFind,
     streaming,
     inAutomationTurn: props.inAutomationTurn === true,
-    inActingTurn: props.inActingTurn === true
+    inActingTurn: props.inActingTurn === true,
+    allowDirtyTail: props.inDirectUserTurn !== true
   })
   const shownWords = withLegacyNativeChatIdeasAsList(quiet.words)
   // Hide controls on system asides and the still-working frontier, where more content may arrive. In

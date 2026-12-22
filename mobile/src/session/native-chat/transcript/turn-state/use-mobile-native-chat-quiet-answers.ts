@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import { nativeChatAutomationTurnKeys } from '../../../../../../src/shared/native-chat/transcript/turns/native-chat-automation-turns'
 import { nativeChatActingTurnKeys } from '../../../../../../src/shared/native-chat/transcript/turns/native-chat-acting-turns'
+import { nativeChatDirectUserTurnKeys } from '../../../../../../src/shared/bot-quiet-dirty-tail'
 import { nativeChatUndrawnQuietAnswers } from '../../../../../../src/shared/native-chat/transcript/turns/native-chat-quiet-turns'
 import { isAgentSessionReplyBoundary } from '../../../../../../src/shared/agent-session/journal/agent-session-reply-boundary'
 import { useMobileNativeChatBotAnswers } from '../../mobile-native-chat-bot-identity'
@@ -22,6 +23,7 @@ export function useMobileNativeChatQuietAnswers({
 }): {
   automationTurns: ReadonlySet<string>
   actingTurns: ReadonlySet<string>
+  directUserTurns: ReadonlySet<string>
   undrawnRows: ReadonlySet<number>
 } {
   const botAnswers = useMobileNativeChatBotAnswers()
@@ -30,12 +32,17 @@ export function useMobileNativeChatQuietAnswers({
     [rows, turnKeys]
   )
   const actingTurns = useMemo(() => nativeChatActingTurnKeys(rows, turnKeys), [rows, turnKeys])
+  const directUserTurns = useMemo(
+    () => nativeChatDirectUserTurnKeys(rows, turnKeys),
+    [rows, turnKeys]
+  )
   const undrawnRows = useMemo(() => {
     const quiet =
       enabled && botAnswers
         ? nativeChatUndrawnQuietAnswers(rows, turnKeys, {
             automationTurns,
             actingTurns,
+            directUserTurns,
             working: inLiveWorkingTurn
           })
         : NO_ROWS
@@ -46,10 +53,19 @@ export function useMobileNativeChatQuietAnswers({
       return quiet
     }
     return new Set([...quiet, ...boundaries])
-  }, [actingTurns, automationTurns, botAnswers, enabled, inLiveWorkingTurn, rows, turnKeys])
+  }, [
+    actingTurns,
+    automationTurns,
+    botAnswers,
+    directUserTurns,
+    enabled,
+    inLiveWorkingTurn,
+    rows,
+    turnKeys
+  ])
   // One object across renders, so rows that read it keep their memoized props.
   return useMemo(
-    () => ({ automationTurns, actingTurns, undrawnRows }),
-    [actingTurns, automationTurns, undrawnRows]
+    () => ({ automationTurns, actingTurns, directUserTurns, undrawnRows }),
+    [actingTurns, automationTurns, directUserTurns, undrawnRows]
   )
 }
