@@ -1,3 +1,5 @@
+import { registerWatch } from './external-conversation-watch'
+import { ConversationTurnProgress } from './external-conversation-turn-progress'
 import type { ConversationReplyFill } from './external-conversation-reply-fill'
 import type { SlackMirrorTurn } from './slack-mirror'
 import { setPromptPublication } from './external-conversation-prompt-publication'
@@ -15,11 +17,11 @@ import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/
 import { liveLinkAgent, type ChatNews } from './external-conversation-chat'
 import { ChatTurns } from './external-conversation-chat-turns'
 import {
-  allLinks,
   findLinkForPane,
   type ExternalConversationLinkStore,
   type LinkedConversation
 } from './external-conversation-links'
+import { conversationSnapshot } from './external-conversation-events-snapshot'
 import { writeLinkFact } from './external-conversation-link-writes'
 import { AnsweredPrompts, type PendingPromptsRead } from './external-conversation-answered-prompts'
 import { ShownPrompts } from './external-conversation-snapshot-prompts'
@@ -69,6 +71,16 @@ export type ConversationEventsDeps = {
   runningTurnReported: (sessionId: string) => boolean
   /** The pull requests a bot conversation's work opened, read once per ended turn. */
   workLinks: (link: ExternalConversationLink) => Promise<ConnectorWorkLink[]>
+  /** The progress mode a source's watch asked for; absent is off. */
+  progressFor?: (source: string) => 'off' | 'status' | 'thinking'
+  /** Watches a chat's journal publications, for the reasoning tail only. */
+  observeJournalPublications?: (sessionId: string, observer: () => void) => () => void
+  /** The newest still-running message's text tail, bounded before main reads it. */
+  latestRunningMessageText?: (
+    sessionId: string,
+    role: 'reasoning' | 'assistant',
+    maxChars: number
+  ) => Promise<string>
   workerActivities: ConversationWorkersDeps['workerActivities']
   /** Whether the cloud routes a bot's prompts by who raised them (prompts.audience). */
   promptsAudience: () => boolean
@@ -103,6 +115,8 @@ export class ConversationEvents {
   private readonly answered: AnsweredPrompts
   // What each told turn is doing, from its status row's tool.
   private readonly activity: ConversationTurnActivity
+  // Live progress for sources that asked for it (never subscribed to journals unless thinking).
+  private readonly progress: ConversationTurnProgress
   // Outlives a watch, so a reconnect never withdraws a prompt the chat still holds.
   private readonly shown = new ShownPrompts()
   private release: (() => void) | null = null
@@ -114,6 +128,12 @@ export class ConversationEvents {
       emit: (event) => this.emit(event)
     })
     this.activity = new ConversationTurnActivity({
+      ...deps,
+      emit: (event) => this.emit(event),
+      toldTurn: (paneKey) => this.chats.toldTurn(paneKey),
+      linkedFor: (paneKey) => this.linkedFor(paneKey)
+    })
+    this.progress = new ConversationTurnProgress({
       ...deps,
       emit: (event) => this.emit(event),
       toldTurn: (paneKey) => this.chats.toldTurn(paneKey),
@@ -134,40 +154,49 @@ export class ConversationEvents {
       turnEnded: (paneKey) => {
         this.shown.forgetPane(paneKey)
         this.activity.forget(paneKey)
+        this.progress.forget(paneKey)
       }
     })
   }
 
-  watch(listener: ConversationWatchListener): () => void {
+  watch(listener: ConversationWatchListener, watched?: () => void): () => void {
     if (!this.release) {
-      const unsubscribe = this.deps.onAgentPaneChange((change) => {
-        // The turn's start first, then what that turn is doing.
-        ;[this.chats, this.activity].forEach((watcher) => watcher.observe(change.paneKey))
-        this.answered.settle(change.paneKey)
+      this.release = registerWatch((cleanup) => {
+        cleanup.defer(
+          this.deps.onAgentPaneChange((change) => {
+            // The turn's start first, then what that turn is doing.
+            for (const watcher of [this.chats, this.activity, this.progress]) {
+              watcher.observe(change.paneKey)
+            }
+            this.answered.settle(change.paneKey)
+          })
+        )
+        cleanup.defer(this.deps.onChatNews((news) => this.answered.tell(news)))
       })
-      const releaseChats = this.deps.onChatNews((news) => this.answered.tell(news))
-      this.release = () => {
-        unsubscribe()
-        releaseChats()
-      }
     }
-    this.listeners.add(listener)
-    // Subscribe before reading the snapshot to avoid losing intervening changes.
-    const snapshot = this.snapshot()
-    // Chats closed or unlinked while nothing watched leave no turn dates behind.
-    this.chats.dates.retain(new Set(snapshot.conversations.map(({ paneKey }) => paneKey)))
-    this.answered.saw(snapshot)
-    listener(snapshot)
-    this.chats.workers.watched(snapshot.conversations)
-    return () => {
-      this.listeners.delete(listener)
-      if (this.listeners.size === 0) {
-        this.dispose()
+    return registerWatch((cleanup) => {
+      this.listeners.add(listener)
+      cleanup.defer(() => {
+        if (this.listeners.delete(listener) && this.listeners.size === 0) {
+          this.dispose()
+        }
+      })
+      // Subscribe before reading the snapshot to avoid losing intervening changes.
+      const snapshot = this.snapshot()
+      // Chats closed or unlinked while nothing watched leave no turn dates behind.
+      this.chats.dates.retain(new Set(snapshot.conversations.map(({ paneKey }) => paneKey)))
+      this.answered.saw(snapshot)
+      listener(snapshot)
+      this.chats.workers.watched(snapshot.conversations)
+      for (const { paneKey } of snapshot.conversations) {
+        this.progress.observe(paneKey)
       }
-    }
+      watched?.()
+    })
   }
 
   linked({ workspace, link }: LinkedConversation, actsFor?: ConnectorActsFor): void {
+    this.progress.forget(link.paneKey)
     this.emit({
       kind: 'linked',
       ...conversationPane(link, workspace.worktreeId),
@@ -175,6 +204,7 @@ export class ConversationEvents {
       ...(actsFor ? { actsFor } : {})
     })
     this.chats.joined(link.paneKey, link.sessionId)
+    this.progress.observe(link.paneKey)
   }
 
   /** A link dropped because its chat is gone. */
@@ -182,12 +212,14 @@ export class ConversationEvents {
     this.shown.forgetConversation(link)
     this.chats.dates.forget(link.paneKey)
     this.activity.forget(link.paneKey)
+    this.progress.forget(link.paneKey)
     this.emit({ kind: 'unlinked', ...conversationPane(link, workspace.worktreeId) })
   }
 
   /** A delivery an already linked chat took. */
   delivered(link: ExternalConversationLink): void {
     this.chats.delivered(link.paneKey, link.sessionId)
+    this.progress.observe(link.paneKey)
   }
 
   /** Before a connector answers a prompt; call the result if the answer didn't land. */
@@ -205,13 +237,25 @@ export class ConversationEvents {
 
   /** The last watch went: what the chat's turns were is read afresh next time; shown prompts stay. */
   dispose(): void {
-    this.release?.()
+    const release = this.release
     this.release = null
     this.listeners.clear()
-    this.chats.clear()
-    this.activity.clear()
-    this.answered.clear()
-    this.deps.onWatchDisposed?.()
+    try {
+      release?.()
+    } finally {
+      this.chats.clear()
+      this.activity.clear()
+      this.progress.clear()
+      this.answered.clear()
+      if (release) {
+        this.deps.onWatchDisposed?.()
+      }
+    }
+  }
+
+  /** A source stopped asking for progress: release its journal observers and pending timers. */
+  forgetProgressSource(source: string): void {
+    this.progress.forgetSource(source)
   }
 
   /** Signed out or another account: nothing the last one was told carries over. */
@@ -222,39 +266,9 @@ export class ConversationEvents {
   }
 
   private snapshot(): ConversationSnapshot {
-    return {
-      kind: 'snapshot',
-      conversations: [...allLinks(this.deps.store)].map((linked) => {
-        const { workspace, link } = linked
-        const row = this.deps.readHookRow(link.paneKey)
-        const live = this.chats.shownPrompt(linked, false)
-        const hears = this.chats.hears(link)
-        const restated = live
-          ? null
-          : this.shown.restate(link, (id, cursor) => this.deps.promptStanding(link, id, cursor))
-        const prompt = live ?? restated?.prompt ?? null
-        const entry: ConversationSnapshot['conversations'][number] = {
-          ...conversationPane(link, workspace.worktreeId),
-          agent: liveLinkAgent(this.deps.agentOf, link),
-          working: hears && this.chats.dates.leadWorking(link.paneKey, row),
-          prompt,
-          turnId: hears ? this.chats.adopt(link.paneKey) : null,
-          activeAt: Math.max(link.createdAt, row?.receivedAt ?? 0),
-          ...this.chats.workers.snapshotOf(link.paneKey),
-          trace: {
-            sessionId: link.sessionId,
-            promptId: live?.promptId ?? restated?.promptId ?? null,
-            heard: this.chats.heardBy(link),
-            prompt: live ? 'live' : restated?.prompt ? 'restated' : 'none',
-            ...(restated ? { standing: restated.standing } : {})
-          }
-        }
-        if (prompt) {
-          this.publishPrompt(entry, link, prompt.promptId, live !== null)
-        }
-        return entry
-      })
-    }
+    return conversationSnapshot(this.deps, this.chats, this.shown, (target, link, id, cursor) =>
+      this.publishPrompt(target, link, id, cursor)
+    )
   }
 
   /** Whether a turn is running or settling its end on `paneKey`. */

@@ -1,4 +1,4 @@
-import type { ConnectorSource } from './connectors/external-conversation-link'
+import type { ConversationSource } from './connectors/external-conversation-link'
 import { slackMarkupPlainText } from './connectors/slack-message-markup'
 import { sliceAtCodeUnitLimit } from './text/surrogate-safe-text-slice'
 
@@ -22,7 +22,7 @@ function linearIssueTitle(text: string): string | null {
 }
 
 /** A conversation's row title from the text that started it: a Linear issue's key and title, else the ask's first line. */
-export function externalConversationTitle(source: ConnectorSource, text: string): string {
+export function externalConversationTitle(source: ConversationSource, text: string): string {
   const linear = source === 'linear' ? linearIssueTitle(text) : null
   const ask = linear ?? text.replace(THREAD_HISTORY, '')
   const first =

@@ -1,9 +1,12 @@
+import { isBuiltInConnectorSource } from '../../../../../shared/connectors/external-conversation-link'
 /** connector.* conversation handlers act on this host's seam, regardless of caller. */
 
 import {
   cloudConversation,
   CONNECTOR_REPLIES_OUTBOX_FEATURE
 } from '../../../../../shared/connectors/connector-cloud-contract'
+import { localReplyAllowed } from '../../../../external-conversations/local-channel-act-dispatch'
+import { resolveChannelDispatch } from '../../../../external-conversations/local-channel-registry'
 import { botReplyRefusal } from '../../../../external-conversations/external-conversation-bots'
 import {
   ConnectorPostOwner,
@@ -12,8 +15,6 @@ import {
   CONNECTOR_REPLY_CLOUD_FILES,
   CONNECTOR_REPLY_HTML_PAGE_AS_FILE
 } from '../../../../../shared/rpc-contract/connectors/connector-params'
-import type { ExternalConversationSeam } from '../../../../external-conversations/external-conversation-seam'
-import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { defineMethod, InvalidArgumentError } from '../../core'
 import { readBotTurnOrigin } from '../orchestration/messaging/bot-turn-origin'
 import { wakeReplyPlace } from '../../../../bots/bot-wake-reply-place'
@@ -26,7 +27,10 @@ import {
   observeSlackAction
 } from '../../../../external-conversations/connector-acknowledgement'
 import { CONNECTOR_REACT_METHOD } from '../connector-react'
-import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import {
+  chatPaneKey,
+  chatPaneKeySessionId
+} from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { CONNECTOR_LEAVE_THREAD_METHOD } from '../connector-leave-thread'
 import { splitSlackHtmlReply } from '../../../../../shared/connectors/slack-html-reply'
 import type { ConnectorCloudFeature } from '../../../../../shared/connector-cloud-features'
@@ -34,7 +38,6 @@ import { botOfSession } from '../../../../bots/bot-session-tabs'
 import { botSessionAgent } from '../../../../bots/bot-preamble'
 import { botBackgroundCompletionStartsTurn } from '../../../../bots/bot-background-completion-wakeup'
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { requireStructuredHost } from '../../../../bots/bot-chat-session'
 import {
   localReplyAccount,
   queueLocalReply
@@ -44,16 +47,8 @@ import { postToOwner } from '../../../../local-connectors/post-to-owner'
 import { sendLocalFiles } from '../../../../local-connectors/outbound-files'
 import { namedOrCallerBot } from '../bots-caller-bot'
 import { localTextOnlyRefusal } from '../connector-act-error'
-
-export function requireSeam(
-  runtime: Pick<OrcaRuntimeService, 'getExternalConversationSeam'>
-): ExternalConversationSeam {
-  const seam = runtime.getExternalConversationSeam()
-  if (!seam) {
-    throw new Error('connectors_disabled')
-  }
-  return seam
-}
+import { requireSeam } from './connector-seam'
+import { runningTurnAnswersConversation } from './connector-running-turn'
 
 export const CONNECTOR_METHODS = [
   // `orca bot reply`: the calling pane names its cloud conversation and turn; Orca Cloud posts it.
@@ -100,13 +95,14 @@ export const CONNECTOR_METHODS = [
         })
         return { status: 'posted' as const, messageId: replyId, place: target.place }
       }
-      if (!conversation && !localReplyAccount(target.key)) {
-        throw new Error('not_a_cloud_conversation')
-      }
       if (target.turnId === null) {
         throw new Error('no_current_turn')
       }
-      if (!conversation) {
+      if (
+        !conversation &&
+        isBuiltInConnectorSource(target.key.source) &&
+        localReplyAccount(target.key)
+      ) {
         // Line notes need a pull request. The connector's own drainer posts the words, in order
         // with the turn's final message.
         if (review) {
@@ -119,7 +115,11 @@ export const CONNECTOR_METHODS = [
             journal,
             paneKey,
             replyId,
-            target: { ...target, turnId: target.turnId },
+            target: {
+              ...target,
+              key: { ...target.key, source: target.key.source },
+              turnId: target.turnId
+            },
             text,
             files
           })
@@ -137,11 +137,6 @@ export const CONNECTOR_METHODS = [
       if (!text) {
         throw new InvalidArgumentError('Missing text')
       }
-      const cloud = context.runtime.getConnectorCloud()
-      const acknowledge =
-        cloud && 'sessionId' in params
-          ? connectorAcknowledgement(params.sessionId, target)
-          : undefined
       const turnFor =
         'sessionId' in params
           ? await botTurnFor(context.runtime, params.sessionId, {
@@ -149,6 +144,48 @@ export const CONNECTOR_METHODS = [
             })
           : // A terminal pane's reply names no chat whose turn Orca can read.
             'someone_else'
+      const route = resolveChannelDispatch(
+        context.runtime.getLocalChannelRegistry?.(),
+        target.key.source
+      )
+      if (route.kind === 'local') {
+        const sessionId = 'sessionId' in params ? params.sessionId : chatPaneKeySessionId(paneKey)
+        if (!localReplyAllowed(context.runtime.requireStore(), sessionId, target)) {
+          throw new Error('bot_chat_reply')
+        }
+        const refused = connectorPostAttempts.attempted(paneKey, replyId, target.key.externalId)
+        const sent = await route.adapter.sendReply({
+          conversation: { source: target.key.source, externalId: target.key.externalId },
+          replyId,
+          turnId: target.turnId,
+          text,
+          turnFor,
+          ...(target.routeKind ? { routeKind: target.routeKind } : {}),
+          ...(target.answerDeliveryId ? { answerDeliveryId: target.answerDeliveryId } : {})
+        })
+        if (!sent.ok && sent.status !== null && sent.status < 500) {
+          refused()
+        }
+        if (!sent.ok) {
+          throw new Error(
+            sent.status === null ? 'connector_not_connected' : 'connector_unavailable'
+          )
+        }
+        return {
+          status: sent.status,
+          ...(sent.messageId ? { messageId: sent.messageId } : {}),
+          ...(sent.notices ? { notices: sent.notices } : {}),
+          place: target.place
+        }
+      }
+      if (!conversation) {
+        throw new Error('not_a_cloud_conversation')
+      }
+      const cloud = context.runtime.getConnectorCloud()
+      const acknowledge =
+        cloud && 'sessionId' in params
+          ? connectorAcknowledgement(params.sessionId, target)
+          : undefined
       // Slack shows a whole page as an .html file; a caller that asked resends it with the page attached.
       const features = cloud?.cloudFeatures()
       if (
@@ -266,19 +303,3 @@ export const CONNECTOR_METHODS = [
   CONNECTOR_REACT_METHOD,
   CONNECTOR_LEAVE_THREAD_METHOD
 ]
-
-/** Whether the chat's running turn answered a message of `conversation`, checked on the journal
- *  reader (opener first, stopping at the first matching steer); false when no turn runs. */
-async function runningTurnAnswersConversation(
-  runtime: OrcaRuntimeService,
-  sessionId: string,
-  conversation: { source: string; externalId: string }
-): Promise<boolean> {
-  const host = await requireStructuredHost(runtime)
-  const turn = host.publishedWork(sessionId)?.activeTurn
-  if (!turn) {
-    return false
-  }
-  const reads = await host.journalReads(sessionId)
-  return reads.turnAnswersConversation(turn.turnId, conversation)
-}

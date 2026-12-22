@@ -1,6 +1,9 @@
 // The bot work table as SQLite holds it: its schema, the columns later builds added, and its rows read.
 import type { SqliteRow } from '../sqlite/sqlite-statement'
-import { CONNECTOR_SOURCES } from '../../shared/connectors/external-conversation-link'
+import {
+  isBuiltInConnectorSource,
+  isAvailableChannelSource
+} from '../../shared/connectors/external-conversation-link'
 import type { BotWorkRow } from './bot-work-store'
 
 export const BOT_WORK_CLOSE_REASONS = [
@@ -56,15 +59,32 @@ export function integer(row: SqliteRow, column: string): number | null {
   return typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : null
 }
 
-// Builds before 'chat' skip its rows here, as any build skips a source it doesn't know.
-const BOT_WORK_SOURCES = [...CONNECTOR_SOURCES, 'chat'] as const
+// Distinguish plugin rows from future built-in sources even before plugins mount.
+const CHANNEL_PREFIX = 'channel:'
 
-export function isKnownBotWorkSource(value: unknown): boolean {
-  return BOT_WORK_SOURCES.some((entry) => entry === value)
+export function storedWorkSource(source: string): string {
+  if (source === 'chat' || isBuiltInConnectorSource(source)) {
+    return source
+  }
+  if (!isAvailableChannelSource(source)) {
+    throw new Error('Invalid work source')
+  }
+  return CHANNEL_PREFIX + source
+}
+
+export function readWorkSource(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  if (value === 'chat' || isBuiltInConnectorSource(value)) {
+    return value
+  }
+  const channel = value.startsWith(CHANNEL_PREFIX) ? value.slice(CHANNEL_PREFIX.length) : ''
+  return isAvailableChannelSource(channel) ? channel : null
 }
 
 export function rowOf(row: SqliteRow): BotWorkRow | null {
-  const source = BOT_WORK_SOURCES.find((entry) => entry === row.source)
+  const source = readWorkSource(row.source)
   const reason = BOT_WORK_CLOSE_REASONS.find((entry) => entry === row.close_reason) ?? null
   if (!source) {
     return null

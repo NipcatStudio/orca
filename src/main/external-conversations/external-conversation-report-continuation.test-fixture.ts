@@ -1,9 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { agentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
-import { agentSessionFailureWords } from '../../shared/agent-session/failures/agent-session-failure-words'
-import type { AgentJournalTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import type {
   AgentJournalMessageItem,
   AgentJournalRenderItem,
@@ -33,6 +30,7 @@ import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal
 import { applyJournalDomainSubmission } from '../native-chat/agent-session-journal/journal-domain-submission-admission'
 import type { ConnectorReplyCutJournal } from '../connector-cloud/connector-reply-outbox'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { toSqliteUtcTimestamp } from '../runtime/orchestration/db/utc-timestamp'
 import '../runtime/orchestration/db/contract-constants'
 import '../runtime/orchestration/db/messages/mailbox-routing-page'
 import '../runtime/orchestration/db/dispatch-row-writer'
@@ -40,6 +38,7 @@ import { structuredMailMessage } from '../runtime/orchestration/mailbox/structur
 import Database from '../sqlite/sync-database'
 import { chatPaneKey } from './external-conversation-chat'
 import { chatMailPlace, type ExternalConversationLinkStore } from './external-conversation-links'
+import { NOW, RESETS_AT } from './external-conversation-report-item-fixtures.test-fixture'
 
 export const SESSION_ID = testOrcaSessionId('00000001')
 export const PANE_KEY = chatPaneKey(SESSION_ID)
@@ -53,8 +52,7 @@ export const OTHER_THREAD = {
   source: 'slack' as const,
   externalId: 'T00000000:C00000000:1700000000.000200:U00000000'
 }
-export const NOW = 1_700_000_100_000
-export const RESETS_AT = NOW + 3_600_000
+export { NOW, RESETS_AT }
 export const REPLY_TEXT = 'PR #123 is ready for review. All checks passed on head `abc1234`.'
 export const RESTART_ACTIVITY = { state: 'working' as const, prompts: [], tasks: [] }
 
@@ -68,57 +66,11 @@ export const LINK: ExternalConversationLink = {
   createdAt: NOW - 10_000
 }
 
-export function assistantMessageItem(
-  turnItemId: string,
-  at: number,
-  text: string
-): Omit<AgentJournalRenderItem, 'revision' | 'sequence'> {
-  return {
-    itemId: `said-${turnItemId}`,
-    observedAt: at,
-    body: { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text }] },
-    turnScope: { kind: 'turn', turnItemId }
-  }
-}
-
-export function usageLimitStatusItem(
-  turnItemId: string,
-  at: number
-): Omit<AgentJournalRenderItem, 'revision' | 'sequence'> {
-  return {
-    itemId: `limit-${turnItemId}`,
-    observedAt: at,
-    body: {
-      kind: 'status',
-      ...agentSessionFailureWords(
-        agentSessionFailureFact('usageLimitReached', { usageLimit: { resetsAt: RESETS_AT } }),
-        { surface: 'row' }
-      )
-    }
-  }
-}
-
-export function turnRecordItem(input: {
-  turnItemId: string
-  turnId: string
-  openerItemId: string
-  at: number
-  state: 'completed' | 'interrupted'
-  outcome?: AgentJournalTurnOutcome
-}): Omit<AgentJournalRenderItem, 'revision' | 'sequence'> {
-  return {
-    itemId: input.turnItemId,
-    observedAt: input.at,
-    body: {
-      kind: 'turn',
-      turnId: input.turnId,
-      state: input.state,
-      ...(input.outcome ? { outcome: input.outcome } : {}),
-      startedAt: input.at - 100,
-      userItemId: input.openerItemId
-    }
-  }
-}
+export {
+  assistantMessageItem,
+  turnRecordItem,
+  usageLimitStatusItem
+} from './external-conversation-report-item-fixtures.test-fixture'
 
 export function openReportContinuationStore() {
   const dir = mkdtempSync(join(tmpdir(), 'orca-report-continue-'))
@@ -224,12 +176,18 @@ export function openReportContinuationStore() {
     }
   }
 
-  function buildRealWorkerDoneBody(options?: {
-    turnSource?: 'connector' | null
-    answerDeliveryId?: string | null
-    workerHandle?: string
-    subject?: string
-  }): AgentJournalMessageItem {
+  function buildRealWorkerDoneBody(
+    input?:
+      | number
+      | {
+          turnSource?: 'connector' | null
+          answerDeliveryId?: string | null
+          workerHandle?: string
+          subject?: string
+        }
+  ): AgentJournalMessageItem {
+    const options = typeof input === 'number' ? undefined : input
+    const dispatchedAt = typeof input === 'number' ? input : undefined
     const workerHandle = options?.workerHandle ?? 'worker_00000001'
     const turnSource = options?.turnSource === undefined ? 'connector' : options.turnSource
     const run = orchDb.createRun({
@@ -250,6 +208,12 @@ export function openReportContinuationStore() {
       },
       maxDepth: Number.MAX_SAFE_INTEGER
     })
+    // SQLite's clock is independent of the journal fixture's clock.
+    if (dispatchedAt !== undefined) {
+      orchDb.db
+        .prepare('UPDATE dispatch_contexts SET dispatched_at=? WHERE id=?')
+        .run(toSqliteUtcTimestamp(dispatchedAt), dispatch.id)
+    }
     const message = orchDb.insertMessage({
       runId: run.id,
       from: workerHandle,

@@ -73,6 +73,7 @@ export type PluginFrameHostOptions = {
   /** False once the frame document/session has been replaced. */
   isActive?: () => boolean
   onPong?: (pingId: number) => void
+  onContentHeight?: (height: number) => void
   /** False while the frame is hidden: its messages then never carry user activation. */
   allowsActivation?: () => boolean
   editor?: PluginFrameEditorChannel
@@ -224,10 +225,18 @@ export function createPluginFrameEnvelopeHandler(
     switch (message.kind) {
       case 'evt':
         if (message.event === FRAME_EVENTS.ready) {
-          post(
-            pluginEvent(FRAME_EVENTS.hello, pluginFrameHello(options.surface, context.transport))
-          )
+          const hello = pluginFrameHello(options.surface, context.transport)
+          if (options.onContentHeight) {
+            hello.autoHeight = true
+          }
+          post(pluginEvent(FRAME_EVENTS.hello, hello))
           options.editor?.onReady()
+        } else if (message.event === FRAME_EVENTS.contentHeight) {
+          const height = message.payload
+          // A plugin can forge measurements. Keep oversized documents scrollable within the frame.
+          if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+            options.onContentHeight?.(Math.min(Math.ceil(height), 16_384))
+          }
         } else if (message.event === PLUGIN_DECLARATIVE_MESSAGES.render) {
           options.declarative?.onRender(message.payload)
         } else if (message.event === PLUGIN_DECLARATIVE_MESSAGES.error) {

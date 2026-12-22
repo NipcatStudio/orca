@@ -120,6 +120,7 @@ function createFakeWorkerFactory(): {
       invokeCommand: async () => undefined,
       deliverEvent,
       requestFromPanel: async () => undefined,
+      requestChannel: async () => undefined,
       runHook: async () => undefined,
       notifyDataChanged: () => undefined,
       lastActivityAt: () => 0,

@@ -4,7 +4,11 @@ import {
   type PluginEnvelope,
   type PluginErrorCode
 } from '../../../../shared/plugins/frames/plugin-protocol'
-import type { PluginWorkerRequestError } from './plugin-host-process-types'
+import { WORKER_METHODS } from '../../../../shared/plugins/workers/plugin-host-protocol'
+import type {
+  PluginWorkerChannelRequest,
+  PluginWorkerRequestError
+} from './plugin-host-process-types'
 
 export type PendingCall = {
   resolve: (value: unknown) => void
@@ -22,6 +26,22 @@ export type PluginWorkerRequestChannel = {
   nextId: () => number
   isRunning: () => boolean
   tag: string
+}
+
+/** One local-channel provider call to a worker, on the same request channel. */
+export function sendPluginChannelCall(
+  channel: PluginWorkerRequestChannel,
+  request: PluginWorkerChannelRequest
+): Promise<unknown> {
+  const { method, source, params, timeoutMs, signal } = request
+  return sendPluginWorkerRequest(
+    channel,
+    WORKER_METHODS.channelCall,
+    { method, source, params },
+    timeoutMs,
+    `channel ${method}`,
+    signal
+  )
 }
 
 /** One host → worker request; a timeout or abort also cancels the worker's handler. */

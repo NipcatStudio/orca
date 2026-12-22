@@ -6,8 +6,9 @@ import { leaveThreadCloudFeature } from '../../shared/connector-cloud-features'
 import { cloudConversation } from '../../shared/connectors/connector-cloud-contract'
 import type { ConnectorReplyBody } from '../connector-cloud/connector-replies'
 import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
+import type { LocalChannelRegistry } from './local-channel-registry'
 import { readThreadMute, writeLinkFact } from './external-conversation-link-writes'
-import { localReplyAccount } from './local-connector-replies'
+import { deliverLocalLeaveLine, localReplyAccount } from './local-connector-replies'
 import { threadMuteSaving } from '../connector-cloud/connector-thread-mute-saves'
 import {
   allLinks,
@@ -50,6 +51,7 @@ type LeaveLinesDeps = {
   store: ExternalConversationLinkStore
   /** Null while no client runs: the line waits. */
   cloud: () => LeaveLinesCloud | null
+  localChannels?: () => Pick<LocalChannelRegistry, 'get'> | null
   setTimer?: (run: () => void, ms: number) => void
   /** Enqueues the confirmation line into a local connector's durable reply outbox. */
   localReply?: (
@@ -135,6 +137,9 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
   const ending = new Map<string, number>()
   const idOf = (link: Thread, turnId: number) =>
     JSON.stringify([link.source, link.externalId, turnId])
+  // A locally mounted plugin channel or local connector outbox posts its own line; cloud channels use the cloud.
+  const isLocalChannel = (link: Thread): boolean =>
+    (deps.localChannels?.()?.get(link.source) ?? null) !== null || localReplyAccount(link) !== null
   const owed: LeaveLines['owed'] = (link, turnId) => {
     const thread = readThreadMute(deps.store, link)
     return (
@@ -152,7 +157,7 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
   const post: LeaveLines['post'] = (link, turnId) => {
     const id = idOf(link, turnId)
     ending.delete(id)
-    const isLocal = localReplyAccount(link) !== null
+    const isLocal = isLocalChannel(link)
     const conversation = isLocal ? null : cloudConversation(link)
     if (!isLocal && !conversation) {
       return
@@ -189,11 +194,7 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
       }
       // The leave's save is on disk first: one that fails puts the thread back, owing nothing, and
       // one whose outcome was unknown is written again before the line says so.
-      // Why: only a cloud thread is muted there; a local MCP bridge one never reaches the cloud.
-      const muted = cloudConversation(link)
-      if (muted) {
-        await threadMuteSaving(muted)?.catch(() => undefined)
-      }
+      await threadMuteSaving(link)?.catch(() => undefined)
       if (owed(link, turnId) && deps.flush) {
         try {
           await deps.flush()
@@ -228,13 +229,21 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
         return
       }
       if (isLocal) {
-        if (await deps.localReply?.(link, turnId, THREAD_LEFT_LINE).catch(() => false)) {
-          posting.delete(id)
-          settle(link, turnId)
-        } else if (deps.localReply) {
+        const result = await deliverLocalLeaveLine({
+          adapter: deps.localChannels?.()?.get(link.source) ?? null,
+          localReply: deps.localReply,
+          link,
+          replyId: leaveLineReplyId(link, turnId),
+          turnId,
+          text: THREAD_LEFT_LINE
+        })
+        if (result === 'retry') {
           later()
         } else {
           posting.delete(id)
+          if (result === 'settled') {
+            settle(link, turnId)
+          }
         }
         return
       }
@@ -299,7 +308,7 @@ export function leaveLines(deps: LeaveLinesDeps): LeaveLines {
       ending.set(idOf(link, turnId), Date.now())
     },
     afterTurnEnd: (link, turnId, fallback) => {
-      if (localReplyAccount(link) !== null) {
+      if (isLocalChannel(link)) {
         post(link, turnId)
         return
       }

@@ -2,8 +2,8 @@
 // own chats and threads, else what it waits for; a wait is passive and can last days, so it never hides activity.
 // The desktop sidebar and the phone's Bots list both pick it here, each reading its own agent rows.
 import {
-  CONNECTOR_SOURCE_NAMES,
-  type ConnectorSource,
+  connectorSourceName,
+  type ConversationSource,
   type ExternalConversationLink
 } from '../connectors/external-conversation-link'
 import type { BotListWait } from './bot-list-waits'
@@ -12,7 +12,7 @@ import type { BotWorkspaceLiveCounts } from './bot-sidebar-workspaces'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 
 /** Where a turn is: a thread's service and place as people name it, or (no service) a side chat's title. */
-export type BotRowPlace = { source: ConnectorSource | null; label: string }
+export type BotRowPlace = { source: ConversationSource | null; label: string }
 
 export type BotRowLine =
   | { kind: 'paused' }
@@ -93,7 +93,7 @@ const LINEAR_KEY = /^[A-Z][A-Z0-9]*-\d+\b/
 /** Its kept place, else what an older link can say: a Linear key, or the service's name. */
 function threadPlace(link: BotRowLineLink): BotRowPlace {
   const key = link.source === 'linear' ? LINEAR_KEY.exec(link.title ?? '')?.[0] : undefined
-  return { source: link.source, label: link.place ?? key ?? CONNECTOR_SOURCE_NAMES[link.source] }
+  return { source: link.source, label: link.place ?? key ?? connectorSourceName(link.source) }
 }
 
 /** Paused; else what needs the owner, its chats' or threads' first, then the rest's; else what is

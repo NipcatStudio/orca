@@ -1,5 +1,6 @@
 // Who may make a bot leave a thread, as Orca marks each delivery: a person who can ask the
 // bot, writing in that very thread.
+import type { ConnectorSource } from '../../shared/connectors/external-conversation-link'
 import { DISCORD_WORKSPACE } from '../../shared/connector-bot-discord-contract'
 import {
   isSlackChannelThread,
@@ -17,6 +18,34 @@ import {
 } from '../telegram/telegram-addressing'
 
 export type LeaveThreadConversation = SlackConversationLike
+
+/** A locally hosted channel's own message-ref reader, registered while its provider is mounted. */
+const LOCAL_THREAD_REF_RESOLVERS = new Map<
+  string,
+  (messageRef: string | undefined) => string | null | Promise<string | null>
+>()
+
+/** Tells the leave checks how a locally hosted channel reads its message refs. */
+export function registerLocalChannelThreadRefs(
+  source: string,
+  resolve: (messageRef: string | undefined) => string | null | Promise<string | null>
+): () => void {
+  LOCAL_THREAD_REF_RESOLVERS.set(source, resolve)
+  return () => {
+    if (LOCAL_THREAD_REF_RESOLVERS.get(source) === resolve) {
+      LOCAL_THREAD_REF_RESOLVERS.delete(source)
+    }
+  }
+}
+
+export function isBuiltInThreadedChannel(source: string): boolean {
+  return source === 'slack' || source === 'discord' || source === 'lark' || source === 'telegram'
+}
+
+/** Whether a channel's conversations have threads a bot can leave. */
+export function isThreadedChannel(source: string): boolean {
+  return isBuiltInThreadedChannel(source) || LOCAL_THREAD_REF_RESOLVERS.has(source)
+}
 
 /** The Slack channel thread a message ref (`slack:T:C:thread:ts`) is in, as `T:C:thread`; null for
  *  DMs or any other ref. */
@@ -93,15 +122,51 @@ export function askedInThread(
   )
 }
 
+export function mayAsk(asker: Asker): boolean {
+  return (asker.role === 'owner' || asker.role === 'member') && !asker.app && !asker.via
+}
+
 /** A delivery's mark that its turn may leave the bot's thread: only when a person who can ask
  *  the bot there wrote every message of its batch, as Orca found when it delivered it. */
+export function leaveEligibleBatch(
+  link: Omit<LeaveThreadConversation, 'source'> & { source: ConnectorSource; bot?: unknown },
+  head: Asker | undefined,
+  later?: readonly { asker?: Asker }[]
+): { leaveEligible?: true }
+export function leaveEligibleBatch(
+  link: LeaveThreadConversation & { bot?: unknown },
+  head: Asker | undefined,
+  later?: readonly { asker?: Asker }[]
+): { leaveEligible?: true } | Promise<{ leaveEligible?: true }>
 export function leaveEligibleBatch(
   link: LeaveThreadConversation & { bot?: unknown },
   head: Asker | undefined,
   later: readonly { asker?: Asker }[] = []
-): { leaveEligible?: true } {
+): { leaveEligible?: true } | Promise<{ leaveEligible?: true }> {
   const askers = [head, ...later.map((each) => each.asker)]
-  return link.bot && askers.every((asker) => asker !== undefined && askedInThread(asker, link))
-    ? { leaveEligible: true }
-    : {}
+  const eligible = { leaveEligible: true as const }
+  if (!link.bot || !isThreadedChannel(link.source)) {
+    return {}
+  }
+  if (isBuiltInThreadedChannel(link.source)) {
+    return askers.every((asker) => asker !== undefined && askedInThread(asker, link))
+      ? eligible
+      : {}
+  }
+  const resolve = LOCAL_THREAD_REF_RESOLVERS.get(link.source)
+  if (!resolve) {
+    return {}
+  }
+  return Promise.all(
+    askers.map(async (asker) =>
+      Boolean(
+        asker &&
+        mayAsk(asker) &&
+        asker.messageRef &&
+        (await resolve(asker.messageRef)) === link.externalId
+      )
+    )
+  )
+    .then((results) => (results.every(Boolean) ? eligible : {}))
+    .catch(() => ({}))
 }

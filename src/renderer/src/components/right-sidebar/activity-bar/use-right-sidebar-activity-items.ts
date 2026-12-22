@@ -20,6 +20,7 @@ import {
   portsPanelReachesRemoteHost
 } from '../ports/ports-panel-host'
 import {
+  collectActivityBarPluginPanels,
   collectInstalledPluginTabKeys,
   usePluginPanels,
   usePluginPanelsStore,
@@ -138,8 +139,9 @@ export function useRightSidebarActivityItems({
   const pluginPanels = usePluginPanels()
   const installedPlugins = usePluginPanelsStore((s) => s.plugins)
   const visiblePluginPanels = useMemo(
-    () => (pluginSystemEnabled ? pluginPanels : []),
-    [pluginPanels, pluginSystemEnabled]
+    () =>
+      pluginSystemEnabled ? collectActivityBarPluginPanels(pluginPanels, installedPlugins) : [],
+    [pluginPanels, pluginSystemEnabled, installedPlugins]
   )
   const pluginFetchStatus = usePluginPanelsStore((s) => s.fetchStatus)
   const pluginPanelErrors = usePluginPanelsStore((s) => s.panelErrors)
