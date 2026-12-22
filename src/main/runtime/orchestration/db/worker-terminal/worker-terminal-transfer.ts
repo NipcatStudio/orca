@@ -203,17 +203,18 @@ export function workerTerminalResourceHasIdentityConflict(
       resource.host_scope,
       resource.id
     ) as WorkerTerminalResourceRow[]
+  const paneKey = resource.pane_key
   return candidates.some(
     (candidate) =>
       candidate.pane_key &&
-      isEquivalentPaneKey(candidate.pane_key, resource.pane_key as string) &&
+      isEquivalentPaneKey(candidate.pane_key, paneKey) &&
       candidate.process_incarnation === resource.process_incarnation &&
       candidate.host_scope === resource.host_scope
   )
 }
 
 const WORKER_TERMINAL_INCARNATION_PREFIX_SQL = `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST} FROM worker_terminal_resources
-  WHERE process_incarnation >= ? AND process_incarnation < ? ORDER BY updated_at DESC`
+  WHERE process_incarnation >= ? AND process_incarnation < ? ORDER BY updated_at DESC, rowid DESC`
 
 function incarnationPrefixUpperBound(prefix: string): string | null {
   if (prefix.length === 0) {
@@ -237,7 +238,7 @@ export function listWorkerTerminalResourcesByIncarnationPrefix(
     return this.db
       .prepare(
         `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST} FROM worker_terminal_resources
-          WHERE process_incarnation IS NOT NULL ORDER BY updated_at DESC`
+          WHERE process_incarnation IS NOT NULL ORDER BY updated_at DESC, rowid DESC`
       )
       .all() as WorkerTerminalResourceRow[]
   }
@@ -252,7 +253,7 @@ export function listWorkerTerminalResourcesByIncarnationPrefix(
   return this.db
     .prepare(
       `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST} FROM worker_terminal_resources
-        WHERE substr(process_incarnation, 1, ?) = ? ORDER BY updated_at DESC`
+        WHERE substr(process_incarnation, 1, ?) = ? ORDER BY updated_at DESC, rowid DESC`
     )
     .all([...prefix].length, prefix) as WorkerTerminalResourceRow[]
 }

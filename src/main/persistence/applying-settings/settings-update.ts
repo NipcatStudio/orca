@@ -1,3 +1,4 @@
+import { normalizeWindowsAffinitySettings } from '../../../shared/settings/windows-cpu-affinity-policy'
 import { publishSettingsUpdate } from './settings-update-effects'
 import { legacyChatPermissionWrite } from './legacy-chat-permission-write'
 import { stampDefaultOnMigrationGuards } from './default-on-migration-guards'
@@ -61,6 +62,13 @@ export function updateSettings(
   options: { notifyListeners?: boolean; originWebContentsId?: number } = {}
 ): GlobalSettings {
   const sanitizedUpdates = normalizeWorkspaceDirSetting(stripRetiredGlobalSettings(updates))
+  const affinity = normalizeWindowsAffinitySettings(sanitizedUpdates)
+  if ('windowsAgentCpuAffinityMode' in sanitizedUpdates) {
+    sanitizedUpdates.windowsAgentCpuAffinityMode = affinity.windowsAgentCpuAffinityMode
+  }
+  if ('windowsAgentCpuAffinityMask' in sanitizedUpdates) {
+    sanitizedUpdates.windowsAgentCpuAffinityMask = affinity.windowsAgentCpuAffinityMask
+  }
   applyProviderAccountOrderUpdate(operations.state.settings, sanitizedUpdates)
   applyAutomaticAccountSwitchSettingsUpdate(operations.state.settings, updates, sanitizedUpdates)
   if (

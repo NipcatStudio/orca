@@ -34,6 +34,7 @@ import {
   type ProviderProcessCloseResult,
   type ProviderProcessTree
 } from './provider-process-close'
+import { attachDirectWindowsProviderJob } from './direct-windows-provider-job'
 
 export { STDERR_TAIL_MAX_CHARS }
 
@@ -139,6 +140,7 @@ export function spawnManagedProviderProcess(
     )
   }
   const child = spawnProviderProcess(spec, options.spawnImpl, options.allowHost)
+  const windowsJob = attachDirectWindowsProviderJob(platform, options.spawnImpl, child.pid)
   const listeners = new Set<(exit: ProviderProcessExit) => void>()
   let observed: ProviderProcessExit | null = null
   let spawnFailed = false
@@ -192,6 +194,7 @@ export function spawnManagedProviderProcess(
       releaseChildErrorListener()
     }
     retireAgentMemory()
+    windowsJob?.onNaturalExit()
     resolveExit()
     listeners.forEach((listener) => listener(exit))
     listeners.clear()
@@ -239,11 +242,14 @@ export function spawnManagedProviderProcess(
     return null
   }
   const terminateTree = (): Promise<ProviderProcessTeardownVerdict> =>
-    terminateProviderProcessTree(child, {
-      site: options.site,
-      platform,
-      supervised: spec.supervised
-    })
+    windowsJob?.releasing
+      ? Promise.resolve('unverifiable')
+      : terminateProviderProcessTree(child, {
+          site: options.site,
+          platform,
+          supervised: spec.supervised,
+          ...windowsJob?.terminateOption()
+        })
 
   const knownWriterClose = (tree?: ProviderProcessTree): ProviderProcessCloseResult | null => {
     if (!lastCloseResult?.killDelivered && tree?.killDelivered) {
@@ -261,11 +267,12 @@ export function spawnManagedProviderProcess(
       if (known && !options.acceptClose) {
         return known
       }
-      if (observed && !tree) {
+      if (observed && (!tree || windowsJob?.releasing)) {
         const result: ProviderProcessCloseResult = { root: 'exited', tree: null }
         lastCloseResult ??= result
         return result
       }
+      windowsJob?.onBeginClose()
       const result = await closeProviderProcess({
         child,
         exitPromise,
@@ -278,6 +285,7 @@ export function spawnManagedProviderProcess(
           ? { briefGraceMs: PROVIDER_BRIEF_SIGTERM_GRACE_MS }
           : {})
       })
+      windowsJob?.finalizeClose()
       lastCloseResult = {
         ...result,
         ...(lastCloseResult?.killDelivered || tree?.killDelivered ? { killDelivered: true } : {})

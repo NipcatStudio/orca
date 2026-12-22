@@ -53,19 +53,22 @@ export class CodexSharedServerWindowsJob {
 
   /** Starts the launcher suspended in this job when supported; otherwise assigns it right after
    *  spawn and lets holdsServer catch any race. */
-  readonly spawn: ProviderProcessSpawner = (spec) => {
-    if (!this.hasSuspendedNestedSpawn) {
-      return this.job.spawn(spec)
-    }
-    try {
-      return this.job.spawnContained(spec)
-    } catch (error) {
-      if (errnoCodeOrUnknown(error) === 'ENOENT') {
-        throw error
+  readonly spawn: ProviderProcessSpawner = Object.assign(
+    (spec: Parameters<ProviderProcessSpawner>[0]) => {
+      if (!this.hasSuspendedNestedSpawn) {
+        return this.job.spawn(spec)
       }
-      return this.job.spawn(spec)
-    }
-  }
+      try {
+        return this.job.spawnContained(spec)
+      } catch (error) {
+        if (errnoCodeOrUnknown(error) === 'ENOENT') {
+          throw error
+        }
+        return this.job.spawn(spec)
+      }
+    },
+    { windowsJobOwner: 'shared-server' as const }
+  )
 
   /** Prepares direct or relayed-fallback Windows job containment for one shared server start. */
   static prepareStart(
