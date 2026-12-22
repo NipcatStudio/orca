@@ -4,11 +4,8 @@ import { botWorkChoiceTexts } from '#shared/bots/settings/bot-work-choice-texts'
 import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
 import { botOfAddress, parseBotAddress } from '../../../../../../shared/bot-roster'
 import type { Bot } from '../../../../../../shared/bot-types'
-import type { Automation } from '../../../../../../shared/automations/automation-definition'
-import {
-  itemWaitFacts,
-  type ItemWaitFacts
-} from '../../../../../../shared/automations/item-wait-events'
+import type { Automation } from '#shared/automations/automation-definition'
+import { itemWaitFacts, type ItemWaitFacts } from '#shared/automations/item-wait-events'
 import { dispatchStarterBotId } from '../../../../../bots/items/bot-item-dispatch-facts'
 import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
 import {
@@ -40,7 +37,7 @@ import type { RpcContext } from '../../../core'
 import { itemsWriter, type BotItemWriter } from './items-caller'
 import { requireBotLane } from '../../../../../bots/bot-lanes'
 import { withBotLaneLock } from '../../../../../bots/bot-lane-lock'
-import { assertLanePeople } from '../../../../../bots/bot-lane-mail'
+import { assertLanePeople, laneRecipientChatId } from '../../../../../bots/bot-lane-mail'
 import { botLaneCallerHome } from '../../bot-lanes'
 import { botItemsForClient } from './waiting-compat'
 
@@ -255,9 +252,15 @@ export async function writeBotItemWithOptionalLane(
     if (current.id !== lane.id || current.version !== lane.version) {
       throw new Error('lane_version_conflict')
     }
+    const laneTargetChatId = laneRecipientChatId(context.runtime, current)
     return store.set(
       item.uid,
-      { ...defined, laneId: lane.id, expectedVersion: expectedVersion ?? item.version },
+      {
+        ...defined,
+        laneId: lane.id,
+        laneTargetChatId,
+        expectedVersion: expectedVersion ?? item.version
+      },
       writer.actor
     )
   })
@@ -303,7 +306,7 @@ export async function maybeSuppressSlackOriginCard(
   hasPrompt: boolean,
   shouldSuppress: (
     runtime: RpcContext['runtime'],
-    db: ReturnType<RpcContext['runtime']['getOrchestrationDb']>,
+    db: ReturnType<RpcContext['runtime']['parts']['orchestration']['getOrchestrationDb']>,
     sessionId: string,
     chatId: string,
     slackOrigin: NonNullable<Awaited<ReturnType<BotItemsRemote['itemSlackOrigin']>>>

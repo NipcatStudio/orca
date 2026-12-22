@@ -202,6 +202,9 @@ export function mergeAutomationUpdate(
       workspaceMode === 'existing'
         ? (updates.reuseSession ?? current.reuseSession ?? false)
         : false,
+    ...(definedUpdates.maxReuseContextTokens !== undefined
+      ? { maxReuseContextTokens: Math.max(0, Math.trunc(definedUpdates.maxReuseContextTokens)) }
+      : {}),
     ...updatedAutomationSchedule(current, definedUpdates, operations.storageAuthority),
     updatedAt: Date.now()
   } satisfies SentAutomation
