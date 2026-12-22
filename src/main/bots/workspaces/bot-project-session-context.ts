@@ -57,24 +57,13 @@ function collectProjectLocalRepos(
   return repos
 }
 
-/** Primary local repo ID of a bot's bound Project (used for project-scoped MCP server lookup). */
-export function getBotPrimaryProjectRepoId(
-  bot: Pick<Bot, 'projectId'>,
-  store: BotProjectRuntimeEnvStore | undefined
-): string | null {
-  const project = findBoundProject(bot, store)
-  if (!project) {
-    return null
-  }
-  return collectProjectLocalRepos(project, store)[0]?.id ?? null
-}
-
-/** Effective host-list MCP workspace key for a bot: its bound project's primary local repo ID, else `folder:<id>`. */
+/** Effective host-list MCP workspace key for a bot's orchestration chats: always its own home
+ *  folder (`folder:<id>`) so Home/Lane sessions never inherit a bound code repo's heavy dev MCPs. */
 export function getBotMcpWorkspaceKey(
   bot: Pick<Bot, 'projectId' | 'folderWorkspaceId'>,
-  store: BotProjectRuntimeEnvStore | undefined
+  _store?: BotProjectRuntimeEnvStore
 ): string {
-  return getBotPrimaryProjectRepoId(bot, store) ?? folderWorkspaceKey(bot.folderWorkspaceId)
+  return folderWorkspaceKey(bot.folderWorkspaceId)
 }
 
 /** Shared resolver for a bot's host-list MCP workspace key across launch, `orca mcp connect`, and MCP tray metadata. */

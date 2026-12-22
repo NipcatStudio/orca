@@ -104,11 +104,19 @@ export function agyRecordedSlashCommandPrompt(text: string): string | null {
   return rewritten === text ? null : rewritten
 }
 
+function hasTrailingBoundary(
+  transcriptText: string,
+  end: number,
+  allowSingleNewline: boolean
+): boolean {
+  return allowSingleNewline
+    ? end < transcriptText.length && transcriptText[end] === '\n'
+    : transcriptText.startsWith('\n\n', end)
+}
+
 /**
- * Matches an exact normalized prompt or one prefixed with Orca ride-along paragraphs (`\n\n`),
- * such as saved chat history, provider handoff, stopped-history carry, automation notes, or bot context.
- * Attachment sends may join prepended blocks with a single `\n`. Pre-#60026 transcripts may also
- * glue recognized Orca context blocks directly onto the prompt with no separator.
+ * Matches an exact normalized prompt or one wrapped with leading and/or trailing Orca ride-along
+ * paragraphs (`\n\n`), such as saved chat history, provider handoff, automation notes, or postfix bot context.
  */
 export function matchesAntigravityPromptText(
   transcriptText: string,
@@ -158,7 +166,30 @@ export function matchesAntigravityPromptText(
       () => isAntigravityReconcileContextPrefix(t, offset),
       false
     )
-  return (hasBoundary || ctx) && hash(offset) === journalDigest
+  if ((hasBoundary || ctx) && hash(offset) === journalDigest) {
+    return true
+  }
+  if (
+    hasTrailingBoundary(t, journalLength, allowSingleNewline) &&
+    chargeWorkBytes(journalLength + 256, cache) &&
+    digestAntigravityText(t.slice(0, journalLength)) === journalDigest
+  ) {
+    return true
+  }
+  let sep = t.indexOf('\n\n')
+  while (sep !== -1 && sep + 2 + journalLength < t.length) {
+    const start = sep + 2
+    const end = start + journalLength
+    if (
+      hasTrailingBoundary(t, end, allowSingleNewline) &&
+      chargeWorkBytes(journalLength + 256, cache) &&
+      digestAntigravityText(t.slice(start, end)) === journalDigest
+    ) {
+      return true
+    }
+    sep = t.indexOf('\n\n', sep + 2)
+  }
+  return false
 }
 
 /**

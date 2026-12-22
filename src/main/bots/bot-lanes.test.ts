@@ -5,12 +5,12 @@ import {
   projectBotHomeLanes,
   replaceBotLane
 } from '../persistence/loading-store/bot-state/bot-lane-state'
-import { makeTestBot } from '../../shared/bots/bot.test-fixture'
-import { BotItemsStore } from './bot-items-store'
-import { BOT_ITEMS_MIGRATIONS } from './bot-items-schema'
+import { makeTestBot } from '#shared/bots/core/bot.test-fixture'
+import { BotItemsStore } from './items/bot-items-store'
+import { BOT_ITEMS_MIGRATIONS } from './items/bot-items-schema'
 import SyncDatabase from '../sqlite/sync-database'
 import { migrateSqliteSchema } from '../sqlite/sqlite-schema-write-floor'
-import { buildBotPreamble } from './bot-preamble'
+import { buildBotPreamble } from './turns/bot-preamble'
 import { assertLanePeople } from './bot-lane-mail'
 
 describe('durable lane invariants', () => {
@@ -101,7 +101,7 @@ describe('durable lane invariants', () => {
     ).not.toThrow()
   })
 
-  it('keeps charter below soul and above bot rules without modifying source text', () => {
+  it('keeps charter below soul and above name line without modifying source text', () => {
     const soul = 'A permanent identity.'
     const text = buildBotPreamble({
       name: 'Bot',
@@ -113,7 +113,9 @@ describe('durable lane invariants', () => {
     expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeGreaterThan(
       text.indexOf('## SOUL.md')
     )
-    expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeLessThan(text.indexOf('## Rules'))
+    expect(text.indexOf('## Lane Charter (Tools / tools)')).toBeLessThan(
+      text.indexOf('Your name is Bot.')
+    )
     expect(text).toContain('Keep work in this lane.')
     expect(text).toContain('Default repository: repo-1')
     expect(text).toContain('Default workspace: wt-tools')

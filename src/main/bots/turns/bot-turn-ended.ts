@@ -24,6 +24,7 @@ import { botSessionAgent } from './bot-preamble'
 import { loadedBotGroups } from '../groups/bot-group-runtime-registry'
 import { settleRefusedGroupSwitch } from '../groups/bot-group-stopped-turn'
 import { noteBotGroupMemberReply } from '../groups/bot-group-latest'
+import { botSessionLane } from '../chats/bot-session-instructions'
 
 /** A bot session's turn ended, its work too: settle the request it answered. */
 export function botTurnEnded(
@@ -169,7 +170,11 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
         : undefined
     },
     isLookOpening: (botId, sessionId, clientMessageId) =>
-      isRegisteredLookOpening(runtime, botId, sessionId, clientMessageId)
+      isRegisteredLookOpening(runtime, botId, sessionId, clientMessageId),
+    isTopicLane: (sessionId) => {
+      const lane = botSessionLane(runtime.requireStore?.()?.getBotLanes?.(), sessionId)
+      return Boolean(lane && lane.slug !== 'home')
+    }
   })
   return {
     turnEnded: (sessionId, turnId, ended) => botTurnEnded(runtime, sessionId, turnId, ended),

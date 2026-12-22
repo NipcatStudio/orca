@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { readCatalog, writeCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -273,6 +274,22 @@ export function collectLiveSwitchViolations(filePath, sourceText) {
   return violations
 }
 
+export async function unregisteredWebOverlays(root) {
+  const dir = path.join(root, I18N_RUNTIME_DIR)
+  const source = await fs.readFile(path.join(dir, 'bundled-locale-catalogs.web.ts'), 'utf8')
+  const imports = new Set(
+    ts.preProcessFile(source, true, true).importedFiles.map(({ fileName }) => fileName)
+  )
+  const files = await fs.readdir(path.join(dir, 'nipcat-overlays'))
+  return files.filter(
+    (file) =>
+      file.endsWith('.json') &&
+      file !== 'en.json' &&
+      file !== 'en-runtime-required.json' &&
+      !imports.has(`./nipcat-overlays/${file}`)
+  )
+}
+
 async function collectNativeLocaleProblems(root, supportedLocales) {
   const problems = []
   const expo = (await readJson(root, APP_CONFIG_PATH)).expo
@@ -319,9 +336,7 @@ async function collectPolyfillProblems(root, supportedLocales) {
 // --fix drops keys no code names any more from every catalog, plural siblings included.
 async function pruneCatalogKeys(root, keys) {
   // Locale-only plural forms (few, many) go only when no English form of the family is still used.
-  const english = flattenCatalog(
-    JSON.parse(await fs.readFile(path.join(root, SURFACE.localesDir, 'en.json'), 'utf8'))
-  )
+  const english = flattenCatalog(await readCatalog(path.join(root, SURFACE.localesDir, 'en.json')))
   const familyOf = (key) => PLURAL_SUFFIX_RE.exec(key)?.[1]
   const families = new Set(
     keys
@@ -336,10 +351,10 @@ async function pruneCatalogKeys(root, keys) {
     keys.includes(key) || families.has(PLURAL_SUFFIX_RE.exec(key)?.[1] ?? '\0')
   const dir = path.join(root, SURFACE.localesDir)
   for (const name of (await fs.readdir(dir)).filter((file) => file.endsWith('.json'))) {
-    const entries = flattenCatalog(JSON.parse(await fs.readFile(path.join(dir, name), 'utf8')))
+    const entries = flattenCatalog(await readCatalog(path.join(dir, name)))
     const kept = new Map([...entries].filter(([key]) => !doomed(key)))
     if (kept.size !== entries.size) {
-      await fs.writeFile(path.join(dir, name), `${JSON.stringify(nestCatalog(kept), null, 2)}\n`)
+      await writeCatalog(path.join(dir, name), nestCatalog(kept))
     }
   }
   console.log(`Removed ${keys.length} unreferenced key(s) from the mobile catalogs.`)
@@ -370,7 +385,7 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2)) {
   if (fix) {
     const stale = collectExtractionProblems(
       references,
-      await readJson(root, path.join(SURFACE.localesDir, 'en.json')),
+      await readCatalog(path.join(root, SURFACE.localesDir, 'en.json')),
       keyEvidence
     ).unreferenced
     if (stale.length > 0) {
@@ -391,7 +406,7 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2)) {
 
   const problems = []
   const supportedLocales = await readSupportedUiLocales(root)
-  const englishCatalog = await readJson(root, path.join(SURFACE.localesDir, 'en.json'))
+  const englishCatalog = await readCatalog(path.join(root, SURFACE.localesDir, 'en.json'))
   const englishEntries = flattenCatalog(englishCatalog)
 
   const { fallbackDrift, unreferenced } = collectExtractionProblems(
@@ -410,6 +425,11 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2)) {
     unreferenced
   )
   report(problems, 'Translations that cannot follow a language switch:', liveSwitchViolations)
+  report(
+    problems,
+    'Mobile overlays missing from bundled-locale-catalogs.web.ts:',
+    await unregisteredWebOverlays(root)
+  )
 
   const catalogFiles = (await fs.readdir(path.join(root, SURFACE.localesDir)))
     .filter((name) => name.endsWith('.json'))
@@ -422,7 +442,7 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2)) {
   ])
   for (const locale of supportedLocales.filter((name) => name !== 'en')) {
     const localeEntries = flattenCatalog(
-      await readJson(root, path.join(SURFACE.localesDir, `${locale}.json`))
+      await readCatalog(path.join(root, SURFACE.localesDir, `${locale}.json`))
     )
     report(
       problems,

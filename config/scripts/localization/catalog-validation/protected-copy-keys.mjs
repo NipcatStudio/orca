@@ -1,6 +1,7 @@
 // Generates the translation keys no plugin language pack may replace, from markers in source.
 // Usage: node config/scripts/localization/catalog-validation/protected-copy-keys.mjs [--fix]
 import fs from 'node:fs/promises'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -206,7 +207,7 @@ async function readSources(root) {
 }
 
 export async function main(root = process.cwd(), args = process.argv.slice(2)) {
-  const english = JSON.parse(await fs.readFile(path.join(root, EN_CATALOG_PATH), 'utf8'))
+  const english = await readCatalog(path.join(root, EN_CATALOG_PATH))
   const englishPaths = flattenCatalog(english)
   const sources = await readSources(root)
   const generated = collectProtectedCopyKeys(sources, englishPaths)

@@ -14,6 +14,16 @@ import { listeningClients } from '../../orchestration/federation/client-asks/cli
 import type { StructuredChatHostDeps } from './structured-chat-host-contract'
 
 type BotWiring = typeof botStructuredSessionWiring
+const botTurnGivenStore = createBotTurnGivenStore(
+  createBotTurnGivenFileIo(() => botTurnGivenStoreFile(getProfileUserDataPath()))
+)
+
+import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import {
+  botTurnGivenStoreFile,
+  createBotTurnGivenFileIo,
+  createBotTurnGivenStore
+} from '../../../bots/bot-turn-given-store'
 
 /** The chat host's bot side: their sessions' tools and memory, Look around, and the queued-message gate.
  *  The lazily loaded host bootstrap passes `wire`, keeping the bot wiring off the boot bundle. */
@@ -82,6 +92,7 @@ function wireBotSessions(
     clientName: (installationId) => listeningClients(host.key, installationId)[0]?.name ?? null,
     scrubToolSecrets: (bot, agent) => bots.scrubBotToolSecrets(bot, agent),
     imessageBotId: () => bots.imessageHost?.connectedBotId() ?? null,
+    givenStore: botTurnGivenStore,
     orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts()
   })
 }
