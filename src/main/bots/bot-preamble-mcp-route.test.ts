@@ -15,7 +15,11 @@ function bullet(text: string, needle: string): string {
 
 function expectMcpRoute(): void {
   for (const agent of BOT_AGENTS) {
-    const { identity, block } = botRulesSections(agent)
+    const { identity, block } = botRulesSections(agent, {
+      slack: true,
+      linear: true,
+      github: true
+    })
 
     const offerLine = bullet(identity, OFFER)
     expect(offerLine).toContain('(unless asked to use an MCP server)')

@@ -14,6 +14,7 @@ import {
 import {
   approvalReportId,
   isDeliberateRest,
+  isDispatchSettledByWorkerDone,
   isFailedLeadTurnFence,
   presenceReportId,
   sendWorkerReport,
@@ -27,6 +28,7 @@ import {
 import { awaitsAPerson, isWorkerGone, isWorkerStartRest } from './worker-turn-stop-wording'
 import { startOutcomeReportIdFor } from './start-outcome-report'
 import { sliceTailAtCodeUnitLimit } from '../../../../../shared/text/surrogate-safe-text-slice'
+import { parseRest, type RestReport, type StoredRest } from './worker-rest-report-parse'
 
 const LIVE_ATTACHMENT_STATES: readonly string[] = POTENTIALLY_LIVE_REMOTE_ATTACHMENT_STATES
 
@@ -71,12 +73,6 @@ export type WorkerObservation =
       /** Settles the Dispatch in the same transaction as recording its pending report. */
       settle?: () => WorkerTurnStop['settled']
     }
-
-type RestReport = WorkerRest | (WorkerGone & Pick<WorkerTurnStop, 'settled'>)
-type StoredRest = RestReport & {
-  legacyStopKey: string
-  legacyReportId?: string
-}
 
 /** Edges only observe; whether and how the coordinator hears of it is decided below.
  *  Callers have checked the observation is current. True when a report of this rest is in mail. */
@@ -258,7 +254,7 @@ function reconcileWorkerReport(
     return keep()
   }
   const rest = parseRest(row.report)
-  if (!rest) {
+  if (!rest || isDispatchSettledByWorkerDone(db, target)) {
     writeWorkerPresence(db, dispatchId, decided(undefined))
     return false
   }
@@ -335,14 +331,4 @@ function reportedByEarlierBuild(
   return target.kind === 'local'
     ? db.getMessageById(id) !== undefined
     : hasRelayedWorkerReport(db, dispatchId, id)
-}
-
-function parseRest(report: string): StoredRest | null {
-  try {
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only observeWorker writes this column, from a StoredRest.
-    const rest = JSON.parse(report) as StoredRest
-    return typeof rest?.from === 'string' && typeof rest.reason === 'string' ? rest : null
-  } catch {
-    return null
-  }
 }

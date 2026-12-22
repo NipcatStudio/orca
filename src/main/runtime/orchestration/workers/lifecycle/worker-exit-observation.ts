@@ -7,7 +7,10 @@ import {
   reconsiderWorkerRest,
   type WorkerGone
 } from '../turn-stops/worker-presence-report'
-import type { WorkerTurnStopReportDeps } from '../turn-stops/worker-turn-stop-report'
+import {
+  isDispatchSettledByWorkerDone,
+  type WorkerTurnStopReportDeps
+} from '../turn-stops/worker-turn-stop-report'
 import { isStructuredWorkerHandle } from '../../../../../shared/orchestration/workers/structured-worker-handle'
 import {
   deriveWorkerOutputReferenceFromSavedState,
@@ -117,6 +120,15 @@ export function observeWorkerEnd(
   end: WorkerEnd,
   deps: WorkerTurnStopReportDeps
 ): void {
+  const current = db.getDispatchContextById(dispatch.id)
+  if (
+    !current ||
+    isDispatchSettledByWorkerDone(db, { kind: 'local', dispatch: current }) ||
+    (current.status !== 'pending' && current.status !== 'dispatched')
+  ) {
+    deps.usageLimitStall?.release(dispatch.id)
+    return
+  }
   // Only this runtime's in-flight stop claims the outcome; durable stopping rows from a crashed runtime cannot absorb later failures.
   const state = db.getWorkerDispatch?.(dispatch.id)
   if (state?.state === 'stopping' && state.runtime_epoch === runtimeId) {
@@ -198,6 +210,7 @@ export function observeRemoteWorkerExit(
   if (
     !attachment ||
     isWorkerStopRequested(attachment.state) ||
+    isDispatchSettledByWorkerDone(db, { kind: 'remote', attachment }) ||
     !db.isRemoteAttachmentProcessCurrent({
       dispatchId: attachment.dispatch_id,
       paneKey: exit.paneKey,

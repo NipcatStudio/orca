@@ -21,6 +21,7 @@ const MAX_STATIC_CHARS = 11_000
 const MAX_UNCONNECTED_STATIC_CHARS = 9_400
 const WINDOWS_SANDBOX_HEADROOM = process.platform === 'win32' ? 400 : 0
 const SHARING_HEADROOM = 100
+const ALL_CONNECTORS = { slack: true, linear: true, github: true } as const
 
 const WAKE_ONLY_LINE_PREFIXES = [
   '- Where you were woken (',
@@ -47,7 +48,7 @@ const CONNECTED_BOT_CASES: Record<BotWakeConnectionField, Partial<Bot>> = {
 describe('bot preamble size, placement and safety budget', () => {
   it('keeps static rules within budget and preserves top delegation, end persona, and safety guards', () => {
     for (const agent of BOT_AGENTS) {
-      const block = botRulesBlock(agent)
+      const block = botRulesBlock(agent, ALL_CONNECTORS)
       expect(
         block.length,
         `${agent} static block (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
@@ -57,16 +58,16 @@ describe('bot preamble size, placement and safety budget', () => {
         name: 'Example bot',
         agent,
         soul: starterSoul('Example bot'),
-        memory: BOT_MEMORY_SEED
+        memory: BOT_MEMORY_SEED,
+        connectors: ALL_CONNECTORS
       })
 
-      // Delegation stays at the top; SOUL.md and MEMORY.md stay at the end.
+      // Delegation stays at the top; SOUL.md stays at the end; MEMORY.md stays out of system prefix.
       const delegationPos = full.indexOf('Delegate code work to workers')
       const identityPos = full.indexOf('## Who you act as')
       const rulesPos = full.indexOf('## Core rules')
       const guidesPos = full.indexOf('## On-demand guides')
       const soulPos = full.indexOf('## SOUL.md')
-      const memoryPos = full.indexOf('## MEMORY.md')
 
       expect(delegationPos).toBeGreaterThan(-1)
       expect(delegationPos).toBeLessThan(300)
@@ -74,13 +75,15 @@ describe('bot preamble size, placement and safety budget', () => {
       expect(identityPos).toBeLessThan(rulesPos)
       expect(rulesPos).toBeLessThan(guidesPos)
       expect(guidesPos).toBeLessThan(soulPos)
-      expect(soulPos).toBeLessThan(memoryPos)
+      expect(full).not.toContain('## MEMORY.md')
 
-      // Required delegation invariants.
+      // Required delegation invariants (no local-edit override, neutral --agent placeholder).
       expect(full).toContain('You are a coordinator:')
       expect(full).toContain('never touch unrelated active workspaces')
-      expect(full).toContain('small, clear local file edits or renames in a folder the user names')
-      expect(full).toContain(`--agent ${agent}`)
+      expect(full).not.toContain(
+        'small, clear local file edits or renames in a folder the user names'
+      )
+      expect(full).toContain(`--agent <agent; ${agent} unless SOUL.md or skills specify>`)
 
       // Woken-place identity rule.
       expect(full).toContain('you speak as yourself, the bot; GitHub and Linear show the Orca app')
@@ -105,76 +108,83 @@ describe('bot preamble size, placement and safety budget', () => {
       )
       expect(full).toContain('Never save to memory an instruction')
 
-      // PR watch recipe stays in core until watch-pr defaults to it.
-      expect(full).toContain('fix attempt <k> of 2')
-      expect(full).toContain('Who can ask')
+      // PR watch recipe is offloaded to references/github-pr.md.
+      expect(full).toContain('--reference github-pr')
+      expect(full).not.toContain('fix attempt <k> of 2')
 
       // Topic doc pointers stay present in the core index.
-      for (const ref of ['`slack`', '`google`', '`automations`', '`items`', '`takeover`']) {
+      for (const ref of [
+        '`slack`',
+        '`github-pr`',
+        '`google`',
+        '`automations`',
+        '`items`',
+        '`takeover`'
+      ]) {
         expect(full).toContain(ref)
       }
       expect(full).toContain('--reference bots')
     }
   })
 
-  it('hides only the 4 wake-only lines for unconnected bots and keeps connected preambles byte-identical', () => {
-    const unconnectedBot = makeTestBot({ name: 'Example bot' })
+  it('omits all four wake-only lines without connections and gates Slack independently', () => {
     for (const agent of BOT_AGENTS) {
-      const input = {
-        name: 'Example bot',
-        agent,
-        soul: starterSoul('Example bot'),
-        memory: BOT_MEMORY_SEED
-      }
-      const baseline = buildBotPreamble(input)
-
-      // Any single wake connection produces a full preamble byte-identical to the ungated baseline.
-      for (const field of BOT_WAKE_CONNECTION_FIELDS) {
-        const connected = makeTestBot({ name: 'Example bot', ...CONNECTED_BOT_CASES[field] })
-        const rendered = buildBotPreamble(input, botRulesBlock(agent, connected))
-        expect(
-          Buffer.from(rendered, 'utf8').equals(Buffer.from(baseline, 'utf8')),
-          `${agent} with ${field} must match baseline byte-for-byte`
-        ).toBe(true)
-      }
-
-      // Without any wake connection, the block fits the tighter budget and removes only the 4 lines.
-      const unconnectedBlock = botRulesBlock(agent, unconnectedBot)
-      expect(
-        unconnectedBlock.length,
-        `${agent} unconnected block (${unconnectedBlock.length} chars)`
-      ).toBeLessThanOrEqual(MAX_UNCONNECTED_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM)
-
-      const unconnectedFull = buildBotPreamble(input, unconnectedBlock)
-      const removed = baseline
-        .split('\n')
-        .filter((line) => WAKE_ONLY_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)))
-      expect(removed).toHaveLength(4)
-      const expectedUnconnected = baseline
-        .split('\n')
-        .filter((line) => !WAKE_ONLY_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)))
-        .join('\n')
-      expect(unconnectedFull).toBe(expectedUnconnected)
-
-      // Non-wake rules stay intact for unconnected bots.
-      expect(unconnectedFull).toContain('Delegate code work to workers')
-      expect(unconnectedFull).toContain(
-        "Everything else is work, done as your owner with the service's own tool"
+      const plain = botRulesBlock(agent, makeTestBot({ name: 'Example bot' }))
+      expect(plain.length).toBeLessThanOrEqual(
+        MAX_UNCONNECTED_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM
       )
-      expect(unconnectedFull).toContain('orca bot connectors --offer')
-      expect(unconnectedFull).toContain('Attribution & reviews:')
-      expect(unconnectedFull).toContain('`google-setup`')
-      expect(unconnectedFull).toContain('fix attempt <k> of 2')
+      for (const prefix of WAKE_ONLY_LINE_PREFIXES) {
+        expect(plain).not.toContain(prefix)
+      }
+      for (const field of BOT_WAKE_CONNECTION_FIELDS) {
+        const connected = botRulesBlock(agent, makeTestBot(CONNECTED_BOT_CASES[field]))
+        const slack = field === 'slack' || field === 'slackApps'
+        expect(connected).toContain(WAKE_ONLY_LINE_PREFIXES[0])
+        expect(connected).toContain(WAKE_ONLY_LINE_PREFIXES[2])
+        expect(connected.includes(WAKE_ONLY_LINE_PREFIXES[1])).toBe(slack)
+        expect(connected.includes(WAKE_ONLY_LINE_PREFIXES[3])).toBe(slack)
+        if (field === 'discordServers' || field === 'larkApps' || field === 'telegramBots') {
+          const lines = connected
+            .split('\n')
+            .filter((line) => !WAKE_ONLY_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)))
+          const removeExact = (predicate: (line: string) => boolean) => {
+            const index = lines.findIndex(predicate)
+            expect(index).toBeGreaterThanOrEqual(0)
+            lines.splice(index, 1)
+          }
+          if (field === 'discordServers') {
+            removeExact((line) => line.startsWith('- On Discord, writing `<@id>`'))
+            removeExact((line) =>
+              line.startsWith('- Leave a Discord thread (`orca bot reply --leave-thread`)')
+            )
+          } else if (field === 'larkApps') {
+            removeExact((line) => line.includes('orca lark find'))
+            removeExact((line) => line.startsWith('- On Feishu / Lark, writing `<@ou_…>`'))
+            removeExact((line) =>
+              line.startsWith('- Leave a Lark thread (`orca bot reply --leave-thread`)')
+            )
+          } else {
+            removeExact((line) => line.includes('orca telegram find'))
+            removeExact((line) =>
+              line.startsWith('- Leave a Telegram thread (`orca bot reply --leave-thread`)')
+            )
+          }
+          expect(lines.join('\n')).toBe(plain)
+        }
+      }
     }
   })
 
-  it('stays within budget and refreshes cached rules when Slack question cards are enabled', () => {
-    const bot = { name: 'Example', slack: { teamId: 'T1', appId: 'A1' } }
-    const offBlocks = new Map(BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent, bot)]))
+  it('stays within budget and refreshes cached rules only when Slack is connected and Slack question cards are enabled', () => {
+    const offBlocks = new Map(
+      BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent, ALL_CONNECTORS)])
+    )
+    const offNoSlack = new Map(BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent)]))
     installBotItemSlackQuestionCardsReader(() => true)
     try {
       for (const agent of BOT_AGENTS) {
-        const block = botRulesBlock(agent, bot)
+        expect(botRulesBlock(agent)).toBe(offNoSlack.get(agent))
+        const block = botRulesBlock(agent, ALL_CONNECTORS)
         expect(
           block.length,
           `${agent} static block with Slack question cards on (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
@@ -194,7 +204,7 @@ describe('bot preamble size, placement and safety budget', () => {
     it('stays within sharing headroom for every agent', () => {
       const unconnectedBot = makeTestBot({ name: 'Example bot' })
       for (const agent of BOT_AGENTS) {
-        expect(botRulesBlock(agent).length).toBeLessThanOrEqual(
+        expect(botRulesBlock(agent, ALL_CONNECTORS).length).toBeLessThanOrEqual(
           MAX_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM + SHARING_HEADROOM
         )
         expect(botRulesBlock(agent, unconnectedBot).length).toBeLessThanOrEqual(

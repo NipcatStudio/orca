@@ -69,20 +69,13 @@ async function setupWiredBotChat(options?: {
   beforeTurnEndRead?: (turnId: string) => Promise<void>
 }) {
   const soul = options?.soul ?? SOUL_V1
-  let botState: {
-    id: string
-    name: string
-    agent: 'claude'
-    folderWorkspaceId: string
-    chatSessionId: string
-    firstRun?: true
-  } = {
+  let botState = {
     id: BOT_ID,
     name: 'Pip',
-    agent: 'claude',
+    agent: 'claude' as const,
     folderWorkspaceId: HOME_ID,
     chatSessionId: SESSION,
-    ...(options?.firstRun ? { firstRun: true } : {})
+    ...(options?.firstRun ? { firstRun: true as const } : {})
   }
   let memoryRecord = createBotMemoryRecord(localBotHomeFilesystem)
   const makeTurnContext = () => {
@@ -413,7 +406,8 @@ it('delivers first-run rules via launchUpdate for kickoff, takeover, card-answer
   expect(chat.launchUpdateOrigins).toEqual(['bot-created'])
   expect(chat.planOrigins).toEqual([])
   expect(kickoff).toContain('## First run')
-  expect(kickoff.startsWith(BOT_APPEND_FIRST_RUN_RULES)).toBe(true)
+  expect(kickoff.startsWith(BOT_CREATED_KICKOFF)).toBe(true)
+  expect(kickoff).toContain(BOT_APPEND_FIRST_RUN_RULES)
   expect(kickoff).not.toContain(BOT_FIRST_RUN_RULES)
   expect(chat.bot().firstRun).toBe(true)
 

@@ -408,6 +408,7 @@ This guide covers worktrees, terminals, and handoffs on its own. At a gate below
 | --- | --- |
 | Driving Orca's embedded browser: navigation, snapshots, refs, tabs, concurrent pages, or `browser_*` recoveries | `references/browser.md` |
 | Creating, editing, running, or inspecting scheduled/event automations, waits, `watch-pr`, `github.workflow_finished`, places, or webhooks | `references/automations.md` |
+| Watching a GitHub pull request with `automations watch-pr` or using the signed-off PR watch prompt | `references/github-pr.md` |
 | Running as a bot: index of all bot topic guides and identity rules | `references/bots.md` |
 | Running as a bot: Slack commands, refs/edits, DMs, disambiguation, `--leave-thread`, `.html` files, and Slack card rules | `references/slack.md` |
 | Running as a bot: Google (`gmail`, `calendar`, `drive`, `docs`, `sheets`, `contacts`), `google status`, and `google default` | `references/google.md` |

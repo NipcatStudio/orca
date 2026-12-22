@@ -29,7 +29,11 @@ import { acpAgentName } from '../session/acp-structured-agent-definitions'
 import type { AcpStructuredConnection } from '../process/acp-structured-connection'
 import { acpSessionAcceptsImages } from '../protocol/acp-image-capability'
 import type { ContentBlock } from '../generated/acp-protocol.generated'
-import { acpFileMentionLinks } from './acp-file-mention-links'
+import {
+  acpFileMentionLinks,
+  separatedTextBlocks,
+  withEscapedCommands
+} from './acp-file-mention-links'
 
 // Reserve space for the JSON-RPC envelope around the prompt blocks.
 const ACP_PROMPT_LINE_BUDGET = ACP_MAX_LINE_BYTES - 64 * 1024
@@ -213,75 +217,6 @@ export async function acpPromptBlocks(
   return blocks
 }
 
-/** `text` with the parts of `quoted` (spans of the message's words) it holds escaped; `offset` is
- *  where `text` starts in those words. */
-function escapeQuoted(
-  text: string,
-  offset: number,
-  quoted: NonNullable<AgentJournalMessageItem['quoted']>,
-  escape: (text: string) => string
-): string {
-  let escaped = ''
-  let at = 0
-  for (const [start, end] of quoted) {
-    const from = Math.max(start - offset, at)
-    const to = Math.min(end - offset, text.length)
-    if (from < to) {
-      escaped += text.slice(at, from) + escape(text.slice(from, to))
-      at = to
-    }
-  }
-  return escaped + text.slice(at)
-}
-
-function withEscapedCommands(
-  body: AgentJournalMessageItem,
-  context: AgentSessionPrependedContext | undefined,
-  escape: ((text: string) => string) | undefined
-): AgentJournalMessageItem {
-  if (!escape || (!context && !body.quoted?.length)) {
-    return body
-  }
-  const quoted = body.quoted ?? []
-  if (context && 'textChars' in context) {
-    const [merged, ...rest] = body.blocks
-    if (merged?.type !== 'text') {
-      return body
-    }
-    const words = merged.text.slice(context.textChars)
-    const text =
-      escape(merged.text.slice(0, context.textChars)) + escapeQuoted(words, 0, quoted, escape)
-    return { ...body, blocks: [{ ...merged, text }, ...rest] }
-  }
-  const lead = context?.blocks ?? 0
-  // Each of the person's text blocks starts where `messageWords` puts it: empty ones are skipped and
-  // the rest joined by a line break.
-  let offset = 0
-  const blocks = body.blocks.map((block, index) => {
-    if (block.type !== 'text' || (index >= lead && !block.text)) {
-      return block
-    }
-    if (index < lead) {
-      return { ...block, text: escape(block.text) }
-    }
-    const text = escapeQuoted(block.text, offset, quoted, escape)
-    offset += block.text.length + 1
-    return { ...block, text }
-  })
-  return { ...body, blocks }
-}
-
-/** Ends each text block that another follows: Orca's leading context blocks with a paragraph
- *  break, as one merged block has it, and the rest with the line break the journal joins them by. */
-function separatedTextBlocks(blocks: ContentBlock[], contextBlocks: number): ContentBlock[] {
-  const lastText = blocks.findLastIndex((block) => block.type === 'text')
-  return blocks.map((block, index) =>
-    block.type === 'text' && index < lastText
-      ? { ...block, text: `${block.text}${index < contextBlocks ? '\n\n' : '\n'}` }
-      : block
-  )
-}
-
 export async function acpDispatchPrompt(
   body: AgentJournalMessageItem,
   session: {
@@ -305,10 +240,13 @@ export async function acpDispatchPrompt(
       session.spec.dialect.linksFileMentions ? session.cwd : undefined,
       prependedContext ? ownMentionTexts(body.blocks, prependedContext) : undefined
     )
+    const blockCtx = prependedContext && 'blocks' in prependedContext ? prependedContext : null
     return session.spec.dialect.gluesTextBlocks
       ? separatedTextBlocks(
           blocks,
-          prependedContext && 'blocks' in prependedContext ? prependedContext.blocks : 0
+          blockCtx?.blocks ?? 0,
+          blockCtx?.trailingBlocks ?? 0,
+          body.blocks.length
         )
       : blocks
   } catch (error) {

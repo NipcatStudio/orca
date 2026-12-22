@@ -1,0 +1,22 @@
+{
+  "bots": {
+    "items": {
+      "sync": {
+        "on": "On",
+        "off": "Off",
+        "laneOn": "Lane on",
+        "laneOff": "Lane off",
+        "noLane": "No lane",
+        "enable": "Turn on sync",
+        "send": "Sync to {{channels}}",
+        "follow": "Use lane default",
+        "defaultOn": "{{name}} · On by default",
+        "defaultOff": "{{name}} · Off by default",
+        "disable": "Turn off sync",
+        "stop": "Stop syncing and remove any linked external topic.",
+        "title": "External sync",
+        "failed": "Couldn’t confirm sync settings."
+      }
+    }
+  }
+}

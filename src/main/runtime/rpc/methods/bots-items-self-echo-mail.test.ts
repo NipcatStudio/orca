@@ -12,6 +12,7 @@ import { botMemorySourceLabel, botMemorySourcesOf } from '../../../../shared/bot
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { noteBotItemWrite } from '../../../bots/bot-item-chat-notes'
 import { BOT_ITEM_WAITING_CHECK_BACK_MS } from '../../../bots/bot-item-waiting-check-back'
+import { BotItemWriteRevisions } from '../../../bots/bot-item-write-revisions'
 import { BotItemsStore } from '../../../bots/bot-items-store'
 import type { BotItemMail } from '../../../bots/bot-items-schema'
 import { createTrackedJournalOpener } from '../../../native-chat/agent-session-journal/store-lifecycle/journal-host-database-test-support'
@@ -191,6 +192,7 @@ async function createRig() {
   const makeRuntime = (): OrcaRuntimeService =>
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: exercises sendBotItemMail against real item, orchestration, and journal SQLite stores.
     ({
+      getExistingOrchestrationDb: () => mail,
       getOrchestrationDb: () => mail,
       ensureStructuredAgentSessionHost: async () => {},
       notifyMessageArrived: (to: string, type: string) => {
@@ -199,6 +201,7 @@ async function createRig() {
       lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
       bots: { list: () => [bot, otherBot] },
       botItems: {
+        itemWrites: new BotItemWriteRevisions(),
         openedStore: () => items,
         chatRootOf: (sessionId: string) => sessionId,
         chatSource: (
@@ -291,8 +294,8 @@ async function createRig() {
   }
 }
 
-describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
-  it('skips passive notes for non-ask same-bot sibling-chat updates and appends notes for sibling-chat asks without waking', async () => {
+describe('sendBotItemMail cross-session same-bot delivery and same-root self-echoes', () => {
+  it('delivers cross-session same-bot sibling updates while keeping passive ask notes owner-badge-free and suppressing same-root echoes', async () => {
     const rig = await createRig()
     const { uid } = rig.items.add(
       {
@@ -306,6 +309,29 @@ describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
       HOME_ACTOR
     )
 
+    // Same-root self-echo (HOME_ACTOR event on HOME's item) suppresses mail & wakes.
+    const sameRootEcho: BotItemMail = {
+      id: 900_001,
+      ownerBotId: BOT_ID,
+      chatId: HOME,
+      changes: [
+        {
+          item: rig.items.get(uid)!,
+          event: {
+            id: 900_001,
+            itemUid: uid,
+            kind: 'commented',
+            actor: HOME_ACTOR,
+            data: { body: 'Home internal note on its own item.' },
+            createdAt: 1_500
+          }
+        }
+      ]
+    }
+    expect(await sendBotItemMail(rig.runtime, sameRootEcho)).toBe(true)
+    expect(rig.mail.getMessageById(botItemMailId(sameRootEcho.id))).toBeUndefined()
+    expect(rig.wakes).toEqual([])
+
     rig.items.set(
       uid,
       { status: 'working', comment: 'Picked this up in the side chat.' },
@@ -317,11 +343,14 @@ describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
     expect(await sendBotItemMail(rig.runtime, nonAsk!)).toBe(true)
     rig.items.markMailSent(nonAsk!.changes.map(({ event }) => event.id))
 
-    expect(rig.mail.getMessageById(botItemMailId(nonAsk!.id))).toBeUndefined()
-    expect(rig.wakes).toEqual([])
+    expect(rig.mail.getMessageById(botItemMailId(nonAsk!.id))?.to_handle).toBe(
+      `orca_session_id:${HOME}`
+    )
+    expect(rig.wakes).toEqual([{ to: `orca_session_id:${HOME}`, type: 'status' }])
     expect(rig.items.owedMail(0).mails).toEqual([])
     expect(await rig.readNotes(HOME)).toEqual([])
 
+    rig.wakes.length = 0
     rig.items.set(
       uid,
       {
@@ -342,8 +371,10 @@ describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
     expect(await sendBotItemMail(rig.runtime, asked!)).toBe(true)
     rig.items.markMailSent(asked!.changes.map(({ event }) => event.id))
 
-    expect(rig.mail.getMessageById(botItemMailId(asked!.id))).toBeUndefined()
-    expect(rig.wakes).toEqual([])
+    expect(rig.mail.getMessageById(botItemMailId(asked!.id))?.to_handle).toBe(
+      `orca_session_id:${HOME}`
+    )
+    expect(rig.wakes).toEqual([{ to: `orca_session_id:${HOME}`, type: 'status' }])
 
     const notes = await rig.readNotes(HOME)
     expect(notes).toEqual([
@@ -577,17 +608,16 @@ describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
     const [owed] = rig.items.owedMail(0).mails
     expect(owed).toBeDefined()
 
-    // If the recipient chat clears/rotates context mid-capture, leave it owed so the retry writes the note.
+    // Cross-session mail inserts & wakes once; if context rotates mid-capture, the passive note is skipped
+    // while in-process retries and post-crash replays stay idempotent without re-inserting or re-waking.
     rig.rotateContextOnce()
-    expect(await sendBotItemMail(rig.runtime, owed!)).toBe(false)
+    expect(await sendBotItemMail(rig.runtime, owed!)).toBe(true)
     expect(await rig.readNotes(HOME)).toHaveLength(0)
 
-    // Retry succeeds + immediate in-process retry before markMailSent commits does not duplicate.
     expect(await sendBotItemMail(rig.runtime, owed!)).toBe(true)
     expect(await sendBotItemMail(rig.runtime, owed!)).toBe(true)
-    expect(await rig.readNotes(HOME)).toHaveLength(1)
-    expect(rig.wakes).toEqual([])
-    expect(rig.mail.getMessageById(botItemMailId(owed!.id))).toBeUndefined()
+    expect(rig.wakes).toEqual([{ to: `orca_session_id:${HOME}`, type: 'status' }])
+    expect(rig.mail.getMessageById(botItemMailId(owed!.id))).toBeDefined()
 
     // Simulate crash before markMailSent: restart reopens SQLite stores with mail still 'owed'.
     await rig.restart()
@@ -596,14 +626,12 @@ describe('sendBotItemMail same-bot sibling-chat self-echoes', () => {
     expect(await sendBotItemMail(rig.runtime, replayed!)).toBe(true)
     rig.items.markMailSent(replayed!.changes.map(({ event }) => event.id))
 
-    expect(await rig.readNotes(HOME)).toHaveLength(1)
-    expect(rig.wakes).toEqual([])
-    expect(rig.mail.getMessageById(botItemMailId(owed!.id))).toBeUndefined()
+    expect(rig.wakes).toEqual([{ to: `orca_session_id:${HOME}`, type: 'status' }])
+    expect(rig.mail.getMessageById(botItemMailId(owed!.id))).toBeDefined()
 
     // Restart after markMailSent: nothing remains owed.
     await rig.restart()
     expect(rig.items.owedMail(0).mails).toEqual([])
-    expect(await rig.readNotes(HOME)).toHaveLength(1)
   })
 })
 

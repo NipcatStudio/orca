@@ -14,6 +14,12 @@ import { expect, test } from 'vitest'
 
 const scripts = import.meta.dirname
 
+function copyBootstrapScripts(root, dir) {
+  cpSync(scripts, dir, { recursive: true })
+  const merger = 'src/shared/i18n/merge-locale-catalog.ts'
+  cpSync(path.resolve(scripts, '../../..', merger), path.join(root, merger))
+}
+
 test('Korean bootstrap guards reviewed keys without contaminating the English cache', () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'ko-bootstrap-')))
   try {
@@ -21,7 +27,7 @@ test('Korean bootstrap guards reviewed keys without contaminating the English ca
     const locales = path.join(root, 'src/renderer/src/i18n/locales')
     mkdirSync(path.dirname(dir), { recursive: true })
     mkdirSync(locales, { recursive: true })
-    cpSync(scripts, dir, { recursive: true })
+    copyBootstrapScripts(root, dir)
     const table = path.join(dir, 'locale-ko-bootstrap-reviewed.json')
     const source = path.join(locales, 'en.json')
     const cache = path.join(locales, '.ko-catalog-cache.json')
@@ -159,7 +165,7 @@ test('Korean bootstrap rejects empty interpolation names before any writes', () 
     const locales = path.join(root, 'src/renderer/src/i18n/locales')
     mkdirSync(path.dirname(dir), { recursive: true })
     mkdirSync(locales, { recursive: true })
-    cpSync(scripts, dir, { recursive: true })
+    copyBootstrapScripts(root, dir)
     const table = path.join(dir, 'locale-ko-bootstrap-reviewed.json')
     const source = path.join(locales, 'en.json')
     const cache = path.join(locales, '.ko-catalog-cache.json')

@@ -222,11 +222,12 @@ describe('structured mail: one turn per wake', () => {
   let chat: Chat
   const send = (subject: string, type: MessageType = 'status', body = subject) =>
     db.insertMessage({ from: 'orca_session_id:peer', to: MAILBOX, subject, body, type }).id
-  const itemMail = () =>
+  const itemMailWithImage = () =>
     db.insertMessage({
       from: BOT_ITEM_MAIL_SENDER,
       to: MAILBOX,
       subject: 'item changed',
+      payload: JSON.stringify({ images: ['/tmp/agent-session-attachments/shot.png'] }),
       orcaAuthored: 'item-mail'
     }).id
 
@@ -301,7 +302,7 @@ describe('structured mail: one turn per wake', () => {
       chat.queues = true
     }
     const delivery = lane(db, chat)
-    const item = itemMail()
+    const item = itemMailWithImage()
     const ids = [item, send('b', 'question'), send('c')]
     delivery.deliverForHandle(MAILBOX)
     await drain()
@@ -350,8 +351,7 @@ describe('structured mail: one turn per wake', () => {
       owner = other
     }
     const delivery = lane(db, chat, undefined, () => owner)
-    // Item mail and peer mail stay in separate cards, so the batch has cards to leave to the new owner.
-    const ids = [itemMail(), send('peer'), itemMail()]
+    const ids = [itemMailWithImage(), send('peer'), itemMailWithImage()]
     chat.idle = false
     delivery.deliverForHandle(MAILBOX)
     await drain()

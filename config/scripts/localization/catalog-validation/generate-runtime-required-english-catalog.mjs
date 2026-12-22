@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { readCatalog, writeCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -109,7 +109,7 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2), s
   const fix = argv.includes('--fix')
   const surface = readLocalizationSurface(argv)
   const catalogEntries = flattenCatalogEntries(
-    JSON.parse(await fs.readFile(path.join(root, surface.localesDir, 'en.json'), 'utf8'))
+    await readCatalog(path.join(root, surface.localesDir, 'en.json'))
   )
   const references =
     sharedReferences ?? (await collectLocalizationReferences(root, surface.sourceRoots))
@@ -126,14 +126,14 @@ export async function main(root = process.cwd(), argv = process.argv.slice(2), s
 
   if (fix) {
     const catalog = buildRuntimeRequiredCatalog(catalogEntries, requiredKeys)
-    await fs.writeFile(outputPath, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
+    await writeCatalog(outputPath, catalog)
     console.log(
       `Wrote ${requiredKeys.size} of ${catalogEntries.size} English entries to ${outputLabel}.`
     )
     return 0
   }
 
-  const shipped = flattenCatalogEntries(JSON.parse(await fs.readFile(outputPath, 'utf8')))
+  const shipped = flattenCatalogEntries(await readCatalog(outputPath))
   const { missing, contradicting, superfluous } = collectRuntimeRequiredCatalogProblems(
     catalogEntries,
     requiredKeys,

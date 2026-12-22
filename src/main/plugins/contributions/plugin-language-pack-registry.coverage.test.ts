@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createMainLocaleSubsetPlugin } from '../../../../config/build-plugins/main-locale-subset'
+import { mergeLocaleCatalog } from '../../../shared/i18n/merge-locale-catalog'
+import overlay from '../../../renderer/src/i18n/nipcat-overlays/en.json'
 import { parsePluginLanguagePackArtifact } from '../../../shared/plugins/artifacts/plugin-language-pack-artifact'
 import {
   isUsablePluginLanguagePack,
@@ -20,7 +22,7 @@ const ENGLISH_PATH = resolve('src/renderer/src/i18n/locales/en.json')
 const LOADING_CELL = 'csv.loadingCell'
 const MULTILINE = 'auto.components.settings.TerminalPane.f58cb71f53'
 
-const full: Record<string, unknown> = JSON.parse(readFileSync(ENGLISH_PATH, 'utf8'))
+const full = mergeLocaleCatalog(JSON.parse(readFileSync(ENGLISH_PATH, 'utf8')), overlay)
 const fullLookup = englishSourceLookup(full)
 const fullPaths = [...translatableCatalogPaths(full)].sort()
 let subset: Record<string, unknown>

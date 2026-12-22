@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -229,7 +230,7 @@ export async function main(root = process.cwd()) {
   try {
     const [extractedCatalog, englishCatalog, keyEvidence] = await Promise.all([
       extractToTemporaryCatalog(root, tempDir),
-      fs.readFile(path.join(root, EN_CATALOG_PATH), 'utf8').then(JSON.parse),
+      readCatalog(path.join(root, EN_CATALOG_PATH)),
       collectSourceKeyEvidence(root)
     ])
     const result = compareExtraction(extractedCatalog, englishCatalog, keyEvidence.keywordSpecs)

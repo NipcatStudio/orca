@@ -2095,6 +2095,7 @@
     "localBuild.schemaCompatibility",
     "localBuild.signatureRequirement",
     "localBuild.useButton",
+    "nipcat.pluginConsent.bundledMcpWarning",
     "orcaProfiles.managedPolicy.errors.allowedOrgIdsWithoutSignIn",
     "orcaProfiles.managedPolicy.errors.invalidAllowedOrgIds",
     "orcaProfiles.managedPolicy.errors.invalidDisableTelemetry",
