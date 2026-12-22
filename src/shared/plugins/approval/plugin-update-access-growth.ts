@@ -45,7 +45,8 @@ const DISPLAY_ONLY_FIELDS: Partial<Record<PluginContributionPoint, readonly stri
 /** What counts as the same entry. Why ids for panels: their code may change like any worker's;
  *  shortcuts, aliases and events count whole, since each part changes what they reach. */
 function entryIdentity(point: PluginContributionPoint, entry: unknown): string {
-  if (!isPluginJsonObject(entry)) {
+  // Review the complete MCP launcher, including its arguments and environment.
+  if (point === 'mcpServers' || !isPluginJsonObject(entry)) {
     return JSON.stringify(entry)
   }
   const displayOnly = DISPLAY_ONLY_FIELDS[point]

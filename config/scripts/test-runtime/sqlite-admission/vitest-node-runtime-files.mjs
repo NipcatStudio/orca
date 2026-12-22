@@ -22,6 +22,7 @@ const NODE_RUNTIME_INCLUDE = [
   'src/main/plugins/workers/plugin-host-entry.test.ts',
   // Forks the launch helper over the same IPC, as orcad does.
   'src/main/worker-thread-child-process/child-process-helper.test.ts',
+  'src/main/plugins/contributions/plugin-mcp-launch.test.ts',
   // A failed write must surface as Node's async stream 'error', as on Electron main's stdio.
   'src/renderer/src/components/terminal-pane/pty-transport/input/pty-input-write-queue.test.ts',
   // Stubs Node's tcp_wrap binding to fail a dial at once; Bun has no process.binding('tcp_wrap').

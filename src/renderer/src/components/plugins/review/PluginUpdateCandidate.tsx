@@ -21,7 +21,10 @@ import {
   pluginPointsFromManifest,
   pluginTrust
 } from '@/store/plugins/installation/plugin-access-profile'
-import { pluginTrustWarnings } from '@/store/plugins/installation/plugin-consent-copy'
+import {
+  pluginDeclarativeWarnings,
+  pluginTrustWarnings
+} from '@/store/plugins/installation/plugin-consent-copy'
 import { pluginCapabilityDescription } from '../presentation/plugin-capability-presentation'
 import { editorGrowth, type EditorManifest } from './plugin-update-editor-growth'
 
@@ -164,15 +167,13 @@ export function updateChanges(
   warnings: string[]
 } {
   const growth = preview.accessGrowth
+  const points = pluginPointsFromManifest(preview.manifest)
+  const trust = pluginTrust({ execution: growth?.execution ?? null, points })
   const execution = growth?.execution
-    ? pluginTrustWarnings(
-        pluginTrust({
-          execution: growth.execution,
-          points: pluginPointsFromManifest(preview.manifest)
-        }),
-        t
-      )
-    : []
+    ? pluginTrustWarnings(trust, t)
+    : trust.bundledMcp && growth?.contributions.includes('mcpServers')
+      ? pluginDeclarativeWarnings(trust, t)
+      : []
   // Why: a panel profile has no trust warning of its own, but its growth still asks again.
   const executionLines =
     growth?.execution && execution.length === 0 ? [contributionGrowthLabel('panels', t)] : execution
@@ -214,17 +215,18 @@ export function AllAccess({
   defaultOpen?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
+  const points = pluginPointsFromManifest(preview.manifest)
+  const growth = preview.accessGrowth
+  const showBundledAccess =
+    points.bundledMcp && !growth?.execution && !growth?.contributions.includes('mcpServers')
   const lines = [
-    ...pluginTrustWarnings(
-      pluginTrust({ execution, points: pluginPointsFromManifest(preview.manifest) }),
-      t
-    ),
+    ...pluginTrustWarnings(pluginTrust({ execution, points }), t),
     ...reachablePluginCapabilities(preview.manifest.capabilities, execution).map((capability) =>
       pluginCapabilityDescription(capability.kind, capability.kind, t)
     )
   ]
   return (
-    <Collapsible defaultOpen={defaultOpen}>
+    <Collapsible defaultOpen={defaultOpen || showBundledAccess}>
       <CollapsibleTrigger asChild>
         <Button variant="ghost" size="xs" className="group -ml-2 mt-1">
           {t('auto.components.settings.PluginUpdateAllDialog.allAccess', 'See all access')}

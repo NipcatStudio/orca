@@ -12,7 +12,12 @@ import { mcpHostListFolder } from './mcp-host-list-folder'
 import { pluginMarkOf, type PluginMark } from './mcp-plugin-server-mark'
 
 /** One server an approved plugin adds; `server.name` is the plugin's own name for it. */
-export type PluginMcpServer = { pluginKey: string; pluginName: string; server: BotToolServer }
+export type PluginMcpServer = {
+  pluginKey: string
+  pluginName: string
+  server: BotToolServer
+  bundled?: boolean
+}
 
 /**
  * What the host's plugins add now. `held`: plugins still installed and enabled whose update waits
@@ -106,15 +111,23 @@ function nextEntries(
       key: item.pluginKey,
       server: item.server.name,
       name: item.pluginName,
+      ...(item.bundled ? { bundled: 'approved' as const } : {}),
       ...(unsorted ? { unsorted: true as const } : {})
     }
     return { server: { ...server, name }, plugin }
   }
   const kept = entries.flatMap((entry): HostEntry[] => {
-    const key = markKey(entry)
-    if (key === null || held.has(pluginMarkOf(entry.extras)?.key ?? '')) {
+    const mark = pluginMarkOf(entry.extras)
+    if (!mark) {
       return [entry]
     }
+    if (held.has(mark.key)) {
+      // Preserve user scopes without leaving a cached bundled launch approved.
+      return mark.bundled === 'approved'
+        ? [{ ...entry, extras: { ...entry.extras, plugin: { ...mark, bundled: 'pending' } } }]
+        : [entry]
+    }
+    const key = keyOf(mark.key, mark.server)
     const item = wanted.get(key)
     if (!item || present.has(key)) {
       return []
