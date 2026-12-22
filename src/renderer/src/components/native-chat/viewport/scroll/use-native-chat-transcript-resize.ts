@@ -8,7 +8,8 @@ export function useNativeChatTranscriptResize({
   observeResize,
   followingRef,
   scrollToEndWhenMeasurable,
-  syncScrollState
+  syncScrollState,
+  isFollowHeld
 }: {
   scrollRef: RefObject<HTMLDivElement | null>
   contentRef: RefObject<HTMLDivElement | null>
@@ -17,6 +18,7 @@ export function useNativeChatTranscriptResize({
   followingRef: RefObject<boolean>
   scrollToEndWhenMeasurable: () => void
   syncScrollState: (knownGeometry?: ScrollGeometry) => ScrollGeometry | null
+  isFollowHeld?: () => boolean
 }) {
   useEffect(() => {
     const element = scrollRef.current
@@ -29,7 +31,7 @@ export function useNativeChatTranscriptResize({
       }
       observeResize(geometryOf(element))
       // Growth, an opened row included, keeps a following reader at the end.
-      if (followingRef.current) {
+      if (followingRef.current && !isFollowHeld?.()) {
         scrollToEndWhenMeasurable()
       }
       syncScrollState()
@@ -52,6 +54,7 @@ export function useNativeChatTranscriptResize({
     syncScrollState,
     isVisibleRef,
     observeResize,
-    followingRef
+    followingRef,
+    isFollowHeld
   ])
 }

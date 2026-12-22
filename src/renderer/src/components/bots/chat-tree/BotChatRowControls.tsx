@@ -49,7 +49,10 @@ export function botChatTrailingText(
 
 /** Hides what a row's ⋯ replaces, on exactly the hover, focus and open that show the ⋯. The ⋯ and
  *  the hidden text sit in one `group/chat-end`. */
-const MENU_TAKES_PLACE =
+export const FOLD_TOGGLE_CLASS =
+  'flex shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50'
+
+export const MENU_TAKES_PLACE =
   'group-hover/bot-chat:invisible group-has-[[data-chat-menu]:focus-within]/chat-end:invisible group-has-[[data-state=open]]/chat-end:invisible'
 
 const END_TEXT = 'min-w-0 truncate text-3xs whitespace-nowrap text-muted-foreground tabular-nums'

@@ -46,7 +46,7 @@ describe('bot item reassignment', () => {
     return { store, dir }
   }
 
-  function seedItem(store: BotItemsStore): string {
+  function seedItem(store: BotItemsStore, files = ['report.md']): string {
     const { uid } = store.add(
       {
         ownerBotId: BOT_A.id,
@@ -59,7 +59,7 @@ describe('bot item reassignment', () => {
         links: [
           { kind: 'pr', ref: 'stablyai/orca#12345' },
           { kind: 'dispatch', ref: 'ctx_worker_1' },
-          { kind: 'file', ref: 'report.md' }
+          ...files.map((ref) => ({ kind: 'file' as const, ref }))
         ]
       },
       ACTOR_A,
@@ -71,7 +71,20 @@ describe('bot item reassignment', () => {
 
   it('reassigns between bots preserving links, comments, status and routing future mail to the new bot', () => {
     const { store } = openStore()
-    const uid = seedItem(store)
+    const external = 'Z:\\Reports\\Summary.html'
+    const uid = seedItem(store, ['report.md', '../outside.html', external])
+    const links = () =>
+      store
+        .links(uid)
+        .map((link) => `${link.kind}:${link.ref}`)
+        .sort()
+    const unchanged = [
+      'dispatch:ctx_worker_1',
+      'pr:stablyai/orca#12345',
+      'file:../outside.html',
+      `file:${external}`
+    ]
+    expect(links()).toEqual([...unchanged, 'file:report.md'].sort())
 
     const outcome = store.reassign(
       uid,
@@ -102,11 +115,7 @@ describe('bot item reassignment', () => {
     expect(updated.status).toBe('working')
     expect(updated.description).toBe('Fails intermittently on Linux.')
     expect(updated.doneMeans).toBe('Green across 3 runs.')
-    expect(store.links(uid).map((l) => `${l.kind}:${l.ref}`)).toEqual([
-      `file:${resolve('/bots/a', 'report.md')}`,
-      'dispatch:ctx_worker_1',
-      'pr:stablyai/orca#12345'
-    ])
+    expect(links()).toEqual([...unchanged, `file:${resolve('/bots/a', 'report.md')}`].sort())
 
     const events = store.events(uid, 0, 20)
     expect(events.map((e) => e.kind)).toEqual(['made', 'commented', 'reassigned'])

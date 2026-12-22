@@ -1,7 +1,15 @@
 // The open item and the walk it steps through: the section it opened from. Stepping onto a Closed item not
 // paged in yet reads the next page first; the current item stays up meanwhile, and a failed read keeps the
 // place for Retry.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { botPanelHistory } from '../bot-panel-history'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import {
   botItemWalkDrop,
   botItemWalkExtend,
@@ -45,8 +53,36 @@ type Open = {
 // unmounts the panel, and coming back reopens it. Explicit null records a session clear so a
 // refused localStorage remove cannot resurrect a stale entry on remount.
 const openByBot = new Map<string, Open | null>()
+const listeners = new Set<() => void>()
+const mounted = new Map<string, (next: Open | null) => void>()
 
 export type BotItemWalkOptions = { skipColdRestore?: boolean }
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function usePanelItemUid(key: string): string | undefined {
+  return useSyncExternalStore(subscribe, () => openByBot.get(key)?.uid)
+}
+
+function remember(key: string, next: Open | null): void {
+  openByBot.set(key, next)
+  listeners.forEach((listener) => listener())
+}
+
+export function restorePanelItem(key: string, uid: string | undefined): void {
+  const kept = openByBot.get(key)
+  if (kept?.uid === uid && !kept?.gone) {
+    return
+  }
+  const next: Open | null = uid
+    ? { uid, walk: null, gone: false, restored: true, expected: null }
+    : null
+  remember(key, next)
+  mounted.get(key)?.(next)
+}
 
 export type BotItemWalkState = {
   uid: string | null
@@ -143,17 +179,29 @@ export function useBotItemWalk(
   const cancelStep = useCallback(() => {
     generation.current++
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (liveRef.current || !skippedRestore.current) {
-      openByBot.set(botKey, liveRef.current)
+      remember(botKey, liveRef.current)
     }
-  }, [botKey])
+  }, [botKey, current])
+  useLayoutEffect(() => {
+    mounted.set(botKey, (next) => {
+      cancelStep()
+      liveRef.current = next
+      setCurrent(next)
+      setPending(false)
+      setFailed(null)
+    })
+    return () => {
+      mounted.delete(botKey)
+    }
+  }, [botKey, cancelStep])
   useEffect(() => cancelStep, [cancelStep])
 
   const commit = useCallback(
     (next: Open | null): void => {
       liveRef.current = next
-      openByBot.set(botKey, next)
+      remember(botKey, next)
       setCurrent(next)
     },
     [botKey]
@@ -217,6 +265,13 @@ export function useBotItemWalk(
 
   const open = (uid: string, ownerKey?: string): void => {
     heldList.current = list.held ? list : null
+    if (current?.uid === uid && !current.gone) {
+      // Same item: keep its walk and restored state, but cancel an in-flight page read or stale failure.
+      if (pending || failed !== null) {
+        settle(current)
+      }
+      return
+    }
     const walk = botItemWalkOf(list.groups, list.closedTotal, uid)
     const closedWalk =
       walk && walk.total > walk.uids.length ? list.closedWalk?.capture() : undefined
@@ -319,6 +374,11 @@ export function useBotItemWalk(
         return
       }
       if (prev.restored) {
+        botPanelHistory.missing(
+          botKey,
+          { tab: 'bot-activity', itemUid: uid },
+          { tab: 'bot-activity' }
+        )
         writeStoredOpenItem(botKey, null, prev.expected)
         settle(null)
       } else if (!prev.gone) {

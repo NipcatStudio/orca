@@ -117,7 +117,7 @@ function BotActivityForBot({ bot }: { bot: Bot }): React.JSX.Element {
 }
 
 function BotActivityOrSettings({ bot }: { bot: Bot }): React.JSX.Element {
-  const settings = useBotSettingsPlace('panel', bot.id)
+  const settings = useBotSettingsPlace('panel', bot.id, bot.hostId)
   const panel = React.useRef<HTMLDivElement | null>(null)
   if (!settings) {
     return (
@@ -263,7 +263,8 @@ function BotActivityTab({
     const needs = list.groups.needs_you.some((each) => each.uid === item.uid)
     openItem(item.uid, needs ? beginItemChatFollow(bot, item.uid) : undefined)
   }
-  useBotItemOpenRequest(bot, (uid, _owner, follow) => openItem(uid, follow))
+  // A chat's item chip asks for an item: open it here when it is this bot's.
+  useBotItemOpenRequest(bot, (uid, _owner, follow) => openItem(uid, follow), botRefKey(bot))
   const back = (): void => {
     const left = walk.close()
     const listed = BOT_ITEM_GROUP_IDS.flatMap((id) => walkList.groups[id].map((item) => item.uid))
@@ -400,7 +401,9 @@ function BotActivityTab({
             <BotProjectContextChip
               bot={bot}
               readOnly={readOnly || offline}
-              onOpenBotSettings={() => setBotSettingsPlace('panel', { botId: bot.id, page: null })}
+              onOpenBotSettings={() =>
+                setBotSettingsPlace('panel', { botId: bot.id, hostId: bot.hostId, page: null })
+              }
             />
             <BotUpcomingSection
               bot={bot}
