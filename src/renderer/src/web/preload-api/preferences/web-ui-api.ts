@@ -237,6 +237,7 @@ export function createWebUiApi(): WebUiApi {
     onToggleAgentDashboard: () => noopUnsubscribe,
     onJumpToWorktreeIndex: () => noopUnsubscribe,
     onJumpToTabIndex: () => noopUnsubscribe,
+    onBotPanelHistoryNavigate: () => noopUnsubscribe,
     onWorktreeHistoryNavigate: () => noopUnsubscribe,
     onHistorySwipe: () => noopUnsubscribe,
     setHistorySwipeAvailability: () => {},
@@ -298,12 +299,6 @@ export function createWebUiApi(): WebUiApi {
     onTerminalTabCloseRequest: () => noopUnsubscribe,
     respondTerminalTabClose: () => {},
     onWorkspaceSleep: subscribeWebWorkspaceSleep,
-    // Why: paired web is a full renderer that wakes on activation; mobile wake is desktop-host-scoped and never reaches web.
-    onResumeSleepingAgents: () => noopUnsubscribe,
-    onSleepingMailChanged: () => noopUnsubscribe,
-    replySleepingAgentWake: () => {},
-    notifySleepingMailAvailability: () => {},
-    requestSleepingMailSnapshot: () => {},
     onTerminalZoom: () => noopUnsubscribe,
     ...createWebUiNativeWindowApi()
   }

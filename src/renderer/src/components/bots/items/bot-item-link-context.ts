@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useMemo } from 'react'
+import { isLoopbackBrowserUrl } from '../../../../../shared/browser/navigation/loopback-browser-url'
+import { canOpenRemoteLinkInWorkspaceBrowser } from '@/lib/browser/workspace/workspace-browser-route-eligibility'
+import type { HttpLinkDestination } from '@/lib/browser/navigation/http-link-destinations'
+import { resolveNativeChatHttpLinkSourceOwner } from '@/lib/browser/navigation/native-chat-http-link-source-owner'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../../shared/bot-types'
+import type { BotItemLinkView } from '../../../../../shared/bots/bot-items'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -40,14 +45,58 @@ export function useBotItemWebLinkSource(hostId: ExecutionHostId) {
   return useCallback((state: AppState) => resolveBotItemWebLinkSource(state, hostId), [hostId])
 }
 
+export type BotItemWebLinkTarget = { worktreeId: string; sourceTabId?: string }
+
+/** Where an item's page pill opens from: the same-host active terminal workspace, else the bot's own
+ *  folder workspace when its host matches; null when neither workspace can be attributed safely. */
+export function resolveBotItemWebLinkTarget(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string }
+): BotItemWebLinkTarget | null {
+  const active = resolveBotItemWebLinkSource(state, bot.hostId)
+  if (active) {
+    return active
+  }
+  const folderWorkspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
+  if (getKnownExecutionHostIdForWorktree(state, folderWorkspaceId) !== bot.hostId) {
+    return null
+  }
+  return { worktreeId: folderWorkspaceId }
+}
+
+export function resolvePinnedPageRoute(
+  state: AppState,
+  bot: { hostId: ExecutionHostId; folderWorkspaceId: string },
+  url: string,
+  destination: HttpLinkDestination
+) {
+  const target = resolveBotItemWebLinkTarget(state, bot)
+  if (!target) {
+    return null
+  }
+  const sourceOwner = resolveNativeChatHttpLinkSourceOwner(state, target.worktreeId)
+  if (sourceOwner.kind === 'unknown') {
+    return null
+  }
+  if (
+    sourceOwner.kind === 'local'
+      ? bot.hostId !== 'local'
+      : (destination === 'orca' || isLoopbackBrowserUrl(url)) &&
+        !canOpenRemoteLinkInWorkspaceBrowser(state, target.worktreeId, sourceOwner, url)
+  ) {
+    return null
+  }
+  return { ...target, sourceOwner, forceDestination: destination }
+}
+
 /** The item view has no tab of its own, so opens place beside the focused tab of the workspace
  *  they land in: the group room's home in its panel, else the bot's. */
-export function useBotItemViewFileContext(bot: Bot) {
+export function useBotItemViewFileContext(bot: Bot, itemLinks?: readonly BotItemLinkView[]) {
   const home = (useBotItemRoom(bot) ?? bot).folderWorkspaceId
   const sourceTabId = useAppStore(
     (state) => selectFocusedTab(state, folderWorkspaceKey(home))?.id ?? ''
   )
-  const context = useBotItemFileContext(bot, sourceTabId)
+  const context = useBotItemFileContext(bot, itemLinks, sourceTabId)
   const resolveWebLinkSource = useBotItemWebLinkSource(bot.hostId)
   return useMemo(
     () =>
@@ -70,7 +119,11 @@ function useBotItemRoom(bot: RoutableBotHome): RoutableBotHome | undefined {
   return room?.hostId === LOCAL_EXECUTION_HOST_ID && bot.hostId === room.hostId ? room : undefined
 }
 
-export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
+export function useBotItemFileContext(
+  bot: RoutableBotHome,
+  itemLinks?: readonly BotItemLinkView[],
+  sourceTabId = ''
+) {
   const { id, hostId, folderWorkspaceId } = bot
   const room = useBotItemRoom(bot)
   const member = useMemo(() => [{ id, folderWorkspaceId }], [id, folderWorkspaceId])
@@ -78,8 +131,11 @@ export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
     id
   )
   return useMemo(() => {
-    if (!context || room) {
+    if (!context) {
       return context
+    }
+    if (room) {
+      return itemLinks ? { ...context, itemLinks } : context
     }
     const ownerBot = { id, hostId, folderWorkspaceId }
     const openInOwnerWindow = createBotItemOwnerRoute(ownerBot, false)
@@ -97,7 +153,8 @@ export function useBotItemFileContext(bot: RoutableBotHome, sourceTabId = '') {
     return {
       ...context,
       ownerBot,
+      ...(itemLinks ? { itemLinks } : {}),
       fileLinkContext: { ...context.fileLinkContext, openInOwnerWindow, openWebInOwnerWindow }
     }
-  }, [context, room, id, hostId, folderWorkspaceId])
+  }, [context, room, id, hostId, folderWorkspaceId, itemLinks])
 }

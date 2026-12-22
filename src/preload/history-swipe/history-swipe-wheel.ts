@@ -4,6 +4,12 @@ import {
   HISTORY_SWIPE_WHEEL_CHANNEL,
   type HistorySwipeWheel
 } from '../../shared/history-swipe/history-swipe-gesture'
+import {
+  historySwipeLanding,
+  swipeLandingIsExcluded
+} from '../../shared/history-swipe/history-swipe-surface-targets'
+
+export { historySwipeLanding }
 
 type HistorySwipeIpc = {
   on: (channel: string, listener: (payload: unknown) => void) => void
@@ -127,6 +133,10 @@ export function isViewportScrollLocked(axis: 'overflowX' | 'overflowY'): boolean
 }
 
 function isHistorySwipeIgnored(path: EventTarget[]): boolean {
+  // Why: terminals, editors and boards pan horizontally themselves, so the swipe is never Orca's.
+  if (swipeLandingIsExcluded(path)) {
+    return true
+  }
   for (const target of path) {
     if (
       target instanceof Element &&
@@ -187,10 +197,15 @@ type Frozen = {
   nextScrollbarGutter: string | null
 }
 
+export function blocksHistorySwipe(path: EventTarget[], deltaX: number): boolean {
+  return isHistorySwipeIgnored(path) || (deltaX !== 0 && ownsHorizontalScroll(path, deltaX))
+}
+
 /** Reports wheel samples of the native gesture main is tracking for this frame (macOS only). */
 export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
   let activeId: number | null = null
   let lastPath: EventTarget[] = []
+  let landing: Pick<HistorySwipeWheel, 'surface' | 'remotePageId'> | null = null
   let frozen: Frozen[] | null = null
 
   // Why: leave a property alone if the page changed it during the lock (e.g. a modal locking scroll).
@@ -218,6 +233,7 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
     }
     frozen = null
     lastPath = []
+    landing = null
   }
 
   ipc.on(HISTORY_SWIPE_GESTURE_CHANNEL, (gestureId) => {
@@ -289,10 +305,8 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
         event.stopImmediatePropagation()
       } else {
         lastPath = event.composedPath()
-        blocked =
-          nonSwipeWheel ||
-          isHistorySwipeIgnored(lastPath) ||
-          (deltaX !== 0 && ownsHorizontalScroll(lastPath, deltaX))
+        landing ??= historySwipeLanding(lastPath)
+        blocked = nonSwipeWheel || blocksHistorySwipe(lastPath, deltaX)
       }
       // Why: a microtask runs between native listeners; a task sees page cancellation and keeps sample order.
       setTimeout(() => {
@@ -301,7 +315,8 @@ export function installHistorySwipeWheel(ipc: HistorySwipeIpc): void {
             gestureId,
             deltaX,
             deltaY,
-            blocked: blocked || event.defaultPrevented
+            blocked: blocked || event.defaultPrevented,
+            ...landing
           })
         }
       })

@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
+import { botPanelHistory } from './bot-panel-history'
 import { botRefKey, type BotRef } from '@/lib/bot-hosts'
 import { createListenerSet } from '../../../../../shared/collections/listener-set'
 
@@ -52,6 +53,9 @@ export function useResetOtherBotConnectorPage(bot: BotRef | null): void {
 }
 
 const readPage = (): string | null => openPage
+export function useSelectedConnector(): string | null {
+  return useSyncExternalStore(subscribe, readPage, readPage)
+}
 
 /** An absent row is only a removal after its service has answered. */
 export function useBotConnectorPage(
@@ -62,15 +66,21 @@ export function useBotConnectorPage(
   useResetOtherBotConnectorPage(bot)
   const selected = useSyncExternalStore(listeners.subscribe, readPage, readPage)
   const prefix = botConnectorRowKey(bot, '')
+  const ownerKey = botRefKey(bot)
   const key = selected?.startsWith(prefix) ? selected.slice(prefix.length) : null
   const page = key && entries.some((entry) => entry.key === key) ? selected : null
   const removed =
     key && page === null && !unresolved.includes(key.split(':', 1)[0]) ? selected : null
   useEffect(() => {
     if (removed) {
+      botPanelHistory.missing(
+        ownerKey,
+        { tab: 'bot-connectors', rowKey: removed },
+        { tab: 'bot-connectors', rowKey: null }
+      )
       forgetBotConnectorPage(removed)
     }
-  }, [removed])
+  }, [removed, ownerKey])
   return page
 }
 

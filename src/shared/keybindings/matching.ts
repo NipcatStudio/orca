@@ -16,6 +16,7 @@ import {
 
 export { keybindingMatchesInput } from './matching-input'
 import { keybindingMatchesInput } from './matching-input'
+import { macDictationKeyMatches } from './mac-dictation-key'
 
 const ACCENTED_LATIN_LETTER = /^(?!\p{ASCII})\p{Script=Latin}$/u
 
@@ -34,10 +35,11 @@ export function keybindingMatchesAction(
     return false
   }
   return (
-    getEffectiveKeybindingsForAction(actionId, platform, overrides).some((binding) =>
+    (getEffectiveKeybindingsForAction(actionId, platform, overrides).some((binding) =>
       keybindingMatchesInput(binding, input, platform)
     ) &&
-    (overrides?.[actionId] !== undefined || !macOptionTypesLetter(input, platform))
+      (overrides?.[actionId] !== undefined || !macOptionTypesLetter(input, platform))) ||
+    macDictationKeyMatches(actionId, input, platform)
   )
 }
 

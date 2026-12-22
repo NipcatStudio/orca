@@ -23,6 +23,7 @@ import { GoogleAccountsNeedHostUpdate } from './google/set-bot-google'
 import type { AgentSessionRefusalReference } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import { BOT_MEMORY_NO_FACT } from '../../../../shared/bot-memory-quick-add'
 import { errorMessage } from '../../../../shared/errors/error-message'
+import { botLaneErrorText } from './bot-lane-error-text'
 
 /** Bots name their agent as the product does ("Claude Code"); the shared catalog's "Claude" stays app-wide. */
 export function botAgentLabel(agent: TerminalAgent): string {
@@ -160,6 +161,10 @@ export function botErrorMessage(error: unknown): string {
       'bots.errors.unsavedDrafts',
       'Its folder has unsaved editor changes. Save or close them, then delete again.'
     )
+  }
+  const laneReason = botLaneErrorText(error)
+  if (laneReason) {
+    return laneReason
   }
   const refusal = readAgentSessionErrorRefusal(error)
   if (refusal) {

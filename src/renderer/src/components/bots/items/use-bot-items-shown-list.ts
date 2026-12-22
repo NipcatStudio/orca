@@ -66,9 +66,10 @@ export function useBotItemsShownRead(
   filter: BotItemFilter,
   whose: BotItemsWhose = 'default'
 ): BotItemsShownRead {
-  // Some chats or one person shown: their own read, so counts and Closed pages are theirs.
-  const chatRead = useBotChatItems(bot, filter.chatIds, whose)
-  const scoped = filter.chatIds !== null || whose !== 'default'
+  const laneId = filter.laneId ?? null
+  // Some chats, a lane, or one person shown: their own read, so counts and Closed pages are theirs.
+  const chatRead = useBotChatItems(bot, filter.chatIds, whose, laneId)
+  const scoped = filter.chatIds !== null || laneId !== null || whose !== 'default'
   return { read: scoped ? chatRead.read : botRead, scoped, chatRead }
 }
 

@@ -1,6 +1,6 @@
 // An item's links, one row layout for all: workers as the Chats tab draws them, then PRs and issues with
 // live state, other links, files. Every link opens on click or Enter: web links and files both use the
-// link setting's popover or direct open, with files confined to the bot's folder.
+// link setting's popover or direct open, with files resolved on the bot's host.
 import {
   Check,
   CircleCheck,
@@ -134,8 +134,8 @@ function linearTitles(cache: AppState['linearIssueCache']): ReadonlyMap<string, 
 
 /** A Linear issue's title, when Orca's Linear cache has read it; never a fetch of its own. */
 export function useLinearTitle(identifier: string | null): string | null {
-  return useAppStoreKey('linearIssueCache', (linearIssueCache) =>
-    identifier ? (linearTitles(linearIssueCache).get(identifier) ?? null) : null
+  return useAppStoreKey('linearIssueCache', (cache) =>
+    identifier ? (linearTitles(cache).get(identifier) ?? null) : null
   )
 }
 
@@ -384,7 +384,7 @@ export function BotItemLinkRowList({
   chat: string
 }): React.JSX.Element {
   const t = useTranslate()
-  const fileContext = useBotItemFileContext(bot)
+  const fileContext = useBotItemFileContext(bot, links)
   const [shown, setShown] = useState(BOT_ITEM_LINK_ROWS)
   const { rows, more } = useMemo(() => botItemLinkPage(links, shown), [links, shown])
   return (

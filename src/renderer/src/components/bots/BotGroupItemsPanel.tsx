@@ -36,6 +36,7 @@ import { useGroupItemOwnerCheck, type GroupItemOwner } from './bot-group-items-s
 import { useBotItemsHeldView } from './items/use-bot-items-held-view'
 import { useBotItemOpenRequest } from './items/bot-item-open'
 import { botItemWalkReturnRow } from '../../../../shared/bots/bot-item-walk'
+import { botPanelHistory, heldGroupByWalk, writeHeldGroupKey } from './bot-panel-history'
 import { loadedBotItemWalkList, useBotItemWalk } from './items/use-bot-item-walk'
 import { useBotItemBackFocus } from './items/use-bot-item-back-focus'
 import { useBotGroupItems } from './use-bot-group-items'
@@ -43,22 +44,11 @@ import { useBotGroupItemsScope } from './use-bot-group-items-scope'
 import type { BotNeedView } from './use-bot-now'
 import { useRightSidebarGutterResize } from '@/components/right-sidebar/layout/right-sidebar-gutter-resize'
 
-// Each group's open item's member for the app session, beside the walk's own memory of the item: a
-// workspace switch remounts the panel, and a paired member whose computer is offline is read only
-// while held.
-const heldByWalk = new Map<string, string>()
-
 export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.Element {
   const t = useTranslate()
   const walkKey = `group:${botRefKey(group)}`
-  const [heldKey, setHeldKey] = useState<string | null>(() => heldByWalk.get(walkKey) ?? null)
-  useEffect(() => {
-    if (heldKey === null) {
-      heldByWalk.delete(walkKey)
-    } else {
-      heldByWalk.set(walkKey, heldKey)
-    }
-  }, [walkKey, heldKey])
+  const [heldKey, setHeldKey] = useState<string | null>(() => heldGroupByWalk.get(walkKey) ?? null)
+  useEffect(() => writeHeldGroupKey(walkKey, heldKey), [walkKey, heldKey])
   const members = useBotGroupMembers(group, heldKey)
   const [scope, setScopeState] = useBotGroupItemsScope(group)
   const [botIds, setBotIds] = useState<readonly string[] | null>(null)
@@ -128,7 +118,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     setOpenOwner(ownerBotId ? { uid, botId: ownerBotId, hostId: ownerHostId } : null)
     walk.open(uid)
   }
-  useBotItemOpenRequest(group, openItem)
+  useBotItemOpenRequest(group, openItem, walkKey)
   const back = (): void => {
     facePictures.retryFailed()
     setOpenOwner(null)
@@ -186,7 +176,13 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   const ownerAsked = owner !== null
   // Read through effect events: `close` and `members` change on unrelated renders, and re-running
   // the effect on those would cancel and repeat every ask.
-  const closeItem = useEffectEvent(() => void close())
+  const closeItem = useEffectEvent(() => {
+    if (openUid) {
+      const from = { tab: 'bot-activity' as const, itemUid: openUid }
+      botPanelHistory.missing(walkKey, from, { tab: 'bot-activity' })
+    }
+    close()
+  })
   const memberHosts = useEffectEvent(() => [
     ...new Map(members.map((bot) => [bot.hostId, bot])).values()
   ])
