@@ -45,6 +45,8 @@ import {
 import { isBoldOnlyParagraph } from './native-chat-bold-paragraph'
 import { useNativeChatInsightQuotes, withInsightCallouts } from './native-chat-insight-callout'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
+import { appendNipcatReviewLinks } from './native-chat-markdown-review-links'
+import { containsImage, type MarkdownElementProps } from './native-chat-markdown-contains-image'
 import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'
 import {
@@ -125,7 +127,7 @@ function withFileDestinations(
   const items = createNativeChatItemLinkExtension(
     mentions?.components.span ?? visualExtension?.components.span
   )
-  return {
+  return appendNipcatReviewLinks({
     remarkPlugins: [
       ...(visualExtension?.remarkPlugins ?? []),
       remarkNativeChatFileDestinations,
@@ -146,17 +148,7 @@ function withFileDestinations(
       ]
     },
     components: { ...visualExtension?.components, ...mentions?.components, ...items.components }
-  }
-}
-
-type MarkdownElementProps = { node?: { tagName: string }; children?: ReactNode }
-
-function containsImage(children: ReactNode): boolean {
-  return Children.toArray(children).some(
-    (child) =>
-      isValidElement<MarkdownElementProps>(child) &&
-      (child.props.node?.tagName === 'img' || containsImage(child.props.children))
-  )
+  })
 }
 
 // A heading gets twice the 10px block gap above it and just the block gap under it, so it reads as

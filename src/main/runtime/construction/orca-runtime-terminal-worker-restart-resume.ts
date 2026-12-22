@@ -13,6 +13,8 @@ import {
 import { RuntimeOrcadMigrationImport } from '../hosts/migration/runtime-orcad-migration-import'
 import { RuntimeClientScrollback } from '../terminal/output/runtime-client-scrollback'
 import { RuntimeWslMoveTerminalFacts } from '../workspaces/metadata/runtime-wsl-move-terminal-facts'
+import type { GeminiWebConnector } from '../../gemini-web-connector/gemini-web-connector'
+import type { LocalBridgeConnector } from '../../local-bridge-connector/local-bridge-connector'
 import { OrcaRuntimeWithWindowlessTerminalActivity } from '../sidebar-inputs/temporal/orca-runtime-windowless-terminal-activity'
 
 type RestartResumeRuntime = Pick<
@@ -201,5 +203,24 @@ export abstract class OrcaRuntimeWithTerminalWorkerRestartResume extends OrcaRun
       this.orcadMigration.installDeferredShellHistory(worktreeId)
     }
     return result
+  }
+
+  private localBridgeConnector: LocalBridgeConnector | null = null
+  private geminiWebConnector: GeminiWebConnector | null = null
+
+  getLocalBridgeConnector(): LocalBridgeConnector | null {
+    return this.localBridgeConnector
+  }
+
+  setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
+    this.localBridgeConnector = connector
+  }
+
+  getGeminiWebConnector(): GeminiWebConnector | null {
+    return this.geminiWebConnector
+  }
+
+  setGeminiWebConnector(connector: GeminiWebConnector | null): void {
+    this.geminiWebConnector = connector
   }
 }
