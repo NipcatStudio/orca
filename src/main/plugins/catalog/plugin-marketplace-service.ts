@@ -24,8 +24,7 @@ import {
   readMarketplaceSnapshots,
   saveMarketplaceSnapshot
 } from './plugin-marketplace-provenance'
-import { CommunityMarketplaceSeed } from './plugin-community-marketplace-seed'
-import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from '../../../shared/plugins/catalog/plugin-install-link'
+import { removableCatalogSeeds } from './plugin-community-marketplace-seed'
 import type { OrcaCloudCapabilities } from '../../../shared/orca-profiles/orca-cloud-capabilities'
 import { PluginMarketplaceTeamPolicy } from './plugin-marketplace-team-policy'
 import { pluginMarketplaceErrorMessage } from './plugin-marketplace-error-message'
@@ -37,10 +36,7 @@ import {
   type PluginMarketplaceListing,
   type PluginMarketplaceSourceState
 } from './plugin-marketplace-projection'
-export type {
-  PluginMarketplaceListing,
-  PluginMarketplaceSourceState
-} from './plugin-marketplace-projection'
+export type { PluginMarketplaceListing, PluginMarketplaceSourceState }
 
 type MarketplaceFetcher = (
   source: PluginMarketplaceRegisteredSource,
@@ -59,7 +55,7 @@ export class PluginMarketplaceService {
   private readonly sourceErrors = new Map<string, string>()
   private officialSeedPromise: Promise<PluginMarketplaceSourceState> | null = null
   private officialSeedRequested = false
-  private readonly communitySeed: CommunityMarketplaceSeed
+  private readonly removableSeeds: ReturnType<typeof removableCatalogSeeds>
   private readonly teamPolicy: PluginMarketplaceTeamPolicy
 
   constructor(options: {
@@ -69,6 +65,7 @@ export class PluginMarketplaceService {
     getKillListEntry?: (pluginKey: string) => (PluginKillListEntry & PluginBlockNotice) | null
     /** Picks which of an entry's releases to offer; without it the newest is offered. */
     hostVersion?: string
+    appVersion?: string
     imageCache?: PluginImageCache
     getTeamCapabilities?: () => OrcaCloudCapabilities | undefined
   }) {
@@ -84,8 +81,11 @@ export class PluginMarketplaceService {
         }))
     this.getKillListEntry = options.getKillListEntry ?? (() => null)
     this.teamPolicy = new PluginMarketplaceTeamPolicy(options.getTeamCapabilities)
-    this.communitySeed = new CommunityMarketplaceSeed(this.store, (source) =>
-      this.addSource(source)
+    const add = (source: PluginMarketplaceGitSource) => this.addSource(source)
+    this.removableSeeds = removableCatalogSeeds(
+      this.store,
+      add,
+      options.appVersion ?? options.hostVersion
     )
   }
 
@@ -180,11 +180,8 @@ export class PluginMarketplaceService {
     return this.officialSeedPromise
   }
 
-  /** Adds the community catalog once by default; see CommunityMarketplaceSeed. */
-  seedCommunitySource(now?: number): Promise<void> {
-    return this.teamPolicy.allows(COMMUNITY_MARKETPLACE_GIT_SOURCE)
-      ? this.communitySeed.run(now)
-      : Promise.resolve()
+  async seedCommunitySource(now?: number): Promise<void> {
+    await this.removableSeeds.run(this.teamPolicy, now)
   }
 
   async refreshSource(sourceId: string): Promise<PluginMarketplaceSourceState> {
@@ -302,7 +299,7 @@ export class PluginMarketplaceService {
 
   private async waitForOfficialSeed(): Promise<void> {
     await this.officialSeedPromise?.catch(() => undefined)
-    await this.communitySeed.settled()
+    await this.removableSeeds.settled()
   }
 
   private async fetchAndValidate(

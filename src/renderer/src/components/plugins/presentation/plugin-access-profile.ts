@@ -57,25 +57,32 @@ export type PluginTrust = {
   recipesOnly: boolean
   /** Its only declarative contributions are MCP servers for your agents. */
   serversOnly: boolean
+  bundledMcp: boolean
 }
 
-/** Contribution points a plugin is known to use; null when nothing verified says yet. */
-type PluginKnownPoints = ReadonlySet<PluginContributionPoint> | null
+type PluginKnownPoints = {
+  kinds: ReadonlySet<PluginContributionPoint>
+  bundledMcp: boolean
+}
 
-export function pluginPointsFromManifest(manifest: PluginManifest): Set<PluginContributionPoint> {
-  return new Set(
-    PLUGIN_CONTRIBUTION_POINTS.filter((point) => manifest.contributes[point].length > 0)
-  )
+export function pluginPointsFromManifest({ contributes }: PluginManifest): PluginKnownPoints {
+  return {
+    kinds: new Set(PLUGIN_CONTRIBUTION_POINTS.filter((point) => contributes[point].length > 0)),
+    bundledMcp: contributes.mcpServers.some((server) => server.entry !== undefined)
+  }
 }
 
 /** Points from a catalog summary, which install checks against the manifest. */
 export function pluginPointsFromSummary(
   summary: readonly { kind: PluginContributionPoint }[]
-): Set<PluginContributionPoint> {
-  return new Set(summary.map((item) => item.kind))
+): PluginKnownPoints {
+  return { kinds: new Set(summary.map((item) => item.kind)), bundledMcp: false }
 }
 
-function usesProfile(points: PluginKnownPoints, profile: PluginExecutionProfile): boolean | null {
+function usesProfile(
+  points: ReadonlySet<PluginContributionPoint> | undefined,
+  profile: PluginExecutionProfile
+): boolean | null {
   return points
     ? [...points].some((point) => PLUGIN_CONTRIBUTION_POINT_POLICY[point].execution === profile)
     : null
@@ -87,16 +94,17 @@ function usesProfile(points: PluginKnownPoints, profile: PluginExecutionProfile)
  */
 export function pluginTrust({
   execution,
-  points,
+  points: known,
   hasWorker = false
 }: {
   execution: PluginExecutionProfile | null
-  points: PluginKnownPoints
+  points: PluginKnownPoints | null
   hasWorker?: boolean
 }): PluginTrust {
   if (execution === 'data') {
     return NOTHING_RUNS
   }
+  const points = known?.kinds
   const worker =
     execution === 'trusted-worker' || hasWorker || usesProfile(points, 'trusted-worker') === true
   const declarative = execution === 'declarative' || (usesProfile(points, 'declarative') ?? true)
@@ -120,7 +128,8 @@ export function pluginTrust({
     editor: points?.has('customEditors') === true,
     sidebarPanel: points?.has('panels') === true,
     recipesOnly: only('vmRecipes'),
-    serversOnly: only('mcpServers')
+    serversOnly: only('mcpServers'),
+    bundledMcp: known?.bundledMcp ?? false
   }
 }
 
@@ -131,7 +140,8 @@ const NOTHING_RUNS: PluginTrust = {
   editor: false,
   sidebarPanel: false,
   recipesOnly: false,
-  serversOnly: false
+  serversOnly: false,
+  bundledMcp: false
 }
 
 /** An installed plugin's trust, from its manifest once read, else what its list entry shows. */
