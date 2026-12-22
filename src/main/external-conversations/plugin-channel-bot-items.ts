@@ -3,14 +3,14 @@
 // owns the items, so neither has to know the other's persistence.
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { BOT_ITEM_OPEN_STATUSES, BOT_ITEM_STATUSES } from '../../shared/bots/bot-items'
+import { BOT_ITEM_OPEN_STATUSES, BOT_ITEM_STATUSES } from '#shared/bots/items/bot-items'
 import type {
   PluginChannelAttachmentInput,
   PluginChannelBotItemEventRow,
   PluginChannelBotItemRow
-} from '../../shared/plugins/workers/plugin-host-api-channel-bridge'
-import type { BotItemsRemote } from '../bots/bot-items-ops'
-import type { BotItemRecord } from '../bots/bot-items-schema'
+} from '#shared/plugins/workers/plugin-host-api-channel-bridge'
+import type { BotItemsRemote } from '../bots/items/bot-items-ops'
+import type { BotItemRecord } from '../bots/items/bot-items-schema'
 import { parseAgentSessionAttachmentStorePath } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
 import type { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
 import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
@@ -63,7 +63,7 @@ async function storeAttachments(
   runtime: OrcaRuntimeService,
   files: readonly PluginChannelAttachmentInput[]
 ): Promise<string[]> {
-  await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
+  await runtime.parts.chatHost.ensureStructuredAgentSessionHost().catch(() => undefined)
   const store = getAgentSessionAttachmentStore()
   if (!store) {
     throw new Error('this host has no attachment store')
@@ -120,7 +120,7 @@ function requireBot(deps: PluginChannelBotItemsDeps, pluginKey: string, botId: s
   if (!deps.botRunsPlugin(pluginKey, botId)) {
     throw new Error(`this plugin hosts no channel Bot ${botId} runs`)
   }
-  const bot = deps.runtime.bots.list().find((entry) => entry.id === botId)
+  const bot = deps.runtime.parts.bots.records.list().find((entry) => entry.id === botId)
   if (!bot) {
     throw new Error(`no Bot named ${botId}`)
   }
@@ -194,7 +194,7 @@ export function pluginChannelBotItems(
       for (const itemUid of itemUids) {
         records.push(await ownedItem(pluginKey, itemUid))
       }
-      return { items: await deps.runtime.botItems.views(records) }
+      return { items: await deps.runtime.parts.bots.botItems.views(records) }
     },
     async botLanes({ pluginKey, botId }) {
       requireBot(deps, pluginKey, botId)
@@ -219,11 +219,11 @@ export function pluginChannelBotItems(
             ).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)
           ).sessionId
         : await (
-            await import('../bots/bot-chat-session')
+            await import('../bots/chats/bot-chat-session')
           )
             .runtimeBotChats(deps.runtime)
             .ensure(bot.id, 'owner')
-      const chatId = deps.runtime.botItems.chatRootOf(sessionId)
+      const chatId = deps.runtime.parts.bots.botItems.chatRootOf(sessionId)
       const store = deps.items()
       const stored = await imagePaths(paths, images)
       const created = await store.add(
@@ -241,7 +241,7 @@ export function pluginChannelBotItems(
         { kind: 'bot', botId: bot.id, chatId }
       )
       const comment = await (
-        await import('../runtime/rpc/methods/bots-items-owner-comment')
+        await import('../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {
@@ -252,7 +252,8 @@ export function pluginChannelBotItems(
           ...(requestId ? { requestId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { itemUid: created.uid, eventId: comment.eventId }
     },
@@ -263,7 +264,7 @@ export function pluginChannelBotItems(
         .ownerExternalSync(owned.uid, owned.ownerBotId, owned.version, externalSync, {
           kind: 'owner'
         })
-      deps.runtime.botItems.changed([item])
+      deps.runtime.parts.bots.botItems.changed([item])
       return { item: rowOf(item) }
     },
     async commentItem({
@@ -279,7 +280,7 @@ export function pluginChannelBotItems(
       const item = await ownedItem(pluginKey, itemUid)
       const stored = await imagePaths(paths, images)
       const comment = await (
-        await import('../runtime/rpc/methods/bots-items-owner-comment')
+        await import('../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {
@@ -291,7 +292,8 @@ export function pluginChannelBotItems(
           ...(questionId ? { questionId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { eventId: comment.eventId }
     },

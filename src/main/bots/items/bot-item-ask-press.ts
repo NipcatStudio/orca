@@ -268,7 +268,12 @@ async function admitBotItemAskPress(
         [],
         (deps.now ?? Date.now)(),
         input.deliveryId,
-        parsed.askEventId
+        parsed.askEventId,
+        false,
+        [],
+        [],
+        undefined,
+        { kind: 'slack' }
       )
       errStage.reason = 'done'
       if (!out?.unchanged) {
@@ -296,12 +301,7 @@ export function runtimeBotItemAskPress(runtime: OrcaRuntimeService): BotItemAskP
   const origin = originRt.runtimeBotItemQuestionOrigin(runtime)
   const store = runtime.parts.bots.botItems.store()
   return {
-    linkOfChat: origin.linkOfChat,
-    act: origin.act,
-    reply: origin.reply,
-    cloudFeatures: origin.cloudFeatures,
-    signedOut: origin.signedOut,
-    runningTurn: origin.runningTurn,
+    ...origin,
     viewRows: (uids) => store.viewRows(uids),
     itemSlackOrigin: (uid) => store.itemSlackOrigin(uid),
     ownerCommentByRequest: (uid, requestId) => store.ownerCommentByRequest(uid, requestId),

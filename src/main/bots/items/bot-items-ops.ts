@@ -13,6 +13,7 @@ const BOT_ITEMS_READ_OPS = [
   'links',
   'events',
   'eventsBefore',
+  'ownerAnswersSince',
   'linksTo',
   'itemsLinking',
   'activeCleanupHolds',
