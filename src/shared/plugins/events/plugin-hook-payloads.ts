@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { TERMINAL_INPUT_MAX_BYTES } from '../../terminal/input/terminal-input'
 import type { PluginHookName } from '../contributions/plugin-hook-contribution'
-import { PLUGIN_TERMINAL_ID_MAX_LENGTH } from '../workers/plugin-host-api'
+import { PLUGIN_TERMINAL_ID_MAX_LENGTH } from '../workers/plugin-host-api-workspace-context'
 
 /** How long Orca waits on one plugin's hook before it carries on as if the plugin passed. */
 export const PLUGIN_HOOK_DEFAULT_DEADLINE_MS = 2_000

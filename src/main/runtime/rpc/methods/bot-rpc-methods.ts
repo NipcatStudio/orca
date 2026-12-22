@@ -40,10 +40,12 @@ import { MCP_SERVER_SIGN_IN_METHODS } from './mcp-servers/mcp-servers-sign-in'
 import { MCP_SERVER_PASTE_METHODS } from './mcp-servers/mcp-servers-paste'
 import { BOT_COMPOSIO_METHODS } from './bots/composio/bots-composio'
 import { BOT_COMPOSIO_EVENTS_METHODS } from './bots/composio/composio-events'
+import { BOT_CHANNEL_METHODS } from './bots-channels'
 import { BOT_GEMINI_WEB_METHODS } from './bots-gemini-web'
 import { WEBHOOK_METHODS } from './webhooks'
 
 export const BOT_RPC_METHODS = [
+  ...BOT_CHANNEL_METHODS,
   ...BOT_METHODS,
   BOT_TAKE_OVER_METHOD,
   BOT_RUN_SEND_AGAIN_METHOD,

@@ -18,6 +18,29 @@ export type CancelSeam = Pick<ExternalConversationSeamDeps, 'store'> & {
   chain: ConversationChain
 }
 
+export type ReceiptedCancelSeam = CancelSeam &
+  Pick<ExternalConversationSeamDeps, 'receipts'> & { signal: AbortSignal }
+
+/** Receipted like a send, so a retried delivery never cancels twice. */
+export function cancelSeam(
+  host: ExternalConversationHost,
+  key: ConversationKey,
+  deliveryId: string,
+  turnId: number | undefined,
+  seam: ReceiptedCancelSeam,
+  turnAt: (paneKey: string) => number | null
+): Promise<Delivery> {
+  const args = turnId === undefined ? [] : [turnId]
+  // A Stop bound to a turn never lands on a later one.
+  const turnIsCurrent = () =>
+    turnId === undefined || turnAt(findLink(seam.store, key)?.link.paneKey ?? '') === turnId
+  return seam.receipts.run(key, deliveryId, 'connector.cancel', args, async () =>
+    turnIsCurrent()
+      ? cancelConversation(host, seam, key, seam.signal, turnIsCurrent)
+      : refused('turn_not_running')
+  )
+}
+
 /** Cancel queued work before stopping the chat, so nothing queued runs after the Stop. */
 export async function cancelConversation(
   host: ExternalConversationHost,

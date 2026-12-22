@@ -18,6 +18,7 @@ import {
 } from '../../plugins/runtime/plugin-runtime-binding'
 import { setPluginHostRendererRequest } from '../../plugins/view/plugin-host-renderer-actions'
 import { bindPluginDesktopViews } from '../../plugins/view/plugin-view-desktop-binding'
+import { installPluginLocalChannels } from '../../external-conversations/plugin-local-channels-install'
 import { mainWindow } from '../../window/app-window-registry'
 import { mainProcessState as state } from '../main-process-state'
 import { emitPluginWorktreeLifecycle } from '../pty-startup/main-process-pty-startup'
@@ -85,7 +86,8 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
     agentHookServer,
     undefined,
     undefined,
-    registerRollback
+    registerRollback,
+    installPluginLocalChannels(pluginService, runtime)
   )
   registerRollback(() => {
     setPluginServiceForRpc(null)
