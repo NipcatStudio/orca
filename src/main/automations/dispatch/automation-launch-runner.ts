@@ -263,6 +263,7 @@ function launchRunTargetOf(launch: AutomationLaunch) {
 function launchPlaceOf(launch: AutomationLaunch) {
   return {
     sessionKind: launch.sessionKind ?? 'terminal',
+    ...(launch.startedChatSessionId ? { startedChatSessionId: launch.startedChatSessionId } : {}),
     workspaceId: launch.workspaceId,
     workspaceDisplayName: launch.workspaceDisplayName ?? null,
     terminalSessionId: launch.terminalSessionId,

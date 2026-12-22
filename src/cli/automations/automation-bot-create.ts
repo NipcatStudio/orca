@@ -296,6 +296,7 @@ export async function createBotAutomation(
     ...getTimezoneFlags(flags),
     enabled: getEnabledFlag(flags),
     missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
+    maxReuseContextTokens: getOptionalNonNegativeIntegerFlag(flags, 'max-reuse-context-tokens'),
     ...schedule,
     ...(on?.length ? { on } : {}),
     ...(once ? { once } : {}),

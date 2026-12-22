@@ -4,8 +4,6 @@ import { botOfAddress, parseBotAddress } from '../../../../shared/bot-roster'
 import type { Bot } from '../../../../shared/bot-types'
 import type { Automation } from '../../../../shared/automations/automation-definition'
 import { itemWaitFacts, type ItemWaitFacts } from '../../../../shared/automations/item-wait-events'
-import { dispatchStarterBotId } from '../../../bots/bot-item-dispatch-facts'
-import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import {
   botItemEventId,
   botItemPrRefOfUrl,
@@ -25,12 +23,14 @@ import type { BotItemRecord } from '../../../bots/bot-items-schema'
 import { noteBotItemWrite } from '../../../bots/bot-item-chat-notes'
 import { askingMove, notifyBotItemQuestion } from '../../../bots/bot-item-question-notice'
 import { runtimeBotOwnerNotice } from '../../../bots/automations/bot-could-not-finish'
+import { dispatchStarterBotId } from '../../../bots/bot-item-dispatch-facts'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
+import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import type { RpcContext } from '../core'
 import { itemsWriter, type BotItemWriter } from './bots-items-caller'
 import { requireBotLane } from '../../../bots/bot-lanes'
 import { withBotLaneLock } from '../../../bots/bot-lane-lock'
-import { assertLanePeople } from '../../../bots/bot-lane-mail'
+import { assertLanePeople, laneRecipientChatId } from '../../../bots/bot-lane-mail'
 import { botLaneCallerHome } from './bot-lanes'
 import { botItemsForClient } from './bots-items-waiting-compat'
 
@@ -224,9 +224,15 @@ export async function writeBotItemWithOptionalLane(
     if (current.id !== lane.id || current.version !== lane.version) {
       throw new Error('lane_version_conflict')
     }
+    const laneTargetChatId = laneRecipientChatId(context.runtime, current)
     return store.set(
       item.uid,
-      { ...defined, laneId: lane.id, expectedVersion: expectedVersion ?? item.version },
+      {
+        ...defined,
+        laneId: lane.id,
+        laneTargetChatId,
+        expectedVersion: expectedVersion ?? item.version
+      },
       writer.actor
     )
   })

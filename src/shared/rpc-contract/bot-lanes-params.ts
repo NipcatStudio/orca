@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
-import { OptionalString } from './rpc-param-primitives'
+import { OptionalPlainString, OptionalString } from './rpc-param-primitives'
 
 export const BotLanesParams = lazyZodSchema(() =>
   z.object({ botId: OptionalString, callerSessionId: OptionalString })
@@ -13,16 +13,18 @@ export const BotLaneParams = lazyZodSchema(() =>
     charter: z.string().max(100_000).optional(),
     defaults: z
       .object({
-        agent: OptionalString,
-        model: OptionalString,
-        effort: OptionalString,
-        repoId: OptionalString,
-        worktreeSelector: OptionalString
+        agent: OptionalPlainString,
+        model: OptionalPlainString,
+        effort: OptionalPlainString,
+        repoId: OptionalPlainString,
+        worktreeSelector: OptionalPlainString
       })
       .optional(),
     externalSyncDefault: z.boolean().optional(),
     fromChat: OptionalString,
+    keepChatAgent: z.boolean().optional(),
     migrateOpenItems: z.boolean().optional(),
+    resetIfChanged: z.boolean().optional(),
     handover: z.boolean().optional(),
     onlyIfGone: z.boolean().optional()
   })

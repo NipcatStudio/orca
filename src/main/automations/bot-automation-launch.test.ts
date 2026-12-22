@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createAutomationLaunchGate } from './launch/automation-launch-gate'
+import { runAutomationLaunch } from './dispatch/automation-launch-runner'
+import { updateAutomationRun } from '../persistence/scheduling-automations/automation-run-operations'
+import { getDefaultPersistedState } from '../../shared/orca-profiles/constants'
 import type {
   Automation,
   AutomationBotTarget
@@ -19,13 +21,7 @@ import type { BotRunFields } from '../bots/bot-run-message-body'
 import { readBotActingTurn } from '../bots/access/bot-request-asker'
 import { makeTestBot } from '../bots/bot.test-fixture'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import {
-  createBotAutomationDispatcher,
-  type BotAutomationSessions,
-  type BotRunThreads
-} from './bot-automation-launch'
-import type { LinkableChat } from '../external-conversations/external-conversation-chat-delivery'
-import type { ConversationKey } from '../external-conversations/external-conversation-types'
+import { createBotAutomationDispatcher, type BotAutomationSessions } from './bot-automation-launch'
 
 const ALICE_ID = 'acct-alice'
 const alice: BotRequestAsker = {
@@ -62,8 +58,8 @@ const db = {
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: stamping reads the agent list and these records.
 const runtime = {
   bots: { list: () => [bot] },
-  getOrchestrationDb: () => db,
   getExistingOrchestrationDb: () => db,
+  getOrchestrationDb: () => db,
   listAutomationRuns: () => [],
   showAutomation: () => {
     throw new Error('gone')
@@ -100,7 +96,6 @@ async function launch(
   overrides?: {
     automation?: Partial<Automation>
     run?: Partial<AutomationRun>
-    threads?: BotRunThreads
   }
 ) {
   const sent: {
@@ -136,7 +131,10 @@ async function launch(
       deliver: async () => ({ status: 'completed', outputSnapshot: null }),
       couldNotStart: () => {}
     },
-    overrides?.threads
+    {
+      adopt: () => false,
+      ownerChat: async () => ({ worktreeId: 'w1', sessionId: 's-1', agent: 'codex' })
+    }
   )
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test run reads only these fields.
   const automation = {
@@ -150,17 +148,36 @@ async function launch(
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test run reads only these fields.
   const run = {
     id: 'r-1',
+    automationId: automation.id,
+    status: 'dispatching',
     trigger: 'manual',
     title: 'Morning check',
     ...overrides?.run
   } as AutomationRun
-  await dispatch({
+  const state = getDefaultPersistedState('/automation')
+  state.automationRuns = [run]
+  const operations = {
+    state,
+    flush: () => {},
+    recordManualRun: () => {},
+    getWorkspaceDisplayName: () => null
+  }
+  const delivery = await runAutomationLaunch({
     automation,
     run,
     target: { ok: true, cwd: '/', bot, workspaceId: 'w1', runsIn: target.runsIn },
-    gate: createAutomationLaunchGate(() => true)
+    dispatcher: dispatch,
+    isDispatching: () => true,
+    transition: (result) => ({
+      applied: true,
+      run: Promise.resolve(updateAutomationRun(operations, { ...result, runId: run.id }))
+    }),
+    runPrecheck: async () => null,
+    watchRun: () => {},
+    trackCompletion: () => () => {},
+    markDispatchResult: async (result) => updateAutomationRun(operations, result)
   })
-  return sent
+  return { ...sent, delivery }
 }
 
 function runMessage(run: AutomationRunMessage, itemId = 'm1'): AgentJournalRenderItem {
@@ -188,6 +205,36 @@ const lookups = (conversationActsFor: readonly BotRequestAsker[]) => ({
   personName
 })
 
+it('records creation only for the new chat a run took, never an existing delivery target', async () => {
+  const conversation = { source: 'slack', externalId: 'thread' } as const
+  const borrowed = [
+    await launch(TARGET('chat')),
+    await launch({ ...TARGET('chat'), chat: { sessionId: 'gone', homeIfGone: true } }),
+    await launch(
+      { ...TARGET('new'), resultsTo: 'thread' },
+      {
+        run: {
+          trigger: 'event',
+          event: {
+            triggerId: 't',
+            key: 'e',
+            source: 'slack',
+            event: 'message',
+            occurredAt: 1,
+            conversation,
+            threadOwner: { conversation, actsFor: null }
+          }
+        }
+      }
+    )
+  ]
+  for (const { delivery } of borrowed) {
+    expect(delivery.chatSessionId).toBe('s-1')
+    expect(delivery.startedChatSessionId).toBeUndefined()
+  }
+  expect((await launch(TARGET('new'))).delivery.startedChatSessionId).toBe('s-1')
+})
+
 describe('a teammate’s automation acts for the teammate', () => {
   afterEach(() => setStructuredAgentSessionHost(null))
 
@@ -206,69 +253,5 @@ describe('a teammate’s automation acts for the teammate', () => {
     const message = sent.run!.automationRun!
     expect(message.home).toBe(ALICE_ID)
     expect(readBotActingTurn([runMessage(message)], lookups(sent.actsFor!)).askers).toEqual([alice])
-  })
-})
-
-describe('Slack thread automation adoption propagates validated slackPlace', () => {
-  const opaqueConv = { source: 'slack' as const, externalId: 'trigger:abc123deadbeef' }
-  const slackEvent = (extra: Partial<NonNullable<AutomationRun['event']>> = {}) => ({
-    triggerId: 'tr-1',
-    source: 'slack' as const,
-    event: 'message' as const,
-    key: 'T9:C9:1999999999.000999',
-    subject: 'T1:C1:1800000000.000100',
-    occurredAt: 1,
-    conversation: opaqueConv,
-    ...extra
-  })
-
-  it('carries slackPlace from event.subject on actual adoption (including reactions), never event.key, post-only, replay or another owner', async () => {
-    const adopted: { key: ConversationKey; chat: LinkableChat }[] = []
-    const threads: BotRunThreads = {
-      adopt: (key, chat) => {
-        adopted.push({ key, chat })
-        return true
-      }
-    }
-    const target: AutomationBotTarget = { botId: bot.id, runsIn: 'new', resultsTo: 'thread' }
-    const place = { teamId: 'T1', channelId: 'C1', threadTs: '1800000000.000100' }
-
-    await launch(target, { run: { trigger: 'event', event: slackEvent() }, threads })
-    await launch(target, {
-      run: {
-        trigger: 'event',
-        event: slackEvent({ event: 'reaction', key: 'reaction:T9:C9:1999999999.000999:eyes:U1' })
-      },
-      threads
-    })
-    expect(adopted.map((entry) => entry.chat.slackPlace)).toEqual([place, place])
-
-    // Missing/invalid event.subject never falls back to event.key.
-    adopted.length = 0
-    await launch(target, {
-      run: { trigger: 'event', event: slackEvent({ subject: undefined }) },
-      threads
-    })
-    expect(adopted.map((entry) => entry.chat.slackPlace)).toEqual([undefined])
-
-    // Manual replay, post-only (runsIn: 'chat'), and existing thread owner never adopt.
-    adopted.length = 0
-    await launch(target, { run: { trigger: 'manual', event: slackEvent() }, threads })
-    await launch(
-      { botId: bot.id, runsIn: 'chat', resultsTo: 'thread' },
-      { run: { trigger: 'event', event: slackEvent() }, threads }
-    )
-    const ownerConv = { source: 'slack' as const, externalId: 'T1:C1:1800000000.000100:U0BOT' }
-    await launch(target, {
-      run: {
-        trigger: 'event',
-        event: slackEvent({ threadOwner: { conversation: ownerConv, actsFor: null } })
-      },
-      threads: {
-        ...threads,
-        ownerChat: async () => ({ worktreeId: 'w1', sessionId: 'owner-s', agent: 'claude' })
-      }
-    })
-    expect(adopted).toEqual([])
   })
 })

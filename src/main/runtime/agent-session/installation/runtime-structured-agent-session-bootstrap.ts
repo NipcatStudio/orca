@@ -103,6 +103,9 @@ export type RuntimeStructuredAgentSessionHostBootstrapContext = {
   reconcileStructuredPromptAttention: StructuredAttentionDeps['reconcile']
   workerTurnStopReportDeps: Omit<TurnStopReporterDeps, 'openExistingDb'>
   backfillBotBackgroundChats: () => Promise<void>
+  isExclusiveAutomationChat?: (
+    ...args: [...Parameters<NonNullable<StructuredHostDeps['isAutomationSession']>>, boolean]
+  ) => boolean
   /** One bounded pass at host start to close finished task and quiet side chats, then the
    *  detached wake of bot chats a restart held. */
   closeFinishedBotChatsOnStart?: () => void
@@ -121,6 +124,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
   await installStructuredAgentSessionHost(() => {
     installs = true
     const logger = createStructuredAgentSessionLogger()
+    const isWorkerChat: NonNullable<NamingRuntime['isWorkerChat']> = (record) =>
+      isStructuredWorkerChat(context.getOrchestrationDbIfAvailable(), record)
     const nameChat = createStructuredChatNamingHandler(
       structuredChatNamingDeps(
         () => context.requireStore(),
@@ -141,8 +146,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
             ),
           workerTaskTitle: (record) =>
             structuredWorkerOpenTaskTitle(context.getOrchestrationDbIfAvailable(), record),
-          isWorkerChat: (record) =>
-            isStructuredWorkerChat(context.getOrchestrationDbIfAvailable(), record),
+          isWorkerChat,
           retitleOpenTab: (workspaceId, sessionId) =>
             context.refreshStructuredConversationTabTitle(workspaceId, sessionId)
         },
@@ -199,6 +203,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       onRequestFailure: (failure) => context.onStructuredRequestFailureForErrorMail(failure),
       onIdleProviderDeath: (death) => context.onStructuredIdleProviderDeathForMail(death),
       onUserClosedProvider: (closed) => context.onStructuredUserClosedProviderForMail(closed),
+      isAutomationSession: (record, store) =>
+        context.isExclusiveAutomationChat?.(record, store, isWorkerChat(record)) === true,
       bindWorkerRuntime: (sessionId) =>
         bindWorkerRuntime(sessionId, context.getExistingOrchestrationDb),
       readWorkerDockPresence: (sessionId) =>

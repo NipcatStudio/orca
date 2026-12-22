@@ -27,6 +27,7 @@ export function missedItsThread(
 export type AutomationLaunch = {
   sessionKind?: 'terminal' | 'chat'
   chatSessionId?: string | null
+  startedChatSessionId?: string
   workspaceId: string
   workspaceDisplayName?: string | null
   terminalSessionId: string | null

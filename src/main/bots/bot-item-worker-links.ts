@@ -22,6 +22,8 @@ export type BotItemWorkerLinksDeps = {
   starterBotId: (dispatchId: string) => string | null
   /** An item's links as the wire shows them, which name a write's new links. */
   linksOf: (item: BotItemRecord) => Promise<readonly BotItemLinkView[] | undefined>
+  /** Resolved recipient chat root for an item assigned to a lane, when available. */
+  targetChatOf?: (item: Pick<BotItemRecord, 'chatId' | 'laneId'>) => string | null | undefined
   sendOwedMail: () => Promise<void>
   /** These items changed; their bots' panels re-read. */
   changed: (store: BotItemsRemote, uids: readonly string[]) => Promise<void>
@@ -87,10 +89,18 @@ export class BotItemWorkerLinks {
       return false
     }
     const starter = this.deps.starter(dispatchId)
-    const eventId = await store.linkStartedWorker(uid, dispatchId, {
-      botId: this.deps.starterBotId(dispatchId),
-      chatId: starter?.chatId ?? null
-    })
+    const current = this.deps.targetChatOf ? await store.get(uid) : null
+    const targetChatId = current ? this.deps.targetChatOf?.(current) : undefined
+    const eventId = await store.linkStartedWorker(
+      uid,
+      dispatchId,
+      {
+        botId: this.deps.starterBotId(dispatchId),
+        chatId: starter?.chatId ?? null
+      },
+      Date.now(),
+      targetChatId
+    )
     if (eventId === null) {
       return false
     }

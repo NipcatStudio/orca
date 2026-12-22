@@ -39,10 +39,27 @@ export class WorkerAutoReleaseActivity {
     }
   }
 
-  observeChat(summary: Pick<AgentSessionStatusSummary, 'sessionId' | 'status'>): void {
+  observeChat(
+    summary: Pick<AgentSessionStatusSummary, 'sessionId' | 'status'> & { agent?: string }
+  ): void {
     const working = chatStatusInTurn(summary.status)
     if (this.chatWorking.get(summary.sessionId) !== working) {
       this.applyToChat(summary.sessionId, working)
+    }
+    if (summary.agent === 'codex' && summary.status === 'idle') {
+      try {
+        const db = this.getDb()
+        const paneKey = db
+          ? resolveStructuredWorkerIdentityForSession(summary.sessionId, db)?.paneKey
+          : undefined
+        if (paneKey && db?.hasArmedWorkerTerminalAutoReleaseForPane(paneKey)) {
+          void getStructuredAgentSessionHost()
+            ?.releaseIdleSession(summary.sessionId)
+            .catch(() => console.debug('[orchestration] Could not release an idle worker'))
+        }
+      } catch (error) {
+        console.warn('[orchestration] codex idle release check failed', error)
+      }
     }
   }
 
