@@ -408,9 +408,10 @@ describe('stale bot.agent and connector link.agent fixes', () => {
       '/tmp/bot-home',
       expect.anything(),
       true,
-      expect.objectContaining({ delivered: true }),
+      expect.objectContaining({ delivered: true, agent: 'codex' }),
       false,
-      undefined
+      undefined,
+      { memoryDelivered: false }
     )
   })
 

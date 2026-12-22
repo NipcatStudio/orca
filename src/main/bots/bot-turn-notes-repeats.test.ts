@@ -48,12 +48,12 @@ let db: OrchestrationDb | undefined
 let items: BotItemsStore | undefined
 
 afterEach(async () => {
-  await rig?.dispose()
-  rig = undefined
   items?.dispose()
   items = undefined
   db?.close()
   db = undefined
+  await rig?.dispose()
+  rig = undefined
 })
 
 const sentText = (message: AgentJournalMessageItem): string =>
@@ -295,6 +295,25 @@ async function setupWiredChat() {
 
   return { sendAndComplete, restartOrca, now: () => now }
 }
+
+it('retains authorized active work on topic lanes without reading sibling chats', async () => {
+  const notes = createBotTurnNotes({
+    audience: () => ({ kind: 'owner' }),
+    agent: () => 'claude',
+    bot: () => null,
+    isTopicLane: () => true,
+    recentChats: async () => ({ key: 'sibling', text: 'other chat' }),
+    activeWork: async (_, scope) => ({
+      key: 'working',
+      text: scope.workers ? 'worker active' : 'no access'
+    }),
+    routeIdleItems: () => undefined
+  })
+  expect(await notes.recentChats('bot', 'topic')).toMatchObject({
+    chats: undefined,
+    work: { text: 'worker active' }
+  })
+})
 
 it('does not advance the unanswered-question counter on worker-report turns, and fires on the 5th person turn', async () => {
   const chat = await setupWiredChat()

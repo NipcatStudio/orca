@@ -2,6 +2,8 @@ import type { TOptions } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
 import enRuntimeRequired from './en-runtime-required.json'
+import enOverlay from './nipcat-overlays/en-runtime-required.json'
+import { mergeLocaleCatalog } from '../../../shared/i18n/merge-locale-catalog'
 import deCatalogUrl from './locales/de.json?url'
 import esCatalogUrl from './locales/es.json?url'
 import frCatalogUrl from './locales/fr.json?url'
@@ -39,6 +41,14 @@ const NON_DEFAULT_LOCALE_URLS: Record<Exclude<SupportedUiLocale, 'en'>, string> 
 }
 
 const LOCALE_CATALOG_URLS = new Map<string, string>(Object.entries(NON_DEFAULT_LOCALE_URLS))
+const overlayUrls = import.meta.glob<string>(
+  ['./nipcat-overlays/*.json', '!./nipcat-overlays/en*.json'],
+  {
+    eager: true,
+    query: '?url&no-inline',
+    import: 'default'
+  }
+)
 
 // Built-in catalogs ship every CLDR plural form (sync:localization-catalog), so they load as-is.
 async function fetchLocaleCatalog(url: string): Promise<Record<string, unknown>> {
@@ -59,11 +69,17 @@ function loadLocaleCatalog(language: string): Promise<Record<string, unknown>> |
   if (pending || !url) {
     return pending
   }
-  const request = fetchLocaleCatalog(url).finally(() => {
-    if (catalogRequests.get(language) === request) {
-      catalogRequests.delete(language)
-    }
-  })
+  const overlayUrl = overlayUrls[`./nipcat-overlays/${language}.json`]
+  const request = Promise.all([
+    fetchLocaleCatalog(url),
+    overlayUrl ? fetchLocaleCatalog(overlayUrl) : {}
+  ])
+    .then(([catalog, overlay]) => mergeLocaleCatalog(catalog, overlay))
+    .finally(() => {
+      if (catalogRequests.get(language) === request) {
+        catalogRequests.delete(language)
+      }
+    })
   catalogRequests.set(language, request)
   return request
 }
@@ -71,7 +87,7 @@ function loadLocaleCatalog(language: string): Promise<Record<string, unknown>> |
 const orcaI18n = createOrcaI18n({
   loadCatalog: loadLocaleCatalog,
   // Inline defaults cover most English; sync:localization-runtime-catalog retains plural/dynamic/edited entries. en.json remains the translator source for lazy catalogs.
-  englishResources: enRuntimeRequired,
+  englishResources: mergeLocaleCatalog(enRuntimeRequired, enOverlay),
   modules: [initReactI18next],
   initOptions: { react: { useSuspense: false } }
 })

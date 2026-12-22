@@ -1,4 +1,5 @@
 import type { SupportedUiLocale } from '../../../src/shared/i18n/ui-locale'
+import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalog'
 import type { LocaleCatalog } from './bundled-locale-catalogs'
 
 export type { LocaleCatalog }
@@ -17,8 +18,13 @@ const CATALOG_IMPORTS: Record<Exclude<SupportedUiLocale, 'en'>, () => Promise<Lo
   'zh-Hant': () => import('./locales/zh-Hant.json').then((module) => module.default)
 }
 
-export function importBundledLocaleCatalog(
+export async function importBundledLocaleCatalog(
   locale: Exclude<SupportedUiLocale, 'en'>
 ): Promise<LocaleCatalog> {
-  return CATALOG_IMPORTS[locale]()
+  const catalog = await CATALOG_IMPORTS[locale]()
+  if (process.env.ORCA_SCOPED_LOCALE_CATALOGS !== '1' && locale === 'zh') {
+    const overlay = await import('./nipcat-overlays/zh.json')
+    return mergeLocaleCatalog(catalog, overlay.default)
+  }
+  return catalog
 }

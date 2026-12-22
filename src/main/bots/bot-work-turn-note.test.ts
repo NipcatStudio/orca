@@ -49,7 +49,7 @@ describe('botWorkTurnNote', () => {
     )
   })
 
-  it('scopes follow-ups to code work and allows quick questions or small local edits directly', () => {
+  it('scopes follow-ups to code work and keeps local file edits with workers', () => {
     const runningNote = botWorkTurnNote({
       row,
       worker: {
@@ -66,15 +66,15 @@ describe('botWorkTurnNote', () => {
       'Unless `SOUL.md` has you do code work yourself, send code follow-ups on its work to it'
     )
     expect(runningNote).toContain(
-      'handle quick questions or small, clear local file edits/renames yourself without messaging it (unless it is actively editing those exact files or you are asked to tell it)'
+      'handle quick questions yourself without messaging it (unless you are asked to tell it)'
     )
+    expect(runningNote).not.toContain('local file edits')
 
     const unknownNote = botWorkTurnNote({ row, worker: null, workspace: null })
     expect(unknownNote).toContain(
       'Unless `SOUL.md` has you do code work yourself, send code follow-ups on its work to it'
     )
-    expect(unknownNote).toContain(
-      'handle quick questions or small, clear local file edits/renames yourself'
-    )
+    expect(unknownNote).toContain('handle quick questions yourself')
+    expect(unknownNote).not.toContain('local file edits')
   })
 })

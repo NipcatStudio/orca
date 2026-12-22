@@ -4,6 +4,7 @@ import type { PluginLanguagePackRegistration } from '../../../shared/plugins/art
 import type { EnglishSourceLookup } from '../../../shared/plugins/languages/plugin-translation-string-policy'
 import type { PluginManifest } from '../../../shared/plugins/manifest/plugin-manifest'
 import { isCatalogObject } from '../../../shared/i18n/i18n-catalog-object'
+import { mergeLocaleCatalog } from '../../../shared/i18n/merge-locale-catalog'
 import { PLUGIN_LANGUAGE_PACK_MAX_BYTES } from '../artifacts/plugin-artifact-validation'
 import { readContainedPluginArtifactText } from '../artifacts/plugin-contained-artifact'
 import { PluginArtifactPackRegistry } from './plugin-artifact-pack-registry'
@@ -55,14 +56,17 @@ async function buildEnglishSource(): Promise<EnglishSource> {
   let english: unknown = parseEnglishCatalog(await readFile(englishCatalogPath, 'utf8'))
   await yieldToEvents()
   assertValidEnglishCatalogTree(english)
-  const translatablePaths = translatableCatalogPaths(english)
-  if (translatablePaths.size === 0) {
+  if (translatableCatalogPaths(english).size === 0) {
     throw new Error('English catalog has no translatable strings')
   }
   await yieldToEvents()
-  const lookup = englishSourceLookup(english)
+  const { default: overlay } = await import('../../../renderer/src/i18n/nipcat-overlays/en.json')
+  const catalog = mergeLocaleCatalog(english, overlay)
   english = null
-  return { translatablePaths, lookup }
+  return {
+    translatablePaths: translatableCatalogPaths(catalog),
+    lookup: englishSourceLookup(catalog)
+  }
 }
 
 // Why lazy: the English catalog only matters once a language pack loads.

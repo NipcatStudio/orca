@@ -327,7 +327,7 @@ export function mobileWebAppBuildOptions(
       '@tiptap/pm': join(mobileDir, 'node_modules', '@tiptap', 'pm')
     },
     plugins: [
-      ...(catalogKeep ? [localeCatalogScopePlugin(localeCatalogDir, catalogKeep)] : []),
+      localeCatalogScopePlugin(localeCatalogDir, catalogKeep),
       routeManifestPlugin(
         renderMobileWebAppRouteManifest(routes),
         routes,

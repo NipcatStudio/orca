@@ -2,6 +2,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import process from 'node:process'
+import {
+  checkOverlayNames,
+  readCatalog,
+  writeCatalog
+} from '../../locale-catalog/layered-catalog.mjs'
 
 // TypeScript 7 is a native CLI; AST consumers still need the legacy JavaScript API.
 import ts from 'typescript-api'
@@ -538,7 +543,7 @@ export async function main(
   const localesDir = path.join(root, surface.localesDir)
   const catalogPath = path.join(localesDir, 'en.json')
   const enCatalogLabel = normalizePath(root, catalogPath)
-  const catalog = await readCatalogFile(catalogPath)
+  const catalog = await readCatalog(catalogPath, readCatalogFile)
   if (catalog === undefined) {
     return 1
   }
@@ -585,7 +590,7 @@ export async function main(
     const missingFallbacks = referencesMissingFallbacks(missing)
     if (options.fix && missingFallbacks.length === 0) {
       const added = applyMissingEnglishEntries(catalog, missing)
-      await fs.writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
+      await writeCatalog(catalogPath, catalog)
       catalogKeys = new Set(flattenCatalogKeys(catalog))
       console.log(`Added ${added} missing localization key(s) to en.json.`)
     } else {
@@ -632,10 +637,11 @@ export async function main(
     )
     .sort()
 
+  await checkOverlayNames(localesDir, ['en.json', ...localeFiles])
   for (const fileName of localeFiles) {
     const localeName = fileName.replace(/\.json$/, '')
     const localeCatalogPath = path.join(localesDir, fileName)
-    let localeCatalog = await readCatalogFile(localeCatalogPath)
+    let localeCatalog = await readCatalog(localeCatalogPath, readCatalogFile)
     if (localeCatalog === undefined || reportDottedCatalogKeys(fileName, localeCatalog) !== 0) {
       return 1
     }

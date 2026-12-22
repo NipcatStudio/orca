@@ -7,6 +7,8 @@ import { installKoreanParticles } from '../../../src/shared/i18n/korean-particle
 import { pseudoLocalizeString } from '../../../src/shared/i18n/pseudo-localization'
 import { DEFAULT_UI_LOCALE, type SupportedUiLocale } from '../../../src/shared/i18n/ui-locale'
 import enRuntimeRequired from './en-runtime-required.json'
+import enOverlay from './nipcat-overlays/en-runtime-required.json'
+import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalog'
 import { importLocaleCatalog, onLocaleCatalogArrival } from './locale-catalog-imports'
 
 export type Translate = (key: string, fallback: string, options?: TOptions) => string
@@ -20,7 +22,7 @@ void mobileI18n.init({
   load: 'currentOnly',
   initAsync: false,
   // Inline fallbacks carry English; the runtime subset keeps plural families and non-literal defaults.
-  resources: { en: { translation: enRuntimeRequired } },
+  resources: { en: { translation: mergeLocaleCatalog(enRuntimeRequired, enOverlay) } },
   partialBundledLanguages: true,
   returnEmptyString: false,
   interpolation: { escapeValue: false }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { collectLocalizationCandidates, findNewCandidates } from './audit-localization-coverage.mjs'
+import { readCatalogEnglish } from './localization-coded-copy-rules.mjs'
 
 const root = process.cwd()
 const scan = (file, source, options = {}) =>
@@ -29,11 +30,8 @@ describe('localization coverage audit', () => {
     ).toEqual([])
   })
 
-  it('passes the shipped app catalogs against the shipped English catalog', () => {
-    const english = new Set()
-    const walk = (node) =>
-      typeof node === 'string' ? english.add(node) : Object.values(node).forEach(walk)
-    walk(JSON.parse(readFileSync('src/renderer/src/i18n/locales/en.json', 'utf8')))
+  it('passes the shipped app catalogs against the shipped English catalog', async () => {
+    const english = await readCatalogEnglish(root)
     for (const file of [
       'src/shared/bots/bot-mcp-apps.ts',
       'src/shared/composio/composio-curated-apps.ts'

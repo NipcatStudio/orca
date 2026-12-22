@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { writeCatalog } from './layered-catalog.mjs'
 import path from 'node:path'
 
 const PLURAL_KEY_RE = /^(.*)_(zero|one|two|few|many|other)$/
@@ -101,7 +101,7 @@ export async function syncLocalePluralForms(catalogPath, catalog, fix) {
     )
     return { ok: false }
   }
-  await fs.writeFile(catalogPath, `${JSON.stringify(plural.catalog, null, 2)}\n`, 'utf8')
+  await writeCatalog(catalogPath, plural.catalog)
   console.log(`Added ${plural.added.length} plural form(s) to ${fileName} from \`_other\`.`)
   return { ok: true, catalog: plural.catalog }
 }
