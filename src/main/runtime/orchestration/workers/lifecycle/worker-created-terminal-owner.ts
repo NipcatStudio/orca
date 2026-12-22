@@ -77,7 +77,7 @@ function workerResourceForPane(
     .prepare(
       `SELECT ${WORKER_TERMINAL_RESOURCE_COLUMN_LIST}, process_boot_id FROM worker_terminal_resources
         WHERE pane_key = ? OR (pane_key IS NOT NULL AND ${WORKER_TERMINAL_PANE_KEY_MATCH_SUFFIX_SQL} = ?)
-        ORDER BY updated_at DESC`
+        ORDER BY updated_at DESC, rowid DESC`
     )
     .all(paneKey, paneKeyMatchSuffix(paneKey)) as WorkerTerminalResourceRow[]
   return candidates.find(

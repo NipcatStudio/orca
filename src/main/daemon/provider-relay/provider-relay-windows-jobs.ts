@@ -1,3 +1,4 @@
+import { releaseWindowsIsolation } from '@orca/process-host/windows-process-isolator'
 import type { ManagedProviderProcess } from '../../provider-process/managed-provider-process'
 import { windowsJobObjectApi } from '../../windows/windows-job-object'
 import { WindowsKillOnCloseJob } from '../../windows/windows-kill-on-close-job'
@@ -22,8 +23,7 @@ export type AdoptedWindowsRelay = {
 type HeldJob = {
   job: WindowsKillOnCloseJob
   exited: Promise<void>
-  /** Positive pre-assignment ownership: root joined suspended, or catch-up verified every child. */
-  owned: boolean
+  readonly owned: boolean
   catchingUp?: Promise<void>
   /** Captured once registered so shutdown still knows a relay's state after `relays.clear()`. */
   relay: RelayView | undefined
@@ -51,8 +51,6 @@ export class ProviderRelayWindowsJobs {
   private readonly exitWaiters = new Set<(relayId: string) => void>()
   /** A job refused a root once; this daemon's jobs can't be trusted to hold the next one. */
   private jobsRefused = false
-  /** Jobs whose release failed: kept referenced, since dropping one would end its members. */
-  private readonly unreleased = new Set<WindowsKillOnCloseJob>()
   /** Relays whose job held the whole tree and was ended; forgotten with the relay. */
   private readonly ended = new Set<string>()
   /** Relays whose job was terminated (by close or endDetached); forgotten with the relay. */
@@ -76,12 +74,18 @@ export class ProviderRelayWindowsJobs {
   }
 
   /** A fresh job for the next spawn; null off Windows, and 'unavailable' when one can't be made. */
-  create(): WindowsKillOnCloseJob | null | 'unavailable' {
+  create(affinityMask?: string | null): WindowsKillOnCloseJob | null | 'unavailable' {
     if (this.platform !== 'win32') {
       return null
     }
     return (
-      (!this.jobsRefused && WindowsKillOnCloseJob.create(undefined, { outsideCallerJob: true })) ||
+      (!this.jobsRefused &&
+        WindowsKillOnCloseJob.create(undefined, {
+          outsideCallerJob: true,
+          // Neither detached mode nor a program name exempts a child from session cleanup.
+          allowBreakaway: false,
+          ...(affinityMask !== undefined ? { affinityMask } : {})
+        })) ||
       'unavailable'
     )
   }
@@ -136,8 +140,7 @@ export class ProviderRelayWindowsJobs {
     if (!held.owned && rootIdentity) {
       held.catchingUp = this.catchUp(relayId, job, rootIdentity.pid, rootIdentity.born, log)
     }
-    // Preserve descendants as soon as the root exits naturally, so a later daemon crash or stop
-    // cannot end them; an explicit close still terminates the whole job.
+    // Release at natural root exit. Ending a turn alone never closes the job.
     void managed.exitPromise.then(() => this.settleExitedJob(relayId, held))
     return adopted
   }
@@ -197,8 +200,8 @@ export class ProviderRelayWindowsJobs {
     this.held.delete(relayId)
     if (relay?.closeRequested !== false) {
       this.end(relayId, held)
-    } else if (!held.job.release()) {
-      this.unreleased.add(held.job)
+    } else {
+      releaseWindowsIsolation(held.job)
     }
   }
 
@@ -227,12 +230,7 @@ export class ProviderRelayWindowsJobs {
     return this.ended.has(relayId)
   }
 
-  /**
-   * Puts in the job whatever the root started before its own assignment. Windows keeps a child's
-   * parent pid and creation time, so one is found even after the root exited. One that still can't
-   * be held means this daemon's jobs can't be trusted, so it relays no more Windows launches.
-   * Every pid is matched to its creation time first, so a reused one is never taken.
-   */
+  // A missing intermediate parent can hide descendants. Catch-up never proves ownership.
   private async catchUp(
     relayId: string,
     job: WindowsKillOnCloseJob,
@@ -245,24 +243,14 @@ export class ProviderRelayWindowsJobs {
     if (!rows || held?.job !== job) {
       return
     }
-    const strictTree = windowsProcessDescendants(rows, { pid: rootPid, born: rootBorn }, true)
-    // A child of unknown age is never taken: it may be a stranger's.
-    const tree =
-      strictTree ?? windowsProcessDescendants(rows, { pid: rootPid, born: rootBorn }, false)
+    const tree = windowsProcessDescendants(rows, { pid: rootPid, born: rootBorn }, false)
     if (!tree) {
       return
     }
-    const rootPresent = rows.some((row) => row.pid === rootPid && row.creationTimeMs === rootBorn)
     const outside: number[] = []
-    let allInJob = strictTree !== null && rootPresent && job.holds(rootPid) === true
     for (const { pid, born } of tree) {
-      const heldNow = job.holds(pid)
-      if (heldNow === true) {
-        continue
-      }
-      allInJob = false
       if (
-        heldNow === false &&
+        job.holds(pid) === false &&
         readWindowsProcessCreationTime(pid) === born &&
         !job.assign(pid) &&
         job.holds(pid) === false
@@ -273,8 +261,6 @@ export class ProviderRelayWindowsJobs {
     if (outside.length > 0) {
       this.refuse()
       log('relay-tree-unowned', { relayId, pids: outside })
-    } else if (allInJob) {
-      held.owned = true
     }
   }
 
@@ -317,11 +303,8 @@ export class ProviderRelayWindowsJobs {
     return ending.every(([, relay]) => !relay.live)
   }
 
-  /**
-   * After the agent's own exit (a live one is given its close first): one Orca stopped has its job
-   * end what it left behind, while one that exited on its own releases it, so what it launched on
-   * purpose (a browser, a dev server) keeps running, as on macOS and Linux.
-   */
+  /** After root exit, request termination of job members on explicit close. On natural exit,
+   *  retry release while the host lives. Closing the last handle before release can kill members. */
   retire(relayId: string): void {
     this.ended.delete(relayId)
     this.terminated.delete(relayId)
@@ -334,14 +317,14 @@ export class ProviderRelayWindowsJobs {
     void held.exited.then(() => {
       if (relay?.closeRequested !== false) {
         held.job.terminate()
-      } else if (!held.job.release()) {
-        this.unreleased.add(held.job)
+      } else {
+        releaseWindowsIsolation(held.job)
       }
     })
   }
 
-  /** Each agent's own close runs first (`closing`); its job then ends what it left, or the agent
-   *  if it hangs past `waitMs`. One that already exited on its own keeps what it launched. */
+  /** Allow up to waitMs for shutdown, then try to terminate held jobs for live or
+   *  explicitly closed agents. Natural exits use the same release retries as retirement. */
   async dispose(closing: Promise<unknown>, waitMs: number): Promise<void> {
     const jobs = [...this.held.entries()].map(([relayId, held]) => {
       const relay = held.relay ?? this.relays.get(relayId)
@@ -356,14 +339,10 @@ export class ProviderRelayWindowsJobs {
     await waitAtMost(Promise.all([closing, ...jobs.map(({ held }) => held.exited)]), waitMs)
     for (const { held, naturalExit } of jobs) {
       if (naturalExit) {
-        held.job.release()
+        releaseWindowsIsolation(held.job)
       } else {
         held.job.terminate()
       }
     }
-    for (const job of this.unreleased) {
-      job.release()
-    }
-    this.unreleased.clear()
   }
 }

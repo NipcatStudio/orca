@@ -54,6 +54,7 @@ import { isWindowsProcessTableAvailable } from '../windows/windows-process-table
 import { leaseAppImageGenerationForCurrentProcess } from '../cli/appimage/appimage-generation-lease'
 import { createDaemonShutdownDeadline } from './launch/daemon-shutdown-deadline'
 import { setDaemonProcessName } from './daemon-process-name'
+import { prepareWindowsProcessIsolator } from '../startup/windows-startup/windows-process-isolator'
 
 async function main(): Promise<void> {
   withHostProcessBootstrap('daemon-entry', (host) => {
@@ -89,8 +90,8 @@ async function main(): Promise<void> {
   // Log writes are async; every exit, including process.exit below, flushes the queued tail.
   process.once('exit', () => daemonLog.close())
   const daemonScope = ownFreshDaemonScope(freshDaemonScope === true, launchNonce)
-  const log = (event: string, details?: Record<string, unknown>): void =>
-    daemonLog.log(event, details)
+  const log = daemonLog.log.bind(daemonLog)
+  await prepareWindowsProcessIsolator(log)
   const processCeiling = initializeTerminalScopes(daemonScope, log)
   // Relayed chat agents join the terminal slice too, so a heavy one cannot starve the daemon.
   installProviderOwnerScope((file, args, env) => wrapProviderOwnerInTerminalScope(file, args, env))

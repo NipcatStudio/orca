@@ -1,3 +1,4 @@
+import type { WindowsAffinityHost } from '../../../shared/settings/windows-cpu-affinity-policy'
 import type { KeybindingActionId, KeybindingFileSnapshot } from '../../../shared/keybindings/types'
 import type {
   WarpThemeImportPreview,
@@ -34,6 +35,7 @@ export type SettingsApi = {
     environmentId: string | null
   }) => Promise<GlobalSettings>
   updatePRBotAuthorOverride: (args: { author: string; isBot: boolean }) => Promise<GlobalSettings>
+  windowsAgentCpu: () => Promise<WindowsAffinityHost>
   listFonts: () => Promise<string[]>
   previewGhosttyImport: (
     source?: TerminalConfigImportSource

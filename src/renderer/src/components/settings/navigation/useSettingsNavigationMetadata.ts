@@ -177,6 +177,7 @@ export function useSettingsNavigationMetadata(
     'remoteServerUpdates',
     (remoteServerUpdates) => remoteServerUpdates.size > 0
   )
+  const isLocalHostScope = (pickedHost ?? runtimeTarget).kind === 'local'
   const mcpServersAvailable = useMcpServersAvailable(
     isWebClient ? { kind: 'local' } : runtimeTarget,
     isWebClient ? undefined : pickedHost
@@ -200,6 +201,7 @@ export function useSettingsNavigationMetadata(
               isLocalWindowsHost,
               isWindowsTerminalHost,
               isWebClient,
+              isLocalHostScope,
               botsEnabled,
               hostQueuesMessages,
               typedChatPermissions,
@@ -243,6 +245,7 @@ export function useSettingsNavigationMetadata(
       isLocalWindowsHost,
       isWindowsTerminalHost,
       isWebClient,
+      isLocalHostScope,
       botsEnabled,
       hostQueuesMessages,
       typedChatPermissions,

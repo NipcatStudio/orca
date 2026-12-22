@@ -134,6 +134,11 @@
       "orca-source": "./src/posix-group-termination.ts",
       "types": "./dist/posix-group-termination.d.ts",
       "default": "./dist/posix-group-termination.js"
+    },
+    "./windows-process-isolator": {
+      "orca-source": "./src/windows-process-isolator.ts",
+      "types": "./dist/windows-process-isolator.d.ts",
+      "default": "./dist/windows-process-isolator.js"
     }
   },
   "scripts": {
