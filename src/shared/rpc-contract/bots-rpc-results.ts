@@ -31,6 +31,9 @@ import type { BotImportSource } from '../bots/create/bot-import'
 import type { BotNewChatAgent } from '../bots/settings/bot-agent-choices'
 import type { BotListWaits } from '../bots/automations/bot-list-waits'
 import type { Bot } from '../bots/core/bot-record-schemas'
+import type { BotLane, BotLaneUpdateResult, BotLaneView } from '../bots/bot-lanes'
+import type { GeminiWebConnectorStatus } from '../connectors/gemini-web-connector-types'
+import type { LocalChannelStatusSummary } from '../connectors/local-channel-contract'
 import type { BotRequestCardReading } from '../bots/requests/bot-request-card'
 import type { BotOthersWork } from '../bots/sharing/bot-others-work'
 import type { BotShareCandidateSummary, BotSharePartFile } from '../bots/sharing/bot-package'
@@ -147,6 +150,24 @@ export type BotRpcResults = {
   'bots.avatar.slackIcon.upload': { stored: boolean }
   'bots.avatar.slackIcon.wanted': { wanted: boolean; current: boolean }
   'bots.avatar.upload': { bot: Bot }
+  'bots.channels.catalog': {
+    channels: {
+      source: string
+      displayName: string
+      pluginKey?: string
+      settingsPanelId?: string
+      capabilities: {
+        outbox: boolean
+        leaveThread: boolean
+        askerImages: boolean
+        itemTopics: boolean
+        nativeCardFormats?: readonly string[]
+        readOnlyVerbs?: readonly string[]
+      }
+    }[]
+  }
+  'bots.channels.invoke': { ok: true; result?: unknown }
+  'bots.channels.status': LocalChannelStatusSummary | null
   'bots.chat.open': { sessionId: string }
   'bots.chat.reset': { sessionId: string }
   'bots.chatTree': BotChatTreeRead
@@ -193,6 +214,8 @@ export type BotRpcResults = {
   'bots.createOffer': { offered: boolean; message: string }
   'bots.delete': { deleted: boolean }
   'bots.discord.state': BotSlackResult<ConnectorDiscordState>
+  'bots.geminiWeb.rotateKey': GeminiWebConnectorStatus
+  'bots.geminiWeb.status': GeminiWebConnectorStatus
   'bots.googleSetup.answer': BotGoogleSetupAnswer
   'bots.googleSetup.importHostKey': BotGoogleSetupAnswer &
     ({ found: true } | { found: false; candidates: GoogleSetupKeyCandidate[] })
@@ -244,6 +267,11 @@ export type BotRpcResults = {
   'bots.items.reassign': BotItemWriteAnswer
   'bots.items.set': BotItemWriteAnswer
   'bots.items.show': BotItemShown & { nextCursor?: string }
+  'bots.lane.archive': BotLane
+  'bots.lane.create': BotLane
+  'bots.lane.reset': BotLaneView
+  'bots.lane.update': BotLaneUpdateResult
+  'bots.lanes': { lanes: BotLaneView[] }
   'bots.kickoff.retry': { retried: boolean }
   'bots.list': BotsListAnswer
   'bots.lookAround.lookNow': { started: true }

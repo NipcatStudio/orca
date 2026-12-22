@@ -7,6 +7,7 @@ import {
 } from '../contributions/plugin-event-contribution'
 import type { PluginFileMatch } from '../contributions/plugin-file-match'
 import { validatePluginStatusBarItems } from '../contributions/plugin-status-bar-item-contribution'
+import { validateLocalChannels } from './plugin-manifest-local-channel-validation'
 
 type IdentifiedContribution = { id: string }
 type PathContribution = { path: string }
@@ -36,6 +37,7 @@ type ContributionValidationManifest = {
     statusBarItems: { id: string; command?: string }[]
     mcpServers: { name: string }[]
     chatApps?: IdentifiedContribution[]
+    localChannels: { source: string; settingsPanelId?: string }[]
   }
   capabilities: { kind: string }[]
 }
@@ -151,6 +153,7 @@ export function validatePluginManifestContributions(
     'MCP server name',
     ctx
   )
+  validateLocalChannels(manifest, ctx)
   rejectDuplicateValues(
     manifest.contributes.vmRecipes,
     (entry) => (entry as PathContribution).path,

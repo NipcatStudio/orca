@@ -47,6 +47,7 @@ import {
   pluginFieldDoc,
   PLUGIN_CHAT_APPS_SINCE,
   PLUGIN_HOOKS_SINCE,
+  PLUGIN_LOCAL_CHANNELS_SINCE,
   PLUGIN_MANIFEST_V2_SINCE,
   PLUGIN_PANEL_BRIDGE_SINCE,
   PLUGIN_SCHEMA_SINCE_V1
@@ -65,6 +66,10 @@ import {
   PLUGIN_SETTING_LIMIT,
   pluginSettingContributionSchema
 } from './plugin-settings-contribution'
+import {
+  PLUGIN_LOCAL_CHANNEL_LIMIT,
+  pluginLocalChannelContributionSchema
+} from './plugin-local-channel-contribution'
 
 /** Every `contributes` key, in manifest order. Adding a point starts here. */
 export const PLUGIN_CONTRIBUTION_POINTS = [
@@ -85,7 +90,8 @@ export const PLUGIN_CONTRIBUTION_POINTS = [
   'settings',
   'statusBarItems',
   'mcpServers',
-  'chatApps'
+  'chatApps',
+  'localChannels'
 ] as const
 
 export type PluginContributionPoint = (typeof PLUGIN_CONTRIBUTION_POINTS)[number]
@@ -256,6 +262,12 @@ export const pluginContributesFields = {
     PLUGIN_MCP_SERVER_LIMIT,
     'MCP servers Orca offers to the agents it launches on this host, listed under From plugins in Settings → MCP servers.',
     PLUGIN_MCP_SERVERS_SINCE
+  ),
+  localChannels: contributionList(
+    pluginLocalChannelContributionSchema,
+    PLUGIN_LOCAL_CHANNEL_LIMIT,
+    'Channels hosted on this machine, shown in a Bot’s Connectors and served by this plugin’s worker through the `channel.*` host API.',
+    PLUGIN_LOCAL_CHANNELS_SINCE
   )
 } satisfies Record<Exclude<PluginContributionPoint, 'chatApps'>, z.ZodType>
 
@@ -330,5 +342,7 @@ export const PLUGIN_CONTRIBUTION_POINT_POLICY: Record<
   // Why bound: a command server runs on the host for every agent session, so approval names it.
   mcpServers: { execution: 'declarative', catalogType: 'instructions', bindsContent: true },
   // Why no catalog type: a chat app needs a worker, which `main` already declares.
-  chatApps: { execution: 'trusted-worker', catalogType: null, bindsContent: false }
+  chatApps: { execution: 'trusted-worker', catalogType: null, bindsContent: false },
+  // Why trusted-worker: a channel receives and sends a Bot's conversations on the host itself.
+  localChannels: { execution: 'trusted-worker', catalogType: null, bindsContent: false }
 }

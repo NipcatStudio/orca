@@ -7,15 +7,16 @@ import type { PluginEventDeliveryContext } from '../../events/plugin-event-deliv
 import type { PluginService } from '../../plugin-service'
 import { pluginHoldsConnection } from './plugin-chat-app-connection'
 
-/** A plugin whose worker runs for as long as the plugin is enabled: hooks must answer at once,
- *  status bar items are kept current by a worker no event ever wakes, and a chat app connection
- *  lives in the worker itself. */
+/** A plugin whose worker runs for as long as the plugin is enabled: hooks must answer at once, a
+ *  local channel receives messages with no event to wake it, status bar items are kept current by
+ *  a worker no event ever wakes, and a chat app connection lives in the worker itself. */
 export function pluginNeedsResidentWorker(manifest: PluginManifest): boolean {
   return (
     manifest.main !== undefined &&
     (manifest.contributes.hooks.length > 0 ||
       manifest.contributes.statusBarItems.length > 0 ||
-      pluginHoldsConnection(manifest))
+      pluginHoldsConnection(manifest) ||
+      manifest.contributes.localChannels.length > 0)
   )
 }
 

@@ -281,6 +281,7 @@ export async function buildPluginList(
           title: panel.title,
           ...projectPluginPanelIcon(panel.icon),
           tabKey: pluginPanelTabKey(plugin.pluginKey, panel.id),
+          ui: panel.ui ?? 'html',
           ...projectPluginPanelRetention(panel)
         })),
         customEditors: plugin.manifest.contributes.customEditors.map((editor, index) => ({
@@ -328,6 +329,11 @@ export async function buildPluginList(
         ...(plugin.manifest.contributes.chatApps?.length
           ? { chatApps: plugin.manifest.contributes.chatApps.map(({ id, name }) => ({ id, name })) }
           : {}),
+        localChannels: plugin.manifest.contributes.localChannels.map((channel) => ({
+          displayName: channel.displayName,
+          source: channel.source,
+          ...(channel.settingsPanelId ? { settingsPanelId: channel.settingsPanelId } : {})
+        })),
         vmRecipes: service.contentPacks.vmRecipes.preview(plugin.pluginKey).map(({ recipe }) => ({
           id: recipe.id,
           name: recipe.name,

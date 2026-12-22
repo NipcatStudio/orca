@@ -3,7 +3,7 @@ import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
 import { isValidCustomAcpAgentId } from '#shared/acp/custom-acp-agent-id'
 import { isNativeChatAgent } from '#shared/agent-launch/permissions/agent-chat-permission-support'
 import {
-  CONNECTOR_SOURCES,
+  conversationSourceSchema,
   SLACK_MIRROR_BLOCKS,
   SLACK_MIRROR_POST_STATES,
   type ExternalConversationLink
@@ -23,7 +23,7 @@ const ExternalConversationLinkAgentSchema = lazyZodSchema(() =>
 // A terminal pane's link from an older Orca has no session and is skipped.
 const ExternalConversationLinkSchema = lazyZodSchema(() =>
   z.object({
-    source: z.enum(CONNECTOR_SOURCES),
+    source: conversationSourceSchema,
     appName: z.string().min(1).max(120).optional().catch(undefined),
     externalId: z.string(),
     slackPlace: z
@@ -60,8 +60,26 @@ const ExternalConversationLinkSchema = lazyZodSchema(() =>
       .optional()
       .catch(undefined),
     paneKey: z.string(),
-    bot: z.object({ kind: z.enum(['bot', 'bot-chat']), botId: z.string().min(1) }).optional(),
+    bot: z
+      .union([
+        z.object({ kind: z.enum(['bot', 'bot-chat']), botId: z.string().min(1) }),
+        z.object({
+          kind: z.literal('bot-lane'),
+          botId: z.string().min(1),
+          laneId: z.string().min(1),
+          laneSlug: z.string().optional()
+        })
+      ])
+      .optional(),
     account: z.string().optional().catch(undefined),
+    localDm: z
+      .object({
+        placeId: z.string().optional(),
+        ownerId: z.string().optional(),
+        ownerName: z.string().max(200).optional()
+      })
+      .optional()
+      .catch(undefined),
     title: z.string().optional(),
     place: z.string().optional(),
     lastTurn: z.enum(['conversation', 'orca']).optional(),

@@ -3,7 +3,7 @@
 // The desktop sidebar and the phone's Bots list both pick it here, each reading its own agent rows.
 import {
   connectorSourceName,
-  type ConnectorSource,
+  type ConversationSource,
   type ExternalConversationLink
 } from '../../connectors/external-conversation-link'
 import type { BotListWait } from '../automations/bot-list-waits'
@@ -13,8 +13,8 @@ import { chatPaneKey, chatPaneKeySessionId } from '../../agent-session/view/chat
 import { isBotGroupMemberSession } from '../groups/bot-group'
 import { bareHourReadsAsTime } from '../../i18n/bare-hour'
 
-/** Where a turn is: a thread's service and place as people name it, or (no service) a group chat's room. */
-export type BotRowPlace = { source: ConnectorSource | null; label: string }
+/** Where a turn is: a thread's service and place as people name it, or (no service) a group or side chat's label. */
+export type BotRowPlace = { source: ConversationSource | null; label: string }
 
 export type BotRowLine =
   | { kind: 'paused' }

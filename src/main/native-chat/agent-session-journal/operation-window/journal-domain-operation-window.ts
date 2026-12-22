@@ -4,6 +4,7 @@ import type {
 } from '#shared/agent-session/journal/agent-session-journal-types'
 import { agentJournalSubmissionKey } from '#shared/agent-session/journal/agent-session-journal-item-key'
 import { journalDomainQueueRow } from '../journal-domain-queue-rows'
+import { readJournalDomainLiveQueueRows } from '../queued-messages/journal-domain-queue-reads'
 import { journalDomainContextHead } from '../continuation/journal-sql-continuation-context'
 import type { JournalSqlScope } from '../chat-reads/journal-sql-scope'
 import type { SqliteRow } from '../../../sqlite/sqlite-statement'
@@ -16,6 +17,7 @@ import {
   newestTurnsOnly,
   NEWEST_TURN_LIMITS,
   SINGLE_ANCHOR_LIMITS,
+  operationSends,
   boundedSends,
   placedSends,
   wholeSends,
@@ -69,6 +71,10 @@ export type JournalOperationWindowAnchors = {
   anchorsOnly?: boolean
   /** Readers that walk backwards across turns need an unbroken history to the oldest unanswered send. */
   includeUnansweredHistory?: boolean
+  /** Read just the named and placed send families by index, through the head. */
+  placedOnly?: boolean
+  /** Include the pending queue in the same reader snapshot as the sends. */
+  includeWaitingCards?: boolean
   /** With `latestTurns` alone: a read that would take the whole conversation's sends throws
    *  `JournalWindowNotIndexed` instead, for a reader whose answer is optional and must stay cheap. */
   indexedOnly?: boolean
@@ -96,6 +102,9 @@ export type JournalOperationWindowAnchors = {
 
 export type JournalOperationWindow = {
   snapshot: AgentJournalSnapshot
+  /** Queue reads on a live handle carry its recovery boundary, null if the prior writer may still run. */
+  recoveredThrough?: AgentJournalSnapshot['cursor'] | null
+  waitingCards?: ReturnType<typeof readJournalDomainLiveQueueRows>
   /** The window starts at the conversation's first row, so it holds everything. */
   complete: boolean
 }
@@ -134,7 +143,12 @@ export function readJournalDomainOperationWindow(
   if (withoutSends && (anchors.operationIds?.length || bounded || anchors.sendTurnEvidence)) {
     throw new Error('withoutSends cannot be combined with send-anchored windows')
   }
-  const seeded = withoutSends ? [] : seedSends(scope, anchors, newestOnly)
+  const placedOnly = anchors.placedOnly && !newestOnly
+  const seeded = withoutSends
+    ? []
+    : placedOnly
+      ? operationSends(scope, anchors)
+      : seedSends(scope, anchors, newestOnly)
   let indexed = seeded !== null
   let sends = seeded ?? wholeSends(scope, anchors)
   const operations = withoutSends ? new Set<string>() : resolveOperations(scope, sends, anchors)
@@ -226,6 +240,9 @@ export function readJournalDomainOperationWindow(
     earlierSends = new Set([...(earlierSends ?? []), ...late.sends, ...late.items])
   }
   const items = readHeldItems(scope, anchors, start, end, kept, earlierSends)
+  const waitingCards = anchors.includeWaitingCards
+    ? readJournalDomainLiveQueueRows(scope.db, scope).filter(({ card }) => card.state === 'waiting')
+    : undefined
   const first = scope.db
     .prepare(`SELECT MIN(sequence) AS sequence FROM journal_items INDEXED BY journal_items_visible_position
     WHERE session_id=? AND epoch=? AND hidden=0`)
@@ -235,6 +252,7 @@ export function readJournalDomainOperationWindow(
   scope.work.windowSequences =
     start === null ? 0 : Math.max(0, (end ?? cursor.sequence + 1) - Math.max(1, start))
   return {
+    ...(waitingCards && { waitingCards }),
     snapshot: {
       sessionId: scope.sessionId,
       cursor,

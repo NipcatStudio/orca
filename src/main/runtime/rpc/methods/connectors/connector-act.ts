@@ -1,6 +1,8 @@
 import { slackPlaceOfConversation } from '#shared/connectors/slack-place'
+import { actOnLocalChannel } from '../connector-local-channel-act'
 import { cloudConversation } from '#shared/connectors/connector-cloud-contract'
 import { CONNECTOR_CLOUD_SCOPED_ACTIONS_FEATURE } from '#shared/connector-cloud-features'
+import { isAvailableChannelSource } from '#shared/connectors/external-conversation-link'
 import {
   dispatchLocalConnectorAction,
   enforceScopedSource,
@@ -141,8 +143,8 @@ async function noteReplyFiles({ sessionId, args, localPath }: ActRequest, queued
 }
 
 /** `turn`: the chat's running turn when the caller already read it, so it is not read again. */
-export async function actAsBot(request: ActRequest, context: RpcContext, turn?: BotActingTurn) {
-  const { sessionId, source, verb, ref, args } = request
+export async function actAsBot(params: ActRequest, context: RpcContext, turn?: BotActingTurn) {
+  const { sessionId, source, localChannel, verb, ref, args } = params
   const { runtime } = context
   const bot = runtime.parts.bots.records.enabled()
     ? botOfSession(runtime.parts.bots.records, sessionId)
@@ -160,7 +162,28 @@ export async function actAsBot(request: ActRequest, context: RpcContext, turn?: 
   const verifiedSessionId = sessionCallerOf(context.orchestrationCaller)?.sessionId
   // The verified caller too: a look-around run may name another chat's session.
   const callerSessions = [sessionId, verifiedSessionId].filter((id) => id !== undefined)
-  refuseLookAroundRun(runtime.parts.bots, callerSessions, request)
+  refuseLookAroundRun(runtime.parts.bots, callerSessions, params)
+  if (localChannel) {
+    if (source || !isAvailableChannelSource(localChannel)) {
+      throw new ConnectorActError('connector_invalid_request', 'Expected a local channel only.')
+    }
+    return actOnLocalChannel(bot.id, params, context, turn)
+  }
+  if (!source && !ref && verb === 'reply') {
+    const target = runtime.parts.bots
+      .getExternalConversationSeam()
+      ?.replyTarget(chatPaneKey(sessionId))?.key.source
+    if (
+      target &&
+      isAvailableChannelSource(target) &&
+      runtime.getLocalChannelRegistry?.()?.has(target)
+    ) {
+      return actOnLocalChannel(bot.id, { ...params, localChannel: target }, context, turn)
+    }
+  }
+  if (args.nativeCard) {
+    return actOnLocalChannel(bot.id, params, context, turn)
+  }
   const proactiveCard = verb === 'post' && args.card !== undefined
   if (proactiveCard && args.postAt !== undefined) {
     throw new ConnectorActError('connector_invalid_request', 'Cards cannot be scheduled with --at.')
@@ -175,7 +198,7 @@ export async function actAsBot(request: ActRequest, context: RpcContext, turn?: 
     return localAnswer
   }
   const { cloud, features } = connectedCloud(runtime, bot.name)
-  requireCloudCapabilities(request, features)
+  requireCloudCapabilities(params, features)
   const scopedSource = features.has(CONNECTOR_CLOUD_SCOPED_ACTIONS_FEATURE) ? source : undefined
   const signal = context.signal ?? new AbortController().signal
   const target = runtime.parts.bots
@@ -198,7 +221,7 @@ export async function actAsBot(request: ActRequest, context: RpcContext, turn?: 
     (source !== undefined
       ? source === 'slack'
       : actionGoesToSlack({ verb, ref, title: args.title, conversation }))
-  const refused = postsIntoOwnThread(request, conversation !== null)
+  const refused = postsIntoOwnThread(params, conversation !== null)
     ? connectorPostAttempts.attempted(chatPaneKey(sessionId), args.postId, target?.key.externalId)
     : () => {}
   const refusedAcknowledgement = signal.aborted ? undefined : await acknowledge?.()
@@ -218,7 +241,7 @@ export async function actAsBot(request: ActRequest, context: RpcContext, turn?: 
     },
     signal,
     undefined,
-    () => stillTaken(request, cloud.cloudFeatures())
+    () => stillTaken(params, cloud.cloudFeatures())
   )
   const certain = certainlyNotPosted(answer)
   if (certain) {
@@ -251,7 +274,7 @@ export async function actAsBot(request: ActRequest, context: RpcContext, turn?: 
     )
   }
   if (verb === 'reply' && scoped.ok && verifiedSessionId === sessionId) {
-    await noteReplyFiles(request, scoped.result.queued)
+    await noteReplyFiles(params, scoped.result.queued)
   }
   // A reply lands in the conversation that woke the run, which the bot names as Orca does.
   return verb === 'reply' && scoped.ok && target

@@ -1,4 +1,5 @@
 import type { BotItemsHost } from '../bots/items/bot-items-runtime'
+import type { LocalChannelRegistry } from './local-channel-registry'
 import type { RuntimeStore } from '../runtime/construction/runtime-store-contract'
 import {
   installLeaveLines,
@@ -7,7 +8,6 @@ import {
 } from './external-conversation-leave-lines'
 import { leaveLineReplyId } from './external-conversation-leave-line-rows'
 import { localLeaveLineJournalDeps } from './local-connector-replies'
-import { setConnectorClaimSource } from '../native-chat/agent-session-wire/recovery/structured-agent-session-connector-claims'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { ChatHostRuntime } from '../runtime/session-tabs/chat/structured-chat-host-contract'
 import type { RuntimeEvents } from '../runtime/events/runtime-events-contract'
@@ -18,18 +18,13 @@ import {
   getStructuredAgentSessionHost,
   onStructuredAgentSessionHostChanged
 } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { ExternalConversationLinkStore } from './external-conversation-links'
 import { SlackMirror } from './slack-mirror'
 import { connectorTurnImages } from './connector-turn-images'
 import type { SlackMirrorCloud } from './slack-mirror-cloud'
 import { DeliveryReceipts } from './external-conversation-delivery-receipts'
 import { orchestrationDbClassLoading } from '../runtime/orchestration/db/orchestration-db-class'
-import {
-  findLinkForSession,
-  findLinksForSession,
-  type ExternalConversationLinkStore
-} from './external-conversation-links'
 import { markThreadSeen } from './external-conversation-link-writes'
-import { savedSlackLeave } from './connector-acknowledgement'
 import { ExternalConversationSeam } from './external-conversation-seam'
 import type { UnlinkedConversation } from './external-conversation-host'
 import { conversationReplyFill, journalAskedByOwner } from './external-conversation-reply-fill'
@@ -57,8 +52,8 @@ import type { RpcCallerScope } from '../runtime/rpc/callers/rpc-caller-scope'
 import { runtimeChatHost } from './external-conversation-chat'
 import { installConnectorPostNotes } from './connector-post-note'
 import { wakeReplyDrainers } from './connector-replies-filled'
-import { LocalTurnReplyQueue, type EnqueueLocalTurnReply } from './local-turn-reply-queue'
 import type { RuntimeOrchestrationPart } from '../runtime/orchestration/runtime-orchestration-part'
+import { connectorReplyOutbox } from './external-conversations-reply-outbox'
 
 /** The seam is local and subscribes to nothing until watched, so it lives for the process, built on first use. */
 export function installExternalConversations(
@@ -100,6 +95,7 @@ export function installExternalConversations(
         }
       }
     }
+    getLocalChannelRegistry?: () => LocalChannelRegistry
   }
 ): {
   current(): ExternalConversationSeam | null
@@ -138,6 +134,7 @@ export function installExternalConversations(
     const flush = () =>
       store.flushPendingOrThrowAsync({ drainToStableGeneration: false, trackedOnly: true })
     const lines = leaveLines({
+      localChannels: () => runtime.getLocalChannelRegistry?.() ?? null,
       store,
       cloud: () => runtime.parts.bots.getConnectorCloud?.() ?? null,
       ...localLeaveLineJournalDeps(
@@ -187,6 +184,7 @@ export function installExternalConversations(
         runtime.parts.bots.botItems?.eachCardDrain?.((drain) => drain.onConversationSettled(id)),
       chatHost: getStructuredAgentSessionHost,
       askerImages: connectorTurnImages({
+        localChannels: runtime.getLocalChannelRegistry?.(),
         cloud: () => runtime.parts.bots.getConnectorCloud?.() ?? null
       }),
       namePlace: createRuntimePlaceNamer(runtime),
@@ -229,7 +227,6 @@ export function installExternalConversations(
     }
   }
 }
-
 /** The reply outbox's fill, boot recovery and watch, for one enabled seam. */
 function connectorReplyOutbox(
   store: ExternalConversationLinkStore,

@@ -17,6 +17,8 @@ export type PluginHostPanel = {
    *  show `puzzle`, which is why it does not reuse `icon`. */
   iconPath?: ResolvedPluginPanelPathIcon
   tabKey: `plugin:${string}`
+  /** How the panel draws; absent on older hosts, which draw `html`. */
+  ui?: 'html' | 'components'
   /** The html panel's manifest set `whenHidden: "keep"`. Absent when it did not, and on older
    *  hosts, which close a hidden panel as before. */
   retainWhenHidden?: true
@@ -125,6 +127,8 @@ export type PluginHostListEntry = {
   mcpServers?: { name: string; detail: string }[]
   /** The chat apps its manifest adds. Absent when it adds none, and on older hosts. */
   chatApps?: { id: string; name: string }[]
+  /** The locally hosted Bot channels its manifest contributes. Absent on older hosts. */
+  localChannels?: { displayName: string; source: string; settingsPanelId?: string }[]
   vmRecipes?: {
     id: string
     name: string

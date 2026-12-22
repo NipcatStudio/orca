@@ -17,6 +17,7 @@ import {
   setPluginInstallServicesForRpc,
   setPluginServiceForRpc
 } from '../../runtime/rpc/methods/plugins/plugin-rpc-slots'
+import { installPluginLocalChannels } from '../../external-conversations/plugin-local-channels-install'
 import type { PluginMarketplaceServicesPair } from './lazy-plugin-marketplace-services'
 
 export type BindPluginRuntimeInput = PluginRpcHost & {
@@ -46,7 +47,8 @@ export function bindMainProcessPluginRuntimeAndEvents(input: BindPluginRuntimeIn
     agentHookServer,
     undefined,
     undefined,
-    registerRollback
+    registerRollback,
+    installPluginLocalChannels(pluginService, runtime)
   )
   registerRollback(() => {
     setPluginServiceForRpc(null)

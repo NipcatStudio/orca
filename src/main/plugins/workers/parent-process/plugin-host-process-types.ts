@@ -13,11 +13,20 @@ import type {
 import type { ChatSignedIn } from '#shared/plugins/workers/plugin-chat-sign-in-protocol'
 import type { PluginChatConnection, PluginChatConnectInput } from './plugin-worker-chat-connections'
 import type { PluginChatSignInInput } from './plugin-worker-chat-sign-ins'
+import type { PluginChannelWorkerMethod } from '#shared/plugins/workers/plugin-channel-worker-protocol'
 
 /** A worker answer that failed, with the code the worker (or the host) gave. */
 export type PluginWorkerRequestError = Error & { code: PluginErrorCode }
 
-type PluginWorkerPanelRequest = {
+export type PluginWorkerChannelRequest = {
+  method: PluginChannelWorkerMethod
+  source: string
+  params: unknown
+  timeoutMs: number
+  signal?: AbortSignal
+}
+
+export type PluginWorkerPanelRequest = {
   name: string
   input: unknown
   panel: PluginPanelCaller
@@ -57,6 +66,8 @@ export type PluginWorkerHandle = {
   requestFromPanel(request: PluginWorkerPanelRequest): Promise<unknown>
   /** One hook's handlers; resolves with the worker's raw decision, which the host validates. */
   runHook(event: PluginHookName, payload: unknown, timeoutMs: number): Promise<unknown>
+  /** One local-channel provider call; rejects with a {@link PluginWorkerRequestError}. */
+  requestChannel(request: PluginWorkerChannelRequest): Promise<unknown>
   /** Fire-and-forget: the worker's `storage`/`settings` `onDidChange` listeners. */
   notifyDataChanged(change: PluginDataChanged): void
   /** Last completed work timestamp, in milliseconds, for idle reaping. */

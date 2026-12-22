@@ -5,10 +5,11 @@ import type {
 } from '#shared/connectors/connector-cloud-contract'
 import type { BotAgent } from '#shared/bot-types'
 import type { StructuredAgentSessionTargetSelection } from '#shared/agent-session/requests/structured-agent-session-send-mutation'
-import type {
-  ExternalConversationBot,
-  ExternalConversationLink,
-  SlackPlace
+import {
+  isAvailableChannelSource,
+  type ExternalConversationBot,
+  type ExternalConversationLink,
+  type SlackPlace
 } from '#shared/connectors/external-conversation-link'
 import {
   isValidSlackPlace,
@@ -40,6 +41,7 @@ export type LinkableChat = {
   botSwitch?: BotThreadSwitch
   slackPlace?: SlackPlace
   account?: string
+  localDm?: ExternalConversationLink['localDm']
 }
 
 export function chatLink(key: ConversationKey, chat: LinkableChat): ExternalConversationLink {
@@ -291,7 +293,27 @@ export class ChatDeliveries {
     } else {
       // Marked first, so a turn the link joins is the delivery's.
       this.delivered.add(chat.sessionId)
-      this.link(key, target, delivery.asker?.text ?? delivery.text, delivery.asker)
+      const { asker, reply } = delivery
+      const localDm =
+        reply?.routeKind === 'default_dm' ||
+        (reply?.routeKind !== 'thread' &&
+          asker?.place.kind === 'direct_message' &&
+          isAvailableChannelSource(key.source))
+      this.link(
+        key,
+        localDm
+          ? {
+              ...chat,
+              localDm: {
+                placeId: asker?.place.id,
+                ownerId: asker?.role === 'owner' ? asker.userId : undefined,
+                ownerName: asker?.role === 'owner' ? asker.name : undefined
+              }
+            }
+          : chat,
+        asker?.text ?? delivery.text,
+        asker
+      )
     }
     return outcome
   }

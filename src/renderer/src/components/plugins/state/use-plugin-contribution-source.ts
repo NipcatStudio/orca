@@ -54,7 +54,8 @@ function useInstalledPluginContributionSource(
       newFiles: plugin.newFiles ?? [],
       statusBarItems: statusBarItemTitles(plugin.statusBarItems),
       mcpServers: plugin.mcpServers ?? [],
-      chatApps: plugin.chatApps?.map((chatApp) => chatApp.name) ?? []
+      chatApps: plugin.chatApps?.map((chatApp) => chatApp.name) ?? [],
+      localChannels: plugin.localChannels ?? []
     }
   }, [plugin, appThemes, terminalThemes, iconThemes, syntaxes, languagePacks, failures])
 }

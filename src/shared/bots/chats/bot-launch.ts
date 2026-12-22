@@ -15,6 +15,7 @@ import {
   confirmsListedEffortAtSend,
   requiresLiveEffortOption
 } from '../../agent-session/options/model-catalog/agent-model-catalog-ownership'
+import { isBotEffortValue } from '../bot-effort-values'
 
 const ChoiceValue = lazyZodSchema(() =>
   z
@@ -169,6 +170,40 @@ export function seatOptionsAfterLaunchEdit(
     }
   }
   return next
+}
+
+/** Inherited launch options that the agent's catalog says `modelId` still offers. */
+export function botLaunchOptionsForModel(
+  agent: AgentType,
+  modelId: string,
+  options: Readonly<Record<string, string>>
+): Record<string, string> {
+  return optionsModelOffers(agent, modelId, options)
+}
+
+/** Whether the effective agent/model launch offers the effort vocabulary this provider advertises. */
+export function botLaunchEffortSupported(
+  agent: AgentType,
+  model: string | undefined,
+  effort: string
+): boolean {
+  if (!isBotEffortValue(effort)) {
+    return false
+  }
+  const catalog = getAgentSessionOptionLaunchCatalog(agent)
+  if (!catalog) {
+    return true
+  }
+  if (model && isAntigravityLeveledModel(agent, model)) {
+    return false
+  }
+  const offered = model
+    ? (findCatalogModel(catalog, model)?.options ?? catalog.unknownModelOptions ?? [])
+    : (catalog.unknownModelOptions ?? [])
+  const option = offered.find((candidate) => candidate.id === 'effort')
+  return (
+    option?.kind.type === 'select' && option.kind.choices.some((choice) => choice.value === effort)
+  )
 }
 
 /** A model or option picked in one of the bot's own conversations, kept on the bot as the owner's

@@ -19,6 +19,8 @@ import { recoverImportedDshTasks } from '../history-import/journal-dsh-task-reco
 import { readJournalStoredItem } from '../items/journal-stored-output-rows'
 
 export type JournalOpenRecoveryResult = {
+  /** Public epoch and pre-recovery position. A kept writer still owns its earlier sends. */
+  recoveredThrough?: AgentJournalCursor
   failures: {
     step: 'pending-unknown' | 'hold-unsent' | 'withdraw-derived' | 'queue-reopen' | 'dsh-tasks'
     failure: JournalSqlFailure
@@ -89,6 +91,8 @@ export function applyJournalSqlOpenCommand(
     )
     if (result && 'failure' in result.value) {
       recovery.failures.push({ step: kind, failure: result.value.failure })
+    } else if (result && kind === 'pending-unknown') {
+      recovery.recoveredThrough = { epoch: opened.cursor.epoch, sequence: openedThrough.sequence }
     }
   }
   attempt('withdraw-derived', () =>

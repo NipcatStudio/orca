@@ -13,7 +13,7 @@ import type { BotChatTreeChat } from '../../../shared/bots/chat-tree/bot-chat-tr
 import { HOME_CHAT_TITLE } from '../../../shared/bots/chat-tree/bot-chat-tree-model'
 import { botHomeRoots, botHomes, type BotHomeOf } from '../../../shared/bots/chats/bot-home-of'
 import {
-  CONNECTOR_SOURCE_NAMES,
+  isBuiltInConnectorSource,
   type ExternalConversationLink
 } from '../../../shared/connectors/external-conversation-link'
 import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
@@ -254,7 +254,7 @@ export function buildBotChatBase(
   for (const link of inputs.links) {
     const label = link.place ?? link.appName
     originBySessionId.set(rootOf(link.sessionId), {
-      origin: Object.hasOwn(CONNECTOR_SOURCE_NAMES, link.source) ? link.source : 'side',
+      origin: isBuiltInConnectorSource(link.source) ? link.source : 'side',
       ...(label ? { label } : {}),
       ...(link.title ? { title: link.title } : {})
     })

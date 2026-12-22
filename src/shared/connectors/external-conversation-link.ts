@@ -1,4 +1,7 @@
+import * as z from 'zod'
+import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import type { BotAgent } from '../bot-types'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from './local-channel-contract'
 
 /** Where a connector conversation comes from. */
 export const CONNECTOR_SOURCES = [
@@ -15,6 +18,41 @@ export const CONNECTOR_SOURCES = [
   'bridge'
 ] as const
 export type ConnectorSource = (typeof CONNECTOR_SOURCES)[number]
+/** Where a conversation comes from: one of the connectors above, or a locally hosted channel a
+ *  plugin registers on this computer. Links, askers and activity carry these. */
+export type ConversationSource = string
+
+export function isBuiltInConnectorSource(source: string): source is ConnectorSource {
+  return Object.hasOwn(CONNECTOR_SOURCE_NAMES, source)
+}
+
+export function isAvailableChannelSource(source: string): boolean {
+  return (
+    LOCAL_CHANNEL_SOURCE_PATTERN.test(source) &&
+    !isBuiltInConnectorSource(source) &&
+    source !== 'orca' &&
+    source !== 'app' &&
+    source !== 'chat' &&
+    !Object.hasOwn(Object.prototype, source)
+  )
+}
+
+/** A persisted conversation's source: a built-in connector, or a locally hosted channel. */
+export const conversationSourceSchema = lazyZodSchema(() =>
+  z.union([z.enum(CONNECTOR_SOURCES), z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN)])
+)
+
+/** The name to show for a source: a plugin's own app name when given, else its built-in name, else the source itself. */
+export function connectorSourceName(
+  of: ConversationSource | { source: ConversationSource; appName?: string }
+): string {
+  if (typeof of === 'string') {
+    return isBuiltInConnectorSource(of) ? CONNECTOR_SOURCE_NAMES[of] : of
+  }
+  return (
+    of.appName ?? (isBuiltInConnectorSource(of.source) ? CONNECTOR_SOURCE_NAMES[of.source] : of.source)
+  )
+}
 
 /** Chat apps that this computer talks to itself, without the cloud. */
 const LOCAL_CHAT_APP_SOURCES = ['lark', 'telegram', 'imessage', 'plugin'] as const
@@ -45,14 +83,9 @@ export const CONNECTOR_SOURCE_NAMES: Record<ConnectorSource, string> = {
   bridge: 'MCP Bridge'
 }
 
-/** What people call the app; a plugin's own name comes with what it brought. */
-export function connectorSourceName(of: { source: ConnectorSource; appName?: string }): string {
-  return of.appName ?? CONNECTOR_SOURCE_NAMES[of.source]
-}
-
 /** Where a conversation's replies land, as a bot reads it: "the Slack thread in #orca", "ENG-42 on Linear". */
 export function conversationPlaceText(link: {
-  source: ConnectorSource
+  source: ConversationSource
   appName?: string
   place?: string
 }): string {
@@ -106,7 +139,7 @@ export type SlackPlace = { teamId: string; channelId: string; threadTs: string |
 
 /** An outside thread's native chat, persisted on the workspace it runs in (system-owned). */
 export type ExternalConversationLink = {
-  source: ConnectorSource
+  source: ConversationSource
   /** A plugin's chat app only: its own name. */
   appName?: string
   externalId: string
@@ -150,6 +183,8 @@ export type ExternalConversationLink = {
   adoptedTurn?: { itemId: string; at: number }
   /** Who began the conversation, as its first delivery said; absent on links an older Orca wrote. */
   opener?: ExternalConversationOpener
+  /** A local channel's direct conversation, including any raw post aliases supplied by its asker. */
+  localDm?: { placeId?: string; ownerId?: string; ownerName?: string }
   /** Slack only: whether the owner's Orca-typed messages, and the bot's replies to them, post to the
    *  thread too. Absent is off, as on chats from before it. */
   mirror?: boolean
