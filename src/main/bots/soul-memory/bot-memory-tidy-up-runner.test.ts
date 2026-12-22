@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { withOwnerAnswers } from '../bot-memory-tidy-up-chats'
 import type { Bot } from '#shared/bot-types'
 import { LOOK_FAILURES_TO_TURN_OFF } from '../look-around/bot-look-around-failures'
 import { createBotMemoryRecord } from './bot-memory-record'
@@ -13,6 +14,7 @@ import type { LookUsageLimit } from '../automations/bot-background-run-history'
 import type { TidyUpFiles } from './bot-memory-ops-pilot'
 
 const NIGHT = new Date(2026, 10, 29, 6, 30).getTime()
+const memoryPath = (bot: string) => join('homes', bot, 'MEMORY.md')
 
 const unused = async (): Promise<never> => {
   throw new Error('not used here')
@@ -67,11 +69,11 @@ function rig(count: number) {
     },
     newChats: async () => [{ title: null, lines: [{ by: 'owner', text: 'remember this' }] }],
     busy: () => false,
-    memory: { change: unused, history: async () => [] },
+    memory: { change: unused, history: async () => [], version: () => 0 },
     fs: files(async () => ''),
     memoryFiles: async () => [],
     ownSkills: async () => '',
-    homeFolder: (bot) => `/homes/${bot.id}`,
+    homeFolder: (bot) => join('homes', bot.id),
     sessions: {
       startConversation: async (_bot, input) => {
         live++
@@ -111,6 +113,38 @@ function rig(count: number) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it('starts a scheduled run from an owner decision alone and advances through only on success', async () => {
+  const { states, ends, deps } = rig(1)
+  deps.newChats = async (_bot, since) =>
+    withOwnerAnswers(
+      [],
+      [
+        {
+          title: 'Review',
+          pairs: [{ question: 'Use the shorter format?', answer: 'Yes' }],
+          at: NIGHT
+        }
+      ],
+      since
+    )
+  const runner = new BotTidyUpRunner(deps)
+  await runner.tick()
+  await settle()
+  expect(ends.size).toBe(1)
+  expect(tidyUpState(states.get('bot-0') ?? {}).through).toBeUndefined()
+  for (const end of ends.values()) {
+    end({ outcome: 'success', message: 'MEMORY.md unchanged' })
+  }
+  await settle()
+  expect(tidyUpState(states.get('bot-0') ?? {}).through).toBe(NIGHT)
+  ends.clear()
+  deps.now = () => NIGHT + 86_400_000
+  await runner.tick()
+  await settle()
+  expect(ends.size).toBe(0)
+  expect(tidyUpState(states.get('bot-0') ?? {}).checkedAt).toBe(NIGHT + 86_400_000)
+})
 
 it('ends runs whose reads hang past the limit before their slots go, and they never start late (#52673)', async () => {
   vi.useFakeTimers()
@@ -347,7 +381,7 @@ it('reads the same chats again after a draft over the nightly limit, so facts it
     deps.now = () => clock
     const readFrom: number[] = []
     const chats = deps.newChats
-    deps.newChats = (bot, since) => (readFrom.push(since), chats(bot, since))
+    deps.newChats = (bot, since, readAt) => (readFrom.push(since), chats(bot, since, readAt))
     let memory = '- 2026-11-01 old fact\n'
     const fs: TidyUpFiles = {
       ...files(async (path) => (path.endsWith('MEMORY.md') ? memory : null)),
@@ -373,7 +407,7 @@ it('reads the same chats again after a draft over the nightly limit, so facts it
     await night()
     expect(memory).toBe(all)
     await night()
-    expect(readFrom).toEqual([NIGHT - 86_400_000, NIGHT - 86_400_000, NIGHT + 86_400_000])
+    expect(readFrom).toEqual([NIGHT - 86_400_000, NIGHT - 86_400_000, NIGHT + 86_400_000 + 1])
   } finally {
     vi.useRealTimers()
   }

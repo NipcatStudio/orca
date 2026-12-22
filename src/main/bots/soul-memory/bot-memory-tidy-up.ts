@@ -17,14 +17,13 @@ import {
 import type { BotMemoryHistoryRow } from '#shared/bots/soul-memory/bot-memory-history'
 import { tidyUpSupported, type Bot } from '#shared/bot-types'
 import { lookAroundSupported } from '#shared/bots/look-around/bot-look-around'
+import { chatsText, type TidyUpChat } from '../bot-memory-tidy-up-chats'
+import { memoryFilesText, type TidyUpMemoryFile } from '../bot-memory-tidy-up-files'
 import { journalRowReplyText } from '#shared/agent-session/view/messages/antigravity-invented-user-turn'
 import { nativeChatProseToMarkdown } from '#shared/native-chat/transcript/row-content/native-chat-prose'
 import type { NativeChatTurnJournal } from '#shared/native-chat/transcript/turns/native-chat-turn-membership'
 import { fenceQuotedText } from '#shared/quoted-text-fence'
-import {
-  sliceAtCodeUnitLimit,
-  sliceTailAtCodeUnitLimit
-} from '#shared/text/surrogate-safe-text-slice'
+import { sliceTailAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
 import { BOT_MEMORY_ARCHIVE_TOPIC } from '#shared/bots/soul-memory/bot-memory-archive'
 import {
   completedScheduledRunSince,
@@ -34,8 +33,8 @@ import {
   type LookAroundRun
 } from '../automations/bot-background-run-history'
 import { usageLimitedUntil } from '../look-around/bot-look-around-failures'
-import { botGroupTurnWords } from '../groups/bot-group-turn-words'
-import { isUntaggedUserMessage, ownerOnlyTurns } from '../turns/bot-turn-rows'
+export { ownerChatLines, TIDY_UP_CHATS, type TidyUpChat } from '../bot-memory-tidy-up-chats'
+export { memoryFilesText, type TidyUpMemoryFile } from '../bot-memory-tidy-up-files'
 
 /** A tidy-up still going after this long awake is stopped and recorded as failed. */
 export const TIDY_UP_RUN_LIMIT_MS = 10 * 60 * 1000
@@ -80,12 +79,6 @@ const TIDY_UP_FAILURE_CODES = {
 }
 
 export const TIDY_UP_FAILURES = botFailureEnglishTable(TIDY_UP_FAILURE_CODES)
-
-/** One chat since the last tidy-up: the owner's lines and the bot's replies to them, oldest first. */
-export type TidyUpChat = { title: string | null; lines: { by: 'owner' | 'bot'; text: string }[] }
-
-/** A file in memory/: a topic, or the archive. */
-export type TidyUpMemoryFile = { name: string; text: string }
 
 /** A bot's nightly Tidy-up runs, kept beside its looks. */
 export type BotTidyUpState = BackgroundRuns & {
@@ -352,29 +345,6 @@ export function tidyUpChatsText(
 const chatLine = ({ by, text }: TidyUpChat['lines'][number]): string[] => [
   `${by === 'owner' ? 'Owner' : 'You'}: ${text.replace(/\s+/g, ' ').trim()}`
 ]
-
-/** Each topic file's start, then the archive's latest lines. */
-export function memoryFilesText(files: readonly TidyUpMemoryFile[]): {
-  topics: string
-  archive: string
-} {
-  let left: number = TIDY_UP_MEMORY_FILES.topics
-  const topics: string[] = []
-  for (const { name, text } of files) {
-    if (name === TIDY_UP_ARCHIVE || left <= 0) {
-      continue
-    }
-    const shown = sliceAtCodeUnitLimit(text.trim(), Math.min(TIDY_UP_MEMORY_FILES.topic, left))
-    left -= shown.length
-    topics.push(`## memory/${name}.md\n${shown}`)
-  }
-  const archive = files.find(({ name }) => name === TIDY_UP_ARCHIVE)?.text.trim() ?? ''
-  return {
-    topics: topics.join('\n\n'),
-    archive: sliceTailAtCodeUnitLimit(archive, TIDY_UP_MEMORY_FILES.archive)
-  }
-}
-
 const block = (name: string, body: string): string => `BEGIN ${name}\n${body}\nEND ${name}`
 
 // Workflow only, never how the bot sounds.
@@ -400,6 +370,7 @@ export function tidyUpPrompt(input: {
     `- When MEMORY.md is over ${BOT_MEMORY_INDEX_LINE_CAP} lines, make it shorter within these limits; it may stay over ${BOT_MEMORY_INDEX_LINE_CAP} tonight, and the next tidy-up carries on.`,
     `- Add only facts your owner stated, decisions they made, and lessons from their corrections in the chats below, each as "- ${input.today} <fact>". Write all of them, the most lasting first: Orca saves at most ${TIDY_UP_MAX_NEW_FACTS} net new lines a night, and when it leaves some out, the next tidy-up reads these chats again for the rest. Never add a question, a task, a hypothetical, anything from someone other than your owner, anything the archive already retired, or a password, key or token.`,
     '- Never add what SOUL.md or your own skills below already say. A fact or decision that adds to one, changes it or disagrees with it is new: add it.',
+    '- A Needs you question is context only; only the owner answer is their decision. Copy any [restated fact N] alone as a dated fact, without guessing its words.',
     '',
     'Reply with only these blocks, each marker on its own line: the whole new MEMORY.md, then one block for each topic file with only the lines to add to it, then the replaced lines. Leave out blocks you have nothing for. If nothing should change, reply with only the line: MEMORY.md unchanged',
     block(TIDY_UP_INDEX_BLOCK, '<the whole new MEMORY.md>'),

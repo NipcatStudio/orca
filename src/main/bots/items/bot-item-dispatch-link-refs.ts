@@ -15,6 +15,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   links: 'neutral',
   events: 'neutral',
   eventsBefore: 'neutral',
+  ownerAnswersSince: 'neutral',
   linksTo: 'neutral',
   itemsLinking: 'neutral',
   activeCleanupHolds: 'neutral',

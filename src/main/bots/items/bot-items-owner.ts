@@ -45,6 +45,7 @@ type BotItemOwnerSnoozeInput = {
 }
 
 export type { BotItemSlackAnswerGuard }
+export type BotItemCommentVia = { kind: 'plugin-channel'; pluginKey: string } | { kind: 'slack' }
 
 export class BotItemsOwner {
   constructor(
@@ -74,7 +75,8 @@ export class BotItemsOwner {
     /** The answered ask's lines, by index, this answer skips: they close unanswered. */
     skipped: readonly number[] = [],
     /** Strict Slack card answer guard enforced atomically inside this transaction. */
-    slackAnswer?: BotItemSlackAnswerGuard
+    slackAnswer?: BotItemSlackAnswerGuard,
+    via?: BotItemCommentVia
   ): BotItemWriteOutcome {
     assertBotItemText('text', commentText)
     if (!commentText.trim() && images.length === 0) {
@@ -140,7 +142,8 @@ export class BotItemsOwner {
               answers
             })
           : [],
-        answering?.data
+        answering?.data,
+        slackAnswer ? { kind: 'slack' } : via
       )
       this.steps.endSnooze(uid, actor, now)
       // A reply hands the item back to the bot. A plain one leaves an open ask waiting; with none open
@@ -187,11 +190,14 @@ export class BotItemsOwner {
     skills: readonly BotItemCommentSkill[] = [],
     askedInConversation?: string,
     skipped: readonly string[] = [],
-    asked?: BotItemEventRecord['data']
+    asked?: BotItemEventRecord['data'],
+    via?: BotItemCommentVia
   ): number {
     const answeredText = asked && askedTextOf(asked)
     const data = {
       text: commentText,
+      ...(via ? { via } : {}),
+      ...(answers && !via && !actor.person ? { ownerSourced: true } : {}),
       ...(images.length > 0 ? { images } : {}),
       ...(requestId === undefined ? {} : { requestId }),
       ...(answers === undefined ? {} : { answers }),
