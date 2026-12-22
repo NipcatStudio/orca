@@ -220,6 +220,13 @@ function buildPluginManifestSchema(enforceEngineFloor: boolean) {
           const used = { engines: manifest.engines, contributes: { chatApps } }
           validatePluginEngineFloor(pluginManifestV1Object, used, ctx)
         }
+        if (manifest.contributes.mcpServers.some((server) => server.entry)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['manifestVersion'],
+            message: 'Bundled MCP entries require manifest version 2'
+          })
+        }
       }),
       pluginManifestV2Object.superRefine((manifest, ctx) => {
         validatePluginManifestContributions(manifest, ctx)

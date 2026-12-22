@@ -157,6 +157,7 @@ export async function initializeMainProcessPlugins(
       store,
       pluginsDataDir,
       userDataPath: host.userDataPath,
+      appVersion: app.getVersion(),
       hostVersion: host.hostVersion,
       imageCache: pluginImageCache,
       getPluginBlock
