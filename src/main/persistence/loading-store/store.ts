@@ -239,6 +239,8 @@ export class Store {
   ) => this.parts.automations.isAutomationStorageUnverified(...args)
 
   readonly getBots: Bots['getBots'] = (...args) => this.parts.bots.getBots(...args)
+  readonly getBotLanes: Bots['getBotLanes'] = (...args) => this.parts.bots.getBotLanes(...args)
+  readonly saveBotLane: Bots['saveBotLane'] = (...args) => this.parts.bots.saveBotLane(...args)
   readonly getBotsIncludingPending: Bots['getBotsIncludingPending'] = (...args) =>
     this.parts.bots.getBotsIncludingPending(...args)
   readonly saveBot: Bots['saveBot'] = (...args) => this.parts.bots.saveBot(...args)

@@ -8,10 +8,7 @@ import {
   BotItemsSet
 } from '../../../../../../shared/rpc-contract/bots-items-params'
 
-import {
-  dispatchStarterBotId,
-  linksOutsideLinkedChains
-} from '../../../../../bots/items/bot-item-dispatch-facts'
+import { linksOutsideLinkedChains } from '../../../../../bots/items/bot-item-dispatch-facts'
 import { defineMethod, type RpcContext } from '../../../core'
 import { addItem } from './items-add'
 import { admitBotItemFiles } from './bot-files'
@@ -27,16 +24,8 @@ import {
 } from '../../../../../bots/items/bot-items-tables'
 import {
   assertBotItemLinkRoom,
-  uniqueBotItemLinks,
-  type BotItemLinkInput
+  uniqueBotItemLinks
 } from '../../../../../bots/items/bot-items-input'
-import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
-import type { Bot } from '../../../../../../shared/bot-types'
-import type { RuntimeAutomationCommands } from '../../../../integrations/automations/runtime-automation-commands'
-import {
-  itemWaitFacts,
-  type ItemWaitFacts
-} from '../../../../../../shared/automations/item-wait-events'
 import { commentAsMaker, requireMakerCommentChat } from './maker-comment'
 import {
   currentChat,
@@ -52,10 +41,14 @@ import { checkBotItemCloseGuard } from './close-guard'
 import { shouldSuppressSlackOriginAsk } from '../../orchestration/messaging/bot-turn-origin'
 import { withNeedsYouTip } from './needs-you-tip'
 import {
+  linkedAutomationFacts,
   lostItemOf,
   parseWritableItemLink,
   resolveItem,
+  startersOf,
   writeResult,
+  resolveAuthorizedItemLane,
+  writeBotItemWithOptionalLane,
   writerOf
 } from './write-support'
 
@@ -78,6 +71,13 @@ const SET = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.parts.bots.botItems.store()
     const item = await resolveItem(store, params.item, () => lostItemOf(context, writer.bot))
+    const lane = resolveAuthorizedItemLane(
+      context,
+      writer,
+      item,
+      params.lane,
+      params.callerSessionId
+    )
     const { expectedVersion, title, description, doneMeans, status, note, reason, force } = params
     let { comment, ask } = params
     if (params.files?.length && !comment?.trim() && !ask) {
@@ -147,7 +147,15 @@ const SET = defineMethod({
     const defined = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined)
     )
-    const outcome = await store.set(item.uid, defined, writer.actor)
+    const outcome = await writeBotItemWithOptionalLane(
+      context,
+      writer,
+      store,
+      item,
+      lane,
+      defined,
+      expectedVersion
+    )
     const slackQuestion = question && (await questionNotice(context, item.uid, question))
     const written = await writeResult(context, outcome, writer)
     const result =
@@ -290,37 +298,6 @@ const LINK = defineMethod({
     return writeResult(context, outcome, writer)
   }
 })
-
-/** Each linked automation's name and triggers, kept on the item for when it is gone. */
-function linkedAutomationFacts(
-  runtime: { parts: { commands: { automations: Pick<RuntimeAutomationCommands, 'show'> } } },
-  links: readonly BotItemLinkInput[]
-): ItemWaitFacts[] {
-  return links.flatMap((link) => {
-    if (link.kind !== 'automation') {
-      return []
-    }
-    try {
-      return [itemWaitFacts(runtime.parts.commands.automations.show(link.ref))]
-    } catch {
-      // Already gone: the link keeps only its id, as before.
-      return []
-    }
-  })
-}
-
-/** Who started each worker named, read only for a link to someone else's item. */
-function startersOf(
-  db: OrchestrationDb,
-  links: readonly BotItemLinkInput[],
-  bots: readonly Bot[]
-): Record<string, string | null> {
-  return Object.fromEntries(
-    links.flatMap((link) =>
-      link.kind === 'dispatch' ? [[link.ref, dispatchStarterBotId(db, link.ref, bots)]] : []
-    )
-  )
-}
 
 /** What `item set` tells an assistant whose question belongs in the Slack thread it works in. */
 const SLACK_QUESTION_WORDS = {

@@ -10,7 +10,8 @@ import type { Bot } from '../../../shared/bot-types'
 import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { botHomeRootOf, type BotHomeHost } from '../workspaces/bot-home-chat-name'
 import { botHomeOfChat } from '../access/bot-conversation-acts-for'
-import { botHome, botHomeActsFor, botHomeKey, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
+import { botHome, botHomeActsFor, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
+import { botLaneLockKey } from '../bot-lane-lock'
 import { botHomeLifecycle, type BotHomeHandover } from '../workspaces/bot-home-lifecycle'
 import { botHomePlace } from '../workspaces/bot-home-place'
 import type { ChatStatusLineHost } from './bot-chat-status-line'
@@ -86,7 +87,7 @@ export type BotChatDependencies = BotHomeHandover & {
 // One change per Home at a time, so two first messages cannot each create one; two people's Homes
 // never wait on each other. Sends into a named chat hold that chat's key, which a reset of it also takes.
 const queues = new Map<string, Promise<void>>()
-const homeLockKey = (botId: string, of: BotHomeOf) => `${botId}:${botHomeKey(of)}`
+const homeLockKey = (botId: string, of: BotHomeOf) => botLaneLockKey(botId, of, 'home')
 const sessionLockKey = (botId: string, root: string) => `${botId}:session:${root}`
 
 export function botChatSessions(deps: BotChatDependencies) {

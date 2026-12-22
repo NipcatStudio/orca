@@ -1,0 +1,154 @@
+import { listBotLaneViews } from '../../../bots/bot-lane-views'
+import { BotLaneParams, BotLanesParams } from '../../../../shared/rpc-contract/bot-lanes-params'
+import { ownerActor } from './bots-items-owner-person'
+import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
+import { botHomeOpenable, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
+import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
+import type { botHomeOfChat } from '../../../bots/bot-conversation-acts-for'
+import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
+import { botItemPeopleOfChat } from '../../../bots/bot-item-access'
+import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
+import { itemsAccess } from './bots-items-caller'
+import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
+import { namedOrCallerBot } from './bots-caller-bot'
+
+export function botLaneCallerHome(
+  context: RpcContext,
+  _bot: Parameters<typeof botHomeOfChat>[1],
+  callerSessionId?: string
+): BotHomeOf {
+  const scope = botShareScopeOf(context)
+  if (scope) {
+    return { accountId: scope.accountId }
+  }
+  const access = itemsAccess(context)
+  if (access.kind === 'people' && access.accounts !== null) {
+    if (access.accounts.length !== 1) {
+      throw new Error('lane_access_denied')
+    }
+    return { accountId: access.accounts[0]! }
+  }
+  if (callerSessionId && context.pairedDeviceId === undefined) {
+    const accounts = botItemPeopleOfChat(context.runtime, callerSessionId)
+    if (accounts !== null) {
+      if (accounts.length !== 1) {
+        throw new Error('lane_access_denied')
+      }
+      return { accountId: accounts[0]! }
+    }
+  }
+  return 'owner'
+}
+
+export function canMoveInHome(
+  context: RpcContext,
+  bot: Parameters<typeof botHomeOpenable>[0],
+  home: BotHomeOf,
+  actor?: ReturnType<typeof ownerActor>
+): boolean {
+  if (!context.caller || isAgentRpcCaller(context.caller) || !botHomeOpenable(bot, home)) {
+    return false
+  }
+  const { person } = actor ?? ownerActor(context)
+  return home === 'owner' ? !person : person?.accountId === home.accountId
+}
+
+export const BOT_LANE_METHODS = [
+  defineMethod({
+    name: 'bots.lanes',
+    permission: 'workspace',
+    share: SHARE_BY_BOT,
+    params: BotLanesParams,
+    handler: async (params, context) => {
+      const { bot } = namedOrCallerBot(params, context)
+      const homeOf = botLaneCallerHome(context, bot, params.callerSessionId)
+      const lanes = await listBotLaneViews(context.runtime, bot, homeOf)
+      const current = namedOrCallerBot(params, context).bot
+      const allowed = canMoveInHome(context, current, homeOf)
+      return {
+        lanes: lanes.map((lane) => ({ ...lane, canMoveItems: allowed && lane.state === 'active' }))
+      }
+    }
+  }),
+  defineMethod({
+    name: 'bots.lane.create',
+    permission: 'workspace',
+    share: SHARE_BY_BOT,
+    params: BotLaneParams,
+    handler: async (params, context) => {
+      const { bot } = namedOrCallerBot(params, context)
+      if (!params.name || !params.purpose) {
+        throw new InvalidArgumentError('Missing --name or --purpose')
+      }
+      return createBotLane(
+        context.runtime,
+        bot,
+        botLaneCallerHome(context, bot, params.callerSessionId),
+        {
+          ...params,
+          name: params.name,
+          purpose: params.purpose
+        }
+      )
+    }
+  }),
+  defineMethod({
+    name: 'bots.lane.update',
+    permission: 'workspace',
+    share: SHARE_BY_BOT,
+    params: BotLaneParams,
+    handler: (params, context) => {
+      const { bot } = namedOrCallerBot(params, context)
+      const { name, purpose, charter, defaults } = params
+      return editBotLane(
+        context.runtime,
+        bot,
+        botLaneCallerHome(context, bot, params.callerSessionId),
+        params.slug,
+        {
+          ...(name !== undefined ? { name } : {}),
+          ...(purpose !== undefined ? { purpose } : {}),
+          ...(charter !== undefined ? { charter } : {}),
+          ...(defaults !== undefined ? { defaults } : {})
+        }
+      )
+    }
+  }),
+  defineMethod({
+    name: 'bots.lane.archive',
+    permission: 'workspace',
+    share: SHARE_BY_BOT,
+    params: BotLaneParams,
+    handler: (params, context) => {
+      const { bot } = namedOrCallerBot(params, context)
+      return editBotLane(
+        context.runtime,
+        bot,
+        botLaneCallerHome(context, bot, params.callerSessionId),
+        params.slug,
+        {},
+        true
+      )
+    }
+  }),
+  defineMethod({
+    name: 'bots.lane.reset',
+    permission: 'workspace',
+    share: SHARE_BY_BOT,
+    params: BotLaneParams,
+    handler: async (params, context) => {
+      const { bot } = namedOrCallerBot(params, context)
+      const reset = await resetBotLane(
+        context.runtime,
+        bot,
+        botLaneCallerHome(context, bot, params.callerSessionId),
+        params.slug,
+        {
+          handover: params.handover,
+          onlyIfGone: params.onlyIfGone
+        }
+      )
+      return botLaneView(context.runtime, bot, reset)
+    }
+  })
+]

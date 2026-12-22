@@ -1,5 +1,5 @@
 import { decodeSavedLocalPtyReference } from '../../restoring-sessions/saved-local-terminal-ids'
-import { normalizePersistedWorktreeCreator } from '../../../../shared/worktree-creator-config'
+import { normalizePersistedWorktreeCreator } from '#shared/worktree-creator-config'
 import { normalizePersistedMobileClientTabSelections } from '../../../runtime/client/navigation/client-session-tab-selection-persistence'
 import type { SshRemotePtyLease } from '../../../../shared/remote-runtime/ssh/ssh-types'
 import { normalizeFeatureInteractionTelemetryBuckets } from '../../../../shared/feature-education/interactions/feature-interactions'
@@ -15,6 +15,7 @@ import { partitionPersistedBots } from '../../../../shared/bot-types'
 import {
   moveRecordSharesToStore,
   sharesLiveInStore,
+  withStoredBotShares,
   withoutRecordShareFields
 } from '../../../../shared/bots/sharing/bot-share-store'
 import { orderBotsBySavedOrder } from '../../../../shared/bots/core/bot-lookup-index'
@@ -46,6 +47,7 @@ import {
 import { normalizeRetiredNameRegistryMap } from '../project-catalog/retired-name-registry-normalization'
 import { hydrateWorktreeMetaAliasProjection } from '../worktree-metadata/worktree-meta-alias-projection'
 import { isPlainRecord } from '../../../../shared/validation/plain-record'
+import { emptyBotLanes, projectBotHomeLanes } from '../bot-state/bot-lane-state'
 
 export function normalizeLoadedProfileState(
   parsed: PersistedState,
@@ -91,6 +93,14 @@ export function normalizeLoadedProfileState(
     markNeedsSave()
   }
   const botShares = sharesMove.store
+  const botsForLanes = (normalizedBots ?? []).map((bot) => withStoredBotShares(bot, botShares))
+  const botLanes =
+    parsed.botLanes !== undefined || botsForLanes.length > 0
+      ? projectBotHomeLanes(parsed.botLanes ?? emptyBotLanes(), botsForLanes)
+      : undefined
+  if (botLanes !== parsed.botLanes) {
+    markNeedsSave()
+  }
   const allBots = (
     normalizedBots && parsedBotOrder
       ? orderBotsBySavedOrder(normalizedBots, parsedBotOrder)
@@ -145,6 +155,7 @@ export function normalizeLoadedProfileState(
     botsUnreadable: _parsedBotsUnreadable,
     botOrder: _parsedBotOrder,
     botShares: _parsedBotShares,
+    botLanes: _parsedBotLanes,
     ...restParsed
   } = parsed
 
@@ -227,6 +238,7 @@ export function normalizeLoadedProfileState(
     automationRuns: normalizeLoadedAutomationRuns(parsed, markNeedsSave),
     ...(botShares !== undefined ? { botShares } : {}),
     ...(unreadable.length > 0 ? { botsUnreadable: unreadable } : {}),
+    ...(botLanes !== undefined ? { botLanes } : {}),
     ...savedBotLists,
     orcadMigrationImportReceipts: normalizeOrcadMigrationImportReceipts(
       parsed.orcadMigrationImportReceipts

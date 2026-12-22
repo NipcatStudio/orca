@@ -1,4 +1,8 @@
+import { createChatOrcaSessionIdResolver } from '../../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { Bot } from '../../../../shared/bot-types'
+import type { BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import { persistBotLane } from './bot-lane-persistence'
+import { emptyBotLanes, projectBotHomeLanes } from './bot-lane-state'
 import { splitBotsByOlderBuildSupport } from '../../../../shared/bots/sharing/bot-older-build-support'
 import {
   removeBotShares,
@@ -12,12 +16,14 @@ import {
   orderBotsBySavedOrder
 } from '../../../../shared/bots/core/bot-lookup-index'
 import type { StoreRuntimeState } from '../store-runtime-state'
+import type { PrimaryStateWriteOperations } from '../profile-writing/primary-state-writes'
 import type { WriteSchedulingOperations } from '../profile-writing/write-scheduling'
 import { revokeAgentSessionPublicationFences } from '../../../runtime/agent-session/agent-session-publication-fence'
 import type { BotOfferRows } from '../../../../shared/rpc-contract/bot-remote-offer-params'
 import { isPlainRecord } from '../../../../shared/validation/plain-record'
 
 type BotRuntime = Pick<StoreRuntimeState, 'state'>
+type BotWrites = Pick<PrimaryStateWriteOperations, 'runDurableMutation'>
 
 /** The profile domains a bot write changes. */
 const BOT_SAVE_DOMAINS = [
@@ -27,6 +33,7 @@ const BOT_SAVE_DOMAINS = [
   'botsUnreadable',
   'botOrder',
   'botShares',
+  'botLanes',
   'botsPermissionDefaultMigrated'
 ] as const
 
@@ -76,8 +83,39 @@ export class BotPersistence {
 
   constructor(
     private readonly runtime: BotRuntime,
-    private readonly scheduling: WriteSchedulingOperations
+    private readonly scheduling: WriteSchedulingOperations,
+    private readonly writes?: BotWrites
   ) {}
+
+  getBotLanes(): BotLaneStore {
+    const before = this.runtime.state.botLanes ?? emptyBotLanes()
+    const next = projectBotHomeLanes(
+      before,
+      this.getBots(),
+      Date.now(),
+      createChatOrcaSessionIdResolver()
+    )
+    if (next !== this.runtime.state.botLanes) {
+      this.runtime.state.botLanes = next
+      this.scheduling.scheduleSave(['botLanes'])
+    }
+    return structuredClone(next)
+  }
+
+  saveBotLane(lane: BotLane, expectedVersion: number | null): Promise<void> {
+    if (!this.writes) {
+      throw new Error('BotPersistence requires writes to persist bot lanes')
+    }
+    return persistBotLane(
+      { runtime: this.runtime, writes: this.writes, scheduling: this.scheduling },
+      lane,
+      expectedVersion,
+      {
+        get: () => this.getBots(),
+        set: (bots) => this.setBots(bots)
+      }
+    )
+  }
 
   getBotOfferRow<K extends keyof BotOfferRows>(kind: K, key: string): BotOfferRows[K] | undefined {
     const state: Record<string, unknown> = this.runtime.state
@@ -234,6 +272,12 @@ export class BotPersistence {
     })
     this.setBots(added.size > 0 ? [...bots, ...added.values()] : bots)
     runtime.state.botsPermissionDefaultMigrated = true
+    runtime.state.botLanes = projectBotHomeLanes(
+      runtime.state.botLanes ?? emptyBotLanes(),
+      this.getBots(),
+      Date.now(),
+      createChatOrcaSessionIdResolver()
+    )
     scheduling.scheduleSave(BOT_SAVE_DOMAINS)
   }
 
@@ -263,6 +307,17 @@ export class BotPersistence {
         delete state.botShares
       } else {
         state.botShares = botShares
+      }
+      if (state.botLanes) {
+        const removed = new Set(
+          state.botLanes.lanes.filter((lane) => lane.botId === bot.id).map((lane) => lane.id)
+        )
+        if (removed.size > 0) {
+          state.botLanes = {
+            lanes: state.botLanes.lanes.filter((lane) => lane.botId !== bot.id),
+            memberships: state.botLanes.memberships.filter((entry) => !removed.has(entry.laneId))
+          }
+        }
       }
     }
     this.setBots(remaining)
