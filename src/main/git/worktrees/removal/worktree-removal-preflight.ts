@@ -317,3 +317,8 @@ function getBlockingUntrackedStatusEntries(
   })
   return blocking
 }
+export async function assertWindowsCheckoutMissing(worktreePath: string): Promise<void> {
+  if (!(await isWorktreePathMissing(worktreePath))) {
+    throw new Error(`Worktree path appeared during deletion: ${worktreePath}. Retry deletion.`)
+  }
+}

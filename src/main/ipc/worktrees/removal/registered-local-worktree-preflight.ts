@@ -9,6 +9,7 @@ import type { ArchiveHookOverride } from '../../../../shared/worktree/removal/ar
 import type { ArchiveProjectStore } from '../../../workspace-hooks/archive-project-env'
 import { runHook } from '../../../workspace-hooks/hooks'
 import { gateWorktreeRemovalOnArchiveHook } from '../../../workspaces/removal/worktree-archive-hook-gate'
+import { SymmetricWorktreeRemovalPlanner } from '../../../worktree-creation/removal'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import {
   createLockedWorktreeRemovalError,
@@ -39,7 +40,6 @@ import {
   type AcceptedCheckoutGuard
 } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import { assertGitCanRemoveMarker } from '../../../workspaces/removal/symlinked-git-marker'
-import { removeWorktreeLinkedPaths } from '../linked-paths/worktree-symlinks'
 import { CLIENT_REMOVAL_HOME } from '../../../workspaces/removal/worktree-removal-home-guard'
 import { findRegisteredDeletableWorktree } from '../../../workspaces/removal/worktree-removal-safety'
 import {
@@ -47,7 +47,12 @@ import {
   isOrphanCompatiblePreflightError
 } from '../paths/worktree-logic'
 import { staleExistingWorktreeGuidance } from '../../../workspaces/removal/local-worktree-removal-recovery'
-import { isAlreadyRemovedWorktreePath } from './worktree-removal-filesystem'
+import {
+  isAlreadyRemovedWorktreePath,
+  removeVerifiedWorktreeLinkedPaths
+} from './worktree-removal-filesystem'
+
+export { removeVerifiedWorktreeLinkedPaths }
 
 export function assertPreflightUnlocked(
   row: GitWorktreeInfo,
@@ -136,6 +141,7 @@ export async function runRegisteredArchiveHook(args: {
 /** Null when the checkout and its Git row are already gone, e.g. the archive hook removed them. */
 export async function prepareRegisteredLocalWorktreeRemoval(args: {
   repo: Repo
+  creationManifestId?: string
   registeredWorktree: GitWorktreeInfo
   force: boolean
   discardSubmoduleWork?: boolean
@@ -196,18 +202,27 @@ export async function prepareRegisteredLocalWorktreeRemoval(args: {
     ? []
     : await findExistingWorktreeSymlinkPaths(canonicalWorktreePath, linkedPaths, localOptions)
   const markerMissing = await nativeWindowsMarkerMissing(canonicalWorktreePath, localOptions)
-  await assertRegisteredLocalWorktreePreflight(
-    repo.path,
-    canonicalWorktreePath,
-    refreshed,
-    force,
-    localOptions,
-    hasLocalOptions,
-    ignoredLinkedPaths,
-    markerMissing,
-    guard.markerOptions,
-    args.discardSubmoduleWork ?? false
-  )
+  if (args.creationManifestId) {
+    await guard.verify()
+    await new SymmetricWorktreeRemovalPlanner().preflight(
+      args.creationManifestId,
+      canonicalWorktreePath,
+      force
+    )
+  } else {
+    await assertRegisteredLocalWorktreePreflight(
+      repo.path,
+      canonicalWorktreePath,
+      refreshed,
+      force,
+      localOptions,
+      hasLocalOptions,
+      ignoredLinkedPaths,
+      markerMissing,
+      guard.markerOptions,
+      args.discardSubmoduleWork ?? false
+    )
+  }
   return {
     refreshed,
     guard,
@@ -288,23 +303,5 @@ export async function assertRegisteredLocalWorktreePreflight(
       throw new Error(formatWorktreeRemovalError(error, canonicalWorktreePath, force))
     }
     // Git may discover orphaning after preflight; recursive fallback still requires strict PTY teardown.
-  }
-}
-
-/** Unlink shared links only while the exact accepted `.git` marker file still proves checkout ownership. */
-export async function removeVerifiedWorktreeLinkedPaths(
-  canonicalWorktreePath: string,
-  linkedPaths: readonly string[],
-  guard: AcceptedCheckoutGuard,
-  markerMissing: boolean,
-  localOptions: LocalProjectWorktreeGitOptions
-): Promise<void> {
-  if (
-    !markerMissing &&
-    !guard.markerOptions.forbidAnyMarker &&
-    linkedPaths.length > 0 &&
-    (await isAcceptedMarkerStillPresent(canonicalWorktreePath, guard.gitdir, localOptions))
-  ) {
-    await removeWorktreeLinkedPaths(canonicalWorktreePath, linkedPaths)
   }
 }
