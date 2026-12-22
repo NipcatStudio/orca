@@ -194,7 +194,16 @@ export function writeChatLink(
 ): LinkedConversation | null {
   const { worktreeId, sessionId } = chat
   const found = findLink(store, key)
-  if (found?.link.sessionId === sessionId && found.workspace.worktreeId === worktreeId) {
+  if (
+    found?.link.sessionId === sessionId &&
+    found.workspace.worktreeId === worktreeId &&
+    found.workspace.sshHostId === null &&
+    (!chat.localDm ||
+      (found.link.localDm &&
+        (!chat.localDm.ownerId || chat.localDm.ownerId === found.link.localDm.ownerId) &&
+        (!chat.localDm.ownerName || chat.localDm.ownerName === found.link.localDm.ownerName) &&
+        (!chat.localDm.placeId || chat.localDm.placeId === found.link.localDm.placeId)))
+  ) {
     return null
   }
   const movedBot = Boolean(found?.link.bot && chat.bot && found.link.bot.botId !== chat.bot.botId)
@@ -215,9 +224,21 @@ export function writeChatLink(
     key.source === 'slack' && parseSlackPlace(key.externalId) === null
       ? (kept?.slackPlace ?? base.slackPlace ?? found?.link.slackPlace)
       : undefined
+  const localDm = chat.localDm
+    ? {
+        placeId: chat.localDm.placeId ?? kept?.localDm?.placeId,
+        ownerId: chat.localDm.ownerId ?? kept?.localDm?.ownerId,
+        ownerName:
+          chat.localDm.ownerName ??
+          (!chat.localDm.ownerId || chat.localDm.ownerId === kept?.localDm?.ownerId
+            ? kept?.localDm?.ownerName
+            : undefined)
+      }
+    : kept?.localDm
   const link: ExternalConversationLink = {
     ...base,
     ...(slackPlace ? { slackPlace } : kept?.slackPlaceChecked ? { slackPlaceChecked: true } : {}),
+    ...(localDm ? { localDm } : {}),
     // A rebind changes the recipient, never custody of the running turn's private opener.
     ...(adoptedTurn ? { adoptedTurn } : {}),
     // The thread's own facts go with it to its new chat.

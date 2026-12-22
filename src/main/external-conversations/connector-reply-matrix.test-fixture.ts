@@ -25,6 +25,7 @@ import {
   readOwedJournalConnectorReplies
 } from '../native-chat/agent-session-journal/connector-replies/journal-connector-replies-read'
 import { readJournalDomainDispatchItem } from '../native-chat/agent-session-journal/journal-domain-dispatch-placement'
+import { readJournalDomainLiveQueueRows } from '../native-chat/agent-session-journal/journal-domain-queue-reads'
 import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/journal-domain-schema'
 import { applyJournalDomainSubmission } from '../native-chat/agent-session-journal/journal-domain-submission-admission'
 import Database from '../sqlite/sync-database'
@@ -73,20 +74,21 @@ export function installReplyMatrix(): void {
   })
 }
 
-export function openJournal() {
+export function openJournal(sessionId = target.sessionId) {
   const db = new Database(join(dir, 'journal.db'))
   openedDatabases.push(db)
   migrateJournalDomainSchema(db)
   ensureAgentSessionAttachmentClaimTables(db)
   db.prepare(
     `INSERT OR IGNORE INTO journal_chat_state(workspace_id,session_id,epoch,last_sequence,highest_fence)
-     VALUES('workspace','chat-1','e',10,1)`
-  ).run()
-  const journal: ConnectorReplyCutJournal = {
-    read: async (sessionId) =>
-      readJournalConnectorReplies(db).filter(
-        (row) => sessionId === undefined || row.sessionId === sessionId
-      ),
+     VALUES('workspace',?,'e',10,1)`
+  ).run(sessionId)
+  return { db, journal: replyJournalFor(db) }
+}
+
+export function replyJournalFor(db: Database.Database): ConnectorReplyCutJournal {
+  return {
+    read: async (id) => readJournalConnectorReplies(db).filter((r) => !id || r.sessionId === id),
     readOwed: async (account, after, limit) =>
       readOwedJournalConnectorReplies(db, account, after, limit),
     fillOutcomes: async (fills) => fillJournalConnectorReplies(db, fills, NOW) > 0,
@@ -96,7 +98,6 @@ export function openJournal() {
     releaseClaim: async (claim) => releaseJournalConnectorClaim(db, claim) > 0,
     holdForRetry: async (rows) => holdJournalConnectorRepliesForRetry(db, rows) > 0
   }
-  return { db, journal }
 }
 
 /** The journal writer's admission of one message, in its own transaction. */
@@ -105,20 +106,21 @@ export function admit(
   messageId: string,
   body: AgentJournalMessageItem,
   /** The queued card this send hands over, as a busy chat's delivery is sent. */
-  card?: string
+  card?: string,
+  sessionId = target.sessionId
 ): void {
   db.exec('BEGIN IMMEDIATE')
   try {
     applyJournalDomainSubmission(
       db,
       dir,
-      target,
+      { ...target, sessionId },
       {
         kind: 'submission',
         input: {
           clientMessageId: messageId,
           body,
-          payloadFingerprint: agentSessionSendBodyFingerprint('chat-1', body),
+          payloadFingerprint: agentSessionSendBodyFingerprint(sessionId, body),
           fence: 1,
           handoverRecorded: true,
           origin: 'client',
@@ -126,7 +128,7 @@ export function admit(
         },
         ...(card ? { consume: { messageId: card, expect: 'waiting' as const } } : {})
       },
-      facts,
+      { identity: { ...facts.identity, sessionId } },
       NOW
     )
     db.exec('COMMIT')
@@ -140,17 +142,13 @@ export const asked = (deliveryId: string, carried?: string[]): AgentJournalMessa
   kind: 'message',
   role: 'user',
   blocks: [{ type: 'text', text: 'fix it' }],
-  connectorDelivery: {
-    account: 'account-a',
-    conversation: SLACK,
-    deliveryId,
-    ...(carried ? { carried } : {})
-  }
+  connectorDelivery: { ...stampOf(deliveryId), ...(carried ? { carried } : {}) }
 })
 
 /** One process: the journal reopened, its recovery over the items the test says the chat holds. */
 export function start(
   options: {
+    sessionId?: string
     continuationsSettled?: Promise<unknown>
     usageLimitDisposition?: (sessionId: string, turnItemId: string) => Promise<string>
     /** A bot's chat: its quiet marker counts. */
@@ -161,8 +159,10 @@ export function start(
     aliases?: Readonly<Record<string, string>>
   } = {}
 ) {
+  const sessionId = options.sessionId ?? target.sessionId
   const { bot = false, retry: retrying, aliases = {}, ...recoveryOptions } = options
-  const { db, journal } = openJournal()
+  const { db, journal } = openJournal(sessionId)
+  const scope = { ...target, sessionId }
   let items: AgentJournalRenderItem[] = []
   let submissions: AgentJournalSubmission[] = []
   const observers: (() => void)[] = []
@@ -170,7 +170,8 @@ export function start(
     conversation: async () => ({}),
     journalReads: async () => ({
       operationWindow: async () => ({
-        snapshot: { sessionId: 'chat-1', cursor: { epoch: 'e', sequence: 99 }, items, submissions },
+        waitingCards: readJournalDomainLiveQueueRows(db, scope),
+        snapshot: { sessionId, cursor: { epoch: 'e', sequence: 99 }, items, submissions },
         complete: true
       }),
       canonicalItemIds: async (ids: readonly string[]) =>
@@ -199,8 +200,7 @@ export function start(
   const recovery: ConnectorReplyRecovery = new ConnectorReplyRecovery({
     ...(retry ? { retrySending: retry.sending } : {}),
     journal: () => journal,
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: recovery calls only these chat members.
-    chat: () => chat as never,
+    chat: () => chat,
     hasSession: () => true,
     isBot: () => bot,
     agentOf: () => 'claude',
@@ -209,7 +209,7 @@ export function start(
     ...recoveryOptions
   })
   const message = (messageId: string) =>
-    readJournalDomainDispatchItem(db, target, agentJournalSubmissionKey(messageId))!.item
+    readJournalDomainDispatchItem(db, scope, agentJournalSubmissionKey(messageId))!.item
   // A provider turn the message opened, with what it said, as the journal shows it.
   const turn = (
     key: string,
@@ -278,7 +278,7 @@ export function start(
   // A live end of a turn the usage limit stopped, as the turn-end watch fills it.
   const limited = (turnItemId: string, openerId: string, stamps: AgentJournalConnectorDelivery[]) =>
     fill({
-      sessionId: 'chat-1',
+      sessionId,
       turnItemId,
       stamps,
       openerItemId: agentJournalSubmissionKey(openerId),
@@ -290,6 +290,9 @@ export function start(
     })
   return {
     db,
+    scope,
+    admit: (id: string, body: AgentJournalMessageItem, card?: string) =>
+      admit(db, id, body, card, sessionId),
     journal,
     recovery,
     message,
@@ -314,11 +317,6 @@ export function submissionOf(
 ): AgentJournalSubmission {
   const fixed = { fence: 1, dispatchState: 'accepted', providerItemId: null, reason: null } as const
   const times = { submittedAt: 1, resolvedAt: 2 }
-  return {
-    clientMessageId: messageId,
-    payloadFingerprint: messageId,
-    ...fixed,
-    ...times,
-    ...fields
-  }
+  const ids = { clientMessageId: messageId, payloadFingerprint: messageId }
+  return { ...ids, ...fixed, ...times, ...fields }
 }

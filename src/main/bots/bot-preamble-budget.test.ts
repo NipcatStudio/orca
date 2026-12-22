@@ -40,7 +40,8 @@ const CONNECTED_BOT_CASES: Record<BotWakeConnectionField, Partial<Bot>> = {
   github: { github: {} },
   discordServers: { discordServers: [{ guildId: '123456789012345678', guildName: 'Acme' }] },
   telegramBots: { telegramBots: [{ telegramBotId: '123456789', botUsername: 'acme_bot' }] },
-  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] }
+  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] },
+  localChannels: { localChannels: { forum: {} } }
 }
 
 describe('bot preamble size, placement and safety budget', () => {

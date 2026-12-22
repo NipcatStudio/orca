@@ -1,3 +1,4 @@
+import type { TurnProgressEvent } from './external-conversation-turn-progress'
 import type { AgentTurnOutcome } from '../../shared/agent-status/lifecycle/agent-turn-outcome'
 import type {
   ConnectorActsFor,
@@ -61,6 +62,7 @@ export type ConversationEvent =
       NonNullable<WorkersSnapshot['workers']> & { kind: 'workers'; running: boolean })
   // What a heard turn is doing now (the tool it is inside), a few seconds apart at most.
   | ActivityEvent
+  | TurnProgressEvent
 
 export type ConversationSnapshot = {
   kind: 'snapshot'

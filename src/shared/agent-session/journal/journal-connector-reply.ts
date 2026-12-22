@@ -37,13 +37,22 @@ export type JournalConnectorReplyReader = {
   ): Promise<JournalConnectorReplyRow[]>
 }
 
-/** Slack, Discord, Telegram, Feishu/Lark and iMessage conversations are answered through the outbox; others keep their turn's end. */
+const REGISTERED_OUTBOX_SOURCES = new Set<string>()
+
+/** Marks a locally hosted source as outbox-answered; returns its unregister. */
+export function registerOutboxSource(source: string): () => void {
+  REGISTERED_OUTBOX_SOURCES.add(source)
+  return () => void REGISTERED_OUTBOX_SOURCES.delete(source)
+}
+export const isLocalOutboxSource = (source: string): boolean =>
+  REGISTERED_OUTBOX_SOURCES.has(source)
 export const answersThroughOutbox = (source: string): boolean =>
   source === 'slack' ||
   source === 'discord' ||
   source === 'telegram' ||
   source === 'lark' ||
-  source === 'imessage'
+  source === 'imessage' ||
+  isLocalOutboxSource(source)
 
 /** Who may still settle a row (Phase 1): a cut a continuation is owed, and the committed
  *  continuation message that claimed it. A restart cut names a turn or a send; a usage-limit cut
@@ -85,11 +94,18 @@ export type JournalConnectorFilledReply = {
   turnStartedAt?: number
   bindingId?: string
 }
+export const JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS = [
+  'default_dm',
+  'explicit_target',
+  'thread'
+] as const
+export type JournalConnectorReplyRouteKind = (typeof JOURNAL_CONNECTOR_REPLY_ROUTE_KINDS)[number]
 
 /** An outbox row not yet accepted by the cloud. */
 export type JournalConnectorReplyRow = JournalConnectorReplyKey & {
   conversation: { source: string; externalId: string }
   sessionId: string
+  routeKind?: JournalConnectorReplyRouteKind
   epoch: string
   /** The message that admitted it: a submission's clientMessageId, or a queue card's id. */
   messageId: string
