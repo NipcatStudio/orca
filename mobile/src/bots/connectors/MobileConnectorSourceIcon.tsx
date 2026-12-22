@@ -41,7 +41,9 @@ const SOURCE_PATHS: Record<ConnectorSource, string> = {
   lark: 'M4.2 5.2L12.8 11.1L9.2 14.3L3.5 9.1C3.1 8.7 3.1 7.9 3.4 7.3L4.2 5.2ZM12.8 11.1L20.6 7.4C20.2 10.7 18.6 13.7 16.0 15.8L9.2 14.3L12.8 11.1ZM4.2 5.2L12.8 11.1L15.4 8.8L7.6 3.7C6.4 2.9 4.8 3.6 4.2 5.2ZM9.2 14.3L16.0 15.8C13.3 18.0 9.8 19.3 6.2 19.5C7.0 17.5 8.0 15.7 9.2 14.3Z',
   // A chat app that a plugin connects: a plain plug.
   plugin:
-    'M8 2a1 1 0 0 1 1 1v4h6V3a1 1 0 1 1 2 0v4h1a1 1 0 1 1 0 2v3a6 6 0 0 1-5 5.92V22a1 1 0 1 1-2 0v-4.08A6 6 0 0 1 6 12V9a1 1 0 0 1 0-2h1V3a1 1 0 0 1 1-1z'
+    'M8 2a1 1 0 0 1 1 1v4h6V3a1 1 0 1 1 2 0v4h1a1 1 0 1 1 0 2v3a6 6 0 0 1-5 5.92V22a1 1 0 1 1-2 0v-4.08A6 6 0 0 1 6 12V9a1 1 0 0 1 0-2h1V3a1 1 0 0 1 1-1z',
+  bridge:
+    'M9 2a1 1 0 0 1 1 1v3h4V3a1 1 0 1 1 2 0v3h1a2 2 0 0 1 2 2v2a7 7 0 0 1-6 6.93V21a1 1 0 1 1-2 0v-4.07A7 7 0 0 1 5 10V8a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1Z'
 }
 
 // GitHub's mark is drawn on a 16-unit grid, Discord's on 20, the others on 24.
@@ -54,7 +56,8 @@ export const SOURCE_ICON_VIEW_BOX: Record<ConnectorSource, number> = {
   imessage: 24,
   telegram: 24,
   lark: 24,
-  plugin: 24
+  plugin: 24,
+  bridge: 24
 }
 
 /** `mask` and `children` (its defs) let a row cut a badge's gap out of the mark. */
@@ -131,7 +134,7 @@ export function MobileConnectorLogo({
   }
   const side = SOURCE_ICON_VIEW_BOX[source]
   const fill =
-    source === 'github' || source === 'plugin'
+    source === 'github' || source === 'plugin' || source === 'bridge'
       ? colors.textPrimary
       : source === 'linear'
         ? '#5E6AD2'

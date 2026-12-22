@@ -57,6 +57,7 @@ import { ServerUpdateLink, PairedServerAgentAccessSection } from './PairedServer
 import { PairedHostServerAccessSwitches } from './PairedHostServerAccessSwitches'
 import { usePairedServerAgentAccess } from './use-paired-server-agent-access'
 import { BotAvatar } from '@/components/bots/avatars/BotAvatar'
+import { GeminiWebConnectorCard } from './GeminiWebConnectorCard'
 import { botAgentLabel } from '@/components/bots/core/bot-presentation'
 import { openBotSettingsPage } from '@/lib/bots/settings/bot-settings-open'
 import { SettingsInsetRow } from '@/components/bots/settings-view/BotSettingsRows'
@@ -430,6 +431,7 @@ function LocalGroup({
       <ComputerBots computer={computer} />
       <LocalPairedServers {...servers} />
       <ComputerConnectors computer={computer} />
+      <GeminiWebConnectorCard hostId={computer.hostId} />
       <GoogleAccountSettings target={botHostTarget(computer.hostId)} />
       <ComposioKeySection computer={computer} />
     </BotHostGroup>

@@ -14,20 +14,20 @@ import { TeamsIcon } from '../icons/TeamsIcon'
 import { TelegramIcon } from '../icons/TelegramIcon'
 import { connectorAskerTagView } from '../../../../shared/connectors/connector-message-asker-view'
 import type { ConnectorMessageAsker } from '../../../../shared/connector-message-asker'
+import type { ConnectorSource } from '#shared/connectors/external-conversation-link'
 
-export const CONNECTOR_SOURCE_ICONS: Record<
-  ConnectorMessageAsker['source'],
-  ComponentType<{ className?: string }>
-> = {
+export const CONNECTOR_SOURCE_ICONS: Record<string, ComponentType<{ className?: string }>> &
+  Record<ConnectorSource, ComponentType<{ className?: string }>> = {
+  telegram: TelegramIcon,
+  imessage: IMessageIcon,
+  lark: LarkIcon,
   slack: SlackIcon,
   github: GitHubIcon,
   linear: LinearIcon,
   discord: DiscordIcon,
   teams: TeamsIcon,
-  telegram: TelegramIcon,
-  lark: LarkIcon,
-  imessage: IMessageIcon,
-  plugin: Plug
+  plugin: Plug,
+  bridge: Plug
 }
 
 /** "Sam Lee · Slack" over a message Orca delivered from a connector; opens where it was written. */

@@ -386,6 +386,8 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'bots.discord.setDefaultBot': CALLERS_14,
   'bots.discord.state': CALLERS_5,
   'bots.discord.unlink': CALLERS_14,
+  'bots.geminiWeb.rotateKey': CALLERS_0,
+  'bots.geminiWeb.status': CALLERS_0,
   'bots.github.setDefaultBot': CALLERS_13,
   'bots.github.state': CALLERS_5,
   'bots.github.unlink': CALLERS_13,
