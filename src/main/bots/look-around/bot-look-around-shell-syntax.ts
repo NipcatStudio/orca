@@ -32,6 +32,11 @@ export function trimBlanks(text: string): string {
   return text.replace(/^[ \t]+|[ \t]+$/g, '')
 }
 
+export function subcommandWords(rest: readonly string[]): string[] {
+  const end = rest.findIndex((word) => !/^[a-z][a-z-]*$/.test(word))
+  return rest.slice(0, Math.min(3, end === -1 ? 3 : end))
+}
+
 type Word = { text: string; quoted: boolean }
 
 /**

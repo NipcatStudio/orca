@@ -1,6 +1,10 @@
 import type { GeminiWebConnector } from '../gemini-web-connector/gemini-web-connector'
-import type { LocalBridgeConnector } from '../local-bridge-connector/local-bridge-connector'
+import { LocalChannelRegistry } from '../external-conversations/local-channel-registry'
 import type { StatsCollector } from '../stats/collector'
+
+type LocalBridgeConnectorRef = {
+  recordBotReply(input: { externalId: string; text: string; turnId?: number | null }): boolean
+}
 import { attachAgentStatusStore } from './agent-session/status/attach-agent-status-store'
 import { installCommandSurfaces } from './construction/install-command-surfaces'
 import type { RuntimeConstructionDependencies } from './construction/runtime-construction-dependencies'
@@ -37,14 +41,17 @@ export class OrcaRuntimeService {
     return attachAgentStatusStore(this.parts, store)
   }
 
-  private localBridgeConnector: LocalBridgeConnector | null = null
+  private localBridgeConnector: LocalBridgeConnectorRef | null = null
   private geminiWebConnector: GeminiWebConnector | null = null
+  private readonly localChannels = new LocalChannelRegistry()
 
-  getLocalBridgeConnector(): LocalBridgeConnector | null {
+  readonly getLocalChannelRegistry = () => this.localChannels
+
+  getLocalBridgeConnector(): LocalBridgeConnectorRef | null {
     return this.localBridgeConnector
   }
 
-  setLocalBridgeConnector(connector: LocalBridgeConnector | null): void {
+  setLocalBridgeConnector(connector: LocalBridgeConnectorRef | null): void {
     this.localBridgeConnector = connector
   }
 

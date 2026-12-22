@@ -1,3 +1,4 @@
+import type { LocalChannelRegistry } from './local-channel-registry'
 import type { RuntimeStore } from '../runtime/construction/runtime-store-contract'
 import {
   installLeaveLines,
@@ -6,35 +7,22 @@ import {
 } from './external-conversation-leave-lines'
 import { leaveLineReplyId } from './external-conversation-leave-line-rows'
 import { localLeaveLineJournalDeps } from './local-connector-replies'
-import { setConnectorClaimSource } from '../native-chat/agent-session-wire/recovery/structured-agent-session-connector-claims'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { ChatHostRuntime } from '../runtime/session-tabs/chat/structured-chat-host-contract'
 import type { RuntimeEvents } from '../runtime/events/runtime-events-contract'
 import { createRuntimePlaceNamer, type LarkPlaceNameResolver } from './external-conversation-place'
 import type { ConnectorRefResolver } from '../connector-cloud/connector-ref-resolution'
 import type { Bot } from '../../shared/bot-types'
-import {
-  getStructuredAgentSessionHost,
-  onStructuredAgentSessionHostChanged
-} from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { ExternalConversationLinkStore } from './external-conversation-links'
 import { SlackMirror } from './slack-mirror'
 import { connectorTurnImages } from './connector-turn-images'
 import type { SlackMirrorCloud } from './slack-mirror-cloud'
 import { DeliveryReceipts } from './external-conversation-delivery-receipts'
 import { orchestrationDbClassLoading } from '../runtime/orchestration/db/orchestration-db-class'
-import {
-  findLinkForSession,
-  findLinksForSession,
-  type ExternalConversationLinkStore
-} from './external-conversation-links'
 import { markThreadSeen } from './external-conversation-link-writes'
-import { savedSlackLeave } from './connector-acknowledgement'
 import { ExternalConversationSeam } from './external-conversation-seam'
 import type { UnlinkedConversation } from './external-conversation-host'
-import { conversationReplyFill, journalAskedByOwner } from './external-conversation-reply-fill'
-import { usageLimitReplyPause } from './external-conversation-reply-pause'
-import { liveEmptyTurnRetry } from './external-conversation-reply-empty-retry'
-import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
 import { endRestartCutTurns, heldTurnEnds } from './external-conversation-restart-cuts'
 import { canonicalOrcaSessionId } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { threadActsFor } from '../../shared/bots/access/bot-acts-for'
@@ -51,8 +39,8 @@ import { ownsHostReadMarks } from '../bots/team-share/teammate-rules'
 import type { RpcCallerScope } from '../runtime/rpc/callers/rpc-caller-scope'
 import { runtimeChatHost } from './external-conversation-chat'
 import { wakeReplyDrainers } from './connector-replies-filled'
-import { LocalTurnReplyQueue, type EnqueueLocalTurnReply } from './local-turn-reply-queue'
 import type { RuntimeOrchestrationPart } from '../runtime/orchestration/runtime-orchestration-part'
+import { connectorReplyOutbox } from './external-conversations-reply-outbox'
 
 /** The seam is local and subscribes to nothing until watched, so it lives for the process, built on first use. */
 export function installExternalConversations(
@@ -94,6 +82,7 @@ export function installExternalConversations(
         }
       }
     }
+    getLocalChannelRegistry?: () => LocalChannelRegistry
   }
 ): {
   current(): ExternalConversationSeam | null
@@ -129,6 +118,7 @@ export function installExternalConversations(
       })
     let replyOutbox: ReturnType<typeof connectorReplyOutbox> | null = null
     const lines = leaveLines({
+      localChannels: () => runtime.getLocalChannelRegistry?.() ?? null,
       store,
       cloud: () => runtime.parts.bots.getConnectorCloud?.() ?? null,
       ...localLeaveLineJournalDeps(
@@ -174,6 +164,7 @@ export function installExternalConversations(
       onTurnEndSettled: (id) => runtime.parts.bots.botItems?.slackDrain?.onConversationSettled(id),
       chatHost: getStructuredAgentSessionHost,
       askerImages: connectorTurnImages({
+        localChannels: runtime.getLocalChannelRegistry?.(),
         cloud: () => runtime.parts.bots.getConnectorCloud?.() ?? null
       }),
       namePlace: createRuntimePlaceNamer(runtime),
@@ -214,98 +205,5 @@ export function installExternalConversations(
         runtime.parts.bots.onConversationLinked?.()
       }
     }
-  }
-}
-
-/** The reply outbox's fill, boot recovery and watch, for one enabled seam. */
-function connectorReplyOutbox(
-  store: ExternalConversationLinkStore,
-  runtime: {
-    parts: {
-      bots: {
-        getConnectorCloud?: () => { repliesFilled(): void } | null
-        telegramHost?: { repliesFilled(): void } | null
-        larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
-      }
-      chats: { structuredAgentSessionLaunchContinuation: { continued: Promise<unknown> } }
-    }
-  },
-  signal: AbortSignal
-) {
-  const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
-  const filled = () => wakeReplyDrainers(runtime)
-  const localTurnReplies = new LocalTurnReplyQueue({ journal, onSaved: filled })
-  const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
-    getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
-  const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)
-  const fill = conversationReplyFill(
-    journal,
-    filled,
-    usageLimitReplyPause(journal, usageLimitDisposition, async (sessionId) => {
-      const shown = await getStructuredAgentSessionHost()?.readUsageLimitContinue(sessionId)
-      return shown?.state === 'scheduled' ? (shown.continueAt ?? shown.resetsAt) : undefined
-    }),
-    journalAskedByOwner(async (id) => getStructuredAgentSessionHost()?.journalReads(id)),
-    retry,
-    ({ externalId }, turn) => savedSlackLeave(store, externalId, turn)
-  )
-  const recovery = new ConnectorReplyRecovery({
-    journal,
-    chat: getStructuredAgentSessionHost,
-    hasSession: (id) => getStructuredAgentSessionHost()?.deps.store.getConversation(id) != null,
-    isBot: (id) => findLinksForSession(store, id).some(({ link }) => Boolean(link.bot)),
-    agentOf: (sessionId) =>
-      getStructuredAgentSessionHost()?.deps.store.getConversation(sessionId)?.provider ??
-      findLinkForSession(store, sessionId)?.link.agent ??
-      '',
-    fillTurn: fill,
-    filled,
-    usageLimitDisposition,
-    retrySending: retry.sending,
-    // This start's own continuations of restart cuts claim first; whatever they left closes then.
-    continuationsSettled: runtime.parts.chats.structuredAgentSessionLaunchContinuation.continued
-  })
-  settleWith(recovery)
-  setConnectorClaimSource((sessionId, cut) => recovery.claimFor(sessionId, cut, store))
-  let unwatchStatus: (() => void) | undefined
-  let unwatchPauses: (() => void) | undefined
-  const boot = () => {
-    recovery.dispose()
-    unwatchStatus?.()
-    unwatchPauses?.()
-    const host = getStructuredAgentSessionHost()
-    // A setting change or a never-loaded chat's close publishes no status: its scheduler says so.
-    unwatchPauses = host?.usageLimitContinue.onDispositionChange((id) => recovery.statusChanged(id))
-    // Every end of a usage-limit pause publishes the chat's status (its continue's state).
-    unwatchStatus = host?.subscribeStatus({
-      id: 'connector-reply-pauses',
-      emit: (e) => {
-        const list = e.type === 'status' ? [e.session] : e.type === 'snapshot' ? e.sessions : []
-        list.forEach((s) => recovery.statusChanged(s.sessionId))
-      }
-    })
-    if (host) {
-      void recovery.boot()
-      void localTurnReplies.flush()
-    }
-  }
-  const stop = onStructuredAgentSessionHostChanged(boot)
-  signal.addEventListener('abort', () => {
-    ;[stop, unwatchStatus, unwatchPauses].forEach((fn) => fn?.())
-    setConnectorClaimSource(null)
-    recovery.dispose()
-    localTurnReplies.dispose()
-  })
-  boot()
-  return {
-    fill: async (turn: Parameters<typeof fill>[0]) => {
-      const filledTurn = await fill(turn)
-      recovery.turnEnded(turn.sessionId)
-      return filledTurn
-    },
-    admitted: (sessionId: string) => recovery.admitted(sessionId),
-    enqueueLocalTurnReply: (event: Parameters<EnqueueLocalTurnReply>[0], mode?: string) =>
-      mode === 'watched' ? localTurnReplies.persistWatched(event) : localTurnReplies.enqueue(event),
-    flushLocalTurnReplies: () => void localTurnReplies.flush()
   }
 }
