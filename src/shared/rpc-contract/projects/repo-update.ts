@@ -25,6 +25,7 @@ import {
   normalizeCustomWorktreeVisibilitySources,
   normalizeWorktreeVisibilitySourcePreferences
 } from '../../worktree/visibility/visibility-sources'
+import { normalizeRepoWorktreeCreator } from '../../worktree-creator-config'
 import { normalizeRepoBadgeColor } from '../../repository/appearance/repo-badge-color'
 import { sanitizeRepoIcon } from '../../repository/appearance/repo-icon'
 
@@ -106,6 +107,7 @@ export const REPO_UPDATE_CHECKS = {
   badgeColor: dropUnless((value) => normalizeRepoBadgeColor(value) ?? undefined),
   repoIcon: dropUnless(sanitizeRepoIcon),
   upstream: dropUnless(sanitizeRepoUpstream),
+  worktreeCreator: clearable((value) => normalizeRepoWorktreeCreator(value)),
   hookSettings: null,
   setupRunPolicy: dropUnless(oneOf(SETUP_RUN_POLICIES)),
   setupAgentStartupPolicy: dropUnless(oneOf(SETUP_AGENT_STARTUP_POLICIES)),

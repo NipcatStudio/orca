@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse, relative, sep } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Repo } from '#shared/repository/repo-types'
 import type { GitWorktreeInfo } from '#shared/worktree/types'
@@ -88,8 +88,13 @@ it('keeps a repaired worktree that WSL Git cannot read yet', async () => {
   await expect(kept(DRIVE)).resolves.toEqual([id(DRIVE)])
 })
 
+function distroRecordDepth(): number {
+  const entry = join(repo.path, '.git', 'worktrees', 'in-distro')
+  return relative(parse(entry).root, entry).split(sep).filter(Boolean).length
+}
+
 it('keeps worktrees named by a relative link, wherever the distro mounts the drive', async () => {
-  const depth = join(repo.path, '.git', 'worktrees', 'in-distro').split('/').length - 1
+  const depth = distroRecordDepth()
   drive.present.clear()
   for (const mountDepth of [1, 2, 4]) {
     const top = '../'.repeat(depth + mountDepth)
@@ -105,7 +110,7 @@ it('keeps worktrees named by a relative link, wherever the distro mounts the dri
 })
 
 it('counts the steps of a relative link from the real folder of a repo opened through a junction', async () => {
-  const depth = join(repo.path, '.git', 'worktrees', 'in-distro').split('/').length - 1
+  const depth = distroRecordDepth()
   record('in-distro', `${'../'.repeat(depth + 1)}home/u/qamix/uc-in`)
   const deeper = join(root, 'a', 'b', 'c')
   mkdirSync(deeper, { recursive: true })

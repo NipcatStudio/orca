@@ -1,3 +1,4 @@
+import { previewWorktreeCreation } from './worktree-creator-preview'
 import { withFolderSetupSupportWarning } from './folder-setup-support-warning'
 import { resolveCliSetupCreateFields } from './worktree-setup-approval'
 import {
@@ -28,8 +29,7 @@ import {
   resolveWorktreeCreateCwdContext,
   resolveCurrentWorktreeSelector
 } from '../workspace-selection/workspace-selector'
-import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
-import { parseCliAgent, readCliAgentLaunch } from '../agents/agent-launch-request'
+import { readCliAgentLaunch } from '../agents/agent-launch-request'
 import { createWorktreeWithAgent } from './worktree-create-agent-launch'
 import { memberResolutionError } from './worktree-create-capabilities'
 import { printLineageSummary, printSetParentLine } from './worktree-lineage-summary'
@@ -62,20 +62,7 @@ import {
   getCreateReferenceInputs,
   resolveReferenceInputs
 } from '../references/reference-input'
-
-function getOptionalStartupAgent(flags: Map<string, string | boolean>): TuiAgent | undefined {
-  const agent = getPresentStringFlag(flags, 'agent')
-  if (agent === undefined) {
-    const needsAgent = ['prompt', 'model', 'effort', 'surface', 'retry-launch'].find((name) =>
-      flags.has(name)
-    )
-    if (needsAgent) {
-      throw new RuntimeClientError('invalid_argument', `--${needsAgent} requires --agent`)
-    }
-    return undefined
-  }
-  return parseCliAgent(agent)
-}
+import { getOptionalStartupAgent } from './worktree-startup-agent'
 
 export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
   'worktree ps': runWorktreePs,
@@ -153,6 +140,10 @@ export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
             throw memberResolutionError(error, flags, retryRequestId, agentLaunch?.operationId)
           }
         )
+    if (flags.get('dry-run') === true) {
+      await previewWorktreeCreation(context, repoTarget, name, branchNameOverride)
+      return
+    }
     await assertGitLabLinkFlagProjectsMatch(flags, client, repoTarget)
     const linkedItems = referenceInputs
       ? await resolveReferenceInputs(context, referenceInputs)
@@ -202,6 +193,10 @@ export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
       rawArgs,
       retryRequestId
     })
+    if ('dryRun' in result.result) {
+      printResult(result, json, () => JSON.stringify(result.result, null, 2))
+      return
+    }
     const created = {
       ...result,
       result: await withFolderSetupSupportWarning(client, result.result, create)

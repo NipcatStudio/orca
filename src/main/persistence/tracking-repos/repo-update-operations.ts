@@ -263,6 +263,6 @@ export class RepoUpdatePersistenceOperations {
     this.bumpLocalWorktreeScanGeneration(repo.id)
     this.syncProjectHostSetupCompatibilityState()
     this.scheduleSave(preservesRoutingCatalog ? { preservesRoutingCatalog: true } : undefined)
-    return this.hydrateRepo(repo)
+    return this.operations.hydrateRepo(repo)
   }
 }

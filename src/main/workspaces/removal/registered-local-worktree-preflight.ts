@@ -23,6 +23,7 @@ import type { ArchiveProjectStore } from '../../workspace-hooks/archive-project-
 import { readFinderCleanupRootId } from '../../filesystem/host-tree-removal'
 import { runHook } from '../../workspace-hooks/hooks'
 import { gateWorktreeRemovalOnArchiveHook } from './worktree-archive-hook-gate'
+import { SymmetricWorktreeRemovalPlanner } from '../worktree-creation/removal'
 import type { Repo } from '../../../shared/repository/repo-types'
 import {
   createLockedWorktreeRemovalError,
@@ -36,10 +37,8 @@ import type { GitWorktreeInfo } from '../../../shared/worktree/types'
 import {
   assertRegisteredLocalWorktreePreflight,
   readRegisteredWorktreeForRemoval,
-  readIgnoredWorktreeLinks,
-  untrackedWorktreeLinks
+  readIgnoredWorktreeLinks
 } from './registered-worktree-removal-reads'
-import { findExistingWorktreeSymlinkPaths } from '../../git/worktrees/content-paths/worktree-symlink-detection'
 import { nativeWindowsMarkerMissing } from '../../git/worktrees/removal/windows-worktree-removal'
 import { WorktreeStatusRefusal } from '../../git/worktrees/removal/worktree-removal-preflight'
 import type { LocalProjectWorktreeGitOptions } from '../execution-host/project-runtime-git-options'
@@ -50,7 +49,6 @@ import {
 } from './worktree-removal-gitdir-identity'
 import { hasLinkedWorktreeSubmoduleStore } from '../../git/worktrees/removal/prunable-worktree-registration-removal'
 import { assertGitCanRemoveMarker } from './symlinked-git-marker'
-import { removeWorktreeLinkedPaths } from '../linked-paths/worktree-symlinks'
 import { CLIENT_REMOVAL_HOME } from './worktree-removal-home-guard'
 import {
   assertNoNestedRegisteredWorktree,
@@ -60,7 +58,12 @@ import {
 } from './worktree-removal-safety'
 import { formatWorktreeRemovalError } from '../paths/worktree-logic'
 import { staleExistingWorktreeGuidance } from './local-worktree-removal-recovery'
-import { isAlreadyRemovedWorktreePath } from './worktree-removal-filesystem'
+import {
+  isAlreadyRemovedWorktreePath,
+  removeVerifiedWorktreeLinkedPaths
+} from './worktree-removal-filesystem'
+
+export { removeVerifiedWorktreeLinkedPaths }
 
 export function assertPreflightUnlocked(
   row: GitWorktreeInfo,
@@ -158,6 +161,7 @@ export async function runRegisteredArchiveHook(args: {
 /** Null when the checkout and its Git row are already gone, e.g. the archive hook removed them. */
 export async function prepareRegisteredLocalWorktreeRemoval(args: {
   repo: Repo
+  creationManifestId?: string
   registeredWorktree: GitWorktreeInfo
   force: boolean
   discardSubmoduleWork?: boolean
@@ -241,18 +245,27 @@ export async function prepareRegisteredLocalWorktreeRemoval(args: {
       discardSubmoduleWork,
       forcedCheck
     )
-  try {
-    await preflight(guard.markerOptions, reads.forcedCheck)
-  } catch (error) {
-    if (error instanceof CheckoutIdentityRefusal) {
-      throw error
+  if (args.creationManifestId) {
+    await guard.verify()
+    await new SymmetricWorktreeRemovalPlanner().preflight(
+      args.creationManifestId,
+      canonicalWorktreePath,
+      force
+    )
+  } else {
+    try {
+      await preflight(guard.markerOptions, reads.forcedCheck)
+    } catch (error) {
+      if (error instanceof CheckoutIdentityRefusal) {
+        throw error
+      }
+      if (error instanceof WorktreeStatusRefusal) {
+        throw new Error(
+          [error.message, canonicalWorktreePath, error.stdout?.trim()].filter(Boolean).join('\n')
+        )
+      }
+      throw new Error(formatWorktreeRemovalError(error, canonicalWorktreePath, force))
     }
-    if (error instanceof WorktreeStatusRefusal) {
-      throw new Error(
-        [error.message, canonicalWorktreePath, error.stdout?.trim()].filter(Boolean).join('\n')
-      )
-    }
-    throw new Error(formatWorktreeRemovalError(error, canonicalWorktreePath, force))
   }
   return {
     refreshed,
@@ -343,37 +356,5 @@ export async function prepareRegisteredLocalWorktreeRemoval(args: {
         localOptions,
         force ? undefined : repo
       )
-  }
-}
-
-/** Unlink shared links only while the exact accepted `.git` marker file still proves checkout ownership. */
-export async function removeVerifiedWorktreeLinkedPaths(
-  canonicalWorktreePath: string,
-  linkedPaths: readonly string[],
-  guard: AcceptedCheckoutGuard,
-  markerMissing: boolean,
-  localOptions: LocalProjectWorktreeGitOptions,
-  removalRepo?: Repo
-): Promise<void> {
-  if (
-    !markerMissing &&
-    !guard.markerOptions.forbidAnyMarker &&
-    linkedPaths.length > 0 &&
-    (await isAcceptedMarkerStillPresent(canonicalWorktreePath, guard.gitdir, localOptions))
-  ) {
-    if (!removalRepo) {
-      return removeWorktreeLinkedPaths(canonicalWorktreePath, linkedPaths)
-    }
-    const untracked = await untrackedWorktreeLinks(canonicalWorktreePath, linkedPaths, localOptions)
-    if (
-      untracked.length &&
-      (await isAcceptedMarkerStillPresent(canonicalWorktreePath, guard.gitdir, localOptions))
-    ) {
-      const current = await findExistingWorktreeSymlinkPaths(canonicalWorktreePath, untracked, {
-        ...localOptions,
-        removalRepo
-      })
-      await removeWorktreeLinkedPaths(canonicalWorktreePath, current)
-    }
   }
 }

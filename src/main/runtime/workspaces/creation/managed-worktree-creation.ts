@@ -209,6 +209,7 @@ export class ManagedWorktreeCreation {
         onWorkspaceCreated(persistedWorktree.id)
         return this.host.lineage.record(persistedWorktree, lineageResolution)
       },
+      onCreatorProgress: (progress) => this.host.changes.emitCreatorProgress(repo.id, progress),
       rearm,
       timing
     })

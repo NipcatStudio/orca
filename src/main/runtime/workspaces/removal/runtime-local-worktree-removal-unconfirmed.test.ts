@@ -5,13 +5,14 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, unlink, writeFile } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { FinderCleanupIdentityRefusal } from '../../../filesystem/host-tree-removal'
 import { installRealWorkerThreadChildProcesses } from '../../../worker-thread-child-process/worker-thread-child-process-real.test-fixtures'
 import { removeTree } from '../../../../shared/file-write/windows-transient-lock-removal'
 import type { GitWorktreeInfo } from '../../../../shared/worktree/types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type * as GitExecFile from '../../../git/command-runner/git-exec-file'
+import * as windowsRemoval from '../../../git/worktrees/removal/windows-worktree-removal'
 import { readCheckoutMarkerIdentity } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import {
   assertCheckoutNotReplaced,
@@ -218,6 +219,10 @@ it('keeps records unconfirmed when Git cannot be read after a runtime orphan cle
   await mkdir(worktreePath, { recursive: true })
   await writeFile(join(worktreePath, '.git'), savedGitFile)
   const gitdir = await readCheckoutMarkerIdentity(worktreePath)
+  if (process.platform === 'win32') {
+    const native = vi.spyOn(windowsRemoval, 'usesNativeWindowsRemoval').mockReturnValue(false)
+    onTestFinished(() => native.mockRestore())
+  }
   certifiedListing = failingListing
 
   let purged = false

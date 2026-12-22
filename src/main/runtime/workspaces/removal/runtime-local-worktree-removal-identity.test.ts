@@ -5,12 +5,14 @@ import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { installRealWorkerThreadChildProcesses } from '../../../worker-thread-child-process/worker-thread-child-process-real.test-fixtures'
 import { removeTree } from '#shared/file-write/windows-transient-lock-removal'
 import type { RemoveWorktreeResult } from '#shared/worktree/create-types'
 import type { GitWorktreeInfo } from '#shared/worktree/types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
+import * as worktreeRecords from '../../../git/worktrees/catalog/worktree-list-from-records'
+import * as windowsRemoval from '../../../git/worktrees/removal/windows-worktree-removal'
 import { readCheckoutMarkerIdentity } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import {
   assertCheckoutNotReplaced,
@@ -639,6 +641,12 @@ it('does not purge metadata or emit removed when a replacement checkout is regis
 
   let recordedTrashPath: string | undefined
   let purged = false
+  if (process.platform === 'win32') {
+    const native = vi.spyOn(windowsRemoval, 'usesNativeWindowsRemoval').mockReturnValue(false)
+    const distro = vi.spyOn(worktreeRecords, 'distroWorktreeWorkMayStart').mockResolvedValue(null)
+    onTestFinished(() => distro.mockRestore())
+    onTestFinished(() => native.mockRestore())
+  }
   onTrashRecorded = async (trashPath) => {
     recordedTrashPath = trashPath
     // Recreate a live checkout at the vacated original path before trash deletion finishes.

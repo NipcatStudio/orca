@@ -84,7 +84,9 @@ export type WorktreeRpcResults = {
   'worktree.autoName.dismiss': BranchAutoRenameDismissResult
   'worktree.autoName.retry': BranchAutoRenameRetryResult
   'worktree.autoName.wait': BranchAutoRenameRetryResult | null
-  'worktree.create': CreateWorktreeResult & { agentTerminalHandle?: string }
+  'worktree.create':
+    | (CreateWorktreeResult & { agentTerminalHandle?: string })
+    | { dryRun: true; plan: unknown }
   'worktree.detectedList': DetectedWorktreeListResult & { removalReceipt?: WorktreeRemovalReceipt }
   'worktree.forceDeleteBranch': ForceDeleteWorktreeBranchResult
   'worktree.lineageList': LineageListResponse

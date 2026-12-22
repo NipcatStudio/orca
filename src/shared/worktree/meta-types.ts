@@ -29,7 +29,13 @@ export type ArchivedCheckout = {
   restoreGuard?: 'vacant' | { root: string; gitdir: string }
 }
 
+import type { WorktreeCreatorMode, MaterializationMode } from '../worktree-creator-config'
+
 export type WorktreeMeta = {
+  creationStrategy?: WorktreeCreatorMode
+  creationOperationId?: string
+  creationManifestId?: string
+  creationMaterializationMode?: MaterializationMode
   /** Immutable per-workspace-instance ID used to reject stale lineage after path reuse. */
   instanceId?: string
   /** See Worktree.projectId. Persisted for project-first workspace ownership. */
