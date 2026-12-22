@@ -99,7 +99,7 @@ export const BOT_LANE_METHODS = [
     params: BotLaneParams,
     handler: (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
-      const { name, purpose, charter, defaults } = params
+      const { name, purpose, charter, defaults, externalSyncDefault } = params
       return editBotLane(
         context.runtime,
         bot,
@@ -109,6 +109,7 @@ export const BOT_LANE_METHODS = [
           ...(name !== undefined ? { name } : {}),
           ...(purpose !== undefined ? { purpose } : {}),
           ...(charter !== undefined ? { charter } : {}),
+          ...(externalSyncDefault !== undefined ? { externalSyncDefault } : {}),
           ...(defaults !== undefined ? { defaults } : {})
         }
       )

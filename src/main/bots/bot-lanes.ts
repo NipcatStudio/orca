@@ -122,6 +122,7 @@ export async function createBotLane(
       purpose: input.purpose,
       charter: input.charter,
       defaults: input.defaults,
+      ...(input.externalSyncDefault ? { externalSyncDefault: true } : {}),
       charterRevision: 1,
       currentChatId: input.fromChat ? runtime.botItems.chatRootOf(input.fromChat) : null,
       state: 'active',
@@ -143,7 +144,7 @@ export async function createBotLane(
     }
     runtime.notifyBotsChanged?.({
       botIds: [bot.id],
-      kinds: input.migrateOpenItems ? ['bot', 'chats', 'items'] : ['bot', 'chats']
+      kinds: ['bot', 'chats', 'items']
     })
     return lane
   })
@@ -171,7 +172,9 @@ export async function editBotLane(
     if (input.defaults) {
       input = { ...input, defaults: { ...lane.defaults, ...input.defaults } }
     }
-    const changed = (['name', 'purpose', 'charter', 'defaults'] as const).some(
+    const changed = (
+      ['name', 'purpose', 'charter', 'defaults', 'externalSyncDefault'] as const
+    ).some(
       (key) => input[key] !== undefined && JSON.stringify(lane[key]) !== JSON.stringify(input[key])
     )
     const next: BotLane = {
@@ -183,7 +186,7 @@ export async function editBotLane(
       updatedAt: Date.now()
     }
     await save(runtime, next, lane.version)
-    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
+    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats', 'items'] })
     return next
   })
 }

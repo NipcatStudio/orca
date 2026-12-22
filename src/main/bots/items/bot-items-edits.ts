@@ -23,6 +23,8 @@ import {
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
+import { assertBotItemVersion, storedExternalSync } from './bot-items-external-sync'
+export { assertBotItemVersion }
 import type { BotItemRecord } from './bot-items-schema'
 import type { BotItemsTables } from './bot-items-tables'
 import type { BotItemSteps } from './bot-item-steps'
@@ -45,7 +47,6 @@ export class BotItemsEdits {
     private readonly transactions: Pick<BotItemTransactions, 'appendEvent' | 'run'>,
     private readonly steps: Pick<BotItemSteps, 'insertLinks' | 'moveToWait' | 'writeStatus'>
   ) {}
-
   add(input: BotItemAddInput, actor: BotItemBotActor, now = Date.now()): BotItemWriteOutcome {
     const links = uniqueBotItemLinks(input.links)
     assertBotItemAddable({ ...input, links })
@@ -61,10 +62,10 @@ export class BotItemsEdits {
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
     this.db
       .prepare(
-        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, source, made_by, acts_for_accounts,
+        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, external_sync, source, made_by, acts_for_accounts,
            title, description, done_means, status, version, last_event_id, last_activity_at,
            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
       )
       .run(
         uid,
@@ -72,6 +73,7 @@ export class BotItemsEdits {
         input.ownerBotId,
         input.chatId,
         input.laneId ?? null,
+        storedExternalSync(input.externalSync),
         JSON.stringify(input.source),
         input.madeBy ? JSON.stringify(input.madeBy) : null,
         input.actsForAccounts
@@ -92,6 +94,7 @@ export class BotItemsEdits {
       {
         title: input.title,
         status: input.status,
+        ...(input.externalSync ? { externalSync: input.externalSync } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.doneMeans !== undefined ? { doneMeans: input.doneMeans } : {}),
         ...(input.links.length > 0 ? { links: input.links.map(linkWords) } : {}),
@@ -169,7 +172,9 @@ export class BotItemsEdits {
       )
     }
     const baseMail = mailsItemChat(item, actor)
-    const fields: Partial<Record<TextField, { from: string | null; to: string | null }>> = {}
+    const fields: Partial<
+      Record<TextField | 'externalSync', { from: string | null; to: string | null }>
+    > = {}
     for (const field of ['title', 'description', 'doneMeans'] as const) {
       const value = changes[field]
       // An empty description or done-means clears it; a title is never empty.
@@ -178,6 +183,7 @@ export class BotItemsEdits {
         fields[field] = { from: item[field], to }
       }
     }
+    this.writeExternalSyncChange(item, changes.externalSync, fields)
     const edited = Object.keys(fields).length > 0
     const commentText = changes.comment?.trim() ? changes.comment : undefined
     const images = changes.images?.length ? { images: changes.images } : {}
@@ -276,17 +282,7 @@ export class BotItemsEdits {
   }
 }
 
-export function assertBotItemVersion(
-  item: BotItemRecord,
-  expectedVersion: number | undefined
-): void {
-  if (expectedVersion !== undefined && item.version !== expectedVersion) {
-    throw new BotItemError(
-      'item_changed',
-      `Item ${item.number} changed since you looked. Read it with \`orca bot item show ${item.number}\` and decide whether your update still applies.`
-    )
-  }
-}
+export { assertBotItemVersion }
 
 /** What `set` refuses from its input alone, before reading the item. */
 export function assertBotItemSetInput(changes: BotItemSetInput): void {
