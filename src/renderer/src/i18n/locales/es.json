@@ -33025,6 +33025,7 @@
         "previous": "Elemento anterior",
         "place": "{{index}} / {{total}}",
         "next": "Elemento siguiente",
+        "pinnedChatLabel": "Elemento {{number}} · {{chat}}",
         "showEarlier": "Mostrar anteriores"
       },
       "activity": {

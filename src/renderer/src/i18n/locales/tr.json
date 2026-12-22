@@ -31691,6 +31691,7 @@
         "place": "{{index}} / {{total}}",
         "deleted": "Bu öğe silindi.",
         "loading": "Öğe yükleniyor…",
+        "pinnedChatLabel": "Öğe {{number}} · {{chat}}",
         "moreLinks": "{{count}} bağlantı daha"
       },
       "activity": {

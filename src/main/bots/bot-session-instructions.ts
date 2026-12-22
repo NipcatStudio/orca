@@ -1,7 +1,12 @@
 // A bot session's launch instructions, recorded in its turn context as what its agent was given.
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Bot } from '../../shared/bot-types'
-import { botPreambleConnectors, botRulesBlock, botSessionPreamble } from './bot-preamble'
+import { botPreambleConnectors, type BotRulesOwner, botSessionPreamble } from './bot-preamble'
+import {
+  botConnectedChatApps,
+  type BotChatAppLinks,
+  type ChatAppSource
+} from '../../shared/connectors/chat-app-registry'
 import { type BotHomeFilesystem, localBotHomeFilesystem } from './bot-home'
 import type { BotTurnContext } from './bot-turn-context'
 import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
@@ -54,7 +59,8 @@ type BotSessionLaunch = Pick<
 /** Binds turn context and live iMessage pairing so session launch wiring stays one call. */
 export function createBotSessionInstructionsResolver(
   context: Pick<BotTurnContext, 'launched' | 'linkedSkillsLaunched'>,
-  imessageBotId?: () => string | null
+  imessageBotId?: () => string | null,
+  sessionLane?: (sessionId: string) => BotLane | undefined
 ) {
   return (
     bot:
@@ -72,7 +78,9 @@ export function createBotSessionInstructionsResolver(
       bot ? [bot] : [],
       { ...record, instructionsEachStart, imessageBotId: imessageBotId?.() ?? null },
       launchDirectory,
-      linkedSkills
+      linkedSkills,
+      undefined,
+      sessionLane?.(record.sessionId)
     )
 }
 
@@ -125,7 +133,7 @@ export async function botSessionInstructions(
         files,
         startsFresh(record),
         {
-          block: botRulesBlock(agent, connectors),
+          block,
           agent,
           connectors,
           lane,

@@ -74,7 +74,7 @@ export function BotItemHeader({
           />
           <NativeChatMessageTimestamp
             timestamp={item.createdAt}
-            className="shrink-0 text-xs text-muted-foreground"
+            className="shrink-0 text-muted-foreground"
           />
         </div>
         {snoozed && item.snoozedUntil !== null ? (

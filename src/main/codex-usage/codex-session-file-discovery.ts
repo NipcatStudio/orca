@@ -10,6 +10,8 @@ import {
   getCodexAccountHomeRolloutRoots,
   ownedCodexRolloutRoots
 } from '../codex/history/rollouts/codex-account-home-discovery'
+import { rolloutTwinPath } from '../codex/history/rollouts/codex-rollout-compressed-twin'
+import { isCodexSessionRolloutFileName } from '../codex/history/rollouts/codex-session-file-listing'
 import { HISTORY_DIRECTORIES } from '../codex/history/shared-store/codex-account-history-fastpath'
 import { listGuestCodexAccountHomes } from '../codex-accounts/managed-homes/guest-codex-account-homes'
 import { getLegacyCopiedCodexSessionBridgeScanPreference } from '../codex/history/bridges/codex-session-bridge'

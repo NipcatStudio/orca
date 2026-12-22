@@ -23,11 +23,15 @@ import type {
 } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import type { BotChatJournal } from './bot-turn-rows'
 import { createBotOwnSkillsTurnSync } from './bot-own-skills-turn-sync'
-import type { BotRecentChatsSection } from './bot-recent-chats'
-import { botPreambleConnectors, botRulesBlock, botSessionAgent } from './bot-preamble'
+import type { BotTurnNotes } from './bot-turn-notes'
+import { botRulesBlock, botSessionAgent } from './bot-preamble'
 import { botFirstRun } from './bot-first-run'
 import { botOwnSkillFolders } from './bot-own-skills'
-import { botSessionInstructions, botSessionLane } from './bot-session-instructions'
+import {
+  createBotSessionInstructionsResolver,
+  botSessionLane,
+  botTurnChatApps
+} from './bot-session-instructions'
 import { createBotSessionMentions } from './bot-session-mentions'
 import type { BotController } from './bot-controller'
 import type { BotWorkRecord } from './bot-work-record'
@@ -107,6 +111,7 @@ export function botStructuredSessionWiring(
     scrubToolSecrets?: (bot: Bot, agent?: BotAgent) => Promise<void>
     /** Persists per-session delivered `{ soulHash, memoryHash, rulesHash }` across restarts. */
     givenStore?: BotTurnGivenStore
+    imessageBotId?: () => string | null
   }
 ): Required<
   Pick<
@@ -189,17 +194,15 @@ export function botStructuredSessionWiring(
     },
     deps.recentChats,
     deps.unansweredQuestionNote,
-    (botId) => botById(botId)?.name ?? null,
+    (botId) => botById(botId) ?? null,
     undefined,
+    botTurnChatApps(botById, deps.imessageBotId),
     sessionLane,
     deps.givenStore,
-    (botId, sessionId) => {
+    (botId, sessionId, chatApps) => {
       const bot = botById(botId)
       return bot
-        ? botRulesBlock(
-            botSessionAgent(bot.agent, sessionProviders.get(sessionId)),
-            botPreambleConnectors(bot)
-          )
+        ? botRulesBlock(botSessionAgent(bot.agent, sessionProviders.get(sessionId)), bot, chatApps)
         : null
     }
   )
@@ -227,6 +230,11 @@ export function botStructuredSessionWiring(
     }
   }
   const mentions = createBotSessionMentions({ botById, ...deps })
+  const instructions = createBotSessionInstructionsResolver(
+    turnContext,
+    deps.imessageBotId,
+    sessionLane
+  )
   const sessionContext = isolatedReplyContext(
     turnContext,
     (id) => readOnlySession(id) === 'reply-only'
@@ -237,15 +245,7 @@ export function botStructuredSessionWiring(
       if (bot) {
         sessionProviders.set(record.sessionId, record.provider)
       }
-      const base = await botSessionInstructions(
-        turnContext,
-        bot ? [bot] : [],
-        { ...record, instructionsEachStart: eachStart },
-        launchDirectory,
-        linkedSkills,
-        undefined,
-        sessionLane(record.sessionId)
-      )
+      const base = await instructions(bot, record, launchDirectory, linkedSkills, eachStart)
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },
     resolveSessionEnv: (record) => resolveBotSessionEnv(botOfRecord(record), deps.store()),

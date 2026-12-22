@@ -37,6 +37,7 @@ import {
   CommentMarkdownCarouselImageContext,
   type CommentMarkdownCarouselImageRenderer
 } from '@/components/comment-markdown/comment-markdown-code-renderers'
+import { isBoldOnlyParagraph } from './native-chat-bold-paragraph'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
 import { withFileDestinations } from './native-chat-markdown-extensions'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'

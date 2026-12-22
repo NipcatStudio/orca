@@ -351,26 +351,30 @@ function BotActivityTab({
             onClear: () => search.dismiss(true)
           }}
         />
-        <BotProjectContextChip
-          bot={bot}
-          readOnly={readOnly || offline}
-          onOpenBotSettings={() =>
-            setBotSettingsPlace('panel', { botId: bot.id, hostId: bot.hostId, page: null })
-          }
-        />
-        <BotUpcomingSection
-          bot={bot}
-          rows={automationRows}
-          hiddenKeys={hiddenCardKeys}
-          deletion={deletion}
-          panelFallback={scroll}
-          upNext={activity.upNext?.state}
-          hasAutomations={activity.automations.length + activity.waits.length > 0}
-          hasConnectorNeed={hasConnectorNeed}
-          now={clock}
-        />
-        {activity.upNext ? (
-          <BotUpNextSection key={bot.id} bot={bot} upNext={activity.upNext} />
+        {!search.searching ? (
+          <>
+            <BotProjectContextChip
+              bot={bot}
+              readOnly={readOnly || offline}
+              onOpenBotSettings={() =>
+                setBotSettingsPlace('panel', { botId: bot.id, hostId: bot.hostId, page: null })
+              }
+            />
+            <BotUpcomingSection
+              bot={bot}
+              rows={automationRows}
+              hiddenKeys={hiddenCardKeys}
+              deletion={deletion}
+              panelFallback={scroll}
+              upNext={activity.upNext?.state}
+              hasAutomations={activity.automations.length + activity.waits.length > 0}
+              hasConnectorNeed={hasConnectorNeed}
+              now={clock}
+            />
+            {activity.upNext ? (
+              <BotUpNextSection key={bot.id} bot={bot} upNext={activity.upNext} />
+            ) : null}
+          </>
         ) : null}
       </fieldset>
     </div>

@@ -253,49 +253,44 @@ async function performRuntimeLocalWorktreeCreate<T>(
     worktreeGitOptions
   )
   try {
-    const git = await createRuntimeLocalGitWorktree({
+    const creation = {
       request,
       repo,
       store,
       settings,
-      base,
-      workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
       branchName: candidate.branchName,
-      worktreePath: effectiveWorktreePath,
       effectiveSanitizedName: candidate.effectiveSanitizedName,
       checkoutExistingBranch: candidate.checkoutExistingBranch,
       localWorktreeGitOptions: worktreeGitOptions,
+      timing: args.timing
+    }
+    const git = await createRuntimeLocalGitWorktree({
+      ...creation,
+      base,
+      workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
+      worktreePath: effectiveWorktreePath,
       baseRefRefresh,
       onCreatorProgress: args.onCreatorProgress,
-      rearm: args.rearm,
-      timing: args.timing
+      rearm: args.rearm
     })
     const materialized = await materializeRuntimeLocalWorktree({
-      request,
-      repo,
-      store,
-      settings,
+      ...creation,
       creationMetadata: git.creationMetadata,
       created: git.created,
       remoteTrackingBase: base.remoteTrackingBase,
       sparseDirectories: git.sparseDirectories,
       configuredPushTarget: git.configuredPushTarget,
-      checkoutExistingBranch: candidate.checkoutExistingBranch,
       baseBranch: base.baseBranch,
-      branchName: candidate.branchName,
       effectiveRequestedName: candidate.effectiveRequestedName,
       requestedDisplayName: candidate.requestedDisplayName,
       displayNameKind: candidate.displayNameKind,
-      effectiveSanitizedName: candidate.effectiveSanitizedName,
       effectiveCreatedWithAgent: args.createdWithAgent,
-      localWorktreeGitOptions: worktreeGitOptions,
       multiMemberPlan,
       taskFolderRootPath,
       onMetadataPersisted: (worktree) => {
         releaseInFlightHold()
         return args.onWorktreeMetadataPersisted(worktree)
-      },
-      timing: args.timing
+      }
     })
     const staleBaseWarning = [git.staleBaseWarning, materialized.staleBaseWarning]
       .filter(Boolean)

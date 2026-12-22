@@ -185,11 +185,15 @@ export function botMemoryUpdateText(
   if (had !== null && !loaded) {
     return had.trim() ? `${COPY.memory}\n\n${quotedBotMemory('')}` : null
   }
-  const facts = had !== null && onlyBotMemoryFactsChanged(had, loaded)
-  const told = facts && {
-    added: botMemoryChange(had, loaded).added,
-    removed: botMemoryChange(had, current).removed
-  }
+  const facts = had !== null && (had === loaded || onlyBotMemoryFactsChanged(had, loaded))
+  const told =
+    facts &&
+    (loaded === current
+      ? botMemoryChange(had, loaded)
+      : {
+          added: botMemoryChange(had, loaded).added,
+          removed: botMemoryChange(had, current).removed
+        })
   if (told && isEmptyBotMemoryChange(told)) {
     return null
   }

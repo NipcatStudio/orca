@@ -30,6 +30,7 @@ import { reactNativeSvgWebPlugin } from './react-native-svg-web-plugin.mjs'
 import { packageBuildPlugin } from './one-package-build-plugin.mjs'
 import {
   catalogKeyFilter,
+  localeCatalogOutputs,
   localeCatalogScopePlugin,
   pageCatalogKeyEvidence,
   readLocaleCatalogs
@@ -489,20 +490,7 @@ export async function mobileWebAppModuleClosure(entryModules, { absWorkingDir } 
   }
 }
 
-// One lazily imported chunk per UI language; the page fetches only the active one after init.
-const LOCALE_CATALOG_INPUT = /(^|\/)src\/i18n\/locales\/[^/]+\.json$/
 const localeCatalogDir = join(mobileDir, 'src', 'i18n', 'locales')
-
-function localeCatalogOutputs(metafile) {
-  return new Set(
-    Object.entries(metafile.outputs)
-      .filter(([, output]) => {
-        const inputs = Object.keys(output.inputs ?? {})
-        return inputs.length > 0 && inputs.every((input) => LOCALE_CATALOG_INPUT.test(input))
-      })
-      .map(([output]) => basename(output))
-  )
-}
 
 // The entry and its chunks, without locale catalogs: what the chunk fence and its sweep table count.
 export function pageScriptCount(metafile) {
@@ -552,7 +540,7 @@ export async function buildMobileWebAppScripts(routes) {
   const sharedModules = sharedModulesToMerge(split.metafile, entryOutputPath)
   const anchoredLazyModules = lazyModulesToAnchor(split.metafile, entryOutputPath)
   const catalogKeep = catalogKeyFilter(await pageCatalogKeyEvidence(split.metafile, mobileDir))
-  const result = await esbuild.build(
+  const result = await buildWithSourceMaps(
     mobileWebAppBuildOptions(routes, sharedModules, anchoredLazyModules, catalogKeep, anchors)
   )
   return { ...result, catalogKeep }

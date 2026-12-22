@@ -32706,6 +32706,7 @@
         "loading": "Carregando item…",
         "previous": "Item anterior",
         "next": "Próximo item",
+        "pinnedChatLabel": "Item {{number}} · {{chat}}",
         "activity": "Atividade",
         "canceledNote": "Cancelado:",
         "doneNote": "Concluído:",

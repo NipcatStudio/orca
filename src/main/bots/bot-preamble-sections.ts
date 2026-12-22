@@ -7,7 +7,10 @@ function joinOr(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`
 }
 
-export function whoYouActAs(connectors: Required<BotPreambleConnectors>): string[] {
+export function whoYouActAs(
+  connectors: Required<BotPreambleConnectors>,
+  hasWakeConnection: boolean
+): string[] {
   const wokenPlaces = [
     ...(connectors.github ? ['GitHub issue or pull request'] : []),
     ...(connectors.linear ? ['Linear issue'] : []),
@@ -49,7 +52,11 @@ export function whoYouActAs(connectors: Required<BotPreambleConnectors>): string
   ]
   const attributionSuffix = attributionNotes.length > 0 ? ` (${attributionNotes.join('; ')})` : ''
   return [
-    `- Where you were woken (${wokenPlaceText}) you speak as yourself, the bot${wokenAppNote}. Your final message posts there; anything before it goes through \`orca bot reply\`. Never comment, review or post there with ${joinOr(wokenTools)}: that answers twice, the second time under your owner's name.`,
+    ...(hasWakeConnection
+      ? [
+          `- Where you were woken (${wokenPlaceText}) you speak as yourself, the bot${wokenAppNote}. Your final message posts there; anything before it goes through \`orca bot reply\`. Never comment, review or post there with ${joinOr(wokenTools)}: that answers twice, the second time under your owner's name.`
+        ]
+      : []),
     ...(ownerServices.length > 0
       ? [
           `- Everything else is work, done as your owner with the service's own tool, also on the issue or pull request that woke you: ${ownerServices.join(', ')}.`

@@ -37,9 +37,11 @@ export const REPLY_ONLY_REFUSAL = 'A tidy-up only replies: everything it needs i
 /** Read-only commands, by program then subcommand words; the subcommand must come first. */
 const READ_COMMANDS: Record<string, readonly (readonly string[])[]> = {
   orca: [
-    ['slack', 'find'],
-    ['slack', 'read'],
-    ['slack', 'check'],
+    ...availableChatAppCommands().flatMap((app) => [
+      [app.command!, 'find'],
+      [app.command!, 'read'],
+      [app.command!, 'check']
+    ]),
     // A locally hosted channel, whichever source it is: the source word is skipped.
     ['channel', '*', 'status'],
     ['channel', '*', 'find'],

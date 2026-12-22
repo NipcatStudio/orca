@@ -1,5 +1,11 @@
 // The model and options a bot's new conversation starts on.
 import { isBotAgent, type Bot } from '../../shared/bot-types'
+import {
+  newChatPermissionMode,
+  newChatPermissionModeForSettings,
+  type AgentChatPermissionChoice,
+  type NewChatPermissionSettings
+} from '../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import { botOnSetup } from '../../shared/bots/bot-agent-setup'
 import {
   botLaunchEffortSupported,

@@ -20,6 +20,7 @@ import { BOT_WORK_NOTE_TIMEOUT_MS } from './bot-work-record'
 import { botNeedsYouInChatNote, botUnansweredQuestionNote } from './bot-unanswered-question-note'
 
 export type BotTurnNoteSources = {
+  isTopicLane?: (sessionId: string) => boolean
   audience: (sessionId: string) => BotTurnAudience
   /** The agent the chat runs on, which quotes others' words its own way; undefined when unknown. */
   agent: (botId: string, sessionId: string) => BotAgent | undefined
@@ -43,8 +44,6 @@ export type BotTurnNoteSources = {
   ) => Parameters<typeof botIdleItemsNote>[3] | undefined
   /** Whether this turn is a registered Look-around opening message. */
   isLookOpening?: (botId: string, sessionId: string, clientMessageId: string) => boolean
-  /** True for non-Home topic lanes so cross-lane sibling chat broadcasts are skipped at the source. */
-  isTopicLane?: (sessionId: string) => boolean
 }
 
 export type BotTurnNotes = {
@@ -60,42 +59,6 @@ export type BotTurnNotes = {
 /** Whose items a turn lists: only its own person's, the owner's turns included (his choice). */
 const turnItems = (audience: BotTurnAudience): BotItemAccess =>
   botItemsOfPeople(botItemPeopleOfAudience(audience))
-
-const FEEDS_MEMO_MAX = 500
-
-/** What a turn's chat last got from each per-turn section, by chat. */
-export type TurnSectionsMemo = Map<string, (BotActiveWorkSection | null)[]>
-
-/**
- * Decoupled per-slot delta selection: each slot (`recentChats`, `activeWork`) is emitted only when
- * its own signature changed since `sessionId` last received it, so an active-work update never
- * re-broadcasts unchanged sibling chats (and vice versa).
- */
-export function joinedTurnSections(
-  memo: TurnSectionsMemo,
-  sessionId: string,
-  fresh: readonly (BotActiveWorkSection | null | undefined)[]
-): BotActiveWorkSection | null {
-  const before = memo.get(sessionId) ?? []
-  const slots = fresh.map((section, index) =>
-    section === undefined ? (before[index] ?? null) : section
-  )
-  memo.delete(sessionId)
-  memo.set(sessionId, slots)
-  if (memo.size > FEEDS_MEMO_MAX) {
-    memo.delete(memo.keys().next().value ?? '')
-  }
-  const said = slots.filter(
-    (section, index): section is BotActiveWorkSection =>
-      section !== null && section.key !== (before[index]?.key ?? NOTHING_LIVE_KEY)
-  )
-  return said.length === 0
-    ? null
-    : {
-        text: said.map(({ text }) => text).join('\n\n'),
-        key: JSON.stringify(slots.map((section) => section?.key ?? null))
-      }
-}
 
 export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
   // A slow or failed read keeps what the chat last got (undefined).
@@ -122,20 +85,21 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
       const audience = sources.audience(sessionId)
       const agent = sources.agent(botId, sessionId)
       const skipSiblingChats = sources.isTopicLane?.(sessionId) === true
-      return joinedTurnSections(
-        sections,
-        sessionId,
-        await Promise.all([
-          botTurnScope(audience).ownerWork && !skipSiblingChats
-            ? withTimeout(
-                sources.recentChats(botId, sessionId, agent),
-                BOT_WORK_NOTE_TIMEOUT_MS,
-                null
-              )
-            : null,
-          activeWorkSlot(botId, audience, agent)
-        ])
-      )
+      const [chats, work] = await Promise.all([
+        botTurnScope(audience).ownerWork && !skipSiblingChats
+          ? withTimeout(
+              sources.recentChats(botId, sessionId, agent),
+              BOT_WORK_NOTE_TIMEOUT_MS,
+              undefined
+            )
+          : undefined,
+        activeWorkSlot(botId, audience, agent)
+      ])
+      return {
+        chats,
+        work: work?.key === NOTHING_LIVE_KEY ? null : work,
+        scope: botItemPeopleOfAudience(audience)?.toSorted()
+      }
     },
     // Like the recent chats: a failed or stalled read means no note this turn, never a held message.
     turnNote: async (sessionId, botId, message, clientMessageId, recorded) => {

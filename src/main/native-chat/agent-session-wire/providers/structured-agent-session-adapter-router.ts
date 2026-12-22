@@ -354,9 +354,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return live ?? (agent ? this.agents.registration(agent) : null)
   }
 
-  private liveOwnerOrNull(sessionId: string): Adapter | null {
-    return this.capabilityOwner(sessionId)?.adapter ?? null
-  }
+  private liveOwnerOrNull = (id: string): Adapter | null =>
+    this.capabilityOwner(id)?.adapter ?? null
 
   private requireAgent(
     identity: Pick<AgentSessionJournalIdentity, 'agent'>

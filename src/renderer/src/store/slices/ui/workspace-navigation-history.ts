@@ -109,9 +109,12 @@ type WorkspaceCatalog = Pick<AppState, 'folderWorkspaces' | 'worktreesByRepo'>
 
 export function isLiveEntry(
   entry: WorktreeNavHistoryEntry,
-  state: WorkspaceCatalog,
+  state: WorkspaceCatalog & Partial<Pick<AppState, 'settings'>>,
   snap?: OwnershipSnap
 ): boolean {
+  if (entry === 'skills') {
+    return state.settings?.skillsPageAvailable === true
+  }
   if (typeof entry !== 'string' && entry.kind === 'bot-item') {
     return isBotItemHistoryEntryLive(entry, state)
   }

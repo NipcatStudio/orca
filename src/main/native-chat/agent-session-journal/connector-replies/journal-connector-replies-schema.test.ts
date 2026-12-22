@@ -5,6 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import Database from '../../../sqlite/sync-database'
 import { recordJournalConnectorReplies } from './journal-connector-replies'
 import {
+  hasUnsentJournalConnectorReply,
   readJournalConnectorReplies,
   readOwedJournalConnectorReplies
 } from './journal-connector-replies-read'

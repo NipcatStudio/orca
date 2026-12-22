@@ -69,20 +69,13 @@ async function setupWiredBotChat(options?: {
   beforeTurnEndRead?: (turnId: string) => Promise<void>
 }) {
   const soul = options?.soul ?? SOUL_V1
-  let botState: {
-    id: string
-    name: string
-    agent: 'claude'
-    folderWorkspaceId: string
-    chatSessionId: string
-    firstRun?: true
-  } = {
+  let botState = {
     id: BOT_ID,
     name: 'Pip',
-    agent: 'claude',
+    agent: 'claude' as const,
     folderWorkspaceId: HOME_ID,
     chatSessionId: SESSION,
-    ...(options?.firstRun ? { firstRun: true } : {})
+    ...(options?.firstRun ? { firstRun: true as const } : {})
   }
   let memoryRecord = createBotMemoryRecord(localBotHomeFilesystem)
   const makeTurnContext = () => {

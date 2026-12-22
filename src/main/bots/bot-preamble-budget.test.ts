@@ -41,7 +41,8 @@ const CONNECTED_BOT_CASES: Record<BotWakeConnectionField, Partial<Bot>> = {
   github: { github: {} },
   discordServers: { discordServers: [{ guildId: '123456789012345678', guildName: 'Acme' }] },
   telegramBots: { telegramBots: [{ telegramBotId: '123456789', botUsername: 'acme_bot' }] },
-  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] }
+  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] },
+  localChannels: { localChannels: { forum: {} } }
 }
 
 describe('bot preamble size, placement and safety budget', () => {
@@ -123,6 +124,34 @@ describe('bot preamble size, placement and safety budget', () => {
         expect(full).toContain(ref)
       }
       expect(full).toContain('--reference bots')
+    }
+  })
+
+  it('omits all four wake-only lines without connections and gates Slack independently', () => {
+    for (const agent of BOT_AGENTS) {
+      const plain = botRulesBlock(agent, makeTestBot({ name: 'Example bot' }))
+      expect(plain.length).toBeLessThanOrEqual(
+        MAX_UNCONNECTED_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM
+      )
+      for (const prefix of WAKE_ONLY_LINE_PREFIXES) {
+        expect(plain).not.toContain(prefix)
+      }
+      for (const field of BOT_WAKE_CONNECTION_FIELDS) {
+        const connected = botRulesBlock(agent, makeTestBot(CONNECTED_BOT_CASES[field]))
+        const slack = field === 'slack' || field === 'slackApps'
+        expect(connected).toContain(WAKE_ONLY_LINE_PREFIXES[0])
+        expect(connected).toContain(WAKE_ONLY_LINE_PREFIXES[2])
+        expect(connected.includes(WAKE_ONLY_LINE_PREFIXES[1])).toBe(slack)
+        expect(connected.includes(WAKE_ONLY_LINE_PREFIXES[3])).toBe(slack)
+        if (field === 'discordServers' || field === 'larkApps' || field === 'telegramBots') {
+          expect(
+            connected
+              .split('\n')
+              .filter((line) => !WAKE_ONLY_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)))
+              .join('\n')
+          ).toBe(plain)
+        }
+      }
     }
   })
 

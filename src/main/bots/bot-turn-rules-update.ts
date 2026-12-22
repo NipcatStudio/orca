@@ -8,13 +8,13 @@ import { formatBotRulesText, formatBotRulesUpdate } from '../../shared/bots/bot-
 import { botConnectedChatApps, type ChatAppSource } from '../../shared/connectors/chat-app-registry'
 import type { StructuredAgentSessionTurnContextPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
-import { botNameLine, type BotPreambleConnectors } from './bot-preamble'
+import { botRulesBlock, type BotRulesOwner, type BotPreambleConnectors } from './bot-preamble'
 
 // Bumped when stored keys stop vouching for contexts; v2: resumed Claude kept its first prompt.
 const KEY_VERSION = 'v2'
 
 /** What an update sends: the launch prompt's name line, then the block. */
-const rulesText = ({
+const rulesWithCharter = ({
   block,
   name,
   lane
@@ -22,17 +22,13 @@ const rulesText = ({
   block: string
   name: string
   lane?: BotLane
-}): string =>
-  [botNameLine(name), lane ? botLaneCharter(lane) : null, block].filter(Boolean).join('\n\n')
+}) => ({ name, block: lane ? `${botLaneCharter(lane)}\n\n${block}` : block })
 
 /** The key a session's receipt stores for what an update sends. */
 export const botRulesKey = (rules: { block: string; name: string; lane?: BotLane }): string =>
   fingerprint(
-    `${KEY_VERSION}\n${rulesText(rules)}${rules.lane ? `\n${rules.lane.id}:${rules.lane.charterRevision}` : ''}`
+    `${KEY_VERSION}\n${formatBotRulesText(rulesWithCharter(rules))}${rules.lane ? `\n${rules.lane.id}:${rules.lane.charterRevision}` : ''}`
   )
-
-const COPY =
-  '[Orca rules update: your name and the Orca instructions below replace all earlier Orca instructions (its Tools and Rules sections, or everything before SOUL.md); SOUL.md, MEMORY.md and the request are unchanged.]'
 
 /** What a launch knows of the block. */
 export type BotLaunchedRules = {
@@ -97,16 +93,14 @@ export function botLaunchedInstructions(
 /** Refreshes a running chat's rules block and name from live bot and chat-app state. */
 export function resolvedBotTurnRules(
   orcaRules: BotTurnRules,
-  botId: string,
   bot: BotRulesOwner | null,
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  chatApps: readonly ChatAppSource[] | null | undefined,
+  currentRulesBlock: (apps?: readonly ChatAppSource[]) => string | null | undefined
 ): BotTurnRules {
   const { agent, block, name } = orcaRules
-  const nextChatApps = currentBotChatApps && agent ? currentBotChatApps(botId, agent) : null
+  const apps = chatApps ?? (bot ? botConnectedChatApps(bot) : undefined)
   const nextBlock =
-    agent && (nextChatApps !== null || bot !== null)
-      ? botRulesBlock(agent, bot, nextChatApps ?? (bot ? botConnectedChatApps(bot) : undefined))
-      : block
+    currentRulesBlock(apps) ?? (agent && apps ? botRulesBlock(agent, bot, apps) : block)
   return { ...orcaRules, block: nextBlock, name: bot?.name ?? name }
 }
 
@@ -133,9 +127,10 @@ export function withBotRulesUpdate(
   }
   return {
     ...plan,
-    text: [...(send ? [formatBotRulesUpdate(rules)] : []), ...(plan?.text ? [plan.text] : [])].join(
-      '\n\n'
-    ),
+    text: [
+      ...(send ? [formatBotRulesUpdate(rulesWithCharter(rules))] : []),
+      ...(plan?.text ? [plan.text] : [])
+    ].join('\n\n'),
     instructionsKey: key,
     given: (receipt) => {
       plan?.given(receipt)

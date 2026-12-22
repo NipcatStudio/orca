@@ -7,19 +7,38 @@ import { type BotMemoryTopics, readBotMemoryTopics } from './bot-turn-memory-upd
 import { relinkedSkills } from './bot-turn-linked-skills'
 import { createBotTurnEndWait } from './bot-turn-given'
 import type { StructuredAgentSessionTurnContextPlan as TurnPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
-import { withBotRulesUpdate } from './bot-turn-rules-update'
-import { botRulesBlock } from './bot-preamble'
+import { resolvedBotTurnRules, withBotRulesUpdate } from './bot-turn-rules-update'
+import { botListKey } from './bot-turn-lists'
+import type { BotRulesOwner } from './bot-preamble'
+import type { ChatAppSource } from '../../shared/connectors/chat-app-registry'
 
-export function createBotTurnGivenState(args: {
-  givenStore?: BotTurnGivenStore
-  linkedSkills: BotTurnLinkedSkills
-  turnEndWaitMs?: number
-  fs: Parameters<typeof readBotMemoryTopics>[0]
-  currentRulesBlock?: (botId: string, sessionId: string) => string | null
-  currentLane: (sessionId: string) => BotLane | undefined
-  currentBotName: (botId: string) => string | null
-}) {
-  const { givenStore, linkedSkills, currentRulesBlock, currentLane, currentBotName } = args
+export type BotTurnRuleSources = {
+  currentBot: (botId: string) => BotRulesOwner | null
+  currentBotChatApps?: (botId: string) => readonly ChatAppSource[] | null
+  currentRulesBlock?: (
+    botId: string,
+    sessionId: string,
+    chatApps?: readonly ChatAppSource[]
+  ) => string | null
+}
+
+export function createBotTurnGivenState(
+  args: BotTurnRuleSources & {
+    givenStore?: BotTurnGivenStore
+    linkedSkills: BotTurnLinkedSkills
+    turnEndWaitMs?: number
+    fs: Parameters<typeof readBotMemoryTopics>[0]
+    currentLane: (sessionId: string) => BotLane | undefined
+  }
+) {
+  const {
+    givenStore,
+    linkedSkills,
+    currentRulesBlock,
+    currentLane,
+    currentBot,
+    currentBotChatApps
+  } = args
   const given = new Map<string, Given>()
   const readTopics = (folder: string): Promise<BotMemoryTopics> =>
     readBotMemoryTopics(args.fs, folder)
@@ -63,6 +82,10 @@ export function createBotTurnGivenState(args: {
       }
     }
   }
+  const recordListInvalidation = (sessionId: string, lists: Given['lists']) => {
+    update(sessionId, { lists })
+    return { recentChats: botListKey(lists) }
+  }
   const markTurnActive = (
     sessionId: string,
     extra?: Partial<Omit<Given, 'botId' | 'folder'>>
@@ -82,22 +105,20 @@ export function createBotTurnGivenState(args: {
   }
   /** Orca's Tools and Rules, under the bot's current name, go first, where they outrank memory. */
   const withOrcaRules = (sessionId: string, entry: Given, held: Held, plan: TurnPlan | null) => {
-    const known = {
-      ...entry.orcaRules,
-      block:
-        currentRulesBlock?.(entry.botId, sessionId) ??
-        (entry.orcaRules.agent
-          ? botRulesBlock(entry.orcaRules.agent, entry.orcaRules.connectors)
-          : entry.orcaRules.block),
-      lane: currentLane(sessionId),
-      name: currentBotName(entry.botId) ?? entry.orcaRules.name
-    }
+    const known = resolvedBotTurnRules(
+      entry.orcaRules,
+      currentBot(entry.botId),
+      currentBotChatApps?.(entry.botId),
+      (apps) => currentRulesBlock?.(entry.botId, sessionId, apps)
+    )
+    known.lane = currentLane(sessionId)
     return withBotRulesUpdate(known, held, plan, (orcaRules) => update(sessionId, { orcaRules }))
   }
   return {
     given,
     preLaunch,
     persistEntry,
+    recordListInvalidation,
     update,
     markTurnActive,
     relinked,

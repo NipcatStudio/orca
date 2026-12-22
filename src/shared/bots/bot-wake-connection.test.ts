@@ -38,6 +38,7 @@ const BOT_FIELD_WAKE_CLASSIFICATION: Record<keyof Bot, 'wake' | 'other'> = {
   discordServers: 'wake',
   telegramBots: 'wake',
   larkApps: 'wake',
+  localChannels: 'wake',
   slackMirror: 'other',
   google: 'other',
   googleAccounts: 'other',
@@ -83,7 +84,8 @@ const SINGLE_WAKE_CONNECTION_FIXTURES: Record<BotWakeConnectionField, Partial<Bo
   github: { github: {} },
   discordServers: { discordServers: [{ guildId: '123456789012345678', guildName: 'Acme' }] },
   telegramBots: { telegramBots: [{ telegramBotId: '123456789', botUsername: 'acme_bot' }] },
-  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] }
+  larkApps: { larkApps: [{ appId: 'cli_a1b2c3', region: 'lark' }] },
+  localChannels: { localChannels: { forum: {} } }
 }
 
 describe('botHasWakeConnection', () => {

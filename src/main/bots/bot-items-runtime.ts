@@ -309,7 +309,7 @@ export class BotItemsHost {
     }
     const uids = items.map((item) => item.uid)
     const rows = await this.store().viewRows(uids, withWaitingAsks, viewer, includeLinks)
-    return botItemViewsFromRows(this.viewDeps(), items, rows, summary)
+    return botItemViewsFromRows(this.viewDeps(), items, rows, summary, includeDescriptionSnippet)
   }
 
   async showView(

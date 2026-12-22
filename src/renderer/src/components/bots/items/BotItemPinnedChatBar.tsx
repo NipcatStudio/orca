@@ -5,11 +5,14 @@ import { createNonSecureContextUuid } from '../../../../../shared/identifiers/no
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../../shared/bot-types'
-import type { BotItem, BotItemEvent } from '../../../../../shared/bots/bot-items'
+import {
+  isOpenBotItemStatus,
+  type BotItem,
+  type BotItemEvent
+} from '../../../../../shared/bots/bot-items'
 import { botItemPinnedPage } from '../../../../../shared/bots/bot-item-pinned-page'
 import { useItemTopicChannels } from '../use-item-topic-channels'
 import { BotItemExternalSync } from './BotItemExternalSync'
-import { isOpenBotItemStatus } from '../../../../../shared/bots/bot-items'
 import { useBotLanes } from '../use-bot-lanes'
 import type { BotLaneView } from '../../../../../shared/bots/bot-lanes'
 import { BotItemMoveLane, botItemLaneMoveOptions } from './BotItemMoveLane'
@@ -97,7 +100,7 @@ export function BotItemPinnedChatBar({
           title={title}
           appearance="pill"
           className="max-w-sm"
-          ariaLabel={t('bots.items.view.subWhere', 'Item {{number}} · {{chat}}', {
+          ariaLabel={t('bots.items.view.pinnedChatLabel', 'Item {{number}} · {{chat}}', {
             number: item.number,
             chat: title
           })}

@@ -39,6 +39,7 @@ export const BOT_LIST_METHOD = defineMethod({
         ...(await listedNeedsYouFacts(runtime, { legacy, teammate: scope }))
       }
     }
+    const ui = runtime.getUIState()
     const catalog = runtime.getLocalChannelRegistry?.()?.catalog() ?? []
     const viewer = itemsViewerOf(context)
     const webhooks = runtime.getWebhooks()

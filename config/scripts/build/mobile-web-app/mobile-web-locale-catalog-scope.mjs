@@ -12,6 +12,18 @@ import { sha256Hex } from './mobile-web-bundle-manifest.mjs'
 
 const PLURAL_FAMILY_RE = /^(.*)_(?:zero|one|two|few|many|other)$/
 const SOURCE_INPUT_RE = /\.[cm]?[jt]sx?$/
+const LOCALE_CATALOG_INPUT = /(^|\/)src\/i18n\/locales\/[^/]+\.json$/
+
+export function localeCatalogOutputs(metafile) {
+  return new Set(
+    Object.entries(metafile.outputs)
+      .filter(([, output]) => {
+        const inputs = Object.keys(output.inputs ?? {})
+        return inputs.length > 0 && inputs.every((input) => LOCALE_CATALOG_INPUT.test(input))
+      })
+      .map(([output]) => basename(output))
+  )
+}
 // esbuild names a plugin's virtual module `namespace:path`; the files they wrap are inputs of their own.
 const VIRTUAL_INPUT_RE = /^[\w-]{2,}:/
 

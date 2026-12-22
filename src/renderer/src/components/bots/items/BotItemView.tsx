@@ -48,12 +48,7 @@ import { BotItemsReadFailed } from './BotItemsReadFailed'
 import { BotItemNavRow } from './BotItemStepper'
 import { BotItemLoading } from './BotItemLoading'
 import { BotItemCloseNote } from './BotItemCloseNote'
-import {
-  BotItemAssigneeRow,
-  BotItemBotNamesContext,
-  useBotItemHostOwnership,
-  useFollowReassignedItem
-} from './BotItemAssigneeMenu'
+import * as assignee from './BotItemAssigneeMenu'
 import { BotItemPinnedChatBar, useBotItemChatLocation } from './BotItemPinnedChatBar'
 import { useBotItemLinkHost } from './bot-item-link-opened'
 import { BOT_ITEM_GUTTER as GUTTER } from './bot-item-gutter'
@@ -84,7 +79,7 @@ export function BotItemView({
 }): React.JSX.Element {
   const view = useBotItemView(bot, uid, listed)
   const { deleted, item } = view
-  useFollowReassignedItem(bot, item?.owner.botId, uid)
+  assignee.useFollowReassignedItem(bot, item?.owner.botId, uid)
   useEffect(() => void (deleted && onGone?.(uid)), [deleted, onGone, uid])
   // Once per mount (the view is keyed by item), and once under a replayed effect too.
   const told = useRef(false)
@@ -184,7 +179,7 @@ export function BotItemBody({
   nav?: React.ReactNode
 }): React.JSX.Element {
   const t = useTranslate()
-  const { botNames, owningBot: bot } = useBotItemHostOwnership(viewBot, item.owner.botId)
+  const { botNames, owningBot: bot } = assignee.useBotItemHostOwnership(viewBot, item.owner.botId)
   const snoozing = useBotItemSnoozing(bot)
   const pane = useRef<HTMLDivElement | null>(null)
   const ownComment = useRef<BotItemCommentBoxHandle | null>(null)
@@ -349,7 +344,7 @@ export function BotItemBody({
                             <BotItemCloseNote item={item} />
                           ) : null}
                           <dl className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-xs @max-[284px]:grid-cols-[72px_minmax(0,1fr)]">
-                            <BotItemAssigneeRow bot={bot} item={item} disabled={deleted} />
+                            <assignee.BotItemAssigneeRow bot={bot} item={item} disabled={deleted} />
                             {item.doneMeans ? (
                               <>
                                 <dt className="leading-[18px] text-muted-foreground">
@@ -372,7 +367,7 @@ export function BotItemBody({
                             ) : null}
                             {/* From the list's row, the Activity shows once read: never a false "No comments". */}
                             {view.eventsRead && activityMounted ? (
-                              <BotItemBotNamesContext value={botNames}>
+                              <assignee.BotItemBotNamesContext value={botNames}>
                                 <BotItemActivityList
                                   bot={bot}
                                   item={item}
@@ -381,7 +376,7 @@ export function BotItemBody({
                                   quickReplies={quickReplies}
                                   onWindowDrawn={follow.repinIfFollowing}
                                 />
-                              </BotItemBotNamesContext>
+                              </assignee.BotItemBotNamesContext>
                             ) : null}
                           </section>
                         </div>

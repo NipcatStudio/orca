@@ -10,7 +10,10 @@ import {
   CONNECTOR_CLOUD_SLACK_TOOLS_FEATURE
 } from '../../../../shared/connector-cloud-features'
 import { isChatAppSource } from '../../../../shared/connectors/chat-app-registry'
-import { CONNECTOR_SOURCE_NAMES } from '../../../../shared/connectors/external-conversation-link'
+import {
+  CONNECTOR_SOURCE_NAMES,
+  isAvailableChannelSource
+} from '../../../../shared/connectors/external-conversation-link'
 import { enforceScopedSource, scopeCloudResponse } from './connector-act-scope'
 import { ConnectorAct } from '../../../../shared/rpc-contract/connectors/connector-params'
 import { botOfSession } from '../../../bots/bot-session-tabs'
@@ -39,12 +42,10 @@ import {
   actFailure,
   ConnectorActError,
   localConnectorTextOnly,
-  signedOutError,
   requireCardCapability,
   requireChoicesCapability,
   signedOutError
 } from './connector-act-error'
-import { actFailure } from './connector-act-failure'
 import { orcaCloudNeedsSignIn } from '../../../../shared/bots/host-orca-sign-in'
 
 export { actFailure, ConnectorActError } from './connector-act-error'
@@ -69,7 +70,7 @@ export async function actAsBot(
   context: RpcContext,
   turn?: BotActingTurn
 ) {
-  const { sessionId, verb, ref, args } = params
+  const { sessionId, source, localChannel, verb, ref, args } = params
   const { runtime } = context
   const bot = runtime.bots.enabled() ? botOfSession(runtime.bots, sessionId) : null
   if (!bot) {
@@ -88,14 +89,24 @@ export async function actAsBot(
   if (runtime.lookAround.botOfLook(sessionId) && !lookAroundConnectorVerbAllowed(verb, args)) {
     throw new ConnectorActError('look_around_reads_only', LOOK_AROUND_REFUSAL)
   }
-  if (!params.localChannel && !ref && verb === 'reply') {
-    const source = runtime.getExternalConversationSeam()?.replyTarget(chatPaneKey(sessionId))
+  if (localChannel) {
+    if (source || !isAvailableChannelSource(localChannel)) {
+      throw new ConnectorActError('connector_invalid_request', 'Expected a local channel only.')
+    }
+    return actOnLocalChannel(bot.id, params, context, turn)
+  }
+  if (!source && !ref && verb === 'reply') {
+    const target = runtime.getExternalConversationSeam()?.replyTarget(chatPaneKey(sessionId))
       ?.key.source
-    if (source && runtime.getLocalChannelRegistry?.()?.has(source)) {
-      return actOnLocalChannel(bot.id, { ...params, localChannel: source }, context, turn)
+    if (
+      target &&
+      isAvailableChannelSource(target) &&
+      runtime.getLocalChannelRegistry?.()?.has(target)
+    ) {
+      return actOnLocalChannel(bot.id, { ...params, localChannel: target }, context, turn)
     }
   }
-  if (params.localChannel || args.nativeCard) {
+  if (args.nativeCard) {
     return actOnLocalChannel(bot.id, params, context, turn)
   }
   const proactiveCard = verb === 'post' && args.card !== undefined

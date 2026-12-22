@@ -3,6 +3,8 @@
 
 import { withTimeout } from '../../shared/concurrency/promise-timeout-fallback'
 import { BOT_WORK_NOTE_TIMEOUT_MS } from './bot-work-record'
+import { readSharedBotChatTreeParts } from './bot-chat-tree-host'
+import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { quietBotResultText } from '../../shared/bot-quiet-result'
 import type { BotAgent } from '../../shared/bot-types'
 import { BOT_CHAT_ID_PREFIX } from '../../shared/bots/bot-chat-row'
@@ -12,6 +14,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { readBotChats } from '../runtime/rpc/methods/bots-chats'
 import { BOT_ORCA_CLI } from './bot-preamble'
 import { botSessionLane } from './bot-session-instructions'
+import type { BotTurnList } from './bot-turn-lists'
 
 export const BOT_RECENT_CHATS = {
   max: 10,
@@ -132,6 +135,7 @@ export async function readBotRecentChats(
   agent: BotAgent | undefined,
   now = Date.now()
 ): Promise<BotRecentChatsSection | null> {
+  const started = performance.now()
   const lane = botSessionLane(runtime.requireStore?.()?.getBotLanes?.(), sessionId)
   if (lane && lane.slug !== 'home') {
     return null
@@ -148,10 +152,45 @@ export async function readBotRecentChats(
     id: row.id,
     title: row.title,
     lastActivityAt: row.lastActivityAt,
-    lastSaid: null,
+    lastSaid: row.lastSaid,
     workers: [],
     self: row.self
   }))
   const shown = visibleBotRecentChats(candidates, now)
-  return botSiblingChatsDirectorySection(bot.name, shown, agent)
+  if (lane) {
+    return botSiblingChatsDirectorySection(bot.name, shown, agent)
+  }
+  if (shown.length === 0) {
+    return null
+  }
+  // Leave room in the turn's read budget for the chats even if the worker lookup stalls.
+  const remaining = BOT_WORK_NOTE_TIMEOUT_MS * 0.9 - (performance.now() - started)
+  const parts =
+    remaining > 0
+      ? await withTimeout(
+          Promise.resolve().then(() => readSharedBotChatTreeParts(runtime, { botId })),
+          remaining,
+          null
+        )
+      : null
+  const running = new Map(parts?.tree.chats.map((chat) => [chat.chatId, chat.running]))
+  let partial = !parts
+  const rowsWithWorkers = shown.map((chat) => {
+    const workers = (running.get(chat.id) ?? []).flatMap((worker) => {
+      // An open local dispatch falls back to "running" even when its worker couldn't be checked.
+      if (worker.dispatchId && parts?.unreadWorkerIds?.has(worker.dispatchId)) {
+        partial = true
+        return []
+      }
+      return [worker.title]
+    })
+    return { ...chat, workers }
+  })
+  const chats = botRecentChatsSection(bot.name, rowsWithWorkers, now, agent)
+  return partial && chats
+    ? {
+        text: `[Orca: Worker status is unavailable. Earlier workers may still be running.]\n${chats.text}`,
+        key: `workers-unavailable:${chats.key}`
+      }
+    : chats
 }

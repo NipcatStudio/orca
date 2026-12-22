@@ -1,9 +1,10 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
 import type { BotLane } from '../../shared/bots/bot-lanes'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { botMemoryTopicsKey, botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
-import type { BotRecentChatsSection } from './bot-recent-chats'
-import { type BotTurnNote, type BotTurnNoteRead, withNoteGiven } from './bot-active-work'
+import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
+import { botListKey, botTurnListsUpdate, unknownBotLists, unrunBotLists } from './bot-turn-lists'
+import type { BotTurnNotes } from './bot-turn-notes'
+import { type BotTurnNoteRead, withNoteGiven } from './bot-active-work'
 import {
   type BotTurnLinkedSkills,
   linkedProjectsKey,
@@ -11,7 +12,7 @@ import {
   NO_BOT_TURN_LINKED_SKILLS
 } from './bot-turn-linked-skills'
 import type { BotTurnContext, BotFirstRun } from './bot-turn-context-types'
-import { createBotTurnGivenState } from './bot-turn-given-state'
+import { createBotTurnGivenState, type BotTurnRuleSources } from './bot-turn-given-state'
 import { botLaunchedInstructions } from './bot-turn-rules-update'
 import {
   botTurnHomeUpdate,
@@ -55,24 +56,27 @@ export function createBotTurnContext(
   /** The chats and live work visible to this turn. */
   recentChats: BotTurnNotes['recentChats'] = async () => null,
   /** Idle work for this chat and, outside automation runs, its owner-question reminders. */
-  unansweredQuestionNote: BotTurnNoteRead = async () => null,
+  turnNote: BotTurnNoteRead = async () => null,
   /** Current metadata, so a rename also reaches an already-running chat. */
-  currentBotName: (botId: string) => string | null = () => null,
+  currentBot: BotTurnRuleSources['currentBot'] = () => null,
   turnEndWaitMs?: number,
+  currentBotChatApps?: BotTurnRuleSources['currentBotChatApps'],
   currentLane: (sessionId: string) => BotLane | undefined = () => undefined,
   givenStore?: BotTurnGivenStore,
-  currentRulesBlock?: (botId: string, sessionId: string) => string | null
+  currentRulesBlock?: BotTurnRuleSources['currentRulesBlock']
 ): BotTurnContext {
   const state = createBotTurnGivenState({
     givenStore,
     linkedSkills,
     currentRulesBlock,
     currentLane,
-    currentBotName,
+    currentBot,
+    currentBotChatApps,
     turnEndWaitMs,
     fs
   })
   const { given, preLaunch, persistEntry, update, markTurnActive } = state
+  const { compactionGeneration, recordListInvalidation } = state
   const { relinked, withOrcaRules, turnEnd, firstRunEnd, storedAfterTurn } = state
   return {
     warmPersisted: async () => givenStore?.load(),
@@ -153,7 +157,11 @@ export function createBotTurnContext(
         update(sessionId, clearedBotTurnFiles(entry))
       }
     },
-    compactionGeneration: state.compactionGeneration,
+    compactionGeneration,
+    unrun: (sessionId, id) => {
+      const lists = unrunBotLists(given.get(sessionId)?.lists, id)
+      return lists && recordListInvalidation(sessionId, lists)
+    },
     instructionsFrozen: (sessionId) => {
       const entry = given.get(sessionId)
       if (!entry) {
@@ -180,9 +188,7 @@ export function createBotTurnContext(
         relinked(sessionId, stored),
         readBotHomeFiles(fs, stored.folder),
         state.readTopics(stored.folder),
-        unansweredQuestionNote(sessionId, stored.botId, message, undefined, recorded).catch(
-          () => null
-        )
+        turnNote(sessionId, stored.botId, message, undefined, recorded).catch(() => null)
       ])
       const home = botTurnHomeUpdate(entry, files, topics, receiptVersion, false)
       update(sessionId, home.atStart)
@@ -264,7 +270,7 @@ export function createBotTurnContext(
         uncertain: () =>
           lists && isCurrent() ? recordListInvalidation(sessionId, lists.uncertain) : undefined,
         given: withNoteGiven(unanswered, () => {
-          if ((state.compactions.get(sessionId) ?? 0) !== gen) {
+          if (!isCurrent()) {
             return
           }
           update(sessionId, {

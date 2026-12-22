@@ -23,7 +23,7 @@ import {
   createBotTurnGivenStore
 } from './bot-turn-given-store'
 import { botMemoryUpdateText } from './bot-turn-memory-update'
-import { joinedTurnSections, type TurnSectionsMemo } from './bot-turn-notes'
+import { botTurnListsUpdate, freshBotLists } from './bot-turn-lists'
 import { TAKEN } from './bot-turn-rules.test-fixture'
 import { withOpenedAgentSessionInstructionsKey } from '../runtime/agent-session/records/agent-session-instructions-receipt'
 
@@ -68,6 +68,7 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
     const givenStore = createBotTurnGivenStore(createBotTurnGivenFileIo(() => storeFile))
     const ctx = createBotTurnContext(
       localBotHomeFilesystem,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -156,6 +157,7 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
       undefined,
       undefined,
       undefined,
+      undefined,
       store1
     )
     await botSessionInstructions(
@@ -188,6 +190,7 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
     const store2 = createBotTurnGivenStore(createBotTurnGivenFileIo(() => filePath))
     const ctx2 = createBotTurnContext(
       localBotHomeFilesystem,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -266,16 +269,14 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
   })
 
   it('suppresses 48h recentChats on Topic Lanes, decouples activeWork from recentChats, and isolates bound-repo dev MCPs from bot orchestration chats', async () => {
-    // 1. Decoupled joinedTurnSections: changing activeWork does NOT resend unchanged recentChats.
-    const memo: TurnSectionsMemo = new Map()
     const recent1 = { text: '[Recent] lane-a', key: 'r1' }
     const work1 = { text: '[Work] item 1', key: 'w1' }
     const work2 = { text: '[Work] item 2', key: 'w2' }
-    expect(joinedTurnSections(memo, 's1', [recent1, work1])?.text).toBe(
-      '[Recent] lane-a\n\n[Work] item 1'
-    )
-    expect(joinedTurnSections(memo, 's1', [recent1, work2])?.text).toBe('[Work] item 2')
-    expect(joinedTurnSections(memo, 's1', [recent1, work2])).toBeNull()
+    const first = botTurnListsUpdate(freshBotLists(), { chats: recent1, work: work1 })
+    expect(first?.text).toBe('[Recent] lane-a\n\n[Work] item 1')
+    const changed = botTurnListsUpdate(first!.next, { chats: recent1, work: work2 })
+    expect(changed?.text).toBe('[Work] item 2')
+    expect(botTurnListsUpdate(changed!.next, { chats: recent1, work: work2 })).toBeNull()
 
     // 2. Topic Lane gets null from readBotRecentChats without reading sibling chats.
     const topicLane: BotLane = {
@@ -394,7 +395,8 @@ describe('Wave 2 prefix freeze, persisted turn hashes, ## section diff, and MCP 
       undefined,
       undefined,
       undefined,
-      () => currentBot.name,
+      () => currentBot,
+      undefined,
       undefined,
       undefined,
       givenStore,

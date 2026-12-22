@@ -283,7 +283,7 @@ export type BotItemEvent = {
 
 export type BotItemExternalSync = 'inherit' | 'on' | 'off'
 
-export type BotItem = {
+export type BotItem = BotItemDescriptionFields & {
   /** A missing lane has no default, including legacy Home items without a lane id. */
   externalSync?: BotItemExternalSync
   lane?: Pick<BotLane, 'id' | 'slug' | 'name' | 'state' | 'externalSyncDefault'> | null

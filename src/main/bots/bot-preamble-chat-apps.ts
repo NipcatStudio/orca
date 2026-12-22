@@ -31,52 +31,11 @@ export function buildNonSlackChatAppLines(
 }
 
 export function renderBotBlockWithChatApps(
-  sections: Readonly<{ delegation: string; rules: string; guides: string; block: string }>,
-  chatApps: readonly ChatAppSource[] | undefined,
-  options: Readonly<{
-    cliAlias: string
-    hasWakeConnection: boolean
-    wokenLine: string
-    workLine: string
-    slackLine: string
-    afterSlackLines: readonly string[]
-    slackLeaveThreadRule: string
-    slackGuideLine: string
-  }>
+  sections: Readonly<{ identity: string; block: string }>,
+  chatApps: readonly ChatAppSource[] | undefined
 ): string {
-  if (!chatApps) {
-    return sections.block
-  }
-  const hasSlack = chatApps.includes('slack')
-  const extraLines = buildNonSlackChatAppLines('orca', chatApps)
-  if (hasSlack && extraLines.length === 0) {
-    return sections.block
-  }
-  const identityLines = [
-    ...(options.hasWakeConnection ? [options.wokenLine] : []),
-    options.workLine,
-    ...(hasSlack ? [options.slackLine] : []),
-    ...extraLines,
-    ...options.afterSlackLines
-  ]
-  const identity = `## Who you act as\n\n${identityLines.join('\n')}`
-  const rules = hasSlack
-    ? sections.rules
-    : sections.rules
-        .split('\n')
-        .filter((line) => line !== options.slackLeaveThreadRule)
-        .join('\n')
-  const guides = hasSlack
-    ? sections.guides
-    : sections.guides
-        .split('\n')
-        .filter((line) => line !== options.slackGuideLine)
-        .join('\n')
-  return [
-    ...(options.cliAlias ? [options.cliAlias] : []),
-    sections.delegation,
-    identity,
-    rules,
-    guides
-  ].join('\n\n')
+  const extra = buildNonSlackChatAppLines('orca', chatApps)
+  return extra.length
+    ? sections.block.replace(sections.identity, () => [sections.identity, ...extra].join('\n'))
+    : sections.block
 }

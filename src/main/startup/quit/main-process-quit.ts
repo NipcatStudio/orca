@@ -42,7 +42,7 @@ import {
 } from '../../window/ownership/window-ownership-quit'
 import { quitAttemptCoordinator } from '../../window/quit-attempt-coordinator'
 import { fenceMainProcessCloudOnQuit } from '../cloud-startup/cloud-lifecycle'
-import { stopQuitService } from './quit-service-stop'
+import { restoreDictationKeyOnQuit, stopQuitService } from './quit-service-stop'
 import { installedBundleRestart } from './installed-bundle-restart'
 
 // First will-quit pass awaits teardown; the re-fired pass must exit without starting writes again.
@@ -57,14 +57,6 @@ export function abortMainProcessQuit(): void {
   resumeWindowOwnershipAfterQuitAborted()
   // A vetoed replaced-bundle restart held back renderer recovery; hand it back.
   installedBundleRestart.onQuitAborted()
-}
-/** Loaded only where it was installed (macOS); resolves once Orca's mapping is out. */
-function restoreDictationKeyOnQuit(): Promise<void> {
-  return process.platform === 'darwin'
-    ? import('../../ipc/keyboard/macos-dictation-key-remap')
-        .then(({ restoreMacDictationKeyRemap }) => restoreMacDictationKeyRemap())
-        .catch(() => {})
-    : Promise.resolve()
 }
 
 function installBeforeQuitHandler(): void {

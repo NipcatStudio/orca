@@ -1,3 +1,12 @@
+/** Loaded only where it was installed (macOS); resolves once Orca's mapping is out. */
+export function restoreDictationKeyOnQuit(): Promise<void> {
+  return process.platform === 'darwin'
+    ? import('../../ipc/keyboard/macos-dictation-key-remap')
+        .then(({ restoreMacDictationKeyRemap }) => restoreMacDictationKeyRemap())
+        .catch(() => {})
+    : Promise.resolve()
+}
+
 export function stopQuitService(name: string, stop: () => void): void {
   try {
     stop()
