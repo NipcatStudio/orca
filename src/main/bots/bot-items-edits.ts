@@ -1,5 +1,7 @@
 // Making an item and changing its fields or status. A status move can carry a comment (Needs you
 // must: it is the question); any other status clears that question. A closed item reopens here.
+import { updateItemLaneColumn } from './bot-items-lane-migration'
+import type { LaneMoveDetails } from '../../shared/bots/bot-item-lane-move'
 import { randomUUID } from 'node:crypto'
 import { BOT_ITEM_LIMITS, isOpenBotItemStatus } from '../../shared/bots/bot-items'
 import { BotItemError } from './bot-item-error'
@@ -16,6 +18,7 @@ import {
   mailsItemChat,
   type BotItemAddInput,
   type BotItemBotActor,
+  type BotItemOwnerActor,
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
@@ -45,16 +48,17 @@ export class BotItemsEdits extends BotItemsReads {
     const next = this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM items').get()
     this.db
       .prepare(
-        `INSERT INTO items (uid, number, owner_bot_id, chat_id, source, made_by, acts_for_accounts,
+        `INSERT INTO items (uid, number, owner_bot_id, chat_id, lane_id, source, made_by, acts_for_accounts,
            title, description, done_means, status, version, last_event_id, last_activity_at,
            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
       )
       .run(
         uid,
         Number(next?.next ?? 1),
         input.ownerBotId,
         input.chatId,
+        input.laneId ?? null,
         JSON.stringify(input.source),
         input.madeBy ? JSON.stringify(input.madeBy) : null,
         input.actsForAccounts
@@ -97,6 +101,40 @@ export class BotItemsEdits extends BotItemsReads {
   ): BotItemWriteOutcome {
     assertBotItemSetInput(changes)
     return this.transaction(() => this.applySet(uid, changes, actor, now))
+  }
+
+  ownerMoveLane(
+    uid: string,
+    expectedVersion: number,
+    from: string | null,
+    to: string | null,
+    details: LaneMoveDetails,
+    checkedLinks: readonly string[],
+    actor: BotItemOwnerActor,
+    now = Date.now()
+  ) {
+    return this.transaction(() => {
+      const item = this.requireItem(uid)
+      assertBotItemVersion(item, expectedVersion)
+      assertCheckedLinksUnchanged(item, this.links(uid), checkedLinks)
+      // Promoting a chat can assign a lane without bumping the item version.
+      if ((item.laneId ?? null) !== from || from === to) {
+        throw new BotItemError('item_changed', 'The lane changed. Refresh the item.')
+      }
+      const eventId = this.writeLane(item, to, actor, now, details)
+      return { item: this.requireItem(uid), eventId }
+    })
+  }
+
+  private writeLane(
+    item: BotItemRecord,
+    to: string | null,
+    actor: BotItemOwnerActor | BotItemBotActor,
+    now: number,
+    details?: LaneMoveDetails
+  ): number {
+    const data = updateItemLaneColumn(this.db, item.uid, item.laneId ?? null, to, details)
+    return this.appendEvent(item.uid, 'reassigned_lane', actor, data, actor.kind === 'bot', now)
   }
 
   private applySet(
@@ -151,7 +189,8 @@ export class BotItemsEdits extends BotItemsReads {
         (waitNote !== undefined && waitNote !== this.waitText(item)))
         ? changes.status
         : undefined
-    if (!edited && status === undefined && commentData === undefined) {
+    const laneChanged = changes.laneId !== undefined && changes.laneId !== item.laneId
+    if (!edited && !laneChanged && status === undefined && commentData === undefined) {
       return { uid, eventId: null, unchanged: true }
     }
     const passiveRepeatedWait =
@@ -188,6 +227,9 @@ export class BotItemsEdits extends BotItemsReads {
     // A reopen comes first, so the edits it allows read after it.
     const reopening = status !== undefined && !isOpenBotItemStatus(item.status)
     let eventId: number | null = reopening ? move(null) : null
+    if (laneChanged) {
+      eventId = this.writeLane(item, changes.laneId!, actor, now)
+    }
     if (edited) {
       this.writeFields(item, fields)
       const note =

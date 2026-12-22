@@ -1,8 +1,22 @@
 // Snoozing an item: the owner hides it until a time, keeping its status. The presets resolve in the
 // snoozing device's own time zone; the host stores the instant.
 
+export const BOT_ITEM_DEFAULT_STALE_DAYS = 5
+export const BOT_ITEM_DAY_MS = 24 * 60 * 60_000
+
 /** The latest a snooze may reach, so a typo can't hide an item for years. */
-export const BOT_ITEM_SNOOZE_MAX_MS = 366 * 24 * 60 * 60_000
+export const BOT_ITEM_SNOOZE_MAX_MS = 366 * BOT_ITEM_DAY_MS
+
+/** What the row's age, its order and the stale clock count from: its last activity, or the time it
+ *  came back from a snooze when that is later. */
+export function botItemActivityAt(
+  item: { lastActivityAt: number; snoozedUntil: number | null },
+  now: number
+): number {
+  return item.snoozedUntil !== null && item.snoozedUntil <= now
+    ? Math.max(item.lastActivityAt, item.snoozedUntil)
+    : item.lastActivityAt
+}
 
 export type BotItemSnoozePresetId = 'later' | 'tomorrow' | 'monday' | 'week'
 
