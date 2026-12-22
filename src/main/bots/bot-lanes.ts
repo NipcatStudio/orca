@@ -1,76 +1,29 @@
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
 import { isBotAgent } from '../../shared/bot-types'
-import type { BotLane, BotLaneEdit, BotLaneStore, BotLaneView } from '../../shared/bots/bot-lanes'
 import {
-  botHomeActsFor,
-  botHomeOpenable,
-  sameBotHome,
-  type BotHomeOf
-} from '../../shared/bots/bot-home-of'
+  botLaneMatchesDefaults,
+  mergeBotLaneDefaults,
+  type BotLane,
+  type BotLaneEdit
+} from '../../shared/bots/bot-lanes'
+import { botHomeOpenable, sameBotHome, type BotHomeOf } from '../../shared/bots/bot-home-of'
 import { withBotLaneLock } from './bot-lane-lock'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { botChatTakingMailNow } from '../runtime/rpc/methods/bots-chats'
-import { startBotSession, requireStructuredHost, botOnAgent } from './bot-chat-session'
-import { closeReplacedBotChat } from './bot-chat-replacement'
-import { carryQueuedMessages } from './bot-chat-queued-carry'
 import { botHomeOfChat } from './bot-conversation-acts-for'
-import { commitBotLaneReplacement } from './bot-lane-replacement'
 import { isBotOwnChat } from './bot-own-chat'
 import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
-import { hostOffersNewChatAgent } from '../runtime/rpc/methods/bots-agent-choices'
+import {
+  botLaneState,
+  botLaneView,
+  laneOfChat,
+  requireBotLane,
+  saveBotLaneRecord
+} from './bot-lane-reads'
 
-export function botLaneState(runtime: OrcaRuntimeService): BotLaneStore {
-  const state = runtime.requireStore().getBotLanes?.()
-  if (!state) {
-    throw new Error('bot_lanes_unavailable')
-  }
-  return state
-}
-
-export function laneOfChat(runtime: OrcaRuntimeService, chatId: string): BotLane | undefined {
-  const state = botLaneState(runtime)
-  const root = runtime.botItems.chatRootOf(chatId)
-  const member = state.memberships.find((entry) => entry.chatId === root)
-  return member && state.lanes.find((lane) => lane.id === member.laneId)
-}
-
-export function requireBotLane(
-  runtime: OrcaRuntimeService,
-  botId: string,
-  homeOf: BotHomeOf,
-  slug: string
-): BotLane {
-  const candidates = botLaneState(runtime).lanes.filter(
-    (lane) => lane.botId === botId && sameBotHome(lane.homeOf, homeOf) && lane.slug === slug
-  )
-  const lane = candidates.find((entry) => entry.state === 'active')
-  if (!lane) {
-    throw new Error(candidates.length ? 'lane_archived' : 'lane_not_found')
-  }
-  return lane
-}
-
-export function botLaneView(runtime: OrcaRuntimeService, bot: Bot, lane: BotLane): BotLaneView {
-  return {
-    ...lane,
-    currentSessionId: lane.currentChatId
-      ? (botChatTakingMailNow(runtime, bot, lane.currentChatId)?.sessionId ?? null)
-      : null
-  }
-}
-
-async function save(
-  runtime: OrcaRuntimeService,
-  lane: BotLane,
-  version: number | null
-): Promise<void> {
-  const store = runtime.requireStore()
-  if (!store.saveBotLane) {
-    throw new Error('bot_lanes_unavailable')
-  }
-  await store.saveBotLane(lane, version)
-}
+export { botLaneState, botLaneView, laneOfChat, requireBotLane, saveBotLaneRecord }
+export { resetBotLane, type ResetBotLaneOptions } from './bot-lane-reset'
 
 export async function createBotLane(
   runtime: OrcaRuntimeService,
@@ -81,6 +34,7 @@ export async function createBotLane(
     name: string
     purpose: string
     fromChat?: string
+    keepChatAgent?: boolean
     migrateOpenItems?: boolean
   }
 ): Promise<BotLane> {
@@ -88,7 +42,8 @@ export async function createBotLane(
     if (input.migrateOpenItems && !input.fromChat) {
       throw new Error('lane_chat_required')
     }
-    if (input.defaults?.agent && !isBotAgent(input.defaults.agent)) {
+    const defaults = mergeBotLaneDefaults(undefined, input.defaults)
+    if (defaults?.agent && !isBotAgent(defaults.agent)) {
       throw new Error('lane_invalid_agent')
     }
     if (input.slug === 'home') {
@@ -121,7 +76,7 @@ export async function createBotLane(
       name: input.name,
       purpose: input.purpose,
       charter: input.charter,
-      defaults: input.defaults,
+      defaults,
       ...(input.externalSyncDefault ? { externalSyncDefault: true } : {}),
       charterRevision: 1,
       currentChatId: input.fromChat ? runtime.botItems.chatRootOf(input.fromChat) : null,
@@ -131,7 +86,7 @@ export async function createBotLane(
       createdAt: now,
       updatedAt: now
     }
-    await save(runtime, lane, null)
+    await saveBotLaneRecord(runtime, lane, null)
     if (input.migrateOpenItems && lane.currentChatId) {
       await runtime.botItems
         .store()
@@ -142,11 +97,23 @@ export async function createBotLane(
           homeOf === 'owner' ? null : [homeOf.accountId]
         )
     }
+    let result = lane
+    if (
+      record &&
+      !input.keepChatAgent &&
+      !botLaneMatchesDefaults(bot, defaults, {
+        agent: record.provider,
+        model: record.options?.model?.trim() || null
+      })
+    ) {
+      result = { ...lane, currentChatId: null, version: lane.version + 1, updatedAt: now + 1 }
+      await saveBotLaneRecord(runtime, result, lane.version)
+    }
     runtime.notifyBotsChanged?.({
       botIds: [bot.id],
       kinds: ['bot', 'chats', 'items']
     })
-    return lane
+    return result
   })
 }
 
@@ -166,11 +133,15 @@ export async function editBotLane(
     if (!botHomeOpenable(bot, homeOf)) {
       throw new Error('bot_not_shared')
     }
-    if (input.defaults?.agent && !isBotAgent(input.defaults.agent)) {
+    const nextDefaults =
+      input.defaults !== undefined
+        ? mergeBotLaneDefaults(lane.defaults, input.defaults)
+        : lane.defaults
+    if (nextDefaults?.agent && !isBotAgent(nextDefaults.agent)) {
       throw new Error('lane_invalid_agent')
     }
-    if (input.defaults) {
-      input = { ...input, defaults: { ...lane.defaults, ...input.defaults } }
+    if (input.defaults !== undefined) {
+      input = { ...input, defaults: nextDefaults }
     }
     const changed = (
       ['name', 'purpose', 'charter', 'defaults', 'externalSyncDefault'] as const
@@ -185,84 +156,8 @@ export async function editBotLane(
       version: lane.version + 1,
       updatedAt: Date.now()
     }
-    await save(runtime, next, lane.version)
+    await saveBotLaneRecord(runtime, next, lane.version)
     runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats', 'items'] })
-    return next
-  })
-}
-
-export async function resetBotLane(
-  runtime: OrcaRuntimeService,
-  bot: Bot,
-  homeOf: BotHomeOf,
-  slug: string,
-  options: { handover?: boolean; onlyIfGone?: boolean; expectedLaneId?: string } = {}
-): Promise<BotLane> {
-  return withBotLaneLock(bot.id, homeOf, slug, async () => {
-    const lane = requireBotLane(runtime, bot.id, homeOf, slug)
-    if (!botHomeOpenable(bot, homeOf)) {
-      throw new Error('bot_not_shared')
-    }
-    if (options.expectedLaneId && options.expectedLaneId !== lane.id) {
-      throw new Error('lane_version_conflict')
-    }
-    if (options.onlyIfGone && botLaneView(runtime, bot, lane).currentSessionId) {
-      return lane
-    }
-    const defaults = lane.defaults
-    if (defaults?.agent && !isBotAgent(defaults.agent)) {
-      throw new Error('lane_invalid_agent')
-    }
-    const agent = defaults?.agent && isBotAgent(defaults.agent) ? defaults.agent : bot.agent
-    const configured = botOnAgent(bot, agent)
-    if (
-      homeOf !== 'owner' &&
-      agent !== bot.agent &&
-      !(await hostOffersNewChatAgent(runtime, agent))
-    ) {
-      throw new Error('agent_not_offered')
-    }
-    const nextId = await startBotSession(
-      runtime,
-      {
-        ...configured,
-        launch: {
-          ...configured.launch,
-          ...(defaults?.model ? { model: defaults.model } : {}),
-          ...(defaults?.effort
-            ? { options: { ...configured.launch?.options, effort: defaults.effort } }
-            : {})
-        }
-      },
-      {
-        background: true,
-        actsFor: { actsFor: botHomeActsFor(bot, homeOf) },
-        userConversationName: lane.name
-      }
-    )
-    const oldId = lane.currentChatId
-    const oldSessionId = botLaneView(runtime, bot, lane).currentSessionId ?? oldId
-    const next = await commitBotLaneReplacement(
-      lane,
-      nextId,
-      oldSessionId,
-      options.handover ?? slug !== 'home',
-      {
-        db: runtime.getOrchestrationDb(),
-        validate: () => {
-          if (oldId && !sameBotHome(botHomeOfChat(runtime, bot, oldId), homeOf)) {
-            throw new Error('lane_home_mismatch')
-          }
-        },
-        save: (next) => save(runtime, next, lane.version),
-        close: (id) => closeReplacedBotChat(runtime, id),
-        carry: async (from, to) =>
-          carryQueuedMessages(await requireStructuredHost(runtime), from, to, (run, from, to) =>
-            runtime.moveAutomationRunChat(run, from, to)
-          )
-      }
-    )
-    runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })
     return next
   })
 }

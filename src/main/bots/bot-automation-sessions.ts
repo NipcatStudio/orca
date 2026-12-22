@@ -8,6 +8,11 @@ import {
   wireRefusalIsTransientStartFailure
 } from '../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
 import { AutomationRetryableStartError } from '../automations/launch/automation-launch'
+import {
+  deliverBotAutomationChat,
+  resolveBotAutomationLaneMailTarget
+} from './bot-lane-automation-delivery'
+import { maybeRollOverBotAutomationChatLane } from '../automations/bot-automation-lane-rollover'
 import type { BotAutomationSessions } from '../automations/bot-automation-launch'
 import type { BotRunSend } from './bot-run-turn-watch'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -19,29 +24,10 @@ import { chatIsIdle, stopChat } from '../external-conversations/external-convers
 import { botChatTakingMail } from '../runtime/rpc/methods/bots-chats'
 import { botChatGone } from '../runtime/integrations/automations/runtime-automation-target'
 import { isBotGroupMemberSession } from '../../shared/bots/bot-group'
-import { botHomes } from '../../shared/bots/bot-home-of'
 import { sendBotGroupAutomationRun } from './bot-group-automation-run'
 import { runtimeBotGroups } from './bot-group-runtime'
 import { automationHome } from './bot-conversation-acts-for'
-import { closeSupersededLooks } from './bot-superseded-look-close'
-import { isBotSessionThreadLinked } from './bot-chat-replacement'
-import { botHomeRootOf } from './bot-home-chat-name'
-
-const MAX_TRACKED_AUTOMATIONS = 512
-const MAX_TRACKED_FAILED_RUNS_PER_AUTOMATION = 32
-const limitedBackgroundRunsByRuntime = new WeakMap<
-  OrcaRuntimeService,
-  Map<string, Map<string, number>>
->()
-
-function getTrackedLimitedRuns(runtime: OrcaRuntimeService): Map<string, Map<string, number>> {
-  let byAutomation = limitedBackgroundRunsByRuntime.get(runtime)
-  if (!byAutomation) {
-    byAutomation = new Map()
-    limitedBackgroundRunsByRuntime.set(runtime, byAutomation)
-  }
-  return byAutomation
-}
+import { reconcileLimitedBackgroundRuns } from './bot-automation-background-reconciliation'
 
 export type BotAutomationSessionDependencies = {
   chats: Pick<ReturnType<typeof botChatSessions>, 'sendToChat' | 'sendToSession'>
@@ -191,9 +177,18 @@ export function runtimeBotAutomationSessions(
   runtime: OrcaRuntimeService,
   options: { refuseDuringShutdown?: true } = {}
 ): BotAutomationSessions {
+  const chats = runtimeBotChats(runtime)
+  const sendToGroupRoom = (bot: Bot, sessionId: string, text: string, run?: BotRunFields) =>
+    sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run)
   const sessions = botAutomationSessions({
-    chats: runtimeBotChats(runtime),
-    chatTakingMail: (bot, chatId) => botChatTakingMail(runtime, bot, chatId),
+    chats,
+    chatTakingMail: async (bot, chatId) => {
+      const laneResolved = await resolveBotAutomationLaneMailTarget(runtime, bot, chatId)
+      if (laneResolved.handledByLane) {
+        return laneResolved.target
+      }
+      return botChatTakingMail(runtime, bot, chatId)
+    },
     startSession: (bot, title, message, actsFor, sessionId, gates) =>
       startBotSession(runtime, bot, {
         message,
@@ -204,12 +199,26 @@ export function runtimeBotAutomationSessions(
         ...(sessionId ? { sessionId } : {}),
         ...options
       }),
-    sendToGroupRoom: (bot, sessionId, text, run) =>
-      sendBotGroupAutomationRun(runtimeBotGroups(runtime), bot, sessionId, text, run),
+    sendToGroupRoom,
     homeOf: (bot, target) => automationHome(runtime, bot, target)
   })
   return {
     ...sessions,
+    sendToBotChat: (bot, chatId, text, run, homeIfGone) =>
+      isBotGroupMemberSession(chatId)
+        ? sendToGroupRoom(bot, chatId, text, run)
+        : deliverBotAutomationChat(
+            runtime,
+            chats,
+            chatThatTookIt,
+            bot,
+            chatId,
+            text,
+            run,
+            homeIfGone
+          ),
+    rollOverScheduledChatLane: (bot, automation, run, destination, gateOpen) =>
+      maybeRollOverBotAutomationChatLane(runtime, bot, automation, run, destination, { gateOpen }),
     release: async (sessionId, reconcile) => {
       const host = getStructuredAgentSessionHost()
       if (host && reconcile) {
@@ -221,93 +230,6 @@ export function runtimeBotAutomationSessions(
         ?.releaseIdleSession(sessionId)
         .catch((error: unknown) => console.warn('[bots] could not release a finished run', error))
     }
-  }
-}
-
-async function reconcileLimitedBackgroundRuns(
-  runtime: OrcaRuntimeService,
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
-  sessionId: string,
-  {
-    automationId,
-    bot,
-    scheduledFor,
-    succeeded
-  }: { automationId: string; bot: Bot; scheduledFor: number; succeeded: boolean }
-): Promise<void> {
-  if (!succeeded) {
-    if (!host.deps.store.isSessionInBackground(sessionId)) {
-      return
-    }
-    const cut = await host
-      .journalReads(sessionId)
-      .then((reads) => reads.usageLimitCut())
-      .catch(() => null)
-    if (!cut) {
-      return
-    }
-    const byAutomation = getTrackedLimitedRuns(runtime)
-    let tracked = byAutomation.get(automationId)
-    if (!tracked) {
-      if (byAutomation.size >= MAX_TRACKED_AUTOMATIONS) {
-        const oldest = byAutomation.keys().next().value
-        if (oldest !== undefined) {
-          byAutomation.delete(oldest)
-        }
-      }
-      tracked = new Map()
-      byAutomation.set(automationId, tracked)
-    }
-    if (tracked.size >= MAX_TRACKED_FAILED_RUNS_PER_AUTOMATION && !tracked.has(sessionId)) {
-      const oldestSession = tracked.keys().next().value
-      if (oldestSession !== undefined) {
-        tracked.delete(oldestSession)
-      }
-    }
-    tracked.set(sessionId, scheduledFor)
-    return
-  }
-  const byAutomation = limitedBackgroundRunsByRuntime.get(runtime)
-  const tracked = byAutomation?.get(automationId)
-  if (!tracked || tracked.size === 0) {
-    return
-  }
-  const rootOf = botHomeRootOf(host)
-  const homeRoots = new Set(botHomes(bot).map((entry) => rootOf(entry.sessionId)))
-  const eligible: string[] = []
-  const stale: string[] = []
-  for (const [failedId, failedAt] of tracked.entries()) {
-    if (failedId === sessionId || failedAt >= scheduledFor) {
-      continue
-    }
-    const root = rootOf(failedId)
-    if (
-      !host.deps.store.getConversation(failedId) ||
-      !host.deps.store.isSessionInBackground(failedId) ||
-      homeRoots.has(root) ||
-      isBotGroupMemberSession(failedId) ||
-      isBotGroupMemberSession(root) ||
-      isBotSessionThreadLinked(runtime, failedId) ||
-      (root !== failedId && isBotSessionThreadLinked(runtime, root))
-    ) {
-      stale.push(failedId)
-      continue
-    }
-    eligible.push(failedId)
-  }
-  for (const failedId of stale) {
-    tracked.delete(failedId)
-  }
-  if (eligible.length > 0) {
-    await closeSupersededLooks(host, eligible)
-    for (const failedId of eligible) {
-      if (!host.deps.store.isSessionInBackground(failedId)) {
-        tracked.delete(failedId)
-      }
-    }
-  }
-  if (tracked.size === 0 && byAutomation?.get(automationId) === tracked) {
-    byAutomation.delete(automationId)
   }
 }
 

@@ -14,7 +14,7 @@ import { readForgottenJournalChats } from './journal-forgotten-chats'
 import { JOURNAL_LEGACY_SOURCE_RECEIPT } from './database/journal-legacy-source-receipt'
 import { JOURNAL_LEGACY_REVISIONS_KEPT } from './database/journal-legacy-reconcile'
 import { readMeta } from './database/journal-legacy-reconcile-marks'
-import { readAutomationQueueCards, readMessageChats } from './journal-message-chats'
+import { readAutomationQueueCards } from './journal-message-chats'
 import { readDeletedChats } from './journal-deleted-chats'
 import {
   hasUnsentJournalConnectorReply,
@@ -27,12 +27,19 @@ import {
   readJournalSqlUsageLimitChats
 } from './journal-sql-usage-limit-lookup'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
-import { journalRowSizeExpression } from './journal-domain-import-discard'
-import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
+import {
+  readLaneJournalSafetyFromDb,
+  readSessionContextBudgetFromDb
+} from './journal-domain-automation-rollover'
 import type {
   JournalSqlDatabaseRead,
   JournalSqlDatabaseReadResult
 } from './journal-sql-database-read-types'
+import {
+  readJournalChatCopyState,
+  readJournalDomainChatBytes,
+  readMessageChats
+} from './journal-sql-chat-projection-reads'
 
 export type {
   JournalRetiredHead,
@@ -259,52 +266,15 @@ function read(
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':
       return readJournalSqlBotPeer(db, operation)
+    case 'automation-context-budget':
+      return {
+        kind: 'automation-context-budget',
+        budget: readSessionContextBudgetFromDb(db, operation.sessionId)
+      }
+    case 'lane-journal-safety':
+      return {
+        kind: 'lane-journal-safety',
+        snapshot: readLaneJournalSafetyFromDb(db, operation.sessionId, operation.cutoffMs)
+      }
   }
-}
-
-/** Measures the same rows as background discard without reading their overflow payload pages. */
-function readJournalDomainChatBytes(
-  db: Database.Database,
-  sessionIds: readonly string[]
-): [string, number][] {
-  const totals = new Map(sessionIds.map((sessionId) => [sessionId, 0]))
-  // NULL cannot match an ID here. Bucketing 1–32 IDs keeps all 15 tables within the statement cache.
-  let width = 1
-  while (width < sessionIds.length) {
-    width *= 2
-  }
-  const ids =
-    width === sessionIds.length
-      ? sessionIds
-      : [...sessionIds, ...Array<null>(width - sessionIds.length).fill(null)]
-  const parameters = ids.map(() => '?').join(',')
-  for (const { name, key, payload } of JOURNAL_EPOCH_TABLES) {
-    const sizes = journalRowSizeExpression([
-      'session_id',
-      'epoch',
-      ...(key ? key.split(',') : []),
-      ...(payload ?? [])
-    ])
-    const rows = db
-      .prepare(`SELECT session_id,SUM(${sizes}) AS bytes FROM ${name}
-        WHERE session_id IN (${parameters}) GROUP BY session_id`)
-      .all(...ids)
-    for (const row of rows) {
-      const id = String(row.session_id)
-      totals.set(id, (totals.get(id) ?? 0) + Number(row.bytes))
-    }
-  }
-  return [...totals]
-}
-
-/**
- * Whether a cleanup may delete the chat now: its rows are in this store (`copied`), it never had
- * any (`absent`), or an older Orca's copy of it is still being converted (`pending`).
- */
-function readJournalChatCopyState(
-  db: Database.Database,
-  sessionId: string
-): 'copied' | 'absent' | 'pending' {
-  const row = db.prepare('SELECT epoch FROM journal_chat_state WHERE session_id=?').get(sessionId)
-  return !row ? 'absent' : row.epoch === null ? 'pending' : 'copied'
 }

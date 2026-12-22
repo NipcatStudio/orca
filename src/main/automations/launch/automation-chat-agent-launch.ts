@@ -24,10 +24,25 @@ export type AutomationChatAgentLaunch = AutomationLaunch & {
 
 export type AutomationChatLaunchRequest = {
   automation: Automation
-  run: Pick<AutomationRun, 'id' | 'title' | 'scheduledFor' | 'createdAt'>
+  run: Pick<AutomationRun, 'id' | 'title' | 'scheduledFor' | 'createdAt'> &
+    Partial<Pick<AutomationRun, 'trigger'>>
   target: AutomationRepoRunTarget
   runs: readonly AutomationRun[]
   gate: AutomationLaunchGate
+}
+
+export function formatAutomationCarryoverPrompt(
+  prompt: string,
+  carryoverSummary: string | null
+): string {
+  const summary = carryoverSummary?.trim()
+  if (!summary) {
+    return prompt
+  }
+  const takeaway = `[Previous run takeaway]: ${summary}`
+  return prompt.trimStart().startsWith('/')
+    ? `${prompt}\n\n${takeaway}`
+    : `${takeaway}\n\n${prompt}`
 }
 
 export async function launchAutomationChatAgent(
@@ -61,12 +76,18 @@ async function launchChat(
 ): Promise<AutomationChatAgentLaunch> {
   const { automation, run, target, gate } = request
   let published: AutomationChatAgentLaunch | undefined
+  let carryoverSummary: string | null = null
   if (automation.reuseSession && automation.workspaceId) {
-    const reused = await reuseAutomationChat(runtime, request)
+    const reused = await reuseAutomationChat(runtime, request, {
+      onRollover: (summary) => {
+        carryoverSummary = summary
+      }
+    })
     if (reused) {
       return reused
     }
   }
+  const promptText = formatAutomationCarryoverPrompt(automation.prompt, carryoverSummary)
   const views = automationLaunchInputs(
     automation.agentId,
     automationCanonicalLaunchSetup(automation)
@@ -83,7 +104,7 @@ async function launchChat(
           ? { sessionOptions: {}, chatOptions: views.chatSessionOptions }
           : {}),
         presentation: 'background',
-        prompt: { text: automation.prompt, delivery: 'submit' },
+        prompt: { text: promptText, delivery: 'submit' },
         target:
           automation.workspaceMode === 'existing'
             ? { kind: 'existing', worktree: `id:${automation.workspaceId}` }

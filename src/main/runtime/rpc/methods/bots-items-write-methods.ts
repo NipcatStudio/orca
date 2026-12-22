@@ -9,26 +9,16 @@ import {
 } from '../../../../shared/rpc-contract/bots-items-params'
 
 import { botItemAskAdvice } from '../../../../shared/bots/bot-item-ask-advice'
-import {
-  dispatchStarterBotId,
-  linksOutsideLinkedChains
-} from '../../../bots/bot-item-dispatch-facts'
+import { linksOutsideLinkedChains } from '../../../bots/bot-item-dispatch-facts'
 import { defineMethod, type RpcContext } from '../core'
 import { addItem } from './bots-items-add'
+import { itemRecipientChatId } from '../../../bots/bot-lane-mail'
 import { admitBotItemFiles } from './bots-items-bot-files'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { closeFinishedBotChat } from '../../../bots/bot-finished-chat-close'
 import { assertBotItemSetInput, assertBotItemVersion } from '../../../bots/bot-items-edits'
 import { assertBotItemAttach, assertBotItemOwnerWrite } from '../../../bots/bot-items-tables'
-import {
-  assertBotItemLinkRoom,
-  linkWords,
-  type BotItemLinkInput
-} from '../../../bots/bot-items-input'
-import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import type { Bot } from '../../../../shared/bot-types'
-import type { Automation } from '../../../../shared/automations/automation-definition'
-import { itemWaitFacts, type ItemWaitFacts } from '../../../../shared/automations/item-wait-events'
+import { assertBotItemLinkRoom, linkWords } from '../../../bots/bot-items-input'
 import { commentAsMaker, requireMakerCommentChat } from './bots-items-maker-comment'
 import { runtimeChatHost } from '../../../external-conversations/external-conversation-chat'
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -36,8 +26,10 @@ import { closingChatActsFor } from './bots-items-close-acts-for'
 import { checkBotItemCloseGuard } from './bots-items-close-guard'
 import { shouldSuppressSlackOriginAsk } from './orchestration/messaging/bot-turn-origin'
 import {
+  linkedAutomationFacts,
   parseWritableItemLink,
   resolveItem,
+  startersOf,
   writeResult,
   maybeSuppressSlackOriginCard,
   resolveAuthorizedItemLane,
@@ -122,8 +114,10 @@ const SET = defineMethod({
       ask !== undefined || Boolean(comment?.trim()),
       shouldSuppressSlackOriginAsk
     )
+    const targetChatId = itemRecipientChatId(context.runtime, item)
     const changes = {
       ...(closing ? { closedFor: await closingChatActsFor(context, writer, item.uid) } : {}),
+      ...(targetChatId !== undefined ? { targetChatId } : {}),
       expectedVersion,
       title,
       description,
@@ -188,9 +182,10 @@ const COMMENT = defineMethod({
       params.files,
       makerChat
     )
+    const targetChatId = itemRecipientChatId(context.runtime, item)
     const outcome = isMaker
       ? await commentAsMaker(context, writer, item, text, images, makerChat)
-      : await store.comment(item.uid, text, writer.actor, images)
+      : await store.comment(item.uid, text, writer.actor, images, Date.now(), targetChatId)
     return writeResult(context, outcome, writer)
   }
 })
@@ -213,9 +208,11 @@ async function closeBotItem(
   const { note, reason, force } = params
   const guard = await checkBotItemCloseGuard({ context, writer, item, to, note, reason, force })
   const actsFor = await closingChatActsFor(context, writer, item.uid)
+  const targetChatId = itemRecipientChatId(context.runtime, item)
   const options = {
     ...(force ? { force: true } : {}),
     ...(to === 'done' && reason !== undefined ? { reason } : {}),
+    ...(targetChatId !== undefined ? { targetChatId } : {}),
     ...guard
   }
   const outcome = await store.close(
@@ -284,41 +281,11 @@ const LINK = defineMethod({
       writer.actor,
       startedBy,
       Date.now(),
-      linkedAutomationFacts(context.runtime, links)
+      linkedAutomationFacts(context.runtime, links),
+      itemRecipientChatId(context.runtime, item)
     )
     return writeResult(context, outcome, writer)
   }
 })
-
-/** Each linked automation's name and triggers, kept on the item for when it is gone. */
-function linkedAutomationFacts(
-  runtime: { showAutomation: (id: string) => Pick<Automation, 'id' | 'name' | 'on'> },
-  links: readonly BotItemLinkInput[]
-): ItemWaitFacts[] {
-  return links.flatMap((link) => {
-    if (link.kind !== 'automation') {
-      return []
-    }
-    try {
-      return [itemWaitFacts(runtime.showAutomation(link.ref))]
-    } catch {
-      // Already gone: the link keeps only its id, as before.
-      return []
-    }
-  })
-}
-
-/** Who started each worker named, read only for a link to someone else's item. */
-function startersOf(
-  db: OrchestrationDb,
-  links: readonly BotItemLinkInput[],
-  bots: readonly Bot[]
-): Record<string, string | null> {
-  return Object.fromEntries(
-    links.flatMap((link) =>
-      link.kind === 'dispatch' ? [[link.ref, dispatchStarterBotId(db, link.ref, bots)]] : []
-    )
-  )
-}
 
 export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK]
