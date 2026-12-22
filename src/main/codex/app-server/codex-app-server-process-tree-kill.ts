@@ -1,3 +1,4 @@
+import type { ProviderProcessSpawner } from '../../provider-process/provider-process-spawn'
 import { spawnProcess } from '@orca/process-host'
 import type { ChildProcess } from 'node:child_process'
 import type { ProcessSpec } from '@orca/process-host/process-spec'
@@ -50,4 +51,18 @@ export function killCodexAppServerProcessTree(
     }
   }
   child.kill('SIGKILL')
+}
+
+export function codexProviderSpawner(spawn: CodexAppServerSpawn): ProviderProcessSpawner {
+  if (spawn === spawnCodexAppServerProcess) {
+    return spawnProcess
+  }
+  return (spec) =>
+    spawn(spec.program, [...(spec.args ?? [])], {
+      env: spec.env,
+      cwd: spec.cwd,
+      stdio: spec.stdio ?? ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      ...(spec.detached ? { detached: true } : {})
+    })
 }

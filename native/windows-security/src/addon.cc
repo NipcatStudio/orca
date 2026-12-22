@@ -12,6 +12,7 @@
 #include "drive-connection.h"
 #include "isolated-spawn.h"
 #include "process-resources.h"
+#include "process-job-affinity.h"
 
 #include <functional>
 #include <cstring>
@@ -684,6 +685,16 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
               Napi::Function::New(env, IsolatedSpawnBreaksAwayFromJob));
   exports.Set("dpapiUnprotectData", Napi::Function::New(env, DpapiUnprotectData));
   exports.Set("dpapiProtectData", Napi::Function::New(env, DpapiProtectData));
+  exports.Set("detectCpuTopology", Napi::Function::New(env, DetectCpuTopology));
+  exports.Set("createProcessJob", Napi::Function::New(env, CreateProcessJob));
+  exports.Set("assignProcessToJob", Napi::Function::New(env, AssignProcessToJob));
+  exports.Set("isProcessInJob", Napi::Function::New(env, IsProcessInJobJs));
+  exports.Set("terminateProcessJob", Napi::Function::New(env, TerminateProcessJob));
+  exports.Set("releaseProcessJob", Napi::Function::New(env, ReleaseProcessJob));
+  exports.Set("closeProcessJob", Napi::Function::New(env, CloseProcessJob));
+  exports.Set("listProcessJobPids", Napi::Function::New(env, ListProcessJobPids));
+  exports.Set("getProcessAffinityMask", Napi::Function::New(env, GetProcessAffinityMaskJs));
+  exports.Set("setProcessAffinityMask", Napi::Function::New(env, SetProcessAffinityMaskJs));
   return exports;
 }
 
