@@ -14,6 +14,7 @@ import { translateMain } from '../i18n/main-i18n'
 import { reserveNotificationCooldown } from '../../shared/notifications/notification-burst-cooldown'
 import { toHostSessionPaneKey } from '../../shared/workspace-layout/terminal-surface-id'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
+import { logQuietBotDirtyTail } from '../bots/bot-quiet-diagnostic'
 import {
   alertsOnViewedPrompts,
   isNotificationSourceEnabled
@@ -120,13 +121,18 @@ export function createNotificationDeliveryService(
       const isBotSession =
         request.source === 'agent-task-complete' &&
         (request.agentBotSession === true || deps.isBotSession?.(request) === true)
+      const allowDirtyTail = request.agentDirectUserTurn !== true
       if (
         isBotSession &&
         request.agentState === 'done' &&
         (request.agentTurnOutcome === undefined || request.agentTurnOutcome === 'success') &&
         request.agentLastAssistantMessage &&
-        isQuietBotResult(request.agentLastAssistantMessage)
+        isQuietBotResult(request.agentLastAssistantMessage, { allowDirtyTail })
       ) {
+        logQuietBotDirtyTail('notification-delivery', request.agentLastAssistantMessage, {
+          allowDirtyTail,
+          dedupeKey: request.notificationId ?? request.attentionKey
+        })
         return { delivered: false, reason: 'quiet-bot-reply' }
       }
       // Desktop gates must not suppress tray attention.
