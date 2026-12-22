@@ -66,7 +66,11 @@ export function canonicalizePluginConsent(
   const declarativeIdentity = hasDeclarativePluginContributions(manifest)
     ? `\0instructional-content:${contentIdentity ?? 'unresolved'}`
     : ''
-  return `${capabilities}${executionIdentity}${workerIdentity}${executableIdentity}${declarativeIdentity}${replacementIdentity(manifest)}`
+  const bundled = manifest.contributes?.mcpServers?.filter(
+    (server) => isPluginJsonObject(server) && typeof server.entry === 'string'
+  )
+  const bundledIdentity = bundled?.length ? `\0bundled-mcp:${JSON.stringify(bundled)}` : ''
+  return `${capabilities}${executionIdentity}${workerIdentity}${executableIdentity}${declarativeIdentity}${replacementIdentity(manifest)}${bundledIdentity}`
 }
 
 /** Taking over a built-in action needs its own approval, also for a dev folder whose code may
@@ -79,6 +83,10 @@ function replacementIdentity(manifest: PluginConsentSubject): string {
     // flatMap already copied; the phone's Hermes engine lacks toSorted.
     .sort()
   return actions.length > 0 ? `\0replaces:${actions.join(',')}` : ''
+}
+
+export function devPluginConsentIdentity(realRoot: string, contentIdentity?: string): string {
+  return `dev-folder:${realRoot}\0${contentIdentity ?? ''}`
 }
 
 export function fingerprintPluginConsent(

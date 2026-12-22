@@ -79,7 +79,8 @@ async function collectFiles(
 async function hashFileBounded(
   hash: ReturnType<typeof createHash>,
   file: PluginFile,
-  fileHash: ReturnType<typeof createHash> | null
+  fileHash: ReturnType<typeof createHash> | null,
+  snapshot?: Buffer[]
 ): Promise<number> {
   let bytesRead = 0
   for await (const chunk of createReadStream(file.path)) {
@@ -88,6 +89,7 @@ async function hashFileBounded(
     if (bytesRead > file.size || bytesRead > MAX_PLUGIN_TOTAL_BYTES) {
       throw new Error(`plugin file changed while hashing: ${file.path}`)
     }
+    snapshot?.push(bytes)
     hash.update(bytes)
     fileHash?.update(bytes)
   }
@@ -106,6 +108,7 @@ export async function hashPluginTree(
   root: string,
   options: {
     fileDigests?: Map<string, string>
+    snapshot?: Map<string, Buffer>
     devFolder?: boolean
     manifestPaths?: ReadonlySet<string>
     only?: ReadonlySet<string>
@@ -142,7 +145,14 @@ export async function hashPluginTree(
       hash.update(rel, 'utf8')
       hashLength(hash, file.size)
       const fileHash = options.fileDigests ? createHash('sha256') : null
-      await hashFileBounded(hash, file, fileHash)
+      if (options.snapshot?.has(rel)) {
+        return { ok: false, error: 'Duplicate bundled file path' }
+      }
+      const chunks: Buffer[] | undefined = options.snapshot ? [] : undefined
+      await hashFileBounded(hash, file, fileHash, chunks)
+      if (chunks) {
+        options.snapshot?.set(rel, Buffer.concat(chunks))
+      }
       if (fileHash) {
         options.fileDigests?.set(rel, fileHash.digest('hex'))
       }
