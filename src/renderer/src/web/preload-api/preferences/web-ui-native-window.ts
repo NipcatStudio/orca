@@ -22,6 +22,12 @@ export function createWebUiNativeWindowApi() {
   return {
     // Why: a paired web client has no OS sleep signal; occlusion-driven visibilitychange already covers wake recovery.
     onSystemResumed: () => noopUnsubscribe,
+    // Why: paired web is a full renderer that wakes on activation; mobile wake is desktop-host-scoped and never reaches web.
+    onResumeSleepingAgents: () => noopUnsubscribe,
+    onSleepingMailChanged: () => noopUnsubscribe,
+    replySleepingAgentWake: () => {},
+    notifySleepingMailAvailability: () => {},
+    requestSleepingMailSnapshot: () => {},
     syncWindowChrome: () => {},
     setMarkdownEditorFocused: () => {},
     setRichMarkdownContextMenuTarget: () => {},

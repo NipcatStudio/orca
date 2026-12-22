@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTestBotItem } from '../../../../../shared/bots/bot-item.test-fixture'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 import type { BotItemGroups } from '../../../../../shared/bots/bot-item-groups'
@@ -24,15 +24,18 @@ const groups: BotItemGroups = {
 function pagedList(): {
   list: BotItemWalkList
   land: (page: BotItemsClosedPage) => Promise<void>
+  fail: (error: unknown) => Promise<void>
 } {
   let resolve: ((page: BotItemsClosedPage) => void) | null = null
+  let reject: ((error: unknown) => void) | null = null
   const list: BotItemWalkList = {
     groups,
     closedTotal: 3,
     closedEnded: false,
     loadMoreClosed: () =>
-      new Promise<BotItemsClosedPage>((done) => {
+      new Promise<BotItemsClosedPage>((done, fail) => {
         resolve = done
+        reject = fail
       })
   }
   const land = async (page: BotItemsClosedPage): Promise<void> => {
@@ -40,7 +43,13 @@ function pagedList(): {
       resolve?.(page)
     })
   }
-  return { list, land }
+  const fail = async (error: unknown): Promise<void> => {
+    await act(async () => {
+      reject?.(error)
+      await Promise.resolve()
+    })
+  }
+  return { list, land, fail }
 }
 
 let bots = 0
@@ -101,6 +110,51 @@ describe('useBotItemWalk: a deletion racing a Closed page read', () => {
 
     expect(result.current.uid).toBeNull()
     expect(result.current.pending).toBe(false)
+  })
+
+  it('keeps a restored item open when the same item asks to open again', () => {
+    const botKey = `bot-${bots++}`
+    const first = renderHook(() => useBotItemWalk(pagedList().list, botKey))
+    act(() => first.result.current.open('uid-2'))
+    first.unmount()
+    // Replayed from history: reading the same item again must not reset its restored state.
+    const { result } = renderHook(() => useBotItemWalk(pagedList().list, botKey))
+    expect(result.current.uid).toBe('uid-2')
+    act(() => result.current.open('uid-2'))
+    act(() => result.current.markGone('uid-2'))
+    expect(result.current.uid).toBeNull()
+  })
+
+  it('cancels an in-flight closed page read when the same item opens again', async () => {
+    const { list, land } = pagedList()
+    const { result } = renderHook(() => useBotItemWalk(list, `bot-${bots++}`))
+    act(() => result.current.open('uid-2'))
+    act(() => result.current.step(1))
+    expect(result.current.pending).toBe(true)
+
+    act(() => result.current.open('uid-2'))
+    expect(result.current.uid).toBe('uid-2')
+    expect(result.current.pending).toBe(false)
+
+    await land({ items: [closed(3)], more: false })
+    expect(result.current.uid).toBe('uid-2')
+    expect(result.current.pending).toBe(false)
+  })
+
+  it('clears a pending retry failure when the same item opens again', async () => {
+    const { list, fail } = pagedList()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { result } = renderHook(() => useBotItemWalk(list, `bot-${bots++}`))
+    act(() => result.current.open('uid-2'))
+    act(() => result.current.step(1))
+    expect(result.current.pending).toBe(true)
+
+    act(() => result.current.open('uid-2'))
+    await fail(new Error('offline'))
+    expect(result.current.uid).toBe('uid-2')
+    expect(result.current.pending).toBe(false)
+    expect(result.current.failed).toBe(false)
+    warn.mockRestore()
   })
 
   it('still steps over the next page with no deletion', async () => {

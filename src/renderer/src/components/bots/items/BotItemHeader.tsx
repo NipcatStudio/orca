@@ -1,6 +1,5 @@
-// The open item's top: number and title, when it was made, its status (and snooze) and its links. It
-// stays at the top of the item's scroll the whole time (CSS sticky, nothing read on scroll), so the
-// links are in view while the owner reads the activity or answers a question below.
+// The open item's header: number, title, status (and snooze), creation time and link chips.
+// It scrolls with the item body while the pinned linked-chat bar stays fixed above the scroller.
 import { useState } from 'react'
 import { AlarmClock, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -40,8 +39,7 @@ export function BotItemHeader({
   chatTitle,
   deleted,
   onStatus,
-  snoozing,
-  headerRef
+  snoozing
 }: {
   bot: Bot
   item: BotItem
@@ -50,8 +48,6 @@ export function BotItemHeader({
   deleted: boolean
   onStatus: (to: BotItemStatus) => void
   snoozing: BotItemSnoozing
-  /** The header's element: its scroller keeps what Tab reaches clear of it (useScrollPaddingBelow). */
-  headerRef: React.RefObject<HTMLDivElement | null>
 }): React.JSX.Element {
   const t = useTranslate()
   const offline = useBotItemOffline()
@@ -59,11 +55,7 @@ export function BotItemHeader({
   const snoozed = isBotItemSnoozed(item, now)
   return (
     <div
-      ref={headerRef}
-      className={cn(
-        'sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] pt-1 pb-2',
-        BOT_ITEM_GUTTER
-      )}
+      className={cn('flex flex-col gap-1.5 border-b border-border/60 pt-2 pb-2', BOT_ITEM_GUTTER)}
     >
       <fieldset disabled={offline} className="contents">
         <div>
@@ -116,6 +108,7 @@ export function BotItemHeader({
         </div>
         <BotItemLinkChips bot={bot} links={item.links} chat={chatTitle} />
       </fieldset>
+      <div data-bot-item-header-end="" aria-hidden className="pointer-events-none h-0" />
     </div>
   )
 }

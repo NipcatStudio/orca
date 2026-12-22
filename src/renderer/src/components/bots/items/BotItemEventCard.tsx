@@ -1,6 +1,7 @@
 // One event in an item's Activity as its card: the sentence, its actor first, heads it (each locale's
 // words are written around the actor); a status note and an edit's before and after go in its body.
 // Orca's own events stay one muted line on the rail, with no card.
+import { BotItemLaneChange } from './BotItemLaneChange'
 import { useContext, useState } from 'react'
 import {
   AlarmClock,
@@ -146,6 +147,8 @@ function EventBody({
   const by = <b className={BOT_ITEM_ACTOR}>{actorName}</b>
   const { data } = event
   switch (event.kind) {
+    case 'reassigned_lane':
+      return <BotItemLaneChange data={data} />
     case 'commented':
       return <>{str(data.text)}</>
     case 'edited':
@@ -270,6 +273,7 @@ function EventIcon({ event }: { event: BotItemEvent }): React.JSX.Element | null
       return <AlarmClock className="size-3" />
     case 'unsnoozed':
       return <AlarmClockOff className="size-3" />
+    case 'reassigned_lane':
     case 'reassigned':
       return <UserRoundPen className="size-3" />
     case 'status': {

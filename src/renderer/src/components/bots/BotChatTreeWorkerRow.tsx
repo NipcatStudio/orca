@@ -10,6 +10,7 @@ import { botTarget } from '@/lib/bot-hosts'
 import { openOrchestrationWorker, revealWorkerPane } from '@/lib/open-orchestration-worker'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotChatTreeWorker } from '../../../../shared/bots/bot-chat-tree'
+import type { BotItem } from '../../../../shared/bots/bot-items'
 import { formatNativeChatDuration } from '../../../../shared/native-chat/transcript/turns/native-chat-turn-status'
 import {
   LOCAL_EXECUTION_HOST_ID,
@@ -161,7 +162,8 @@ export function BotChatTreeWorkerRow({
   worker,
   chat,
   showChat = false,
-  onAfterOpen
+  onAfterOpen,
+  item = null
 }: {
   bot: Bot
   worker: BotChatTreeWorker
@@ -170,6 +172,7 @@ export function BotChatTreeWorkerRow({
   /** Listed apart from its chat, so a second line names it. */
   showChat?: boolean
   onAfterOpen?: () => void
+  item?: Pick<BotItem, 'uid' | 'number' | 'title' | 'status'> | null
 }): React.JSX.Element {
   const t = useTranslate()
   const parsedHost = parseExecutionHostId(worker.hostId)
@@ -228,8 +231,18 @@ export function BotChatTreeWorkerRow({
       }
       meta={stop ? usageLimitStopMeta(t, stop) : <Meta bot={bot} worker={worker} host={host} />}
       detail={
-        showChat ? (
-          <span className="block truncate text-2xs text-muted-foreground">{line2}</span>
+        showChat || item ? (
+          <span className="flex min-w-0 items-center gap-1.5 truncate text-2xs text-muted-foreground">
+            {item ? (
+              <span
+                data-worker-item-badge={item.number}
+                className="shrink-0 rounded border border-border px-1 text-3xs font-medium tabular-nums text-foreground"
+              >
+                #{item.number}
+              </span>
+            ) : null}
+            {showChat && line2 ? <span className="truncate">{line2}</span> : null}
+          </span>
         ) : null
       }
       onOpen={onOpen}

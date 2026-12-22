@@ -43,7 +43,12 @@ import {
 import { quitAttemptCoordinator } from '../../window/quit-attempt-coordinator'
 import { fenceMainProcessCloudOnQuit } from '../cloud-startup/cloud-lifecycle'
 import { drainBackendShutdownCheckpoint } from '../../ipc/runtime-client/backend-shutdown-checkpoint'
-import { stopQuitService } from './quit-service-stop'
+import {
+  closePairedPortForwardsOnQuit,
+  pendingInstallParkOnQuit,
+  restoreDictationKeyOnQuit,
+  stopQuitService
+} from './quit-service-stop'
 import { installedBundleRestart } from './installed-bundle-restart'
 
 // First will-quit pass awaits teardown; the re-fired pass must exit without starting writes again.
@@ -80,6 +85,8 @@ function installBeforeQuitHandler(): void {
     }
     appWindowList.freezeAndFlushForQuit()
     freezeWindowOwnershipForQuit()
+    // The Mac dictation key goes back to Siri as soon as quitting starts.
+    void restoreDictationKeyOnQuit()
     fenceDesktopCore(state.core)
   })
 }
@@ -218,12 +225,7 @@ function installWillQuitHandler(): void {
                         await shutdownPairedRuntimeBrowserClientHosts()
                       }) ?? Promise.resolve()
                   },
-                  {
-                    name: 'paired-port-forwards',
-                    promise: import('../../ports/paired-forwards/paired-port-forwards').then(
-                      ({ closeAllPairedPortForwards }) => closeAllPairedPortForwards()
-                    )
-                  }
+                  { name: 'paired-port-forwards', promise: closePairedPortForwardsOnQuit() }
                 ]
               },
               isDevParentShutdown: isDevParentShutdownRequested
@@ -239,12 +241,13 @@ function installWillQuitHandler(): void {
             1_000,
             Math.floor(quitTeardownDeadlineMs(updateQuitInProgress) / 2)
           )
-          const backendStop = (async () => {
-            await drainBackendShutdownCheckpoint(pendingCheckpoint, checkpointDrainMs)
-            await state.backend?.stop()
-          })()
           coreTeardowns = [
-            { name: 'backend', promise: backendStop },
+            {
+              name: 'backend',
+              promise: drainBackendShutdownCheckpoint(pendingCheckpoint, checkpointDrainMs).then(
+                () => state.backend?.stop()
+              )
+            },
             { name: 'browser-startup', promise: hub ?? Promise.resolve() }
           ]
         }
@@ -254,12 +257,8 @@ function installWillQuitHandler(): void {
             ...coreTeardowns,
             // Set by afterPushStopped above; quit observes the helper's exit.
             { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
-            {
-              name: 'install-park',
-              promise: import('../../updater/lifecycle/serve-supervisor-install-park').then(
-                ({ pendingServeSupervisorQuitCommit }) => pendingServeSupervisorQuitCommit()
-              )
-            }
+            { name: 'dictation-key-remap', promise: restoreDictationKeyOnQuit() },
+            { name: 'install-park', promise: pendingInstallParkOnQuit() }
           ],
           deadlineMs: quitTeardownDeadlineMs(updateQuitInProgress),
           // After the teardown, so they save every write it accepted; each never rejects.
