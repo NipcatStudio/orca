@@ -1,3 +1,4 @@
+import { externalSyncFlag } from './bot-external-sync'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import { printResult } from '../output/command-result-output'
@@ -14,13 +15,24 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
       ...callerChat(),
       ...(selector ? { botId: (await findBot(client, selector)).id } : {})
     })
-    printResult(result, json, ({ lanes }) =>
-      lanes
-        .map(
-          (lane) =>
-            `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}`
-        )
-        .join('\n')
+    printResult(
+      {
+        ...result,
+        result: {
+          lanes: result.result.lanes.map((lane) => ({
+            ...lane,
+            externalSyncDefault: lane.externalSyncDefault ?? false
+          }))
+        }
+      },
+      json,
+      ({ lanes }) =>
+        lanes
+          .map(
+            (lane) =>
+              `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}`
+          )
+          .join('\n')
     )
   },
   ...Object.fromEntries(
@@ -45,6 +57,7 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
         const result = await callBots(client, `bots.lane.${action}`, {
           ...callerChat(),
           ...(selector ? { botId: (await findBot(client, selector)).id } : {}),
+          ...externalSyncFlag(flags, 'lane'),
           slug: getRequiredStringFlag(flags, 'slug'),
           name: getOptionalStringFlag(flags, 'name'),
           purpose: getOptionalStringFlag(flags, 'purpose'),

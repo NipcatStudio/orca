@@ -361,13 +361,13 @@ declare module 'orca/host' {
     /** One Bot’s items as stored, newest activity first: what a topics bridge syncs when it opens a group. Since host API 1.12. */
     "channel.botItems.list": {
       params: { botId: string; limit?: number; cursor?: { at: number; number: number }; openOnly?: boolean }
-      result: { items: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null }[] }
+      result: { items: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null }[] }
       surfaces: "worker"
     }
     /** One item as stored, or null once it is gone. Since host API 1.12. */
     "channel.botItems.get": {
       params: { itemUid: string }
-      result: { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } | null }
+      result: { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } | null }
       surfaces: "worker"
     }
     /** An item’s events after a cursor, oldest first; the ids are the cursor a bridge stores per topic. Since host API 1.12. */
@@ -388,10 +388,16 @@ declare module 'orca/host' {
       result: { lanes: (Record<string, JsonValue>)[] }
       surfaces: "worker"
     }
-    /** Opens an item in one of this Bot’s Lanes (or its chat) with the owner’s first comment, as a topic’s first message would. Since host API 1.12. */
+    /** Opens an item in one of this Bot’s Lanes (or its chat) with the owner’s first comment, as a topic’s first message would. Since host API 1.12; `externalSync` since 1.13. */
     "channel.botItems.add": {
-      params: { botId: string; laneId?: string | null; title: string; text: string; imagePaths?: string[]; images?: { name: string; bytes: string; mimeType?: string }[]; requestId?: string }
+      params: { botId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; title: string; text: string; imagePaths?: string[]; images?: { name: string; bytes: string; mimeType?: string }[]; requestId?: string }
       result: { itemUid: string; eventId: number | null }
+      surfaces: "worker"
+    }
+    /** Set the external sync policy of an open item owned by a Bot running this channel. Since host API 1.13. */
+    "channel.botItems.setExternalSync": {
+      params: { itemUid: string; externalSync: "inherit" | "on" | "off" }
+      result: { item: { uid: string; number: number; ownerBotId: string; chatId: string; laneId?: string | null; externalSync?: "inherit" | "on" | "off"; source: { kind: "home" | "chat" | "thread" | "automation"; title: string | null }; title: string; description: string | null; doneMeans: string | null; status: "planned" | "working" | "waiting" | "needs_you" | "done" | "canceled"; questionEvent: number | null; waitEvent: number | null; snoozedUntil: number | null; lastEventId: number; lastActivityAt: number; createdAt: number; updatedAt: number; closedAt: number | null } }
       surfaces: "worker"
     }
     /** Writes a comment on one of this Bot’s items as its owner: a reply that arrived on the channel, with its images. Since host API 1.12. */

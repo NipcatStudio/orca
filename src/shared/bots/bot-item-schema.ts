@@ -162,6 +162,7 @@ export const BotItemSchema: z.ZodType<BotItem, unknown> = lazyZodSchema(() =>
     descriptionSnippet: salvagedOptional('descriptionSnippet', z.string().nullable()),
     doneMeans: z.string().nullable(),
     status: statusSchema,
+    externalSync: salvagedOptional('externalSync', z.enum(['inherit', 'on', 'off'])),
     lane: salvagedOptional(
       'lane',
       z
@@ -169,6 +170,7 @@ export const BotItemSchema: z.ZodType<BotItem, unknown> = lazyZodSchema(() =>
           id: z.string(),
           slug: z.string(),
           name: z.string(),
+          externalSyncDefault: salvagedOptional('externalSyncDefault', z.boolean()),
           state: z.enum(['active', 'archived'])
         })
         .nullable()
