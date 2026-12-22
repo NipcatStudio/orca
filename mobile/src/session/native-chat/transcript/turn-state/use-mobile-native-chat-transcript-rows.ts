@@ -102,6 +102,7 @@ export function useMobileNativeChatTranscriptRows({
   receipts,
   undrawnRows,
   markerAnswers,
+  directUserTurns,
   completedByTurn,
   expandedTurnKeys,
   keptOpenTurnKeys,
@@ -116,6 +117,8 @@ export function useMobileNativeChatTranscriptRows({
   undrawnRows: ReadonlySet<number>
   /** The answer each hidden quiet marker follows, which a closed turn keeps in view. */
   markerAnswers?: ReadonlyMap<number, number>
+  /** Turns opened by a direct person message in chat, keeping dirty-tail matching off. */
+  directUserTurns?: ReadonlySet<string>
   /** Turn diffs by the row they draw under (undefined: its turn changed nothing); one ends an
    *  item-note cluster there. */
   turnDiffs: ReadonlyMap<string, unknown>
@@ -166,10 +169,11 @@ export function useMobileNativeChatTranscriptRows({
             turnKeys: workTurnKeys,
             receipts,
             markerAnswers,
-            botAnswers
+            botAnswers,
+            directUserTurns
           })
         : EMPTY_MOBILE_NATIVE_CHAT_FOLD_BASE,
-    [botAnswers, enabled, markerAnswers, receipts, rows, workTurnKeys]
+    [botAnswers, directUserTurns, enabled, markerAnswers, receipts, rows, workTurnKeys]
   )
   const fold = useMemo(
     () =>

@@ -104,6 +104,8 @@ export type MessageRowProps = {
   inActingTurn?: boolean
   /** In a quiet turn Find brings back, whose reply draws as stored. */
   quietTurnFound?: boolean
+  /** Its turn was opened by a direct person message in chat, keeping dirty-tail matching off. */
+  inDirectUserTurn?: boolean
   /** In a turn: whether this row holds the response's actions (its last words, else its last images). */
   endsResponse?: boolean
   latestResponse?: boolean

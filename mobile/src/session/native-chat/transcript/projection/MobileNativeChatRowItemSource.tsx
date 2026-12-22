@@ -51,6 +51,7 @@ export type MobileNativeChatRowContentProps = ComponentProps<typeof MobileNative
   rowGap?: number
   inAutomationTurn?: true
   inActingTurn?: true
+  inDirectUserTurn?: true
   source: Recovery | null
 }
 
@@ -77,6 +78,7 @@ const MobileNativeChatRowContent = memo(function MobileNativeChatRowContent({
   rowGap,
   inAutomationTurn,
   inActingTurn,
+  inDirectUserTurn,
   ...props
 }: MobileNativeChatRowContentProps) {
   const value = useMemo(() => {
@@ -116,8 +118,12 @@ const MobileNativeChatRowContent = memo(function MobileNativeChatRowContent({
     !mobileNativeChatRowIsBarOnly(props) &&
     deriveNativeChatRowContent(message.blocks).hasText
   const quietTurn = useMemo(
-    () => ({ inAutomationTurn: inAutomationTurn === true, inActingTurn: inActingTurn === true }),
-    [inAutomationTurn, inActingTurn]
+    () => ({
+      inAutomationTurn: inAutomationTurn === true,
+      inActingTurn: inActingTurn === true,
+      allowDirtyTail: inDirectUserTurn !== true
+    }),
+    [inAutomationTurn, inActingTurn, inDirectUserTurn]
   )
   return (
     <MobileNativeChatItemSourceContext.Provider value={value}>

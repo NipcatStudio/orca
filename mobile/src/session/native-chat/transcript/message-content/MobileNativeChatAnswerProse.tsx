@@ -13,7 +13,8 @@ import { useThemedStyles } from '../../../../theme/themed-styles'
  *  others see; either already accounts for a quiet result. */
 export const MobileNativeChatQuietTurnContext = createContext({
   inAutomationTurn: false,
-  inActingTurn: false
+  inActingTurn: false,
+  allowDirtyTail: true
 })
 
 /** An agent row's prose; a quiet result shows as a line, not its marker, as on the desktop. */

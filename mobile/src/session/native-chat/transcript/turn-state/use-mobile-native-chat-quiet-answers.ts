@@ -6,6 +6,7 @@ import {
 import { nativeChatWorkRunMember } from '#shared/native-chat/transcript/folding/native-chat-work-run'
 import { nativeChatAutomationTurnKeys } from '#shared/native-chat/transcript/turns/native-chat-automation-turns'
 import { nativeChatQuietAnswers } from '#shared/native-chat/transcript/turns/native-chat-acting-turns'
+import { nativeChatDirectUserTurnKeys } from '#shared/bot-quiet-dirty-tail'
 import { nativeChatUndrawnQuietAnswers } from '#shared/native-chat/transcript/turns/native-chat-quiet-turns'
 import { isAgentSessionReplyBoundary } from '#shared/agent-session/journal/agent-session-reply-boundary'
 import { useMobileNativeChatBotAnswers } from '../../mobile-native-chat-bot-identity'
@@ -37,6 +38,7 @@ export function useMobileNativeChatQuietAnswers({
   automationTurns: ReadonlySet<string>
   actingTurns: ReadonlySet<string>
   markerAnswers: ReadonlyMap<number, number>
+  directUserTurns: ReadonlySet<string>
   /** Reply boundaries still separate the live line from the preceding run. */
   undrawnContent: ReadonlySet<number>
   undrawnRows: ReadonlySet<number>
@@ -46,13 +48,18 @@ export function useMobileNativeChatQuietAnswers({
     () => nativeChatAutomationTurnKeys(rows, turnKeys),
     [rows, turnKeys]
   )
+  const directUserTurns = useMemo(
+    () => nativeChatDirectUserTurnKeys(rows, turnKeys),
+    [rows, turnKeys]
+  )
   const quietAnswers = useMemo(
     () =>
       nativeChatQuietAnswers(rows, turnKeys, {
         changedFiles: (_, message) => turnDiffs.has(message.id),
-        botAnswers
+        botAnswers,
+        directUserTurns
       }),
-    [botAnswers, rows, turnDiffs, turnKeys]
+    [botAnswers, directUserTurns, rows, turnDiffs, turnKeys]
   )
   const { actingTurns, markerAnswers } = quietAnswers
   const isLatest = useMobileNativeChatLatestTask()
@@ -97,11 +104,21 @@ export function useMobileNativeChatQuietAnswers({
         ? nativeChatUndrawnQuietAnswers(rows, turnKeys, {
             ...quietAnswers,
             automationTurns,
+            directUserTurns,
             toldRows,
             working: inLiveWorkingTurn
           })
         : NO_ROWS,
-    [automationTurns, enabled, inLiveWorkingTurn, quietAnswers, rows, toldRows, turnKeys]
+    [
+      automationTurns,
+      directUserTurns,
+      enabled,
+      inLiveWorkingTurn,
+      quietAnswers,
+      rows,
+      toldRows,
+      turnKeys
+    ]
   )
   const undrawnRows = useMemo(() => {
     const boundaries = rows.flatMap((row, index) =>
@@ -111,7 +128,14 @@ export function useMobileNativeChatQuietAnswers({
   }, [rows, undrawnContent])
   // One object across renders, so rows that read it keep their memoized props.
   return useMemo(
-    () => ({ automationTurns, actingTurns, markerAnswers, undrawnContent, undrawnRows }),
-    [actingTurns, automationTurns, markerAnswers, undrawnContent, undrawnRows]
+    () => ({
+      automationTurns,
+      actingTurns,
+      markerAnswers,
+      directUserTurns,
+      undrawnContent,
+      undrawnRows
+    }),
+    [actingTurns, automationTurns, directUserTurns, markerAnswers, undrawnContent, undrawnRows]
   )
 }

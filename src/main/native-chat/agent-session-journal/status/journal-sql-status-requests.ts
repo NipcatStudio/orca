@@ -50,6 +50,8 @@ type JournalRequestStatus = {
   /** A bot's session: who sent its newest request, skipping Orca's own messages. */
   botLatestRequest?: StructuredAgentSessionBotRequest | null
   quietFallback?: JournalQuietFallback
+  /** The newest bot turn was opened by a direct person message in chat. */
+  directUserTurn?: true
 }
 
 type Candidate = JournalStatusItem | Pick<JournalStatusItem, 'position'>
@@ -216,6 +218,7 @@ export function readJournalSqlRequestStatus(
   }
   const resolved = botSession
     ? resolveQuietSqlAssistant({
+        sessionId: state.scope.sessionId,
         selects,
         floor,
         commands,
@@ -226,7 +229,7 @@ export function readJournalSqlRequestStatus(
         latestRequest,
         latestTurnOrdinal
       })
-    : { assistant, quietAnswer: false }
+    : { assistant, quietAnswer: false, directUserTurn: false }
   const assistantScope = assistantRow?.item.turnScope
   const withoutAssistantMessage =
     latestTurnOrdinal !== undefined &&
@@ -251,7 +254,9 @@ export function readJournalSqlRequestStatus(
   }
   const lastAssistantMessage = normalizeOptionalField(
     withTeamsNames(
-      botSession ? stripQuietBotMarker(resolved.assistant) : resolved.assistant,
+      botSession
+        ? stripQuietBotMarker(resolved.assistant, { allowDirtyTail: !resolved.directUserTurn })
+        : resolved.assistant,
       askers
     ),
     AGENT_STATUS_MAX_FIELD_LENGTH
@@ -268,6 +273,7 @@ export function readJournalSqlRequestStatus(
     ...(lastAssistantMessage ? { lastAssistantMessage } : {}),
     ...(resolved.quietAnswer ? { quietAnswer: true as const } : {}),
     ...(resolved.quietFallback ? { quietFallback: resolved.quietFallback } : {}),
+    ...(resolved.directUserTurn ? { directUserTurn: true as const } : {}),
     ...(withoutAssistantMessage ? { withoutAssistantMessage: true as const } : {}),
     ...(assistantRow && !resolved.quietAnswer
       ? { lastAssistantItemId: assistantRow.item.itemId }

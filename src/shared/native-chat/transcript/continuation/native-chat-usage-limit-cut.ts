@@ -17,10 +17,9 @@ import { isStructuredAgentSessionWakeTurn } from '../../../agent-session/request
 import type { UsageLimitContinueIdentity } from '../../../agent-session/lifecycle/stopping/agent-session-usage-limit-continue'
 import { findInNativeChatTurn, latestNativeChatTurnSinceRequest } from './native-chat-orca-stop-cut'
 
-/** What the agent is sent when a turn its usage limit ended is continued. It asks for the same
- *  models, or agents read the old limit line as one model's quota and switch models or stop. */
-export const NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE =
-  'Continue where you left off. Retry with the same models you were using, including for subagents.'
+import { NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE } from './native-chat-usage-limit-message'
+
+export { NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE }
 
 const CONTINUE_AFTER_COMMANDS_STOPPED = `${NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE} Your background commands were stopped, so restart any you still need.`
 

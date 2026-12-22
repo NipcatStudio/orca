@@ -205,6 +205,7 @@ export function useMobileNativeChatTurnDisclosure({
       turnKeys,
       receipts,
       markerAnswers: answers.markerAnswers,
+      directUserTurns: answers.directUserTurns,
       completedByTurn,
       expandedTurnKeys: expandedTurnIds,
       keptOpenTurnKeys,
@@ -284,6 +285,8 @@ export function useMobileNativeChatTurnDisclosure({
         ...(turnDiff !== undefined || (turnKey !== undefined && answers.actingTurns.has(turnKey))
           ? { inActingTurn: true as const }
           : {}),
+        ...(turnKey !== undefined &&
+          answers.directUserTurns.has(turnKey) && { inDirectUserTurn: true as const }),
         // A bot's answer that drew only its marker keeps just its turn's bar, as a folded row does.
         ...(fold.foldedRows.has(index) || drawn.undrawnRows.has(index) ? { foldedAway: true } : {}),
         ...(fold.keptOpenRows.has(index) ? { keptOpen: true as const } : {}),

@@ -16,7 +16,7 @@ import {
   isAgentSessionReplyBoundaryBlock,
   isAgentSessionWakeupBoundaryBlock
 } from '../../../agent-session/journal/agent-session-reply-boundary'
-import { isQuietBotResult } from '../../../bot-quiet-result'
+import { classifyQuietBotResult, type QuietBotResultMatchKind } from '../../../bot-quiet-result'
 import { reportBeforeMarker } from './native-chat-report-before-marker'
 import { NATIVE_CHAT_ADVISOR_PRESENTATION } from '../notices/native-chat-notice'
 import {
@@ -33,12 +33,12 @@ import {
   isBackgroundTaskBlock,
   isToolCallBlock,
   isSubagentGroupBlock,
-  type NativeChatBlock,
   type NativeChatMessage,
   type NativeChatRole
 } from '../../native-chat-types'
 import { isNativeChatOrcaCard } from '../../native-chat-orca-card'
 import type { NativeChatMcpAppRef } from '../../mcp-apps/native-chat-mcp-app'
+import { isFailedHookBlock, reportsOnFinishedReply } from './native-chat-turn-fold-guards'
 
 /** Each surface supplies its own row-content results so folding sees exactly the prose it renders. */
 export type NativeChatTurnFoldRow = {
@@ -71,6 +71,7 @@ export type NativeChatTurnFoldRow = {
   replyBoundary?: boolean
   botReply?: NativeChatMessage
   quietMarker?: boolean
+  quietMarkerKind?: QuietBotResultMatchKind | null
   /** A hook failed; it reports on the turn without ending it. */
   failedHook: boolean
 }
@@ -79,21 +80,6 @@ type TurnFoldRowFacts = NativeChatTurnFoldRow & { mcpApps?: readonly NativeChatM
 
 const rowFacts = new WeakMap<NativeChatMessage, TurnFoldRowFacts>()
 
-/** Hosts store a failed hook as a red row carrying the hook's frame; the turn itself completed. */
-function isFailedHookBlock(block: NativeChatBlock): boolean {
-  const frame = block.type === 'text' && block.tone === 'error' ? block.providerFrame : undefined
-  return (
-    (frame?.provider === 'codex' && frame.kind === 'notification:hook/completed') ||
-    (frame?.provider === 'claude' && frame.kind === 'message:system:hook_response')
-  )
-}
-
-/** A failure about a reply that finished (calls it could not check) explains the turn like Orca's
- *  stop row: it stays visible and leaves that reply the turn's answer. */
-function reportsOnFinishedReply(block: NativeChatBlock): boolean {
-  return block.type === 'text' && block.failure?.kind === 'permissionCheckUnavailable'
-}
-
 /** How the fold reads a transcript row, with the same derivation the row renders from. */
 export function nativeChatTurnFoldRow(
   message: NativeChatMessage,
@@ -101,7 +87,8 @@ export function nativeChatTurnFoldRow(
   receipt: NativeChatResolvedPrompt | undefined,
   botAnswer = false,
   /** Whether this surface draws an MCP App now; one it doesn't draw leaves its call to fold like any other. */
-  showsMcpApp?: (app: NativeChatMcpAppRef) => boolean
+  showsMcpApp?: (app: NativeChatMcpAppRef) => boolean,
+  allowDirtyTail = true
 ): NativeChatTurnFoldRow {
   let facts = rowFacts.get(message)
   if (!facts) {
@@ -112,9 +99,13 @@ export function nativeChatTurnFoldRow(
   const showsApp = showsMcpApp !== undefined && facts.mcpApps?.some(showsMcpApp) === true
   const replyEnd = showsApp ? undefined : facts.replyEnd
   const botReply = botAnswer && replyEnd !== undefined ? message : undefined
-  const quietMarker =
-    botReply !== undefined &&
-    (facts.quietMarker ??= isQuietBotResult(deriveNativeChatRowContent(message.blocks).markdown))
+  const quietMarkerKind =
+    botReply !== undefined
+      ? (facts.quietMarkerKind ??= classifyQuietBotResult(
+          deriveNativeChatRowContent(message.blocks).markdown
+        ))
+      : null
+  const quietMarker = quietMarkerKind !== null && (allowDirtyTail || quietMarkerKind === 'strict')
   return {
     ...facts,
     outlivesTurn: facts.outlivesTurn || showsApp,
