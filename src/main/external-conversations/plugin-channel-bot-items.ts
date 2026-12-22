@@ -252,7 +252,8 @@ export function pluginChannelBotItems(
           ...(requestId ? { requestId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { itemUid: created.uid, eventId: comment.eventId }
     },
@@ -291,7 +292,8 @@ export function pluginChannelBotItems(
           ...(questionId ? { questionId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { eventId: comment.eventId }
     },
