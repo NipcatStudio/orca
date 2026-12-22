@@ -1,14 +1,18 @@
-import type { ReleaseChannel } from '../../../shared/updater/release-channel'
+import { MAIN_RELEASE_REPO, type ReleaseChannel } from '../../../shared/updater/release-channel'
 import { updateDelayDaysToMs } from '../../../shared/updater/update-delay'
 import type { DelayedUpdate } from '../../../shared/updater/update-status-types'
 import { ReleaseFeedPreflightError } from '../lifecycle/updater-state'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
 import { createPrereleaseFallbackContext } from './updater-fallback'
+import { wasPrivateReleaseAuthMissing } from './updater-github-private-releases'
+import {
+  createManifestOrAuthPreflightError,
+  resolveReleaseFeedUrlForRepo
+} from './updater-github-private-feed-server'
 import { fetchLatestStableReleaseTag } from './updater-latest-stable-release'
 import { fetchNewerReleaseTagsWithReadiness } from './updater-prerelease-feed'
 import { toDelayedUpdate } from './updater-release-delay'
 import { releaseSelectionPolicy, type TeamUpdatePolicy } from './updater-release-policy'
-import { getReleaseDownloadUrl } from './updater-release-readiness'
 
 export type ResolveDefaultReleaseFeedParams = {
   currentVersion: string
@@ -94,9 +98,13 @@ export async function resolveDefaultReleaseFeed(
       : null
 
   if (newerTag) {
+    const url = await resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, newerTag)
+    if (isCancelled()) {
+      return { kind: 'cancelled' }
+    }
     return {
       kind: 'ready',
-      url: getReleaseDownloadUrl(newerTag),
+      url,
       tags: releaseTagsResult.tags,
       includePrerelease,
       delayedUpdate,
@@ -107,9 +115,16 @@ export async function resolveDefaultReleaseFeed(
   }
   if (releaseTagsResult.state === 'not-ready') {
     if (releaseTagsResult.lastGoodTag) {
+      const url = await resolveReleaseFeedUrlForRepo(
+        MAIN_RELEASE_REPO,
+        releaseTagsResult.lastGoodTag
+      )
+      if (isCancelled()) {
+        return { kind: 'cancelled' }
+      }
       return {
         kind: 'ready',
-        url: getReleaseDownloadUrl(releaseTagsResult.lastGoodTag),
+        url,
         tags: [releaseTagsResult.lastGoodTag],
         includePrerelease,
         delayedUpdate,
@@ -137,12 +152,12 @@ export async function resolveDefaultReleaseFeed(
   }
   if (
     releaseTagsResult.state === 'unavailable' &&
-    releaseTagsResult.unavailableReason === 'manifest' &&
-    !includePrerelease
+    (wasPrivateReleaseAuthMissing() ||
+      (releaseTagsResult.unavailableReason === 'manifest' && !includePrerelease))
   ) {
-    throw new ReleaseFeedPreflightError(
-      'manifest-unavailable',
-      'default',
+    throw createManifestOrAuthPreflightError(
+      MAIN_RELEASE_REPO,
+      wasPrivateReleaseAuthMissing() ? variant : 'default',
       'Unable to find latest version on GitHub'
     )
   }
@@ -181,15 +196,19 @@ export async function resolveDefaultReleaseFeed(
     return { kind: 'not-available', delayedUpdate }
   }
   if (!stableTag) {
-    throw new ReleaseFeedPreflightError(
-      'manifest-unavailable',
+    throw createManifestOrAuthPreflightError(
+      MAIN_RELEASE_REPO,
       'default',
       'Unable to resolve a ready stable release on GitHub'
     )
   }
+  const url = await resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, stableTag)
+  if (isCancelled()) {
+    return { kind: 'cancelled' }
+  }
   return {
     kind: 'ready',
-    url: getReleaseDownloadUrl(stableTag),
+    url,
     tags: [stableTag],
     includePrerelease,
     delayedUpdate,

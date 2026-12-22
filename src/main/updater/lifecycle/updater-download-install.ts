@@ -1,10 +1,14 @@
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import {
   beginMacUpdateDownload,
   deferMacQuitUntilInstallerReady,
   isMacInstallRequested,
   setMacInstallPreflightInProgress
 } from '../mac-install/updater-mac-install'
+import {
+  hasMacDeveloperIdSignature,
+  resolveUnsignedMacReleaseDownloadUrl
+} from '../mac-install/macos-squirrel-signature'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import { prestageBunAotRuntimeForUpdate } from '../../runtime/bun-aot-runtime-lifecycle'
 import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
@@ -26,6 +30,7 @@ import type { UpdateInstallTrigger } from './updater-state'
 
 export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   private macStagingTimer: ReturnType<typeof setTimeout> | null = null
+  protected macDeveloperIdSigned: boolean | null = null
 
   protected quitAndInstall(
     trigger: UpdateInstallTrigger,
@@ -179,7 +184,9 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   }
 
   private canDownloadAutomatically(version: string): boolean {
+    const signed = process.platform !== 'darwin' || this.macDeveloperIdSigned === true
     return (
+      signed &&
       app.isPackaged &&
       this.isAutomaticDownloadAndInstallEnabled() &&
       this.implicitInstallOnQuit &&
@@ -232,6 +239,35 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     if (this.deferHeadlessServeInstall('download', version)) {
       return
     }
+    if (process.platform === 'darwin' && this.activeUpdateSource !== 'local') {
+      if (this.macDeveloperIdSigned === null) {
+        this.downloadInFlight = true
+        void hasMacDeveloperIdSignature()
+          .catch(() => false)
+          .then((signed) => {
+            this.macDeveloperIdSigned = signed
+            this.downloadInFlight = false
+            this.downloadUpdate(automatic)
+          })
+        return
+      }
+      if (!this.macDeveloperIdSigned) {
+        if (automatic) {
+          return
+        }
+        // Ad-hoc/unsigned macOS builds cannot use ShipIt; open the matching .dmg asset or release page instead.
+        this.downloadInFlight = true
+        void resolveUnsignedMacReleaseDownloadUrl(version)
+          .then((url) => shell.openExternal(url))
+          .finally(() => {
+            this.downloadInFlight = false
+            if (this.currentStatus.state === 'available') {
+              this.sendStatus({ ...this.currentStatus }, { force: true })
+            }
+          })
+        return
+      }
+    }
     this.finishMacStaging()
     this.automaticDownloadVersion = automatic ? version : null
     this.downloadInFlight = true
@@ -276,10 +312,6 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     } else {
       void startDownload()
     }
-  }
-
-  protected isQuittingForUpdate(): boolean {
-    return this.quittingForUpdate
   }
 
   /** True once the native updater is closing windows to install; false during preflight, cleanup or deferred staging. */

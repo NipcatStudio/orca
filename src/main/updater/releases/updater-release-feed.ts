@@ -1,6 +1,7 @@
 import { app } from 'electron'
+import { MAIN_RELEASE_REPO } from '../../../shared/updater/release-channel'
 import { holdForDaemonProtocol } from './updater-daemon-protocol-hold'
-import { getReleaseDownloadUrl } from './updater-release-readiness'
+import { resolveReleaseFeedUrlForRepo } from './updater-github-private-feed-server'
 import { resolveDefaultReleaseFeed } from './resolve-default-release-feed'
 import type { CheckFailureSource } from '../lifecycle/updater-state'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
@@ -90,17 +91,23 @@ export abstract class UpdaterReleaseFeed extends UpdaterInstallExecution {
     if (!retry) {
       return false
     }
-    const url = getReleaseDownloadUrl(retry.fallbackTag)
-    console.info(
-      `[updater] prerelease manifest missing for ${retry.primaryTag}; retrying once against ${url}`
-    )
     const autoUpdater = this.getAutoUpdater()
-    autoUpdater.setFeedURL(getGenericUpdateFeedOptions(url))
     this.userInitiatedCheck = Boolean(userInitiated)
     this.backgroundCheckLaunchPending = !userInitiated
     this.checkAttempts.armStallTimer(attemptId)
-    void this.launchUpdateCheck(attemptId)
-      .then(() => this.handleSettledUpdateCheckPromise(attemptId))
+    void resolveReleaseFeedUrlForRepo(MAIN_RELEASE_REPO, retry.fallbackTag)
+      .then((url) => {
+        if (!this.checkAttempts.isActive(attemptId)) {
+          return undefined
+        }
+        console.info(
+          `[updater] prerelease manifest missing for ${retry.primaryTag}; retrying once against ${url}`
+        )
+        autoUpdater.setFeedURL(getGenericUpdateFeedOptions(url))
+        return this.launchUpdateCheck(attemptId).then(() =>
+          this.handleSettledUpdateCheckPromise(attemptId)
+        )
+      })
       .catch((err) => {
         if (!this.checkAttempts.isActive(attemptId)) {
           return

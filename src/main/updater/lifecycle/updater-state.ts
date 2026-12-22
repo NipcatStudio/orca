@@ -31,7 +31,10 @@ export const UPDATE_CHECK_STALL_TIMEOUT_MS = 45_000
 export const MAC_DEFERRED_STAGING_TIMEOUT_MS = 120_000
 
 export type CheckFailureSource = 'event' | 'promise' | 'fallback-promise'
-export type ReleaseFeedPreflightFailure = 'manifest-unavailable' | 'release-not-ready'
+export type ReleaseFeedPreflightFailure =
+  | 'manifest-unavailable'
+  | 'release-not-ready'
+  | 'auth-required'
 export type UpdateInstallMode =
   | 'interactive'
   | 'supervised-headless-serve'
@@ -106,6 +109,10 @@ export abstract class UpdaterState {
   protected downloadInFlight = false
   /** Guards the macOS `activate` handler from reopening the old version while ShipIt replaces the .app bundle. */
   protected quittingForUpdate = false
+
+  protected isQuittingForUpdate(): boolean {
+    return this.quittingForUpdate
+  }
   protected autoUpdater: ElectronAutoUpdater | null = null
   protected activeUpdateSource: 'release' | UpdateSource = 'release'
   protected activeLocalBuildFeed: LocalBuildFeed | null = null

@@ -8,8 +8,16 @@ import { updaterCodedMessage } from '../../../shared/updater/updater-failure-cop
 function isRetryableReleaseFeedPreflightFailure(sourceError: unknown): boolean {
   return (
     sourceError instanceof ReleaseFeedPreflightError &&
-    (sourceError.reason === 'release-not-ready' || sourceError.reason === 'manifest-unavailable')
+    (sourceError.reason === 'release-not-ready' ||
+      sourceError.reason === 'manifest-unavailable' ||
+      sourceError.reason === 'auth-required')
   )
+}
+
+function isAuthRequiredPreflightFailure(
+  sourceError: unknown
+): sourceError is ReleaseFeedPreflightError {
+  return sourceError instanceof ReleaseFeedPreflightError && sourceError.reason === 'auth-required'
 }
 
 function isStableReleaseNotReadyFailure(sourceError: unknown): boolean {
@@ -64,6 +72,14 @@ export abstract class UpdaterCheckFailure extends UpdaterReleaseFeed {
         this.clearAvailableUpdateContext()
         this.scheduleAutomaticUpdateCheck(this.getAutomaticRetryInterval())
         if (userInitiated) {
+          if (isAuthRequiredPreflightFailure(sourceError)) {
+            this.sendSettledCheckStatus({
+              state: 'error',
+              message: sourceError.message,
+              userInitiated: true
+            })
+            return
+          }
           // User clicks need visible feedback distinguishing incomplete releases from transport failure.
           this.sendSettledCheckStatus({
             state: 'error',
