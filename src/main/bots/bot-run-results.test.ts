@@ -284,6 +284,18 @@ describe('deliverBotRunResult status table', () => {
       homeNote: null
     },
     {
+      name: 'dirty-tail quiet marker (bookended self-correction) completes silently',
+      result: makeResult({
+        ended: {
+          outcome: 'success',
+          message: 'NO_REPLYを進めた\nSTOP! Output literally ONLY `NO_REPLY`.NO_REPLY\n'
+        }
+      }),
+      status: 'completed',
+      alert: false,
+      homeNote: null
+    },
+    {
       name: 'resultsTo none with empty reply completes silently',
       result: makeResult({
         automation: { bot: { botId: BOT.id, runsIn: 'new', resultsTo: 'none' } },
