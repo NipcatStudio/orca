@@ -196,7 +196,10 @@ export function BotChatTreeGroup({
   limit = CHATS_TAB_FIRST_WORKERS,
   onFold,
   loadMore,
-  hidePerson = false
+  hidePerson = false,
+  onPromoteToLane,
+  laneTag = null,
+  laneSlug = null
 }: {
   bot: Bot
   workspaceId?: string
@@ -207,6 +210,10 @@ export function BotChatTreeGroup({
   limit?: number
   onFold: (open: boolean, limit: number) => void
   loadMore: (chatId: string) => void
+  onPromoteToLane?: (chat: BotChatTreeChat) => void
+  laneTag?: string | null
+  /** The lane this chat is a chat of (its current or a retired one): drawn with the lane's glyph. */
+  laneSlug?: string | null
 }): React.JSX.Element {
   const intlLocale = useIntlLocale()
   const t = useTranslate()
@@ -253,6 +260,7 @@ export function BotChatTreeGroup({
         bot={bot}
         chat={chat}
         onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+        onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
       >
         <div className="group/bot-chat relative flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 hover:bg-accent has-focus-visible:bg-accent has-[[data-chat-menu]_[data-state=open]]:bg-accent">
           <button
@@ -272,6 +280,7 @@ export function BotChatTreeGroup({
           <BotChatStatusSlot
             chat={chat}
             stop={stop ?? null}
+            laneSlug={laneSlug}
             className="h-5 w-4 cursor-pointer"
             iconClassName="size-3.5"
             onClick={pressRow}
@@ -291,6 +300,11 @@ export function BotChatTreeGroup({
                   {t('bots.chats.newTag', 'New')}
                 </span>
               ) : null}
+              {laneTag ? (
+                <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
+                  {laneTag}
+                </span>
+              ) : null}
               <BotChatRowEnd
                 className="-my-0.5 ml-auto"
                 text={
@@ -303,6 +317,7 @@ export function BotChatTreeGroup({
                       bot={bot}
                       chat={chat}
                       onOpen={() => openWorkspaceChatRow(bot, chat, workspaceId)}
+                      onPromoteToLane={onPromoteToLane ? () => onPromoteToLane(chat) : undefined}
                     />
                   ) : null
                 }

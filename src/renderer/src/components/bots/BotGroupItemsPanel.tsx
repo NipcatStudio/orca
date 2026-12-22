@@ -1,7 +1,7 @@
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import { botRefKey, callBotRpc, isSameBot } from '@/lib/bot-hosts'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -34,20 +34,13 @@ import { BotItemOwnerCheck } from './items/use-bot-item-view'
 import { useGroupItemOwnerCheck, type GroupItemOwner } from './bot-group-items-scope'
 import { useBotItemOpenRequest } from './items/bot-item-open'
 import { botItemWalkReturnRow } from '../../../../shared/bots/bot-item-walk'
+import { botPanelHistory } from './bot-panel-history'
 import { useBotItemWalk } from './items/use-bot-item-walk'
 import { useBotItemBackFocus } from './items/use-bot-item-back-focus'
 import { useBotGroupItems } from './use-bot-group-items'
 import type { BotNeedView } from './use-bot-now'
 import { useRightSidebarGutterResize } from '@/components/right-sidebar/layout/right-sidebar-gutter-resize'
-
-/** "Ana", "Ana or Bo", "Ana, Bo or Cy". */
-function botNames(bots: readonly Bot[], t: Translate): string {
-  const names = bots.map((bot) => bot.name)
-  const last = names.pop()
-  return names.length === 0
-    ? (last ?? '')
-    : t('bots.groups.items.orNames', '{{names}} or {{last}}', { names: names.join(', '), last })
-}
+import { botNames } from './bot-group-names'
 
 // Each group's open item's member for the app session, beside the walk's own memory of the item: a
 // workspace switch remounts the panel, and a paired member whose computer is offline is read only
@@ -119,7 +112,7 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
     setOpenOwner(ownerBotId ? { uid, botId: ownerBotId, hostId: ownerHostId } : null)
     walk.open(uid)
   }
-  useBotItemOpenRequest(group, openItem)
+  useBotItemOpenRequest(group, openItem, walkKey)
   const back = (): void => {
     facePictures.retryFailed()
     setOpenOwner(null)
@@ -176,7 +169,13 @@ export function BotGroupItemsPanel({ group }: { group: BotGroup }): React.JSX.El
   const ownerAsked = owner !== null
   // Read through effect events: `close` and `members` change on unrelated renders, and re-running
   // the effect on those would cancel and repeat every ask.
-  const closeItem = useEffectEvent(() => void close())
+  const closeItem = useEffectEvent(() => {
+    if (openUid) {
+      const from = { tab: 'bot-activity' as const, itemUid: openUid }
+      botPanelHistory.missing(walkKey, from, { tab: 'bot-activity' })
+    }
+    close()
+  })
   const memberHosts = useEffectEvent(() => [
     ...new Map(members.map((bot) => [bot.hostId, bot])).values()
   ])

@@ -53,7 +53,7 @@ import { useNativeChatStructuredComposerTransport } from '@/components/native-ch
 import { BotChatSwitchScopeContext, useBotChatHarnessSwitch } from '../bots/bot-chat-switch'
 import { NativeChatStructuredComposerTrayStack } from '@/components/native-chat/pane/actions/NativeChatStructuredComposerTabStrips'
 import { nativeChatPaneHeader } from '@/components/native-chat/pane/actions/NativeChatPaneHeader'
-import { NativeChatWorkerAutoCloseBanner } from '@/components/native-chat/worker-lifetime/NativeChatWorkerAutoCloseBanner'
+import { NativeChatBotItemStatusBar } from '@/components/native-chat/worker-lifetime/NativeChatBotItemStatusBar'
 import { structuredAgentSessionReadFailureNotice } from '@/components/native-chat/messages/notices/structured-agent-session-read-failure-notice'
 import { useStructuredAgentSessionDeliveryNotices } from '@/components/native-chat/session/structured/delivery/use-structured-agent-session-delivery-notices'
 import { dispatchWasWithdrawn } from '../../../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
@@ -263,7 +263,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
               surface.appearance.colorScheme,
               handOff
             )}
-            <NativeChatWorkerAutoCloseBanner pane={activeProps} />
+            <NativeChatBotItemStatusBar pane={activeProps} bot={pageBot ?? chatBot} />
             <NativeChatDockTranscript>
               <NativeChatWorkerChipHost chip={subagents.chip}>
                 <NativeChatContextClearFade

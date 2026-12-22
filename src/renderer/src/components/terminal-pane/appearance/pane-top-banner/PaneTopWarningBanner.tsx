@@ -146,6 +146,8 @@ export type PaneTopBannerProps = {
   badge?: string
   /** Optional tooltip shown on hover/focus of the badge. */
   badgeTooltip?: string
+  /** Quiet tone only: what the pane is about, drawn before the title (a chat's item pill). */
+  leading?: React.ReactNode
   primaryAction: React.ReactNode
   /** Quiet tone only: `start` sets the action right after the title, clear of controls over the pane's top-right corner. */
   actionPlacement?: 'start' | 'end'
@@ -282,6 +284,7 @@ function useFitTitleTier(
 export function PaneTopBanner({
   title,
   narrowTitles,
+  leading,
   announcement,
   body,
   tone = 'warning',
@@ -359,6 +362,7 @@ export function PaneTopBanner({
         ) : (
           quietBadge
         )}
+        {leading}
         <p
           ref={titleRef}
           className={cn(

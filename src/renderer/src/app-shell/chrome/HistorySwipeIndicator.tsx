@@ -1,3 +1,5 @@
+import { botPanelHistory } from '@/components/bots/bot-panel-history'
+import { BOT_PANEL_SELECTOR } from '../../../../shared/history-swipe/history-swipe-surface-targets'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/class-names'
@@ -16,6 +18,7 @@ import {
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import { isMac } from './app-window-chrome'
 import { canNavigateWorktreeHistory } from './titlebar-worktree-history-controls'
+import { isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
 import type {
   HistorySwipeAvailability,
   HistorySwipeDirection,
@@ -28,24 +31,32 @@ const isMacDesktop = isMac && !isPairedWebClientWindow()
 type Bounds = { left: number; top: number; width: number; height: number }
 type Shown = HistorySwipeIndicatorState & { bounds: Bounds; tracking: boolean }
 
-function readBounds(browserPageId: string | null): Bounds {
-  const target = browserPageId
-    ? webviewRegistry.get(browserPageId)
-    : document.querySelector('[data-app-page-column]')
+export function readBounds({ browserPageId, surface }: HistorySwipeIndicatorState): Bounds {
+  const target =
+    surface === 'bot-panel'
+      ? document.querySelector(BOT_PANEL_SELECTOR)
+      : browserPageId
+        ? webviewRegistry.get(browserPageId)
+        : document.querySelector('[data-app-page-column]')
   const rect = target?.getBoundingClientRect()
   if (rect && rect.width > 0 && rect.height > 0) {
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+  }
+  if (surface === 'bot-panel') {
+    return { left: 0, top: 0, width: 0, height: 0 }
   }
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
 }
 
 function getAppHistoryAvailability(state = useAppStore.getState()): HistorySwipeAvailability {
-  if (selectWorktreeCreationSurfaceShown(state) || !canNavigateWorktreeHistory(state)) {
-    return { back: false, forward: false }
-  }
+  const appAvailable =
+    !selectWorktreeCreationSurfaceShown(state) && canNavigateWorktreeHistory(state)
   return {
-    back: canGoBackWorktreeHistory(state),
-    forward: canGoForwardWorktreeHistory(state)
+    botPanel: isModalBackdropShown()
+      ? { back: false, forward: false }
+      : botPanelHistory.availability(),
+    back: appAvailable && canGoBackWorktreeHistory(state),
+    forward: appAvailable && canGoForwardWorktreeHistory(state)
   }
 }
 
@@ -72,6 +83,7 @@ function MacHistorySwipeIndicator(): React.JSX.Element | null {
   useEffect(() => {
     let hideTimer: number | null = null
     let isTracking = false
+    let panelDirection: HistorySwipeDirection | null = null
     let appDirection: HistorySwipeDirection | null = null
     let last: HistorySwipeAvailability | null = null
     const clearHideTimer = (): void => {
@@ -85,6 +97,7 @@ function MacHistorySwipeIndicator(): React.JSX.Element | null {
         return
       }
       isTracking = false
+      panelDirection = null
       appDirection = null
       clearHideTimer()
       setShown((current) => (current ? { ...current, tracking: false } : null))
@@ -96,16 +109,26 @@ function MacHistorySwipeIndicator(): React.JSX.Element | null {
     const sync = (state = useAppStore.getState()): void => {
       const next = getAppHistoryAvailability(state)
       // Why: history can become unavailable mid-swipe with no further samples to hide the arrow.
-      if (appDirection && !next[appDirection]) {
+      if (
+        (appDirection && !next[appDirection]) ||
+        (panelDirection && !next.botPanel?.[panelDirection])
+      ) {
         hide()
       }
-      if (last && last.back === next.back && last.forward === next.forward) {
+      if (
+        last &&
+        last.back === next.back &&
+        last.forward === next.forward &&
+        last.botPanel?.back === next.botPanel?.back &&
+        last.botPanel?.forward === next.botPanel?.forward
+      ) {
         return
       }
       last = next
       window.api.ui.setHistorySwipeAvailability(next)
     }
     sync()
+    const unsubscribePanel = botPanelHistory.subscribe(sync)
     const unsubscribeStore = useAppStore.subscribe((state, prev) => {
       if (didAvailabilityInputsChange(state, prev)) {
         sync(state)
@@ -115,25 +138,32 @@ function MacHistorySwipeIndicator(): React.JSX.Element | null {
       // Why: main checks page history; Orca's own history lives here, so an arrow never promises a no-op.
       if (
         !indicator ||
-        (indicator.browserPageId === null && !getAppHistoryAvailability()[indicator.direction])
+        (indicator.surface === 'bot-panel'
+          ? !getAppHistoryAvailability().botPanel?.[indicator.direction]
+          : indicator.browserPageId === null && !getAppHistoryAvailability()[indicator.direction])
       ) {
         hide()
         return
       }
       clearHideTimer()
       isTracking = true
-      appDirection = indicator.browserPageId === null ? indicator.direction : null
+      panelDirection = indicator.surface === 'bot-panel' ? indicator.direction : null
+      appDirection =
+        !panelDirection && indicator.browserPageId === null ? indicator.direction : null
       setShown((current) => ({
         ...indicator,
         bounds:
-          current?.tracking && current.browserPageId === indicator.browserPageId
+          current?.tracking &&
+          current.surface === indicator.surface &&
+          current.browserPageId === indicator.browserPageId
             ? current.bounds
-            : readBounds(indicator.browserPageId),
+            : readBounds(indicator),
         tracking: true
       }))
     })
     return () => {
       clearHideTimer()
+      unsubscribePanel()
       unsubscribeStore()
       unsubscribe()
     }

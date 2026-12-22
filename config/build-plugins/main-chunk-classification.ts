@@ -203,7 +203,7 @@ export function classifyMainBuildModule(
   }
   if (sets.unpackedWorkerIds.has(id)) {
     if (isMainStatic) {
-      return `${UNPACKED_CHUNK_PREFIX}workers-startup`
+      return `${UNPACKED_CHUNK_PREFIX}worker-shared`
     }
     return isDesktopStatic
       ? `${UNPACKED_CHUNK_PREFIX}workers-desktop`

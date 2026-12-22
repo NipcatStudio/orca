@@ -9,30 +9,116 @@ import { readHostBots } from '@/lib/bot-catalog-snapshot'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { routeBotOpen, runFromOwnerRouting } from '@/lib/workspace/ownership/route-bot-open'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
+import { activateAndRevealWorkspaceWithOutcome } from '@/lib/workspace/activation/worktree-activation'
+import { botPanelHistory } from '../bot-panel-history'
 import { useAppStore } from '@/store'
+import { subscribeAppStoreKeys } from '@/store/use-app-store-keys'
+import type { AppState } from '@/store/types'
+import {
+  setWorktreeNavBotItemActivator,
+  type BotItemHistoryActivationContext,
+  type WorktreeNavHistoryBotItemEntry
+} from '@/store/slices/ui/workspace-navigation-bot-item'
+import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotItem } from '../../../../../shared/bots/bot-items'
 import { botOfHomeWorkspace } from '../../../../../shared/bots/bot-homes'
 import { findBotByWorkspace } from '../bot-workspace'
 import { botItemPanel } from '../../../../../shared/bots/bot-item-number-panel'
 
-export type BotItemOpenRequest = { bot: string; uid: string; ownerBotId?: string }
+export type BotItemOpenNavigation = {
+  workspaceId: string | null
+  workspaceExecutionHostId: ExecutionHostId | null
+  activeView: AppState['activeView']
+  historyIndex: number
+}
 
-let request: BotItemOpenRequest | null = null
+export type BotItemOpenRequest = {
+  bot: string
+  uid: string
+  ownerBotId?: string
+  navigation: BotItemOpenNavigation
+}
+
+const requests = new Map<string, BotItemOpenRequest>()
 const listeners = new Set<() => void>()
 
 function announce(): void {
   listeners.forEach((listener) => listener())
 }
 
-export function openBotItem(bot: BotRef, uid: string, ownerBotId?: string): void {
-  const targetBot = readHostBots(bot.hostId).find((entry) => entry.id === bot.id)
-  if (targetBot && routeBotOpen(targetBot, { kind: 'item', uid })) {
-    return
+function navigationSnapshot(historyIndex: number): BotItemOpenNavigation {
+  const state = useAppStore.getState()
+  return {
+    workspaceId: state.activeWorktreeId ?? null,
+    workspaceExecutionHostId: state.activeWorkspaceExecutionHostId ?? null,
+    activeView: state.activeView,
+    historyIndex
   }
-  request = { bot: botRefKey(bot), uid, ownerBotId }
-  useAppStore.getState().setRightSidebarTab('bot-activity')
-  useAppStore.getState().setRightSidebarOpen(true)
+}
+
+function isCurrentNavigation(ask: BotItemOpenRequest): boolean {
+  const state = useAppStore.getState()
+  const nav = ask.navigation
+  return (
+    (state.activeWorktreeId ?? null) === nav.workspaceId &&
+    (state.activeWorkspaceExecutionHostId ?? null) === nav.workspaceExecutionHostId &&
+    state.activeView === nav.activeView &&
+    state.worktreeNavHistoryIndex === nav.historyIndex
+  )
+}
+
+function pruneStaleRequests(): void {
+  let changed = false
+  for (const [key, ask] of requests) {
+    if (!isCurrentNavigation(ask)) {
+      requests.delete(key)
+      changed = true
+    }
+  }
+  if (changed) {
+    announce()
+  }
+}
+
+subscribeAppStoreKeys(
+  ['activeWorktreeId', 'activeWorkspaceExecutionHostId', 'activeView', 'worktreeNavHistoryIndex'],
+  pruneStaleRequests
+)
+
+export function openBotItem(
+  bot: BotRef,
+  uid: string,
+  ownerBotId?: string,
+  options?: { historyIndex?: number; panelOnly?: boolean }
+): void {
+  const state = useAppStore.getState()
+  if (!state.isNavigatingHistory && !options?.panelOnly) {
+    // Why: the item detail is a page Back/Forward steps through, like a workspace's list.
+    state.recordViewVisit({
+      kind: 'bot-item',
+      botId: bot.id,
+      hostId: bot.hostId,
+      itemUid: uid,
+      ...(state.activeWorktreeId
+        ? {
+            workspaceId: state.activeWorktreeId,
+            workspaceExecutionHostId: state.activeWorkspaceExecutionHostId ?? null
+          }
+        : {})
+    })
+  }
+  const key = botRefKey(bot)
+  // Only the newest ask survives: an unconsumed ask for another bot must not open an old item later.
+  for (const pendingKey of requests.keys()) {
+    if (pendingKey !== key) {
+      requests.delete(pendingKey)
+    }
+  }
+  state.setRightSidebarTab('bot-activity')
+  state.setRightSidebarOpen(true)
+  const historyIndex = options?.historyIndex ?? useAppStore.getState().worktreeNavHistoryIndex
+  requests.set(key, { bot: key, uid, ownerBotId, navigation: navigationSnapshot(historyIndex) })
   announce()
 }
 
@@ -45,6 +131,33 @@ export function openBotItemInHome(uid: string, ownerBotId?: string): void {
     openBotItem(home, uid, ownerBotId)
   }
 }
+
+/** Back to an item's page: reopen its workspace (with its saved host) so the bot panel takes the ask. */
+function revealBotItemHistoryEntry(
+  entry: WorktreeNavHistoryBotItemEntry,
+  context: BotItemHistoryActivationContext
+): boolean {
+  if (entry.workspaceId) {
+    const outcome = activateAndRevealWorkspaceWithOutcome(
+      entry.workspaceId,
+      entry.workspaceExecutionHostId ? { executionHostId: entry.workspaceExecutionHostId } : {}
+    )
+    if (!('opened' in outcome)) {
+      return false
+    }
+  }
+  const state = useAppStore.getState()
+  if (state.activeView !== 'terminal') {
+    state.setActiveView('terminal')
+  }
+  openBotItem({ id: entry.botId, hostId: entry.hostId }, entry.itemUid, undefined, {
+    historyIndex: context.historyIndex
+  })
+  return true
+}
+
+// Why: registered here (not in the history slice) so Back reaches the same request a chip's click makes.
+setWorktreeNavBotItemActivator(revealBotItemHistoryEntry)
 
 /** How an item link's open ended: `unreachable` when its computer didn't answer, as opposed to
  *  answering that it has no such item; `cancelled` when a newer navigation took over meanwhile. */
@@ -59,7 +172,12 @@ export async function openBotItemNumber(
   home: { bot: BotRef; group: boolean },
   number: number,
   openPage: (bot: Bot) => boolean,
-  options: { always?: Bot; signal?: AbortSignal; fromOwnerRouting?: boolean } = {}
+  options: {
+    always?: Bot
+    signal?: AbortSignal
+    panelOnly?: boolean
+    fromOwnerRouting?: boolean
+  } = {}
 ): Promise<BotItemNumberOpen> {
   if (!options.fromOwnerRouting && !home.group) {
     const homeBot = readHostBots(home.bot.hostId).find((entry) => entry.id === home.bot.id)
@@ -134,7 +252,8 @@ export function runBotItemLinkOpen(
 
 /** Whether `bot`'s panel is about to open straight into one item instead of showing its Items list. */
 export function hasPendingBotItemOpenRequest(bot: BotRef): boolean {
-  return request !== null && request.bot === botRefKey(bot)
+  const ask = requests.get(botRefKey(bot))
+  return ask !== undefined && isCurrentNavigation(ask)
 }
 
 function subscribe(listener: () => void): () => void {
@@ -144,14 +263,15 @@ function subscribe(listener: () => void): () => void {
 
 /** The ask waiting for `bot`'s panel to take it, or null. */
 export function usePendingBotItemOpenRequest(bot: BotRef): BotItemOpenRequest | null {
-  const pending = useSyncExternalStore(subscribe, () => request)
-  return pending?.bot === botRefKey(bot) ? pending : null
+  const key = botRefKey(bot)
+  const pending = useSyncExternalStore(subscribe, () => requests.get(key) ?? null)
+  return pending && isCurrentNavigation(pending) ? pending : null
 }
 
 /** Drops `ask` when the user stayed where they were instead of going to it, so nothing opens it later. */
 export function declineBotItemOpenRequest(ask: BotItemOpenRequest): void {
-  if (request === ask) {
-    request = null
+  if (requests.get(ask.bot) === ask) {
+    requests.delete(ask.bot)
     announce()
   }
 }
@@ -159,14 +279,21 @@ export function declineBotItemOpenRequest(ask: BotItemOpenRequest): void {
 /** Takes the ask for an item of `bot`, once, and hands its uid to `open`. */
 export function useBotItemOpenRequest(
   bot: BotRef,
-  open: (uid: string, ownerBotId?: string) => void
+  open: (uid: string, ownerBotId?: string) => void,
+  panelKey?: string
 ): void {
   const pending = usePendingBotItemOpenRequest(bot)
   useEffect(() => {
-    if (pending && request === pending) {
-      request = null
-      announce()
-      open(pending.uid, pending.ownerBotId)
+    if (!pending || requests.get(pending.bot) !== pending) {
+      return
     }
-  }, [pending, open])
+    requests.delete(pending.bot)
+    announce()
+    if (isCurrentNavigation(pending)) {
+      open(pending.uid, pending.ownerBotId)
+      if (panelKey) {
+        botPanelHistory.visit(panelKey, { tab: 'bot-activity', itemUid: pending.uid })
+      }
+    }
+  }, [pending, open, panelKey])
 }

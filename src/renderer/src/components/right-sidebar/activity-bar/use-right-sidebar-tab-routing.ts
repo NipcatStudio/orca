@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react'
-import { useAppStore } from '@/store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useEffect, useState } from 'react'
+import type { RightSidebarActivityItems } from './use-right-sidebar-activity-items'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
+import { useBotPanelHistory, type PanelOwner } from '../../bots/use-bot-panel-history'
+import { botPanelHistory } from '../../bots/bot-panel-history'
 import type { ActiveRightSidebarTab } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import { normalizeRightSidebarRoute } from '@/store/slices/right-sidebar/right-sidebar-route'
 import { resolveRightSidebarEffectiveTab } from './right-sidebar-effective-tab'
 import { useInstalledPluginRouteReconciliation } from '../plugin-panels/use-installed-plugin-route-reconciliation'
-import type { RightSidebarActivityItems } from './use-right-sidebar-activity-items'
 import { openBotConnectorPage } from '@/components/bots/bot-connector-page'
 import { endSharedBotPendingOpen } from '@/lib/shared-bot-pending-open'
 import { appStoreActions } from '@/store/actions'
@@ -20,6 +21,10 @@ export type RightSidebarTabRouting = {
   selectActivityTab: (tab: ActiveRightSidebarTab, fromKeyboard: boolean) => void
 }
 
+type RightSidebarTabRoutingItems = Omit<RightSidebarActivityItems, 'panelOwner'> & {
+  panelOwner?: PanelOwner | null
+}
+
 // Read the route without consuming a request or starting panel watchers while the shell loads.
 export function useRightSidebarTabSelection(
   {
@@ -29,7 +34,7 @@ export function useRightSidebarTabSelection(
     pluginFetchStatus,
     installedPluginTabKeys,
     isBotPage
-  }: RightSidebarActivityItems,
+  }: RightSidebarTabRoutingItems,
   lastRequestId = seenRouteRequestId,
   rememberedFolderTab?: ActiveRightSidebarTab
 ) {
@@ -52,26 +57,46 @@ export function useRightSidebarTabSelection(
     leadWithFirstTab: isBotPage
   })
 
-  return { effectiveTab, normalizedActiveTab, rightSidebarTab, rightSidebarRouteRequestId }
+  return {
+    effectiveTab,
+    normalizedActiveTab,
+    rightSidebarTab,
+    rightSidebarRouteRequestId,
+    requestedFolderTab
+  }
 }
 
 export function useRightSidebarTabRouting(
-  items: RightSidebarActivityItems
+  items: RightSidebarTabRoutingItems
 ): RightSidebarTabRouting {
-  const { visibleItems, activeFolderWorkspaceKey, pluginSystemEnabled, pluginFetchStatus } = items
-  const rememberedFolderTabByWorkspaceKeyRef = useRef<Record<string, ActiveRightSidebarTab>>({})
-  const lastRightSidebarRouteRequestIdRef = useRef(seenRouteRequestId)
-  const { effectiveTab, normalizedActiveTab, rightSidebarTab, rightSidebarRouteRequestId } =
-    useRightSidebarTabSelection(
-      items,
-      lastRightSidebarRouteRequestIdRef.current,
-      activeFolderWorkspaceKey
-        ? rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey]
-        : undefined
-    )
+  const {
+    visibleItems,
+    activeFolderWorkspaceKey,
+    pluginSystemEnabled,
+    pluginFetchStatus,
+    panelOwner = null
+  } = items
   const setRightSidebarTab = appStoreActions.setRightSidebarTab
   const showRightSidebarFiles = appStoreActions.showRightSidebarFiles
   const setRightSidebarEffectiveTab = appStoreActions.setRightSidebarEffectiveTab
+
+  const [rememberedFolderTabs, setRememberedFolderTabs] = useState<
+    Record<string, ActiveRightSidebarTab>
+  >({})
+  const [lastRouteRequestId, setLastRouteRequestId] = useState(seenRouteRequestId)
+
+  const rememberedFolderTab =
+    (activeFolderWorkspaceKey ? rememberedFolderTabs[activeFolderWorkspaceKey] : undefined) ??
+    (panelOwner ? botPanelHistory.current(panelOwner.key)?.tab : undefined)
+  const {
+    effectiveTab,
+    normalizedActiveTab,
+    rightSidebarTab,
+    rightSidebarRouteRequestId,
+    requestedFolderTab
+  } = useRightSidebarTabSelection(items, lastRouteRequestId, rememberedFolderTab)
+
+  useBotPanelHistory(panelOwner, effectiveTab, requestedFolderTab !== null)
 
   useInstalledPluginRouteReconciliation({
     pluginSystemEnabled,
@@ -83,7 +108,10 @@ export function useRightSidebarTabRouting(
 
   // Watch the displayed panel, including fallbacks for hidden stored tabs.
   // Creation shows a placeholder under a plain strip; publishing its fallback tab would start that tab's watchers.
-  const creatingWorktree = useAppStore(selectWorktreeCreationSurfaceShown)
+  const creatingWorktree = useAppStoreFields(
+    ['activeView', 'activePendingCreationId', 'pendingWorktreeCreations'],
+    selectWorktreeCreationSurfaceShown
+  )
   useEffect(() => {
     if (!creatingWorktree) {
       setRightSidebarEffectiveTab(effectiveTab)
@@ -92,7 +120,7 @@ export function useRightSidebarTabRouting(
   useEffect(() => () => setRightSidebarEffectiveTab(null), [setRightSidebarEffectiveTab])
 
   useEffect(() => {
-    lastRightSidebarRouteRequestIdRef.current = rightSidebarRouteRequestId
+    setLastRouteRequestId(rightSidebarRouteRequestId)
     seenRouteRequestId = rightSidebarRouteRequestId
   }, [rightSidebarRouteRequestId])
 
@@ -100,7 +128,11 @@ export function useRightSidebarTabRouting(
     if (!activeFolderWorkspaceKey || !visibleItems.some((item) => item.id === effectiveTab)) {
       return
     }
-    rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey] = effectiveTab
+    setRememberedFolderTabs((tabs) =>
+      tabs[activeFolderWorkspaceKey] === effectiveTab
+        ? tabs
+        : { ...tabs, [activeFolderWorkspaceKey]: effectiveTab }
+    )
   }, [activeFolderWorkspaceKey, effectiveTab, visibleItems])
   const selectActivityTab = (tab: ActiveRightSidebarTab, fromKeyboard: boolean): void => {
     // The user picked another panel: a remembered shared-agent click no longer holds this one.
@@ -108,7 +140,7 @@ export function useRightSidebarTabRouting(
       endSharedBotPendingOpen()
     }
     if (activeFolderWorkspaceKey) {
-      rememberedFolderTabByWorkspaceKeyRef.current[activeFolderWorkspaceKey] = tab
+      setRememberedFolderTabs((tabs) => ({ ...tabs, [activeFolderWorkspaceKey]: tab }))
     }
     if (tab === 'explorer') {
       showRightSidebarFiles()
