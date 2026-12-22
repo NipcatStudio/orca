@@ -22,6 +22,7 @@ import { imessageConnectorOn } from '../imessage/imessage-switch'
 import { installTelegramHost } from '../telegram/telegram-host-install'
 import { installLarkHost } from '../lark/lark-host-install'
 import { splitBotsByOlderBuildSupport } from '../../shared/bots/bot-older-build-support'
+import { installNipcatConnectors } from '../local-bridge-connector/install-nipcat-connectors'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
 
@@ -126,7 +127,9 @@ export function installConnectorHost({
       onHelloAnswered: () => avatars.changed()
     })
   )
-  const stops: (() => void)[] = []
+  const stops: (() => void)[] = [
+    installNipcatConnectors({ runtime, store, userDataPath, isFenced })
+  ]
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
   if (connector) {
