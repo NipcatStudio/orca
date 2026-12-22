@@ -5,7 +5,7 @@ import type {
   PluginChannelDeliveryOutcome,
   PluginChannelHostServices
 } from '../plugins/workers/host-api/plugin-host-channel-method-bindings'
-import type { Bot } from '../../shared/bot-types'
+import type { Bot } from '#shared/bot-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
@@ -60,7 +60,7 @@ export function installPluginLocalChannels(
   const journal = (): ConnectorReplyJournal | null =>
     getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
   const calls = pluginChannelWorkerCalls(service)
-  const store = () => runtime.requireStore()
+  const store = () => runtime.parts.host.requireStore()
   const bots = () => store()?.getBots?.() ?? []
   const channelsOf = (pluginKey: string): InstalledChannel[] =>
     [...installed.values()].filter((entry) => entry.pluginKey === pluginKey)
@@ -121,10 +121,10 @@ export function installPluginLocalChannels(
         declaration,
         callWorker: (method, params) => calls.call(declaration.pluginKey, method, source, params),
         journal,
-        hostName: () => runtime.readMachineName(),
+        hostName: () => runtime.parts.host.readMachineName(),
         onOutboxSettled: (conversation) => {
           calls.notify(declaration.pluginKey, 'outboxSettled', source, conversation)
-          runtime.notifyBotsChanged({ kinds: ['settings'] })
+          runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] })
         }
       })
       const unregister = registry.register(provider, provider.descriptor, {
@@ -155,22 +155,29 @@ export function installPluginLocalChannels(
       const sources = channelsOf(pluginKey).map((entry) => entry.provider.source)
       return bots().filter((bot) => sources.some((source) => runsChannel(bot, source)))
     },
-    items: () => runtime.botItems.store(),
+    items: () => runtime.parts.bots.botItems.store(),
     lanes: (botId) => (store().getBotLanes?.().lanes ?? []).filter((lane) => lane.botId === botId)
   })
   service.onChanged(reconcile)
-  runtime.onBotsWritten(() => {
+  runtime.parts.bots.onBotsWritten(() => {
     for (const [source, entry] of installed) {
       calls.notify(entry.pluginKey, 'botsChanged', source, {})
     }
   })
-  runtime.onClientEvent(
+  runtime.parts.events.clientEvents.on(
     (event) => {
-      if (event.type !== 'botsChanged' || !event.itemUids) {
+      if (event.type !== 'botsChanged') {
         return
       }
       for (const [source, entry] of installed) {
         if (!entry.provider.descriptor.capabilities.itemTopics) {
+          continue
+        }
+        // Lane edits change inherited policies without writing bot or item rows.
+        if (event.kinds?.includes('bot') && event.kinds.includes('items')) {
+          calls.notify(entry.pluginKey, 'botsChanged', source, {})
+        }
+        if (!event.itemUids) {
           continue
         }
         const items = bots()
@@ -204,12 +211,12 @@ export function installPluginLocalChannels(
     async statusChanged(input) {
       const entry = requireChannel(input.pluginKey, input.source)
       entry.provider.announce({ status: input.status })
-      runtime.notifyBotsChanged({ kinds: ['settings'] })
+      runtime.parts.bots.notifyBotsChanged({ kinds: ['settings'] })
     },
     async start(input) {
       const { provider } = requireChannel(input.pluginKey, input.source)
-      runtime.bots.assertEnabled()
-      const seam = runtime.getExternalConversationSeam?.()
+      runtime.parts.bots.records.assertEnabled()
+      const seam = runtime.parts.bots.getExternalConversationSeam()
       if (!seam) {
         throw new Error('connectors are off on this host')
       }
@@ -246,8 +253,8 @@ export function installPluginLocalChannels(
     },
     async send(input) {
       const { provider } = requireChannel(input.pluginKey, input.source)
-      runtime.bots.assertEnabled()
-      const seam = runtime.getExternalConversationSeam?.()
+      runtime.parts.bots.records.assertEnabled()
+      const seam = runtime.parts.bots.getExternalConversationSeam()
       if (!seam) {
         throw new Error('connectors are off on this host')
       }
@@ -287,7 +294,7 @@ export function installPluginLocalChannels(
     },
     async updateBotConfig(input) {
       requireChannel(input.pluginKey, input.source)
-      await runtime.bots.update(input.botId, (saved) => ({
+      await runtime.parts.bots.records.update(input.botId, (saved) => ({
         localChannels: {
           ...saved.localChannels,
           [input.source]: input.config

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BOT_ITEM_STATUSES } from '../../bots/bot-items'
+import { BOT_ITEM_STATUSES } from '../../bots/items/bot-items'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { spec, WORKER_ONLY } from './plugin-host-method-spec'
 
@@ -24,6 +24,7 @@ const botItemRow = lazyZodSchema(() =>
     ownerBotId: z.string(),
     chatId: z.string(),
     laneId: z.string().nullable().optional(),
+    externalSync: z.enum(['inherit', 'on', 'off']).optional(),
     source: z.object({
       kind: z.enum(['home', 'chat', 'thread', 'automation']),
       title: z.string().nullable()
@@ -124,6 +125,7 @@ const botItemsAddParams = lazyZodSchema(() =>
     botId,
     /** The Lane the item opens in; without one it opens in the Bot's own chat. */
     laneId: z.string().min(1).max(128).nullable().default(null),
+    externalSync: z.enum(['inherit', 'on', 'off']).optional(),
     title: z.string().min(1).max(200),
     /** The first owner comment, written with the item so a topic is never empty. */
     text: z.string().min(1).max(200_000),
@@ -211,7 +213,20 @@ export const PLUGIN_CHANNEL_ITEM_API = {
     mutation: true,
     surfaces: WORKER_ONLY,
     params: botItemsAddParams,
+    paramsSince: { externalSync: 13 },
     result: botItemsAddResult
+  }),
+  'channel.botItems.setExternalSync': spec({
+    summary: 'Set the external sync policy of an open item owned by a Bot running this channel.',
+    since: 13,
+    scope: 'bot-channel',
+    capability: 'bots:channel',
+    mutation: true,
+    surfaces: WORKER_ONLY,
+    params: lazyZodSchema(() =>
+      z.strictObject({ itemUid: botItemUid, externalSync: z.enum(['inherit', 'on', 'off']) })
+    ),
+    result: lazyZodSchema(() => z.object({ item: botItemRow }))
   }),
   'channel.botItems.comment': spec({
     summary:
@@ -247,8 +262,6 @@ export const PLUGIN_CHANNEL_ITEM_API = {
     result: attachmentsReadResult
   })
 } as const
-
-export type PluginChannelItemApi = typeof PLUGIN_CHANNEL_ITEM_API
 
 /** A stored item row as `channel.botItems.get`/`list` answer it. */
 export type PluginChannelBotItemRow = z.infer<typeof botItemRow>
