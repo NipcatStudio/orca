@@ -13,6 +13,7 @@ import {
 /** The open connection, what it remembers between calls, and who it tells about changes. */
 export abstract class OrchestrationConnection {
   readonly crewChanges = new CrewChanges()
+  laneWorkRevision = 0
   workerStatusRevision = 0
   db!: Database.Database
   // Keep the 32 MiB page cache warm across active reads and writes; shrink after 60s of idleness.
@@ -104,6 +105,9 @@ export abstract class OrchestrationConnection {
       },
       () => {
         this.armedAutoReleasePaneIdentities = null
+      },
+      () => {
+        this.laneWorkRevision++
       }
     )
   }
@@ -177,6 +181,7 @@ export abstract class OrchestrationConnection {
   }
 
   close(): void {
+    this.laneWorkRevision++
     this.closed = true
     this.db.onActivity(null)
     this.idleShrink.clear()
