@@ -11,12 +11,13 @@ export function isQuietBotReply(
   request: NotificationDispatchRequest,
   isBotSession: boolean
 ): boolean {
+  const allowDirtyTail = request.agentDirectUserTurn !== true
   return (
     isBotSession &&
     request.agentState === 'done' &&
     (request.agentTurnOutcome === undefined || request.agentTurnOutcome === 'success') &&
     !!request.agentLastAssistantMessage &&
-    isQuietBotResult(request.agentLastAssistantMessage)
+    isQuietBotResult(request.agentLastAssistantMessage, { allowDirtyTail })
   )
 }
 
