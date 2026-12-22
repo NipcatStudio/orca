@@ -34,6 +34,7 @@ export function buildCapabilitySettingsSections(
   {
     isLocalWindowsHost,
     isWebClient,
+    isLocalHostScope,
     isLinearConnected,
     mcpServersAvailable = false,
     promptCacheTimerEnabled = false,
@@ -58,7 +59,8 @@ export function buildCapabilitySettingsSections(
         includeAgentWorkspaceTrust: !isWebClient,
         includeDeleteAgentHistory: !isWebClient,
         includeCodexTerminalServerIsolation: !isWebClient,
-        includeAgentCacheTimerDuration: promptCacheTimerEnabled
+        includeAgentCacheTimerDuration: promptCacheTimerEnabled,
+        includeWindowsAgentCpu: isLocalWindowsHost && !isWebClient && isLocalHostScope
       }),
       group: 'capabilities'
     },
