@@ -1,0 +1,33 @@
+{
+  "bots": {
+    "items": {
+      "sync": {
+        "on": "On",
+        "off": "Off",
+        "laneOn": "Lane on",
+        "laneOff": "Lane off",
+        "noLane": "No lane",
+        "enable": "Turn on sync",
+        "send": "Sync to {{channels}}",
+        "follow": "Use lane default",
+        "defaultOn": "{{name}} · On by default",
+        "defaultOff": "{{name}} · Off by default",
+        "disable": "Turn off sync",
+        "stop": "Stop syncing and remove any linked external topic.",
+        "title": "External sync",
+        "failed": "Couldn’t confirm sync settings."
+      }
+    }
+  },
+  "host": {
+    "edit": {
+      "updateStepsMacProbing": "Checking whether this Mac can install updates automatically. Try again in a moment.",
+      "updateStepsMacKeychain": "Unlock the login keychain on this Mac and allow codesign (including apple-tool: partition access via security set-key-partition-list), or update Orca manually on the Mac.",
+      "updateStepsMacRecovery": "A previous macOS update on this Mac needs recovery. Recover or reinstall Orca on the Mac (see nipcat-transaction.json) before resuming automatic updates.",
+      "updateStepsMacUnsafePath": "Move Orca to a writable APFS location such as /Applications, or update Orca manually on the Mac.",
+      "updateStepsMacSignature": "This Mac build’s code signature cannot be verified for automatic updates. Reinstall or re-sign Orca on the Mac, or update it manually.",
+      "updateStepsMacReleaseKey": "This Mac build does not include a release verification key for automatic updates. Download and install the update manually on the Mac.",
+      "updateStepsMacSource": "Automatic updates on this Mac only apply to interactive Apple Silicon release builds. Update Orca manually on the Mac."
+    }
+  }
+}

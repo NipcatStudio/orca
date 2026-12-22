@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { readCatalog } from '../../locale-catalog/layered-catalog.mjs'
 import {
   loadPluginSchemaModule,
   REPO_ROOT
@@ -37,14 +38,9 @@ const { englishSourceLookup } = loadPluginSchemaModule(
 )
 let englishSource = null
 // Why Orca's English: pack strings are capped relative to the text they translate.
-function englishLookup() {
+async function englishLookup() {
   englishSource ??= englishSourceLookup(
-    JSON.parse(
-      readFileSync(
-        path.join(REPO_ROOT, 'src', 'renderer', 'src', 'i18n', 'locales', 'en.json'),
-        'utf8'
-      )
-    )
+    await readCatalog(path.join(REPO_ROOT, 'src', 'renderer', 'src', 'i18n', 'locales', 'en.json'))
   )
   return englishSource
 }
@@ -116,7 +112,9 @@ for (const target of targets) {
     let hostCallWarnings = []
     if (errors.length === 0 && path.basename(file) === 'orca-plugin.json') {
       const { manifest } = parsePluginManifest(raw)
-      errors.push(...strictPluginArtifactErrors(manifest, readPluginText(root), englishLookup()))
+      errors.push(
+        ...strictPluginArtifactErrors(manifest, readPluginText(root), await englishLookup())
+      )
       errors.push(...(await installContentErrors(root, manifest)))
       const hostCalls = await validatePluginHostCalls(root, manifest)
       errors.push(...hostCalls.errors)
