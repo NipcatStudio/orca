@@ -1792,21 +1792,26 @@
       "properties": {
         "outbox": {
           "default": false,
+          "description": "Send answers through the durable reply outbox.",
           "type": "boolean"
         },
         "leaveThread": {
           "default": false,
+          "description": "Allow a bot to mute a thread.",
           "type": "boolean"
         },
         "askerImages": {
           "default": false,
+          "description": "Download images attached by the asker.",
           "type": "boolean"
         },
         "itemTopics": {
           "default": false,
+          "description": "Sync item topics through `channel.botItems.*`. Inherited items use their lane’s `externalSyncDefault`. Without a lane, the default is off.",
           "type": "boolean"
         },
         "nativeCardFormats": {
+          "description": "Card formats accepted by `connector.act` as `nativeCard.format`.",
           "maxItems": 8,
           "type": "array",
           "items": {
@@ -1815,6 +1820,7 @@
           }
         },
         "readOnlyVerbs": {
+          "description": "Read-only verbs a bot can include in its instructions.",
           "maxItems": 24,
           "type": "array",
           "items": {

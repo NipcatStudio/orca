@@ -49,7 +49,15 @@ export function runtimeBotItems(runtime: {
         .store()
         ?.getBotLanes?.()
         .lanes.find((entry) => entry.id === id)
-      return lane ? { id: lane.id, slug: lane.slug, name: lane.name, state: lane.state } : null
+      return lane
+        ? {
+            id: lane.id,
+            slug: lane.slug,
+            name: lane.name,
+            state: lane.state,
+            externalSyncDefault: lane.externalSyncDefault
+          }
+        : null
     },
     workRuntime: runtime.workRuntime,
     db: runtime.db,
