@@ -11,7 +11,9 @@ import {
 } from '../../../shared/bots/items/bot-items'
 import {
   eventRecordOf,
+  integer,
   itemRecordOf,
+  json,
   linkRecordOf,
   optionalInteger,
   statusOf,
@@ -37,6 +39,7 @@ import {
 import { readNextWaitingCheckBackAt } from './bot-item-waiting-check-back-sql'
 import { readChatsHoldingItems, readOpenChatBotItems } from './bot-items-open-chat-read'
 import { readItemSlackOrigin } from './bot-item-slack-intents'
+import { ownerAnswersFromRows } from '../bot-items-owner-answers'
 
 import {
   peopleScope,
@@ -59,6 +62,30 @@ export class BotItemsReads {
     private readonly transactions: Pick<BotItemTransactions, 'waitingAsk'>
   ) {}
 
+  ownerAnswersSince(botId: string, since: number, limit: number, readAt = Number.MAX_SAFE_INTEGER) {
+    const rows = this.db
+      .prepare(`SELECT items.title, reply.created_at, ask.data AS question, reply.data AS reply
+      FROM items JOIN item_events AS reply ON reply.item_uid = items.uid
+      JOIN item_events AS ask ON ask.id = CAST(substr(json_extract(reply.data, '$.answers'), 2) AS INTEGER)
+      WHERE items.owner_bot_id = ? AND items.last_activity_at >= ? AND reply.created_at >= ?
+        AND reply.created_at <= ? AND json_type(reply.data, '$.ownerSourced') = 'true' AND json_type(reply.data, '$.via') IS NULL
+        AND reply.kind = 'commented' AND json_extract(reply.actor, '$.kind') = 'owner'
+        AND json_type(reply.actor, '$.person') IS NULL AND json_type(reply.data, '$.plain') IS NULL
+        AND ask.item_uid = items.uid AND ask.id < reply.id AND ask.kind = 'commented'
+        AND json_extract(reply.data, '$.answers') = 'e' || ask.id
+        AND json_extract(ask.actor, '$.kind') = 'bot' AND json_extract(ask.actor, '$.botId') = items.owner_bot_id
+      ORDER BY reply.created_at DESC, reply.id DESC LIMIT ?`)
+      .all(botId, since, since, readAt, limit)
+    return ownerAnswersFromRows(
+      rows.map((row) => ({
+        title: text(row, 'title'),
+        at: integer(row, 'created_at'),
+        question: json(row, 'question'),
+        reply: json(row, 'reply')
+      })),
+      limit
+    )
+  }
   /** Links of a kind to any of these refs, across items. */
   linksTo(kind: BotItemLinkKind, refs: readonly string[]): BotItemLinkRecord[] {
     if (refs.length === 0) {
