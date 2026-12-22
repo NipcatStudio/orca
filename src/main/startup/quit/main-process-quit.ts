@@ -46,6 +46,7 @@ import { fenceMainProcessCloudOnQuit } from '../cloud-startup/cloud-lifecycle'
 import { drainBackendShutdownCheckpoint } from '../../ipc/runtime-client/backend-shutdown-checkpoint'
 import { stopQuitService } from './quit-service-stop'
 import { stopSpeechBeforeExit } from './speech-quit-shutdown'
+import { closePairedPortForwardsOnQuit, restoreDictationKeyOnQuit } from './quit-service-stop'
 import { installedBundleRestart } from './installed-bundle-restart'
 
 // First will-quit pass awaits teardown; the re-fired pass must exit without starting writes again.
@@ -82,6 +83,8 @@ function installBeforeQuitHandler(): void {
     }
     appWindowList.freezeAndFlushForQuit()
     freezeWindowOwnershipForQuit()
+    // The Mac dictation key goes back to Siri as soon as quitting starts.
+    void restoreDictationKeyOnQuit()
     fenceDesktopCore(state.core)
   })
 }
@@ -223,12 +226,7 @@ function installWillQuitHandler(): void {
                         await shutdownPairedRuntimeBrowserClientHosts()
                       }) ?? Promise.resolve()
                   },
-                  {
-                    name: 'paired-port-forwards',
-                    promise: import('../../ports/paired-forwards/paired-port-forwards').then(
-                      ({ closeAllPairedPortForwards }) => closeAllPairedPortForwards()
-                    )
-                  }
+                  { name: 'paired-port-forwards', promise: closePairedPortForwardsOnQuit() }
                 ]
               },
               isDevParentShutdown: isDevParentShutdownRequested,
@@ -263,6 +261,7 @@ function installWillQuitHandler(): void {
             { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
             { name: 'speech', promise: stopSpeechBeforeExit() },
             { name: 'install-on-quit-record', promise: installOnQuitRecorded },
+            { name: 'dictation-key-remap', promise: restoreDictationKeyOnQuit() },
             {
               name: 'install-park',
               promise: import('../../updater/lifecycle/serve-supervisor-install-park').then(

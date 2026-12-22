@@ -95,7 +95,7 @@ export function openDetectedFilePath(
     if (refuseUnresolvedTerminalHost(fileContext, deps, refuseExplicitNonEditorRoute)) {
       return
     }
-    if (!openWithSystemDefault && !deps.confineTo) {
+    if (!openWithSystemDefault && !deps.confineTo && !deps.requireFile) {
       const worktreeRootLink = resolveKnownWorktreeRootPathLink(
         mappedFilePath,
         useAppStore.getState(),
@@ -160,7 +160,11 @@ export function openDetectedFilePath(
       }
     }
 
-    if (!isCurrentRequest()) {
+    if (!statResult || !isCurrentRequest()) {
+      return
+    }
+    if (deps.requireFile && statResult.isDirectory) {
+      deps.onContainmentRefused?.('is-directory')
       return
     }
 

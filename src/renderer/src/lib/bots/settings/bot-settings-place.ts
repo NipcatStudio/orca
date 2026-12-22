@@ -35,7 +35,7 @@ export function botSettingsKey(bot: BotRef): string {
 export type BotSettingsPlace = {
   botKey: string
   page: BotSettingsPage | null
-  memoryTab?: 'history'
+  memoryTab?: 'memory' | 'history'
   /** The root's row on how the bot works to light up, as a link named it. */
   lit?: BotWorkTopic
 }

@@ -14,6 +14,7 @@ import { CONNECTOR_SOURCE_NAMES } from '../../../../../shared/connectors/externa
 import { CONNECTOR_SOURCE_ICONS } from '../../native-chat/NativeChatConnectorAskerTag'
 import { usageLimitStopTip } from '../core/BotUsageLimitMark'
 import type { BotUsageLimitStop } from '../core/use-bot-usage-limit-stops'
+import { BotLaneIcon } from '../bot-lane-icon'
 
 const ORIGIN_ICONS: Record<BotChatOrigin, ComponentType<{ className?: string }>> = {
   home: House,
@@ -98,6 +99,7 @@ export function BotChatStatusSlot({
   className,
   iconClassName = 'size-3',
   stop = null,
+  laneSlug = null,
   onClick
 }: {
   chat: Pick<BotChatTreeChat, 'origin' | 'live' | 'waitsOnBackground' | 'homeOf'>
@@ -105,6 +107,8 @@ export function BotChatStatusSlot({
   iconClassName?: string
   /** Stopped on its usage limit while quiet: the corner shows the stopped mark. */
   stop?: BotUsageLimitStop | null
+  /** The lane whose current chat this is: the row draws the lane's glyph, not its origin's. */
+  laneSlug?: string | null
   onClick?: (event: React.MouseEvent) => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -113,7 +117,11 @@ export function BotChatStatusSlot({
   const stopped = liveState === null && stop !== null
   const state = stopped ? usageLimitStopTip(t, stop) : liveState
   // Another person's Home Chat draws a house, as the viewer's own does; unknown origins fall back to MessageSquare.
-  const Icon = ORIGIN_ICONS[chat.homeOf ? 'home' : knownOrigin(chat.origin)]
+  const Icon = laneSlug
+    ? laneSlug === 'home'
+      ? House
+      : BotLaneIcon
+    : ORIGIN_ICONS[chat.homeOf ? 'home' : knownOrigin(chat.origin)]
   return (
     <StateIndicatorTooltip label={state ? `${kind} · ${state}` : kind}>
       {/* The row's label carries kind and state. */}

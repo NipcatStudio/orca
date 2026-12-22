@@ -121,7 +121,8 @@ export function classifyMainBuildModule(
       sets.zodIsolatedWorkerIds.has(id))
   ) {
     // Keeps login-shell code out of the journal workers, which load worker-shared near their size limit.
-    return normalizedId.includes('/src/main/shell-environment/')
+    return normalizedId.includes('/src/main/shell-environment/') ||
+      normalizedId.endsWith('/src/main/pty/shell-startup/git-bash.ts')
       ? `${UNPACKED_CHUNK_PREFIX}worker-login-shell`
       : `${UNPACKED_CHUNK_PREFIX}worker-shared`
   }
@@ -232,7 +233,7 @@ export function classifyMainBuildModule(
   }
   if (sets.unpackedWorkerIds.has(id)) {
     if (isMainStatic) {
-      return `${UNPACKED_CHUNK_PREFIX}workers-startup`
+      return `${UNPACKED_CHUNK_PREFIX}worker-shared`
     }
     return isDesktopStatic
       ? `${UNPACKED_CHUNK_PREFIX}workers-desktop`

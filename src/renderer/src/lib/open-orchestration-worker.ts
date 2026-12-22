@@ -114,13 +114,29 @@ export async function openOrchestrationWorker(
   if (signal?.aborted) {
     return false
   }
+  const recordVisitOnOpen = shouldRecordWorkerVisit(worker.worktreeId)
+  const finishOpen = (didOpen: boolean): boolean => {
+    const state = useAppStore.getState()
+    if (
+      didOpen &&
+      !signal?.aborted &&
+      recordVisitOnOpen &&
+      worker.worktreeId &&
+      !state.isNavigatingHistory
+    ) {
+      state.recordWorktreeVisit(worker.worktreeId)
+    }
+    return didOpen
+  }
   if (worker.host !== 'remote' && worker.chatSessionId && worker.worktreeId) {
-    return activateAiVaultStructuredSession(
-      { structuredSession: { workspaceId: worker.worktreeId, sessionId: worker.chatSessionId } },
-      signal
-        ? { deps: sessionOpenDeps(signal), retry: () => openOrchestrationWorker(worker, target) }
-        : undefined,
-      target
+    return finishOpen(
+      await activateAiVaultStructuredSession(
+        { structuredSession: { workspaceId: worker.worktreeId, sessionId: worker.chatSessionId } },
+        signal
+          ? { deps: sessionOpenDeps(signal), retry: () => openOrchestrationWorker(worker, target) }
+          : undefined,
+        target
+      )
     )
   }
   // The host finds the terminal gone at lookup (no pane for its handle), or focus finds it gone.
@@ -147,7 +163,17 @@ export async function openOrchestrationWorker(
     worker.host === 'remote' ? worker.hostEnvironmentId : undefined,
     signal
   )
-  return fallback ?? opened
+  return finishOpen(await (fallback ?? opened))
+}
+
+/** A worker opened in the workspace the history already shows: activating it again records no visit, so
+ *  Back from the item that links here still steps to the worker instead of skipping it. */
+function shouldRecordWorkerVisit(worktreeId: string | null): boolean {
+  if (!worktreeId) {
+    return false
+  }
+  const state = useAppStore.getState()
+  return !state.isNavigatingHistory && state.activeWorktreeId === worktreeId
 }
 
 /** The worker's conversation log, read only; `noLog` when there is none to show (the dead-pane notice by default). */
