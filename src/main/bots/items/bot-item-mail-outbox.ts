@@ -4,11 +4,14 @@ import { AGENT_SESSION_ATTACHMENTS_DIR_NAME } from '../../../shared/agent-sessio
 import { askingSiblingChat } from './bot-item-chat-questions'
 import { commentUploads, type CommentUpload } from './bot-item-comment-attachment-body'
 import { eventRecordOf } from './bot-items-rows'
-import type { BotItemMail, BotItemRecord } from './bot-items-schema'
+import type { BotItemEventRecord, BotItemMail, BotItemRecord } from './bot-items-schema'
 import type { BotItemsTables } from './bot-items-tables'
 import type { BotItemTransactions } from './bot-item-transactions'
 
 const OWED_MAIL_PAGE = 50
+
+/** Receipt history is immutable even when forgetBot clears a member's mail flag. */
+export type ActionMailEvents = Pick<BotItemEventRecord, 'id' | 'itemUid' | 'kind'>[]
 
 const NAMES_ATTACHMENT = `(json_array_length(data, '$.images') > 0
     OR instr(lower(json_extract(data, '$.text')), '${AGENT_SESSION_ATTACHMENTS_DIR_NAME}') > 0)`
@@ -25,9 +28,27 @@ export class BotItemMailOutbox {
     private readonly transactions: Pick<BotItemTransactions, 'run'>
   ) {}
 
+  private actionMailEvents(action: number): ActionMailEvents {
+    // A transaction starts at its first event id and cannot interleave with another write.
+    const rows = this.db.prepare(
+      'SELECT id, item_uid, kind, action FROM item_events WHERE id >= ? ORDER BY id'
+    )
+    const events: ActionMailEvents = []
+    for (const row of rows.iterate(action)) {
+      if (row.action !== action) {
+        break
+      }
+      events.push({ id: Number(row.id), itemUid: String(row.item_uid), kind: String(row.kind) })
+    }
+    return events
+  }
+
   /** Mail the host still owes, a page of writes after `afterAction`, oldest first: one per write
    *  and chat. `through` is the page's last write, or null when none are left. */
-  owedMail(afterAction: number): { mails: BotItemMail[]; through: number | null } {
+  owedMail(afterAction: number): {
+    mails: (BotItemMail & { actionEvents: ActionMailEvents })[]
+    through: number | null
+  } {
     const columns = this.canMutateSchema ? `${this.tables.columns.event}, action` : '*'
     const rows = this.db
       .prepare(
@@ -37,9 +58,10 @@ export class BotItemMailOutbox {
           ORDER BY id`
       )
       .all(afterAction, OWED_MAIL_PAGE)
-    const mails = new Map<string, BotItemMail>()
+    const mails = new Map<string, BotItemMail & { actionEvents: ActionMailEvents }>()
     const items = new Map<string, BotItemRecord | null>()
     let through: number | null = null
+    let actionEvents: ActionMailEvents = []
     for (const row of rows) {
       const event = eventRecordOf(row)
       let item = items.get(event.itemUid)
@@ -47,17 +69,28 @@ export class BotItemMailOutbox {
         item = this.tables.get(event.itemUid)
         items.set(event.itemUid, item)
       }
-      through = Math.max(through ?? 0, Number(row.action))
+      const action = Number(row.action)
+      if (through !== action) {
+        through = action
+        actionEvents = this.actionMailEvents(through)
+      }
       if (item) {
         const { ownerBotId, chatId } = item
-        const key = `${String(row.action)} ${ownerBotId} ${chatId}`
+        const key = JSON.stringify([row.action, ownerBotId, item.laneId ?? chatId])
         const mail = mails.get(key)
         if (mail) {
           mail.changes.push({ event, item })
         } else {
           const askedByChatId = askingSiblingChat(this.db, event, item)
           const changes = [{ event, item }]
-          mails.set(key, { id: event.id, ownerBotId, chatId, askedByChatId, changes })
+          mails.set(key, {
+            id: event.id,
+            ownerBotId,
+            chatId,
+            askedByChatId,
+            actionEvents,
+            changes
+          })
         }
       }
     }

@@ -36,7 +36,8 @@ export class BotItemOrcaWrites {
     uid: string,
     dispatchId: string,
     starter: { botId: string | null; chatId: string | null },
-    now = Date.now()
+    now = Date.now(),
+    targetChatId?: string | null
   ): number | null {
     return this.transactions.run(() => {
       const item = this.tables.get(uid)
@@ -50,7 +51,7 @@ export class BotItemOrcaWrites {
       const { botId, chatId } = starter
       const actor: BotItemActor =
         botId && chatId ? { kind: 'bot', botId, chatId } : { kind: 'orca', why: 'worker-start' }
-      const mail = mailsItemChat(item, actor)
+      const mail = mailsItemChat(item, actor, targetChatId)
       const links = { links: [`dispatch:${dispatchId}`] }
       let eventId = this.transactions.appendEvent(uid, 'linked', actor, links, mail, now)
       this.steps.insertLinks(uid, [{ kind: 'dispatch', ref: dispatchId }], eventId)

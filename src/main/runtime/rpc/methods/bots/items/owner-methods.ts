@@ -23,18 +23,19 @@ import {
   mergeBotItemActivityMarks
 } from '../../../../../../shared/bots/items/bot-item-activity-marks'
 import { defineMethod } from '../../../core'
+import { itemsViewerOf } from './owner-person'
 import {
   currentBotItemMarkFacts,
   prunedBotItemActivityMarks,
   readBotItemMarkFacts,
   withBotItemMarkWrites
 } from './owner-mark-prune'
+import { BOT_ITEM_OWNER_MOVE_LANE_METHOD, laneReceipt } from '../../bots-items-owner-move-lane'
 import { BOT_ITEM_OWNER_COMMENT_METHOD } from './owner-comment'
 import { SHARE_BY_BOT } from '../../../../../../shared/bots/sharing/bot-share-rpc-methods'
 import {
   assertItemsOfBot,
   itemsSeenOf,
-  itemsViewerOf,
   itemMarksOf,
   itemMarksChange,
   itemsClearedOf,
@@ -113,6 +114,7 @@ const SHOW = defineMethod({
     return {
       item: item!,
       events: clientEvents,
+      ...laneReceipt(context, record, page.at(-1), after),
       ...cursor,
       ...(workersTimedOut ? { workersTimedOut: true as const } : {})
     }
@@ -321,6 +323,7 @@ export const BOT_ITEMS_OWNER_METHODS = [
   LIST,
   SHOW,
   BOT_ITEM_OWNER_COMMENT_METHOD,
+  BOT_ITEM_OWNER_MOVE_LANE_METHOD,
   STATUS,
   SNOOZE,
   OPENED,

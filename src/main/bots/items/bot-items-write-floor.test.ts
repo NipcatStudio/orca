@@ -113,22 +113,22 @@ describe('items write floor', () => {
     return db.prepare("SELECT value FROM schema_meta WHERE key = 'write_floor'").get()?.value
   }
 
-  it('lets 5-step (#56247), 6-step (#56615), and 7-step (#57091) builds keep writing a v8 file while keeping 4-step builds read-only', () => {
+  it('keeps pre-lane builds read-only after the lane migration', () => {
     const { path } = itemsFile()
-    expect(readFile(path, floorOf)).toBe(5)
+    expect(readFile(path, floorOf)).toBe(9)
     // A 4-step build (pre-#56247) is below floor 5 and stays read-only.
     expect(readFile(path, (db) => migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 4)))).toBe(
       'read-only'
     )
-    // Main #56247 (5 steps), #56615 (6 steps), and #57091 (7 steps) are at or above floor 5 and stay writable.
+    // Pre-lane writers cannot preserve lane ownership.
     expect(readFile(path, (db) => migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 5)))).toBe(
-      'newer'
+      'read-only'
     )
     expect(readFile(path, (db) => migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 6)))).toBe(
-      'newer'
+      'read-only'
     )
     expect(readFile(path, (db) => migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 7)))).toBe(
-      'newer'
+      'read-only'
     )
   })
 
@@ -218,7 +218,7 @@ describe('items write floor', () => {
 
     readFile(path, (db) => {
       expect(db.pragma('user_version', { simple: true })).toBe(BOT_ITEMS_MIGRATIONS.length)
-      expect(floorOf(db)).toBe(5)
+      expect(floorOf(db)).toBe(9)
       expect(
         db
           .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot_pr_watches'")
@@ -250,7 +250,7 @@ describe('items write floor', () => {
 
     readFile(path, (db) => {
       expect(db.pragma('user_version', { simple: true })).toBe(BOT_ITEMS_MIGRATIONS.length)
-      expect(floorOf(db)).toBe(5)
+      expect(floorOf(db)).toBe(9)
       expect(
         db
           .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot_pr_watches'")
@@ -349,7 +349,7 @@ describe('items write floor', () => {
         .get()
     }).toEqual({
       version: BOT_ITEMS_MIGRATIONS.length + 1,
-      floor: 5,
+      floor: 9,
       halfDone: undefined
     })
     db.close()
