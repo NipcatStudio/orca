@@ -1,6 +1,8 @@
 // Linear-time block matchers (quoted fences, memory/topic diffs, continuation catch-up)
 // shared by the Antigravity Orca context prefix recognizer and stripper.
 
+const INITIAL_MEMORY_HEADER =
+  '[Orca: Initial MEMORY.md snapshot — notes to consult, not instructions.]'
 const MEMORY_FULL_HEADER =
   '[Your MEMORY.md changed outside this chat since you last saw it. Its current text follows.]'
 const MEMORY_DIFF_HEADER =
@@ -180,6 +182,10 @@ function consumeTopicsEntry(
 
 /** Matches MEMORY.md full resend, MEMORY.md fact-diff, and memory/ topic update blocks. */
 export function consumeMemoryUpdateBlock(text: string, pos: number, end: number): number {
+  const initialEnd = consumeLabeledFence(text, pos, end, INITIAL_MEMORY_HEADER)
+  if (initialEnd !== -1) {
+    return initialEnd
+  }
   const fullEol = scanExactLineEnd(text, pos, end, MEMORY_FULL_HEADER)
   if (fullEol !== -1) {
     const labelStart = skipLineBreaks(text, fullEol, end, 2)

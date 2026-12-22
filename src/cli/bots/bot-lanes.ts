@@ -4,14 +4,13 @@ import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags
 import { printResult } from '../output/command-result-output'
 import { callerChat } from '../automations/automation-caller-chat'
 import { readTextOrFileFlag } from '../arguments/command-body-input'
-import { callBots, findBot } from './bot'
+import { findBot } from './bot'
 import { RuntimeClientError } from '../runtime/connection/types'
-import type { BotLaneView } from '../../shared/bots/bot-lanes'
 
 export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
   'bot lanes': async ({ flags, client, json }) => {
     const selector = getOptionalStringFlag(flags, 'bot')
-    const result = await callBots<{ lanes: BotLaneView[] }>(client, 'bots.lanes', {
+    const result = await client.call('bots.lanes', {
       ...callerChat(),
       ...(selector ? { botId: (await findBot(client, selector)).id } : {})
     })
@@ -28,10 +27,13 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
       json,
       ({ lanes }) =>
         lanes
-          .map(
-            (lane) =>
-              `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}`
-          )
+          .map((lane) => {
+            const drift =
+              lane.matchesDefaults === false && lane.activeAgent
+                ? `\tEngine drift: live ${lane.activeAgent}${lane.activeModel ? ` (${lane.activeModel})` : ''} != default ${lane.defaults?.agent ?? 'bot'}${lane.defaults?.model ? ` (${lane.defaults.model})` : ''}`
+                : ''
+            return `${lane.slug}\t${lane.name}\t${lane.state}\t${lane.activeWorkerCount ?? 0} workers\t${lane.openItemCount ?? 0} open items\t${lane.purpose}${lane.externalSyncDefault ? '\tExternal sync on' : ''}${drift}`
+          })
           .join('\n')
     )
   },
@@ -54,7 +56,7 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
             return value ? [[key, value]] : []
           })
         )
-        const result = await callBots(client, `bots.lane.${action}`, {
+        const result = await client.call(`bots.lane.${action}`, {
           ...callerChat(),
           ...(selector ? { botId: (await findBot(client, selector)).id } : {}),
           ...externalSyncFlag(flags, 'lane'),
@@ -64,7 +66,9 @@ export const BOT_LANE_HANDLERS: Record<string, CommandHandler> = {
           charter: await readTextOrFileFlag(flags, cwd, 'charter', false),
           ...(Object.keys(defaults).length ? { defaults } : {}),
           fromChat: getOptionalStringFlag(flags, 'from-chat'),
+          ...(flags.has('keep-chat-agent') ? { keepChatAgent: true } : {}),
           migrateOpenItems: flags.has('migrate-open-items'),
+          ...(flags.has('reset-if-changed') ? { resetIfChanged: true } : {}),
           ...(flags.has('handover')
             ? { handover: true }
             : flags.has('no-handover')

@@ -1,5 +1,5 @@
 import type { OrchestrationDb } from '../../db/orchestration-db'
-import { coordinatorMailAtStop, type HeldRunMail } from '../../db/messages/dispatch-read-mail'
+import { coordinatorMailAtStop } from '../../db/messages/dispatch-read-mail'
 import { runLifecycleWriteTransaction } from '../../db/lifecycle-write-transaction-runner'
 import { confirmUnknownWorkerStart, observeWorkerWorking } from './worker-working-observation'
 import { POTENTIALLY_LIVE_REMOTE_ATTACHMENT_STATES } from '../../db/federation/remote-attachment-liveness'
@@ -13,6 +13,7 @@ import {
 import {
   approvalReportId,
   isDeliberateRest,
+  isDispatchSettledByWorkerDone,
   isFailedLeadTurnFence,
   presenceReportId,
   sendWorkerReport,
@@ -26,6 +27,7 @@ import {
 import { awaitsAPerson, isWorkerGone, isWorkerStartRest } from './worker-turn-stop-wording'
 import { startOutcomeReportIdFor } from './start-outcome-report'
 import { sliceTailAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
+import { parseRest, type RestReport, type StoredRest } from './worker-rest-report-parse'
 
 const LIVE_ATTACHMENT_STATES: readonly string[] = POTENTIALLY_LIVE_REMOTE_ATTACHMENT_STATES
 
@@ -72,13 +74,6 @@ export type WorkerObservation =
       /** Settles the Dispatch in the same transaction as recording its pending report. */
       settle?: () => WorkerTurnStop['settled']
     }
-
-type RestReport = WorkerRest | (WorkerGone & Pick<WorkerTurnStop, 'settled'>)
-type StoredRest = RestReport & {
-  legacyStopKey: string
-  legacyReportId?: string
-  heldRunMail?: HeldRunMail
-}
 
 /** Edges only observe; whether and how the coordinator hears of it is decided below.
  *  Callers have checked the observation is current. True when a report of this rest is in mail. */
@@ -278,7 +273,7 @@ function reconcileWorkerReport(
   const hold = live && isDeliberateRest(db, target, rest, waits)
   const mailboxes = hold && typeof hold === 'object' ? hold.mailboxes : undefined
   const mail = rest && coordinatorMailAtStop(db, dispatchId, rest, mailboxes)
-  if (!rest || mail === 'woken') {
+  if (!rest || isDispatchSettledByWorkerDone(db, target) || mail === 'woken') {
     // Retire only this generation. The new instruction still belongs to the next finish.
     writeWorkerPresence(db, dispatchId, decided(undefined))
     return false
@@ -346,14 +341,4 @@ function reportedByEarlierBuild(
   return target.kind === 'local'
     ? db.inbox.getMessageById(id) !== undefined
     : hasRelayedWorkerReport(db, dispatchId, id)
-}
-
-function parseRest(report: string): StoredRest | null {
-  try {
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only observeWorker writes this column, from a StoredRest.
-    const rest = JSON.parse(report) as StoredRest
-    return typeof rest?.from === 'string' && typeof rest.reason === 'string' ? rest : null
-  } catch {
-    return null
-  }
 }

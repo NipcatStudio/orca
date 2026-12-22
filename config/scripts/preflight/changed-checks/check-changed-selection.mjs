@@ -48,6 +48,16 @@ const MAIN_BLOCKING_GRAPH_INPUTS = [
 ]
 
 // Ratchets default to SOURCE_ROOTS; list narrower inputs only where a scan is clearly scoped.
+const MOBILE_SOURCE_ROOTS = ['mobile/app/', 'mobile/src/', 'mobile/web-entry/']
+const LOCALIZATION_AUDIT_INPUTS = [
+  'config/scripts/localization/source-extraction/audit-localization-coverage',
+  'config/scripts/localization/source-extraction/cached-localization-candidates',
+  CLONE_RESULT_CACHE,
+  'config/scripts/localization/source-extraction/localization-visible-object-keys',
+  'config/scripts/localization/source-extraction/localization-ast-queries',
+  'config/scripts/localization/source-extraction/localization-coded-copy-rules'
+]
+
 const RATCHET_INPUTS = {
   'check-area-direction-ratchet.mjs': ['src/', 'mobile/'],
   'check-cloud-file-size-ratchet.mjs': ['cloud/', '.oxlintrc.json'],
@@ -73,11 +83,7 @@ const RATCHET_INPUTS = {
     'config/scripts/static-analysis/process-boundaries/main-blocking-source-paths.mjs'
   ],
   'check-method-missing-ratchet.mjs': ['src/', 'mobile/src/'],
-  'check-mobile-react-compiler-hazard-ratchet.mjs': [
-    'mobile/app/',
-    'mobile/src/',
-    'mobile/web-entry/'
-  ],
+  'check-mobile-react-compiler-hazard-ratchet.mjs': MOBILE_SOURCE_ROOTS,
   'check-older-host-reply-ratchet.mjs': ['src/shared/'],
   'check-react-compiler-compat-ratchet.mjs': ['src/renderer/src/'],
   'check-recurring-timer-ratchet.mjs': [
@@ -179,6 +185,7 @@ export const VERIFY_CHECKS = [
     matches: localizationSources('src/renderer/', 'src/shared/'),
     inputs: [
       LOCALES,
+      'config/scripts/locale-catalog/layered-catalog',
       'config/scripts/verify-localization-catalog',
       'config/scripts/localization/catalog-validation/verify-localization-catalog',
       CLONE_RESULT_CACHE
@@ -195,12 +202,7 @@ export const VERIFY_CHECKS = [
     inputs: [
       'config/localization-coverage-allowlist.json',
       LOCALES,
-      'config/scripts/localization/source-extraction/audit-localization-coverage',
-      'config/scripts/localization/source-extraction/cached-localization-candidates',
-      CLONE_RESULT_CACHE,
-      'config/scripts/localization/source-extraction/localization-visible-object-keys',
-      'config/scripts/localization/source-extraction/localization-ast-queries',
-      'config/scripts/localization/source-extraction/localization-coded-copy-rules'
+      ...LOCALIZATION_AUDIT_INPUTS
     ]
   },
   {
@@ -219,12 +221,9 @@ export const VERIFY_CHECKS = [
     ],
     matches: localizationSources('src/main/startup/', 'src/shared/worktree/'),
     inputs: [
-      'config/scripts/localization/source-extraction/audit-localization-coverage',
-      'config/scripts/localization/source-extraction/cached-localization-candidates',
-      CLONE_RESULT_CACHE,
-      'config/scripts/localization/source-extraction/localization-visible-object-keys',
-      'config/scripts/localization/source-extraction/localization-ast-queries',
-      'config/scripts/localization/source-extraction/localization-coded-copy-rules',
+      'src/main/startup/',
+      'src/shared/worktree/',
+      ...LOCALIZATION_AUDIT_INPUTS,
       'config/startup-worktree-localization-allowlist.json'
     ]
   },
@@ -235,8 +234,11 @@ export const VERIFY_CHECKS = [
     matches: localizationSources('mobile/app/', 'mobile/src/', 'mobile/web-entry/'),
     inputs: [
       CLONE_RESULT_CACHE,
+      ...MOBILE_SOURCE_ROOTS,
       'mobile/app.json',
       'mobile/locales/',
+      'config/scripts/locale-catalog/layered-catalog',
+      'src/shared/i18n/merge-locale-catalog',
       'src/shared/i18n/ui-locale',
       'config/scripts/verify-mobile-localization',
       'config/scripts/localization/catalog-validation/verify-mobile-localization',
@@ -266,14 +268,10 @@ export const VERIFY_CHECKS = [
     ],
     matches: localizationSources('mobile/app/', 'mobile/src/', 'mobile/web-entry/'),
     inputs: [
+      ...MOBILE_SOURCE_ROOTS,
       'config/mobile-localization-coverage-allowlist.json',
       'config/scripts/audit-localization-coverage',
-      'config/scripts/localization/source-extraction/audit-localization-coverage',
-      'config/scripts/localization/source-extraction/cached-localization-candidates',
-      CLONE_RESULT_CACHE,
-      'config/scripts/localization/source-extraction/localization-visible-object-keys',
-      'config/scripts/localization/source-extraction/localization-ast-queries',
-      'config/scripts/localization/source-extraction/localization-coded-copy-rules'
+      ...LOCALIZATION_AUDIT_INPUTS
     ]
   },
   {
@@ -388,8 +386,12 @@ function translationEvidence(readVersions) {
   const catalogKeysNamed = (text) => {
     if (catalogKeys === undefined) {
       const english = readVersions(`${LOCALES}locales/en.json`)[0]
+      const additions = readVersions(`${LOCALES}nipcat-overlays/en.json`)[0]
       try {
         catalogKeys = english === null ? null : flattenCatalogKeys(JSON.parse(english))
+        if (catalogKeys && additions) {
+          flattenCatalogKeys(JSON.parse(additions), '', catalogKeys)
+        }
       } catch {
         catalogKeys = null
       }

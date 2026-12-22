@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   collectKeyLiterals,
   visitLocalizationSources
 } from '../scripts/localization/catalog-validation/verify-localization-catalog-sources.mjs'
 import type { Plugin } from 'rolldown'
+import { mergeLocaleCatalog } from '../../src/shared/i18n/merge-locale-catalog'
 
 // Main only localizes menus, dialogs and notifications; whole renderer catalogs cost ~1 MB per locale.
 const LOCALES_DIR = resolve('src/renderer/src/i18n/locales')
@@ -14,6 +15,23 @@ const PLURAL_SUFFIX_RE = /_(?:zero|one|two|few|many|other)$/
 
 type KeyEvidence = { literals: Set<string>; dynamicPrefixes: Set<string> }
 type Catalog = { [key: string]: string | Catalog }
+
+function overlayPath(file: string): string {
+  return join(dirname(file), '..', 'nipcat-overlays', basename(file))
+}
+
+export async function readMainCatalog(file: string): Promise<Catalog> {
+  const base = await readFile(file, 'utf8')
+  const additions = await readFile(overlayPath(file), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') {
+        throw error
+      }
+      return '{}'
+    }
+  )
+  return mergeLocaleCatalog(JSON.parse(base), JSON.parse(additions))
+}
 
 export function isMainLocaleCatalog(id: string): boolean {
   if (!id.endsWith('.json')) {
@@ -79,11 +97,14 @@ export function createMainLocaleSubsetPlugin(): Plugin {
     load: {
       filter: { id: /\.json$/ },
       async handler(id) {
-        if (!evidence || !isMainLocaleCatalog(id)) {
+        if (!isMainLocaleCatalog(id)) {
           return null
         }
-        const catalog: Catalog = JSON.parse(await readFile(id, 'utf8'))
-        return JSON.stringify(pickNamedEntries(catalog, evidence))
+        if (!evidence) {
+          this.addWatchFile(overlayPath(id))
+        }
+        const catalog = await readMainCatalog(id)
+        return JSON.stringify(evidence ? pickNamedEntries(catalog, evidence) : catalog)
       }
     },
     async buildEnd(error) {
@@ -104,7 +125,7 @@ export function createMainLocaleSubsetPlugin(): Plugin {
           collectKeyLiterals(await readFile(id, 'utf8'), outside)
         }
       }
-      const english: Catalog = JSON.parse(await readFile(join(LOCALES_DIR, 'en.json'), 'utf8'))
+      const english = await readMainCatalog(join(LOCALES_DIR, 'en.json'))
       const outsideNames = stripPluralLiterals(outside)
       const shipped = evidence
       const dropped = catalogKeys(english).filter(

@@ -8,12 +8,13 @@ import type { OrchestrationCliCommand } from '../../workers/launch/orchestration
 import type { ReportFollowUpAction } from '#shared/orchestration/mailbox/orchestration-report-follow-up'
 import type { BotItemReportFact } from '#shared/bots/items/bot-item-report-hint'
 import type { BotItemOwner } from '#shared/bots/items/bot-item-owner'
+import { BOT_ITEM_MAIL_SENDER } from '#shared/bots/items/bot-item-mail-sender'
 import {
   formatMessageBannerWithContent,
   formatMessagePointer
 } from '../formatting/message-formatting'
 import { structuredAgentSessionBlocksTooLarge } from '#shared/rpc-contract/structured-agent-session/structured-agent-session-message-params'
-import { botItemMailImageBlocks } from './bot-item-mail-images'
+import { botItemMailImageBlocks, hasMailImages } from './bot-item-mail-images'
 import {
   structuredMailBatchSource,
   structuredMailMessage,
@@ -85,7 +86,7 @@ export function structuredMailBatchMessage(
 ): AgentJournalMessageItem | null {
   // Priority picks the card's mail; within it, a later message supersedes an earlier one.
   const members = input.members.toSorted((a, b) => a.message.sequence - b.message.sequence)
-  if (members.some(({ message }) => botItemMailImageBlocks(message).length > 0)) {
+  if (members.some(({ message }) => hasMailImages(message))) {
     return null
   }
   const batchSource = structuredMailBatchSource({
@@ -117,8 +118,10 @@ export function structuredMailBatchMessage(
       ...(payload ? { payload: shift(payload) } : {})
     }
   })
-  // The fullest note that fits; item mail only folds with item mail, so the first member's sender stands for all.
-  const blocks = withConversationNotes(text, from, input, members[0]!.message.from_handle).find(
+  const sender = members.some(({ message }) => message.from_handle === BOT_ITEM_MAIL_SENDER)
+    ? BOT_ITEM_MAIL_SENDER
+    : members[0]!.message.from_handle
+  const blocks = withConversationNotes(text, from, input, sender).find(
     (noted) => !structuredAgentSessionBlocksTooLarge(noted)
   )
   if (!blocks) {

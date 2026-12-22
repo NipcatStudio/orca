@@ -1,0 +1,114 @@
+{
+  "settings": {
+    "windowsCpu": {
+      "lifetime": "單輪結束本身不會觸發工作階段清理。即使關閉 CPU 親和性，工作階段關閉、重新啟動或逾時時，Orca 仍會嘗試停止由工作階段管理的處理程序。部分子程序可能繼續執行。常駐工具請在工作階段外啟動，或交由獨立服務管理。手動開啟的終端機沿用原有 CPU 設定和關閉分頁時的清理方式。",
+      "unavailable": "無法偵測 CPU 拓撲",
+      "groups": "偵測到多個處理器群組，無法設定親和性。",
+      "domains": "偵測到 {{total}} 個 L3 網域",
+      "effective": "{{domains}} · 生效核心 CPU {{range}} ({{mask}})",
+      "unrestricted": "{{domains}} · 不限制 CPU",
+      "single": "偵測到的 L3 網域不足兩個，無法自動避開 CCD0。",
+      "few": "CCD0 以外可用的 CPU 太少，未限制 CPU。",
+      "none": "CCD0 以外沒有可用的 CPU。",
+      "empty": "本機無法使用所選 CPU。",
+      "pending": "{{domains}} · 輸入有效遮罩後生效",
+      "mode": "CPU 分配方式",
+      "mask": "CPU 遮罩",
+      "title": "Windows Agent CPU 親和性",
+      "hint": "僅對新啟動的 Agent 工作階段生效。",
+      "disabled": "關閉（預設）",
+      "auto": "自動避開 CCD0（僅背景 Agent）",
+      "custom": "自訂遮罩",
+      "invalid": "請輸入非零十六進位遮罩，或 0–63 內的 CPU 範圍。",
+      "format": "支援十六進位遮罩或 CPU 清單，例如 0xffff0000 或 16-31。",
+      "loading": "正在偵測 CPU 拓撲…",
+      "override": "環境變數已覆寫此設定。"
+    }
+  },
+  "bots": {
+    "items": {
+      "view": {
+        "pinnedChatLabel": "項目 {{number}} · {{chat}}",
+        "jumpToTop": "回到頂端",
+        "workersRunning": "{{count}} 個執行中"
+      },
+      "originalChat": "原始聊天",
+      "viewOriginalChat": "查看原始聊天",
+      "viewOriginalChatNamed": "查看原始聊天: {{title}}",
+      "moveLane": {
+        "busy": "僅可移動尚未關閉且沒有進行中任務的事項。",
+        "continue": "交接並繼續",
+        "deliveryFailed": "事項已移動，但無法確認交接訊息是否送達。請檢查目標專線。",
+        "failed": "無法確認移線結果，請檢查事項和專線。",
+        "label": "移至專線",
+        "moved": "已將 #{{number}} 移至「{{lane}}」，未喚醒機器人。",
+        "openFirst": "請先開啟目標專線，再回到這裡確認交接。",
+        "scope": "僅後續回覆改送到目標專線。原聊天、工作區、租約和執行中的工作執行緒不會移轉。",
+        "sent": "已傳送交接訊息",
+        "unavailable": "專線工作階段無法使用。請還原工作階段，或復原移動後重新選擇專線。",
+        "undo": "復原",
+        "undoFailed": "無法復原，請檢查事項和專線。",
+        "undone": "已復原移線"
+      }
+    },
+    "lanes": {
+      "dialog": {
+        "sync": "預設同步新工單至外部頻道",
+        "syncNamed": "預設同步新工單至 {{channels}}",
+        "promoteTitle": "將工作階段升級為專線",
+        "promoteDescription": "將目前工作階段設為釘選專線，並保留長期指令。",
+        "namePlaceholder": "Orca 工具",
+        "slugPlaceholder": "orca-tools",
+        "slugHint": "請使用小寫英文字母、數字與連字號，不可使用保留識別碼 home。",
+        "agent": "預設代理程式",
+        "inheritAgent": "沿用 Bot 預設設定",
+        "model": "預設模型",
+        "modelPlaceholder": "沿用 Bot 預設設定",
+        "worktree": "預設工作區",
+        "worktreePlaceholder": "選填的分支或工作樹識別碼",
+        "migrateItems": "將此工作階段中未關閉的工單移至專線",
+        "promote": "升級為專線",
+        "editTitle": "編輯專線",
+        "editDescription": "更新此專線的長期指令與預設設定。",
+        "createTitle": "新增專線",
+        "createDescription": "為長期推進的工作建立釘選專線。",
+        "name": "名稱",
+        "slug": "識別碼",
+        "purpose": "用途",
+        "charter": "長期指令（選填）",
+        "defaults": "工作階段預設設定",
+        "create": "建立專線",
+        "charterPlaceholder": "啟動或重設工作階段時注入的長期指令",
+        "purposePlaceholder": "用一句話描述專線的工作範圍",
+        "engineDriftNotice": "目前使用中的工作階段執行於 {{active}}（專線預設：{{configured}}）。",
+        "engineDriftSwitch": "儲存時立即切換至新預設工作階段（舊工作階段封存保留）",
+        "engineDriftBusyHint": "目前工作階段正在執行；儲存將僅更新預設設定，不會中斷執行中的工作（下次重設時切換）。",
+        "engineDriftSavedDeferred": "已儲存專線預設設定；目前工作階段仍在執行，將於下次重設時切換引擎。"
+      }
+    },
+    "channels": {
+      "status": {
+        "checkFailed": "檢查失敗",
+        "error": "需要檢查",
+        "connected": "已連線",
+        "setup": "待設定",
+        "offline": "未連線"
+      },
+      "description": "由外掛託管在此電腦上的頻道。",
+      "checkAgain": "重新檢查",
+      "source": "頻道",
+      "state": "狀態",
+      "unknown": "未知",
+      "lastError": "最近錯誤",
+      "settings": "設定",
+      "settingsHint": "開啟該頻道的外掛面板以變更連線方式。",
+      "connect": "連線",
+      "connectHint": "完成該頻道的 Bot 設定。",
+      "panelComponents": "該頻道使用 Orca 內建的控制項顯示設定介面。",
+      "openPanel": "開啟其面板",
+      "panelLoading": "正在載入頻道設定…",
+      "panelUnresponsive": "該頻道的設定面板已停止回應。",
+      "panelFailed": "無法載入該頻道的設定面板。"
+    }
+  }
+}

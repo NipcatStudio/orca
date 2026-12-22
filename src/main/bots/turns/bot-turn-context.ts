@@ -2,12 +2,7 @@
 import type { AgentJournalMessageItem } from '#shared/agent-session/journal/agent-session-journal-types'
 import { type BotMemoryTopics, readBotMemoryTopics } from '../soul-memory/bot-turn-memory-update'
 import { botListKey, botTurnListsUpdate, unknownBotLists } from './bot-turn-lists'
-import {
-  type BotTurnCarried,
-  carriedBotTurn,
-  unrunBotTurn,
-  withBotTurnCarried
-} from './bot-turn-carried'
+import { carriedBotTurn, carryBotTurn, unrunBotTurn } from './bot-turn-carried'
 import type { BotTurnNotes } from './bot-turn-notes'
 import { type BotTurnNoteRead, withNoteGiven } from '../items/bot-idle-items-note'
 import {
@@ -19,7 +14,7 @@ import {
   relinkedSkills
 } from '../skills/bot-turn-linked-skills'
 import { withBotWorkerSkills } from '../skills/bot-worker-turn-skills'
-import type { BotTurnContext, BotFirstRun, Held } from './bot-turn-context-types'
+import type { BotTurnContext, BotFirstRun, BotWorkNote, Held } from './bot-turn-context-types'
 import type { StructuredAgentSessionTurnContextPlan as TurnPlan } from '../../native-chat/agent-session-wire/structured-agent-session-turn-context'
 import {
   botLaunchedInstructions,
@@ -40,14 +35,17 @@ import {
   runningBotTurn
 } from './bot-turn-given'
 import { NO_BOT_CHAT_JOURNAL } from './bot-turn-rows'
-import { endBotTurnMemory } from '../soul-memory/bot-turn-end-memory'
+import { type BotTurnEndMemory, endBotTurnMemory } from '../soul-memory/bot-turn-end-memory'
 import type { BotAgent } from '#shared/bot-types'
 import type { AgentSessionBotContextKeys } from '#shared/agent-session/lifecycle/agent-session-record'
 import type { ChatAppSource } from '#shared/connectors/chat-app-registry'
 import type { BotRulesOwner } from './bot-preamble'
 import { botTurnFirstRunRules, carriesBotFirstRunRules } from './bot-turn-first-run'
 import type { BotHomeFilesystem } from '../workspaces/bot-home'
-import { type BotMemoryRecord, createBotMemoryRecord } from '../soul-memory/bot-memory-record'
+import type { BotLane } from '#shared/bots/bot-lanes'
+import type { BotTurnGivenStore } from '../bot-turn-given-store'
+import { createGivenPersistence } from '../nipcat-given-persistence'
+import { createBotMemoryRecord } from '../soul-memory/bot-memory-record'
 
 export type { BotTurnContext } from './bot-turn-context-types'
 
@@ -61,15 +59,9 @@ export function createBotTurnContext(
   /** Any conversation's rows, so a turn end hears of outside turns still running beside it. */
   chats = NO_BOT_CHAT_JOURNAL,
   /** Which worker a turn's conversation handed its code work to. */
-  workNote: (
-    sessionId: string,
-    message: AgentJournalMessageItem
-  ) => Promise<string | null> = async () => null,
+  workNote: BotWorkNote = async () => null,
   /** Each bot's MEMORY.md as Orca last recorded it, which Forget also updates. */
-  record: Pick<
-    BotMemoryRecord,
-    'started' | 'version' | 'changedBesides' | 'removedSince' | 'after' | 'noted' | 'history'
-  > = createBotMemoryRecord(fs),
+  record: BotTurnEndMemory['record'] = createBotMemoryRecord(fs),
   linkedSkills: BotTurnLinkedSkills = NO_BOT_TURN_LINKED_SKILLS,
   /** The chats and live work visible to this turn. */
   recentChats: BotTurnNotes['recentChats'] = async () => null,
@@ -78,9 +70,11 @@ export function createBotTurnContext(
   currentBot: (botId: string) => BotRulesOwner | null = () => null,
   turnEndWaitMs?: number,
   /** Current connected chat apps, so connection changes refresh an already-running chat on its next turn. */
-  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null
+  currentBotChatApps?: (botId: string, agent: BotAgent) => readonly ChatAppSource[] | null,
+  currentLane: (sessionId: string) => BotLane | undefined = () => undefined,
+  givenStore?: BotTurnGivenStore
 ): BotTurnContext {
-  const readTopics = (folder: string): Promise<BotMemoryTopics> => readBotMemoryTopics(fs, folder)
+  const readTopics: BotTurnEndMemory['readTopics'] = (folder) => readBotMemoryTopics(fs, folder)
   // Per session, in memory: after a host restart, `launched` says what the relaunched agent read.
   const given = new Map<string, Given>()
   const compactions = new Map<string, number>()
@@ -97,17 +91,22 @@ export function createBotTurnContext(
     const entry = given.get(sessionId)
     if (entry) {
       given.set(sessionId, { ...entry, ...fields })
+      persistence.persist(sessionId, fields)
     }
   }
-  /** Remembers what a send gave, so `unrun` can take it back. */
+  const persistence = createGivenPersistence(given, update, givenStore)
+  const recordListInvalidation = (sessionId: string, lists: Given['lists']) => {
+    update(sessionId, { lists })
+    return { recentChats: botListKey(lists) }
+  }
   const carry = (
     sessionId: string,
     id: string | undefined,
-    sent: Omit<BotTurnCarried, 'id'>
-  ): void => {
-    const entry = given.get(sessionId)
-    if (entry && id !== undefined && Object.values(sent).some(Boolean)) {
-      update(sessionId, { carried: withBotTurnCarried(entry.carried, { id, ...sent }) })
+    sent: Parameters<typeof carryBotTurn>[2]
+  ) => {
+    const patch = carryBotTurn(given.get(sessionId), id, sent)
+    if (patch) {
+      update(sessionId, patch)
     }
   }
   const markTurnActive = (sessionId: string, extra?: Partial<Omit<Given, 'botId' | 'folder'>>) => {
@@ -137,7 +136,8 @@ export function createBotTurnContext(
         entry.orcaRules,
         entry.botId,
         currentBot(entry.botId),
-        currentBotChatApps
+        currentBotChatApps,
+        currentLane(sessionId)
       ),
       held,
       plan,
@@ -210,8 +210,7 @@ export function createBotTurnContext(
         if (!lists || !isCurrent()) {
           return undefined
         }
-        update(sessionId, { lists: lists.uncertain })
-        return { recentChats: botListKey(lists.uncertain) }
+        return recordListInvalidation(sessionId, lists.uncertain)
       },
       given: withNoteGiven(unanswered, () => {
         // Even when stale: the receipt is written either way, and must be taken back with the send.
@@ -232,7 +231,9 @@ export function createBotTurnContext(
     return withOrcaRules(sessionId, entry, held, plan, id)
   }
   const chat: Omit<BotTurnContext, 'workerLaunched'> = {
-    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, recordedKeys) => {
+    warmPersisted: persistence.warmPersisted,
+    instructionsFrozen: persistence.instructionsFrozen,
+    launched: (sessionId, botId, folder, files, delivered, orcaRules, resumed, keys, options) => {
       if (!resumed) {
         turnEnd.clear(sessionId)
         firstRunEnd.clear(sessionId)
@@ -255,11 +256,14 @@ export function createBotTurnContext(
           prior: given.get(sessionId),
           resumed,
           // Compacted since: keys still on the record are ones whose clear failed to save.
-          recordedKeys: heldAtRest.has(sessionId) ? undefined : recordedKeys,
-          heldKeys: heldAtRest.get(sessionId)
+          recordedKeys: heldAtRest.has(sessionId) ? undefined : keys,
+          heldKeys: heldAtRest.get(sessionId),
+          persisted: persistence.restore(sessionId, resumed, orcaRules),
+          memoryDelivered: options?.memoryDelivered
         })
       )
       heldAtRest.delete(sessionId)
+      persistence.persist(sessionId)
       // A resumed conversation keeps the memory/ it saw, so its first turn tells what changed since.
       // Otherwise what memory/ held at launch is what the agent can have read; a turn before this lands
       // takes it.
@@ -277,8 +281,9 @@ export function createBotTurnContext(
     // skills replacement must not wait for a person's words.
     launchedInstructions: (sessionId) => {
       const entry = given.get(sessionId)
-      return entry
-        ? { ...botLaunchedInstructions(entry.orcaRules), botContextKeys: entry.launchedHomeKeys }
+      const instructions = entry && botLaunchedInstructions(entry.orcaRules)
+      return entry && instructions
+        ? { ...instructions, botContextKeys: entry.launchedHomeKeys }
         : null
     },
     providerDisconnected: (sessionId) => update(sessionId, { lists: unknownBotLists() }),

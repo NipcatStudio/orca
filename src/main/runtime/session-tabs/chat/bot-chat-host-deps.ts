@@ -17,6 +17,16 @@ import { botsHearBotsInTeams, listsTeams } from '#shared/connector-cloud-feature
 import type { StructuredChatHostDeps } from './structured-chat-host-contract'
 
 type BotWiring = typeof botStructuredSessionWiring
+const botTurnGivenStore = createBotTurnGivenStore(
+  createBotTurnGivenFileIo(() => botTurnGivenStoreFile(getProfileUserDataPath()))
+)
+
+import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import {
+  botTurnGivenStoreFile,
+  createBotTurnGivenFileIo,
+  createBotTurnGivenStore
+} from '../../../bots/bot-turn-given-store'
 
 /** The chat host's bot side: their sessions' tools and memory, Look around, and the queued-message gate.
  *  The lazily loaded host bootstrap passes `wire`, keeping the bot wiring off the boot bundle. */
@@ -93,6 +103,7 @@ function wireBotSessions(
     imessageBotId: () => bots.imessageHost?.connectedBotId() ?? null,
     cloudHasTeams: () => listsTeams(bots.getConnectorCloud()?.cloudFeatures()),
     teamsBotsHear: () => botsHearBotsInTeams(bots.getConnectorCloud()?.cloudFeatures()),
+    givenStore: botTurnGivenStore,
     orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts()
   })
 }

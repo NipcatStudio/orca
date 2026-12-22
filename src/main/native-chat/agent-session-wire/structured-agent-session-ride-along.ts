@@ -23,7 +23,8 @@ import {
   carriedAutomationResults,
   markAutomationResultsRead,
   sendCarriesRideAlong,
-  withRideAlong
+  withRideAlong,
+  withRideAlongPostfix
 } from './structured-agent-session-automation-results'
 import { workerMailLine } from './structured-worker-mail-line'
 import {
@@ -167,6 +168,8 @@ export function structuredAgentSessionRideAlong(
       catchUp = prepared
     },
     outgoing: (sent, handoff) => {
+      // Dynamic turn context and automation results ride postfix so earlier prefix structure stays stable.
+      const text = plan?.text || null
       const source =
         body.origin === 'automation-run'
           ? '[Orca sent this automation run. No person sent a new message.]'
@@ -181,22 +184,29 @@ export function structuredAgentSessionRideAlong(
         ...limitedWorkflows,
         source && !isPromptCommand(body) ? source : null
       ].filter((part): part is string => !!part)
-      const compose = (
-        words: AgentJournalMessageItem,
-        text = plan?.text
-      ): AgentJournalMessageItem => {
-        const parts = [...ahead, ...(text ? [text] : []), ...automationResultsRideAlong(results)]
-        return !carried && text
-          ? // One context block ahead of the words: merging them would glue it on with a single `\n`.
-            { ...words, blocks: [{ type: 'text', text: parts.join('\n\n') }, ...words.blocks] }
-          : prepend(words, parts)
+      const compose = (words: AgentJournalMessageItem, dynamic = text): AgentJournalMessageItem => {
+        if (!carried) {
+          return ahead.length === 0 && !dynamic
+            ? words
+            : {
+                ...words,
+                blocks: [
+                  ...ahead.map((part) => ({ type: 'text' as const, text: part })),
+                  ...words.blocks,
+                  ...(dynamic ? [{ type: 'text' as const, text: dynamic }] : [])
+                ]
+              }
+        }
+        const withAhead = prepend(words, ahead)
+        return withRideAlongPostfix(withAhead, [
+          ...(dynamic ? [dynamic] : []),
+          ...automationResultsRideAlong(results)
+        ])
       }
-      // A plan may only vouch for what the launch gave, with nothing to say.
       const message = compose(sent)
       const line = ctx.record?.()?.provider === 'codex' ? workerMailLine(ctx.sessionId, sent) : null
       const standing = plan?.standing
       if (!line && !standing) {
-        // Unchanged, it must stay the same object: `dispatchedBody` keeps its quoted spans by that.
         return message
       }
       return {

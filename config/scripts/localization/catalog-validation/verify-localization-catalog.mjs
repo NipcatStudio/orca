@@ -5,6 +5,12 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import process from 'node:process'
 import { visit as visitJson } from 'jsonc-parser'
+import {
+  checkOverlayNames,
+  readCatalog,
+  writeCatalog
+} from '../../locale-catalog/layered-catalog.mjs'
+import { reportPluginCatalog } from './verify-localization-plugin-catalog.mjs'
 
 import { getTypeScript } from '../../tool-invocation/typescript-api.mjs'
 
@@ -448,40 +454,6 @@ function parseArgs(argv) {
   }
 }
 
-async function reportPluginCatalog(root, enEntries, pluginCatalogPath) {
-  const resolvedPath = path.resolve(root, pluginCatalogPath)
-  let pluginCatalog
-  try {
-    pluginCatalog = JSON.parse(await fs.readFile(resolvedPath, 'utf8'))
-  } catch (error) {
-    console.error(
-      `Could not read plugin catalog ${normalizePath(root, resolvedPath)}: ${error instanceof Error ? error.message : String(error)}`
-    )
-    return 1
-  }
-  const { localeEntries, missingInLocale, extraInLocale, interpolationMismatches } =
-    collectLocaleParityIssues(enEntries, pluginCatalog)
-  const translated = enEntries.size - missingInLocale.length - interpolationMismatches.length
-  const coverage = enEntries.size === 0 ? 100 : (translated / enEntries.size) * 100
-  console.log(
-    `Plugin catalog ${normalizePath(root, resolvedPath)}: ${translated}/${enEntries.size} core keys (${coverage.toFixed(1)}% coverage), ${localeEntries.size} catalog entries.`
-  )
-  if (missingInLocale.length > 0) {
-    console.log(formatMissingKeys('missing', missingInLocale.slice(0, 20)))
-    if (missingInLocale.length > 20) {
-      console.log(`...and ${missingInLocale.length - 20} more missing keys`)
-    }
-  }
-  if (extraInLocale.length > 0) {
-    console.log(formatMissingKeys('extra', extraInLocale.slice(0, 20)))
-  }
-  if (interpolationMismatches.length > 0) {
-    console.log(formatMissingKeys('interpolation mismatch', interpolationMismatches.slice(0, 20)))
-  }
-  // Missing plugin translation can fall back; mismatched variables in present value can mislead or break UI.
-  return interpolationMismatches.length > 0 ? 1 : 0
-}
-
 export async function collectLocalizationReferences(
   root,
   roots = LOCALIZATION_SOURCE_ROOTS,
@@ -545,7 +517,7 @@ export async function main(
   const localesDir = path.join(root, surface.localesDir)
   const catalogPath = path.join(localesDir, 'en.json')
   const enCatalogLabel = normalizePath(root, catalogPath)
-  const catalog = await readCatalogFile(catalogPath)
+  const catalog = await readCatalog(catalogPath, readCatalogFile)
   if (catalog === undefined) {
     return 1
   }
@@ -557,7 +529,13 @@ export async function main(
     }
     const enEntries = flattenCatalogEntries(catalog)
     for (const pluginCatalogPath of pluginCatalogs) {
-      const result = await reportPluginCatalog(root, enEntries, pluginCatalogPath)
+      const result = await reportPluginCatalog(
+        root,
+        enEntries,
+        pluginCatalogPath,
+        collectLocaleParityIssues,
+        formatMissingKeys
+      )
       if (result !== 0) {
         return result
       }
@@ -585,7 +563,7 @@ export async function main(
     const missingFallbacks = referencesMissingFallbacks(missing)
     if (options.fix && missingFallbacks.length === 0) {
       const added = applyMissingEnglishEntries(catalog, missing)
-      await fs.writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
+      await writeCatalog(catalogPath, catalog)
       catalogKeys = new Set(flattenCatalogKeys(catalog))
       console.log(`Added ${added} missing localization key(s) to en.json.`)
     } else {
@@ -633,10 +611,11 @@ export async function main(
     .sort()
 
   const enEntries = flattenCatalogEntries(catalog)
+  await checkOverlayNames(localesDir, ['en.json', ...localeFiles])
   for (const fileName of localeFiles) {
     const localeName = fileName.replace(/\.json$/, '')
     const localeCatalogPath = path.join(localesDir, fileName)
-    let localeCatalog = await readCatalogFile(localeCatalogPath)
+    let localeCatalog = await readCatalog(localeCatalogPath, readCatalogFile)
     if (localeCatalog === undefined || reportDottedCatalogKeys(fileName, localeCatalog) !== 0) {
       return 1
     }
