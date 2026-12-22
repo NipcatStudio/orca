@@ -2,14 +2,6 @@ import { isStartPageHandingOver } from './start-page-state'
 import { previewWorkspaceHistory } from './app-rail-preview-history'
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../../types'
-import type { GitHubWorkItem } from '#shared/github/work-items/work-item-types'
-import type { JiraIssue } from '#shared/jira/jira-types'
-import type { LinearIssue } from '#shared/linear/issue-types'
-import type { GitLabWorkItem } from '#shared/gitlab/gitlab-types'
-import {
-  getTaskSourceCacheScope,
-  type TaskSourceContext
-} from '#shared/work-items/task-source-context'
 import { isPersonWorkspaceKey } from '#shared/workspace/identity/person-workspace-key'
 import {
   automationsPageLocationKey,
@@ -27,44 +19,34 @@ import {
   workspaceHistoryEntry,
   workspaceHistoryEntryMatches
 } from './workspace-navigation-workspace-entry'
+import {
+  activateBotItemHistoryEntry,
+  botItemHistoryEntryKey,
+  isBotItemHistoryEntryLive,
+  type WorktreeNavHistoryBotItemEntry
+} from './workspace-navigation-bot-item'
+import {
+  activateBotLaneHistoryEntry,
+  botLaneHistoryEntryKey,
+  isWorktreeVisitSuppressed,
+  type WorktreeNavHistoryBotLaneEntry
+} from './workspace-navigation-bot-lane'
+import {
+  taskDetailHistoryEntryKey,
+  type WorktreeNavHistoryTaskDetailEntry
+} from './workspace-navigation-task-detail'
 
 // Why: bound per-session history growth; 50 keeps goBack/goForward's linear scans cheap yet is never hit in normal use.
 export const MAX_WORKSPACE_HISTORY = 50
 
 // Why: entries may be page sentinels, not just worktree IDs; names keep the "worktree" prefix for call-site stability.
-type WorktreeNavHistorySimpleViewEntry = 'tasks' | 'automations' | 'artifacts' | 'skills'
+export type WorktreeNavHistorySimpleViewEntry = 'tasks' | 'automations' | 'artifacts' | 'skills'
 const SIMPLE_VIEW_ENTRIES: readonly WorktreeNavHistorySimpleViewEntry[] = [
   'tasks',
   'automations',
   'artifacts',
   'skills'
 ]
-type WorktreeNavHistoryTaskDetailEntry =
-  | {
-      kind: 'task-detail'
-      source: 'github'
-      workItem: GitHubWorkItem
-      sourceContext?: TaskSourceContext | null
-      initialTab?: 'conversation' | 'checks' | 'files'
-    }
-  | {
-      kind: 'task-detail'
-      source: 'linear'
-      issue: LinearIssue
-      sourceContext?: TaskSourceContext | null
-    }
-  | {
-      kind: 'task-detail'
-      source: 'gitlab'
-      workItem: GitLabWorkItem
-      sourceContext?: TaskSourceContext | null
-    }
-  | {
-      kind: 'task-detail'
-      source: 'jira'
-      issue: JiraIssue
-      sourceContext?: TaskSourceContext | null
-    }
 /** One Automations sub-page, so titlebar Back steps through them like any other page. */
 type WorktreeNavHistoryAutomationsPageEntry = {
   kind: 'automations-page'
@@ -75,6 +57,8 @@ export type WorktreeNavHistoryViewEntry =
   | WorktreeNavHistorySimpleViewEntry
   | WorktreeNavHistoryTaskDetailEntry
   | WorktreeNavHistoryAutomationsPageEntry
+  | WorktreeNavHistoryBotItemEntry
+  | WorktreeNavHistoryBotLaneEntry
 export type WorktreeNavHistoryEntry = (string & {}) | WorktreeNavHistoryViewEntry
 
 export type WorktreeNavHistorySlice = {
@@ -110,10 +94,7 @@ export function setWorktreeNavViewActivator(fn: ViewActivateFn | null): void {
 function isSimpleViewEntry(
   entry: WorktreeNavHistoryEntry
 ): entry is WorktreeNavHistorySimpleViewEntry {
-  return (
-    typeof entry === 'string' &&
-    SIMPLE_VIEW_ENTRIES.includes(entry as WorktreeNavHistorySimpleViewEntry)
-  )
+  return entry === 'tasks' || entry === 'automations' || entry === 'artifacts' || entry === 'skills'
 }
 
 export function isViewEntry(entry: WorktreeNavHistoryEntry): entry is WorktreeNavHistoryViewEntry {
@@ -134,32 +115,13 @@ export function getHistoryEntryKey(entry: WorktreeNavHistoryEntry): string {
   if (entry.kind === 'automations-page') {
     return `view:automations-page:${automationsPageLocationKey(entry.location)}`
   }
-  if (entry.source === 'github') {
-    const sourceScope =
-      entry.sourceContext?.provider === 'github'
-        ? getTaskSourceCacheScope(entry.sourceContext)
-        : 'legacy'
-    return `view:task-detail:github:${sourceScope}:${entry.workItem.repoId}:${entry.workItem.type}:${entry.workItem.number}:${entry.initialTab ?? 'conversation'}`
+  if (entry.kind === 'bot-item') {
+    return botItemHistoryEntryKey(entry)
   }
-  if (entry.source === 'gitlab') {
-    const sourceScope =
-      entry.sourceContext?.provider === 'gitlab'
-        ? getTaskSourceCacheScope(entry.sourceContext)
-        : 'legacy'
-    return `view:task-detail:gitlab:${sourceScope}:${entry.workItem.repoId}:${entry.workItem.type}:${entry.workItem.number}`
+  if (entry.kind === 'bot-lane') {
+    return botLaneHistoryEntryKey(entry)
   }
-  if (entry.source === 'jira') {
-    const sourceScope =
-      entry.sourceContext?.provider === 'jira'
-        ? getTaskSourceCacheScope(entry.sourceContext)
-        : 'legacy'
-    return `view:task-detail:jira:${sourceScope}:${entry.issue.siteId ?? 'selected'}:${entry.issue.key}`
-  }
-  const sourceScope =
-    entry.sourceContext?.provider === 'linear'
-      ? getTaskSourceCacheScope(entry.sourceContext)
-      : 'legacy'
-  return `view:task-detail:linear:${sourceScope}:${entry.issue.workspaceId ?? 'selected'}:${entry.issue.id}`
+  return taskDetailHistoryEntryKey(entry)
 }
 
 function isSameHistoryEntry(
@@ -189,6 +151,9 @@ export function isLiveEntry(
   }
   if (entry === 'skills') {
     return state.settings?.skillsPageAvailable === true
+  }
+  if (typeof entry !== 'string' && entry.kind === 'bot-item') {
+    return isBotItemHistoryEntryLive(entry, state)
   }
   return isViewEntry(entry) || isLiveWorkspaceHistoryEntry(entry, state, snap)
 }
@@ -393,7 +358,7 @@ export const createWorktreeNavHistorySlice: StateCreator<
   isNavigatingHistory: false,
 
   recordWorktreeVisit: (id, executionHostId) =>
-    set((s) => appendWorkspaceVisit(s, id, executionHostId) ?? s),
+    set((s) => (isWorktreeVisitSuppressed(id) ? s : (appendWorkspaceVisit(s, id, executionHostId) ?? s))),
   recordViewVisit: (entry) => set((s) => appendHistoryEntry(s, entry)),
   goBackWorktree: () => navigateToIndex(get, set, 'back'),
   goForwardWorktree: () => navigateToIndex(get, set, 'forward')
@@ -420,9 +385,25 @@ function navigateToIndex(
 
   // Why: capture-and-restore (not force false) so re-entrant navigation doesn't clobber the flag.
   const prevNavigating = get().isNavigatingHistory
-  set({ isNavigatingHistory: true } as Partial<AppState>)
+  set({ isNavigatingHistory: true })
   try {
-    if (isViewEntry(targetEntry)) {
+    if (typeof targetEntry === 'object' && targetEntry.kind === 'bot-item') {
+      if (!activateBotItemHistoryEntry(targetEntry, { historyIndex: targetIndex })) {
+        console.warn(
+          `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot item entry could not be opened`
+        )
+        return
+      }
+      set({ worktreeNavHistoryIndex: targetIndex })
+    } else if (typeof targetEntry === 'object' && targetEntry.kind === 'bot-lane') {
+      if (!activateBotLaneHistoryEntry(targetEntry)) {
+        console.warn(
+          `go${direction === 'back' ? 'Back' : 'Forward'}Worktree: bot lane activator not registered`
+        )
+        return
+      }
+      set({ worktreeNavHistoryIndex: targetIndex })
+    } else if (isViewEntry(targetEntry)) {
       if (!viewActivator) {
         // Why: warn (not a silent no-op) so a page-entry chord isn't a broken-looking no-op.
         console.warn(
@@ -449,6 +430,6 @@ function navigateToIndex(
       }
     }
   } finally {
-    set({ isNavigatingHistory: prevNavigating } as Partial<AppState>)
+    set({ isNavigatingHistory: prevNavigating })
   }
 }

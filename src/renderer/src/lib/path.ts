@@ -42,7 +42,7 @@ export function dirname(path: string): string {
   }
 
   if (/^[A-Za-z]:$/.test(normalizedPath)) {
-    return normalizedPath
+    return path.length > 2 ? `${normalizedPath}/` : normalizedPath
   }
 
   const slashIndex = normalizedPath.lastIndexOf('/')
@@ -56,6 +56,10 @@ export function dirname(path: string): string {
 
   if (lastSeparatorIndex === 0) {
     return normalizedPath[0]
+  }
+
+  if (lastSeparatorIndex === 2 && /^[A-Za-z]:/.test(normalizedPath)) {
+    return `${normalizedPath.slice(0, 2)}/`
   }
 
   return normalizedPath.slice(0, lastSeparatorIndex)

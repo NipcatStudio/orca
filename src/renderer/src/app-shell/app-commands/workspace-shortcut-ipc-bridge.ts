@@ -22,6 +22,7 @@ import {
   selectPendingCreationShown
 } from '@/lib/workspace/creation/worktree-creation-surface'
 import { selectStartPageShown, shownStartPage } from '@/store/slices/ui/start-page-state'
+import { handlePanelShortcut, navigateBotPanel } from '@/components/bots/bot-panel-input'
 import { canNavigateWorktreeHistory } from '@/app-shell/chrome/titlebar-worktree-history-controls'
 import { registerUnmountedWorkspaceCycleShortcutListener } from './unmounted-workspace-cycle-shortcut'
 import { moveActiveTabToNewWindow } from '@/lib/workspace/ownership/move-active-tab-to-new-window'
@@ -145,7 +146,15 @@ export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void
   unsubs.push(window.api.ui.onOpenTasks(openTasksFromShortcut))
   unsubs.push(window.api.ui.onJumpToWorktreeIndex(jumpToWorktreeIndexFromShortcut))
   unsubs.push(window.api.ui.onJumpToTabIndex(jumpToTabIndexFromShortcut))
-  unsubs.push(window.api.ui.onWorktreeHistoryNavigate(navigateWorktreeHistoryFromShortcut))
+  unsubs.push(
+    window.api.ui.onBotPanelHistoryNavigate(navigateBotPanel),
+    window.api.ui.onWorktreeHistoryNavigate((direction, source) => {
+      if (source !== 'swipe' && handlePanelShortcut(direction)) {
+        return
+      }
+      navigateWorktreeHistoryFromShortcut(direction)
+    })
+  )
 
   unsubs.push(window.api.ui.onMoveActiveTabToNewWindow(moveActiveTabToNewWindow))
 

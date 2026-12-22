@@ -130,11 +130,12 @@ export function classifyMainBuildModule(
       sets.zodLightWorkerIds.has(id) ||
       sets.zodIsolatedWorkerIds.has(id))
   ) {
-    // Keeps login-shell and Windows PATH code out of workers that load worker-shared near their size limit.
+    // Keeps login-shell, Windows PATH, and git-bash code out of workers that load worker-shared near their size limit.
     return normalizedId.includes('/src/main/shell-environment/') ||
       /\/src\/main\/pty\/environment\/windows-(environment-path|path-registry-(fallback|reader))\.ts$/.test(
         normalizedId
-      )
+      ) ||
+      normalizedId.endsWith('/src/main/pty/shell-startup/git-bash.ts')
       ? `${UNPACKED_CHUNK_PREFIX}worker-login-shell`
       : `${UNPACKED_CHUNK_PREFIX}worker-shared`
   }
@@ -252,7 +253,7 @@ export function classifyMainBuildModule(
   }
   if (sets.unpackedWorkerIds.has(id)) {
     if (isMainStatic) {
-      return `${UNPACKED_CHUNK_PREFIX}workers-startup`
+      return `${UNPACKED_CHUNK_PREFIX}worker-shared`
     }
     return isDesktopStatic
       ? `${UNPACKED_CHUNK_PREFIX}workers-desktop`

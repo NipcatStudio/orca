@@ -14,7 +14,12 @@ import { BotToolsSection } from '../../settings/bots/BotToolsSection'
 import { botFolderDisplay } from '../core/bot-presentation'
 import { BotComputerPage } from './BotComputerPage'
 import { BotMemoryTopicFiles } from './BotMemoryTopicFiles'
-import type { BotSettingsPlace } from '@/lib/bots/settings/bot-settings-place'
+import {
+  botSettingsKey,
+  setBotSettingsPlace,
+  type BotSettingsHost,
+  type BotSettingsPlace
+} from '@/lib/bots/settings/bot-settings-place'
 import { BotSharingPage } from './BotSharingPage'
 import { BotWhoCanAskPage } from './BotWhoCanAskPage'
 
@@ -42,10 +47,12 @@ export function BotSettingsSubpage({
   bot,
   home,
   place,
+  host,
   update
 }: {
   bot: Bot
   home: BotHome | null
+  host: BotSettingsHost
   place: BotSettingsPlace & { page: NonNullable<BotSettingsPlace['page']> }
   update: Update
 }): React.ReactNode {
@@ -67,6 +74,16 @@ export function BotSettingsSubpage({
         <BotMemoryBody
           bot={bot}
           home={home}
+          onTabChange={
+            host === 'panel'
+              ? (tab) =>
+                  setBotSettingsPlace(host, {
+                    botKey: botSettingsKey(bot),
+                    page: 'memory',
+                    ...(tab === 'history' ? { memoryTab: 'history' } : {})
+                  })
+              : undefined
+          }
           defaultTab={place.memoryTab === 'history' ? 'history' : 'facts'}
           onOpenAsFile={() => openBotHomeFileTab(bot, home, 'MEMORY.md')}
         >

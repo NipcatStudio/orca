@@ -24,6 +24,13 @@ vi.mock('./list/use-bot-items', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   showBotItem
 }))
+vi.mock('../use-bot-lanes', async (importOriginal) => {
+  const emptyLanes = { lanes: [] }
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    useBotLanes: () => emptyLanes
+  }
+})
 // Keep BotItemBody lightweight while preserving real BotItemPane + BotItemView focus & error lifecycle.
 vi.mock('./BotItemHeader', () => ({
   BotItemHeader: ({ item }: { item: BotItem }) => <div data-testid="item-title">{item.title}</div>

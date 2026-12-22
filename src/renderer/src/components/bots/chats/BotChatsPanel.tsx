@@ -1,14 +1,8 @@
 // A bot page's Chats tab: search (with a person filter on a shared bot) on top, then every chat as one folded row, its workers behind a chevron.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { MessageSquare, Search, X } from 'lucide-react'
-import { Collapse } from '@/components/ui/collapse'
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
+import { MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useMeasuredWidth } from '@/components/right-sidebar/layout/right-sidebar-measured-width'
 import { useTranslate } from '@/i18n/use-translate'
 import { useBotHostDown, useBotHostOffline } from '@/lib/bot-host-views'
 import { botRefKey, callBotRpc } from '@/lib/bot-hosts'
@@ -23,7 +17,7 @@ import {
   createBotChatSearchHook,
   type BotChatSearchAsk
 } from '../../../../../shared/bots/chats/use-bot-chat-search'
-import { openBotSession } from './bot-session-open'
+import { openBotLane, openBotSession } from './bot-session-open'
 import { BotChatRows } from '../chat-tree/BotChatRows'
 import { BotChatTreeGroup } from '../chat-tree/BotChatTreeGroup'
 import {
@@ -40,12 +34,8 @@ import {
 } from '@/components/bots/chat-tree/BotChatRowControls'
 import { useBotOwnChatTree } from '../chat-tree/use-bot-chat-tree'
 import { useBotForWorkspace } from '@/lib/bots/workspaces/bot-workspace'
-import { BotPanelHeader } from '../panel/BotPanelHeader'
-import { useBotNeedsYouCount, useBotNow } from '../needs-you/use-bot-now'
-import { updateBotReporting } from '../settings-view/bot-update-reporting'
-import { useBotPictureSetting } from '../../settings/bots/use-bot-picture-setting'
+import { BotChatsToolbar } from '../BotChatsToolbar'
 import { BotChatsSkeleton } from './BotChatsSkeleton'
-import { BotChatsPersonFilter } from './BotChatsPersonFilter'
 import { botPersonPickName, useBotPeoplePick } from '../access/BotPersonPickItems'
 import { useBotPersonFilter } from '../items/list/use-bot-items-filter'
 import {
@@ -53,20 +43,19 @@ import {
   botPersonPick,
   sameBotPersonPick
 } from '../../../../../shared/bots/chats/bot-chat-people'
+import type { BotItem } from '#shared/bots/items/bot-items'
+import { useBotChatsTabLanes } from '../use-bot-chats-tab-lanes'
+import { BotLaneDialog, type BotLaneDialogMode } from '../BotLaneDialog'
+import { EphemeralChatsSection } from '../EphemeralChatsSection'
+import { PinnedLanesSection } from '../PinnedLanesSection'
+import { useBotItems } from '../items/list/use-bot-items'
+import { useBotLanes } from '../use-bot-lanes'
+
+const NO_ITEMS: readonly BotItem[] = []
 
 const useBotChatSearch = createBotChatSearchHook({ useCallback, useEffect, useMemo, useState })
 
 const HEADING = 'px-2 pt-2.5 pb-1 text-xs font-medium text-muted-foreground'
-
-/** Activity's header, for a bot whose server is down: it says why the tab's actions are off. */
-function OfflineHeader({ bot }: { bot: Bot }): React.JSX.Element {
-  const now = useBotNow(bot)
-  const needsYou = useBotNeedsYouCount(bot, now)
-  const picture = useBotPictureSetting(bot, (updates) => updateBotReporting(bot, updates))
-  return (
-    <BotPanelHeader bot={bot} now={{ needsYou, working: now.working }} picture={picture} offline />
-  )
-}
 
 export default function BotChatsPanel(): React.JSX.Element | null {
   const workspaceId = useAppStoreKey('activeWorktreeId')
@@ -86,6 +75,9 @@ export function BotChatsTab({
 }): React.JSX.Element {
   const t = useTranslate()
   const tree = useBotOwnChatTree(bot)
+  const { lanes } = useBotLanes(bot)
+  const items = useBotItems(bot, undefined, false).read?.items ?? NO_ITEMS
+  const [laneDialog, setLaneDialog] = useState<BotLaneDialogMode | null>(null)
   // Its server is down: the last read shows with its actions off until it's back.
   const offline = useBotHostOffline(bot.hostId)
   const connecting = useBotHostDown(bot.hostId) === 'connecting'
@@ -95,6 +87,8 @@ export function BotChatsTab({
   // The viewer's own chats until another pick; a person no longer shared with falls back to it.
   const pick = botPersonPick(entries, picked)
   const own = entries?.[0] !== undefined && sameBotPersonPick(pick, entries[0].pick)
+  // An unshared bot has no people to pick: everything listed is the viewer's own.
+  const viewingOwn = entries === null || own
   const pickName = entries && !own ? botPersonPickName(pick, entries) : null
   const { chats } = tree
   // Its home's chats and runs, and each listed worker's own workspace.
@@ -117,10 +111,6 @@ export function BotChatsTab({
   const [query, setQuery] = useState('')
   const searching = query.trim() !== ''
   const input = useRef<HTMLInputElement>(null)
-  const [compact, setCompact] = useState(false)
-  const searchField = useMeasuredWidth(
-    useCallback((width) => setCompact(width !== null && width < 220), [])
-  )
   const scroller = useRef<HTMLDivElement>(null)
   const previousScroll = useRef(0)
   const changeQuery = (text: string): void => {
@@ -178,6 +168,15 @@ export function BotChatsTab({
       ? t('bots.chats.searchPerson', "Search {{name}}'s chats", { name: pickName })
       : t('bots.chats.search', 'Search chats and workers')
 
+  const {
+    activeLanes,
+    hasLanes,
+    scopedEphemeral,
+    scopedRetired,
+    ephemeralView,
+    laneSlugByChat,
+    clearable
+  } = useBotChatsTabLanes({ chats, lanes, pick, steps, viewingOwn })
   // A search lists the chats it found by their own words, then the workers it found by title.
   const chatHits = found.filter((hit) => hit.matches === null)
   const workerHits = found.flatMap(({ chat, matches }) =>
@@ -194,87 +193,30 @@ export function BotChatsTab({
         className="@container flex min-h-0 min-w-0 flex-1 flex-col pt-2.5 outline-none"
       >
         {/* Outside the fieldset, so its settings open offline too and say what's unavailable. */}
-        <Collapse open={offline} className="shrink-0">
-          <div className="px-2 pb-2">
-            <OfflineHeader bot={bot} />
-          </div>
-        </Collapse>
-        <div className="shrink-0 px-2.5 pb-2">
-          <div ref={searchField} className="relative min-w-0">
-            <span className="pointer-events-none absolute top-1/2 left-2.5 flex size-3.5 -translate-y-1/2 text-muted-foreground">
-              <Search
-                className={cn(
-                  'size-3.5',
-                  search?.pending && 'opacity-0 transition-opacity delay-200 duration-0'
-                )}
-              />
-              {search?.pending ? (
-                <span className="absolute inline-flex transition-opacity delay-200 duration-0 starting:opacity-0">
-                  <LoadingSpinner className="size-3.5" />
-                </span>
-              ) : null}
-            </span>
-            <Input
-              ref={input}
-              type="search"
-              variant="sidebarSearch"
-              className="[&::-webkit-search-cancel-button]:hidden"
-              value={query}
-              onChange={(event) => changeQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query && !isImeOwnedKeyboardEvent(event)) {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  clearSearch()
-                }
-              }}
-              placeholder={compact ? t('common.search', 'Search') : searchLabel}
-              aria-label={searchLabel}
-              density="compact"
-              inset="leadingIcon"
-              adornment={
-                entries && query ? 'shortcutStatic' : entries || query ? 'trailing' : 'none'
+        <BotChatsToolbar
+          bot={bot}
+          workspaceId={workspaceId}
+          offline={offline}
+          onNewLane={() => setLaneDialog({ kind: 'create' })}
+          input={input}
+          query={query}
+          changeQuery={changeQuery}
+          clearSearch={clearSearch}
+          pending={search?.pending ?? false}
+          searchLabel={searchLabel}
+          entries={entries}
+          pick={pick}
+          onPick={(next) => {
+            if (!sameBotPersonPick(next, pick)) {
+              previousScroll.current = 0
+              if (scroller.current) {
+                scroller.current.scrollTop = 0
               }
-              disabled={offline}
-            />
-            {query ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="muted-field-icon"
-                    size="icon-xs"
-                    aria-label={clearLabel}
-                    className={cn(
-                      'absolute top-1/2 size-5.5 -translate-y-1/2',
-                      entries ? 'right-6' : 'right-0.5'
-                    )}
-                    onClick={clearSearch}
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{clearLabel}</TooltipContent>
-              </Tooltip>
-            ) : null}
-            {entries ? (
-              <BotChatsPersonFilter
-                entries={entries}
-                pick={pick}
-                onPick={(next) => {
-                  if (!sameBotPersonPick(next, pick)) {
-                    previousScroll.current = 0
-                    if (scroller.current) {
-                      scroller.current.scrollTop = 0
-                    }
-                    setPick(next)
-                    setSteps(0)
-                  }
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
+              setPick(next)
+              setSteps(0)
+            }
+          }}
+        />
         <div
           ref={scroller}
           className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3"
@@ -294,29 +236,79 @@ export function BotChatsTab({
             {searching && chatHits.length > 0 ? (
               <div className={HEADING}>{t('bots.chats.title', 'Chats')}</div>
             ) : null}
-            {noneFromPick && tree.state === 'ready' ? (
-              <p className={NOTE}>
-                {pickName
-                  ? t('bots.chats.noneFromPerson', 'No chats from {{name}}.', { name: pickName })
-                  : t('bots.chats.noneFromYou', 'No chats from you.')}
-              </p>
-            ) : null}
-            <BotChatRows
-              hits={chatHits}
-              renderChat={(chat, underNewerRun) => (
-                <BotChatTreeGroup
+            {!searching && hasLanes ? (
+              <>
+                <PinnedLanesSection
                   bot={bot}
                   workspaceId={workspaceId}
-                  chat={chat}
-                  hidePerson={!entries || pick.kind !== 'everyone'}
-                  unfolded={searching ? null : (workers.get(chat.chatId)?.open ?? false)}
-                  limit={workers.get(chat.chatId)?.limit}
-                  onFold={(open, limit) => fold(chat.chatId, open, limit)}
-                  loadMore={tree.loadMore}
-                  underNewerRun={underNewerRun}
+                  lanes={activeLanes}
+                  chats={chats}
+                  items={items}
+                  offline={offline}
+                  onNewLane={() => setLaneDialog({ kind: 'create' })}
+                  onEditLane={(lane) => setLaneDialog({ kind: 'edit', lane })}
                 />
-              )}
-            />
+                <EphemeralChatsSection
+                  bot={bot}
+                  workspaceId={workspaceId}
+                  chats={ephemeralView.found.map((hit) => hit.chat)}
+                  totalCount={scopedEphemeral.length}
+                  clearable={clearable}
+                  offline={offline}
+                  retiredChats={scopedRetired}
+                  older={ephemeralView.older}
+                  steps={steps}
+                  onStep={setSteps}
+                  hidePerson={!entries || pick.kind !== 'everyone'}
+                  workers={workers}
+                  onFold={fold}
+                  loadMore={tree.loadMore}
+                  onPromoteToLane={(chat) => setLaneDialog({ kind: 'promote', chat })}
+                  noneFromPick={ephemeralView.noneFromPick && scopedRetired.length === 0}
+                  pickName={pickName}
+                  showEmptyHint={
+                    tree.state === 'ready' &&
+                    scopedEphemeral.length === 0 &&
+                    scopedRetired.length === 0 &&
+                    !ephemeralView.noneFromPick
+                  }
+                />
+              </>
+            ) : (
+              <>
+                {noneFromPick && tree.state === 'ready' ? (
+                  <p className={NOTE}>
+                    {pickName
+                      ? t('bots.chats.noneFromPerson', 'No chats from {{name}}.', {
+                          name: pickName
+                        })
+                      : t('bots.chats.noneFromYou', 'No chats from you.')}
+                  </p>
+                ) : null}
+                <BotChatRows
+                  hits={chatHits}
+                  renderChat={(chat, underNewerRun) => (
+                    <BotChatTreeGroup
+                      bot={bot}
+                      workspaceId={workspaceId}
+                      chat={chat}
+                      hidePerson={!entries || pick.kind !== 'everyone'}
+                      laneSlug={laneSlugByChat.get(chat.chatId) ?? null}
+                      unfolded={searching ? null : (workers.get(chat.chatId)?.open ?? false)}
+                      limit={workers.get(chat.chatId)?.limit}
+                      onFold={(open, limit) => fold(chat.chatId, open, limit)}
+                      loadMore={tree.loadMore}
+                      underNewerRun={underNewerRun}
+                      onPromoteToLane={
+                        activeLanes.length > 0
+                          ? (target) => setLaneDialog({ kind: 'promote', chat: target })
+                          : undefined
+                      }
+                    />
+                  )}
+                />
+              </>
+            )}
             {workerHits.length > 0 ? (
               <>
                 <div className={HEADING}>{t('bots.chats.workers', 'Workers')}</div>
@@ -351,6 +343,7 @@ export function BotChatsTab({
               <p className={NOTE}>{botChatMoreMatchesNote(t, moreMatches)}</p>
             ) : null}
             {!searching &&
+            !hasLanes &&
             !noneFromPick &&
             tree.state === 'ready' &&
             (onlyHome || chats.length === 0) ? (
@@ -376,27 +369,41 @@ export function BotChatsTab({
                 ) : null}
               </div>
             ) : null}
-            <BotChatPaging
-              more={
-                older > 0
-                  ? [
-                      {
-                        label: lastStep
-                          ? t('bots.chats.older', 'Show {{count}} older', { count: older })
-                          : t('bots.chats.olderStep', 'Show 8 more · {{count}} older', {
-                              count: older
-                            }),
-                        onClick: () => setSteps(steps + 1)
-                      }
-                    ]
-                  : []
-              }
-              onFewer={!searching && steps > 0 ? () => setSteps(0) : null}
-              className="px-2 py-1 text-xs"
-            />
+            {!hasLanes ? (
+              <BotChatPaging
+                more={
+                  older > 0
+                    ? [
+                        {
+                          label: lastStep
+                            ? t('bots.chats.older', 'Show {{count}} older', { count: older })
+                            : t('bots.chats.olderStep', 'Show 8 more · {{count}} older', {
+                                count: older
+                              }),
+                          onClick: () => setSteps(steps + 1)
+                        }
+                      ]
+                    : []
+                }
+                onFewer={!searching && steps > 0 ? () => setSteps(0) : null}
+                className="px-2 py-1 text-xs"
+              />
+            ) : null}
           </fieldset>
         </div>
       </div>
+      {laneDialog ? (
+        <BotLaneDialog
+          bot={bot}
+          mode={laneDialog}
+          onClose={() => setLaneDialog(null)}
+          onCreated={(created) => {
+            if (laneDialog.kind === 'create') {
+              void openBotLane(bot, created.id, { workspaceId })
+            }
+          }}
+        />
+      ) : null}
     </BotUsageLimitStopsContext.Provider>
   )
 }

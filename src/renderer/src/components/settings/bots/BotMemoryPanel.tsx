@@ -18,12 +18,14 @@ import type { BotHomeFile } from './use-bot-home-file'
 export function BotMemoryPanel({
   bot: listed,
   file,
+  onTabChange,
   defaultTab = 'facts',
   onOpenAsFile,
   children
 }: {
   bot: BotRef
   file: Pick<BotHomeFile, 'refresh'> & { disk: string }
+  onTabChange?: (tab: string) => void
   defaultTab?: 'facts' | 'history'
   onOpenAsFile?: () => void
   /** After the facts, on What it knows: the topic files. */
@@ -50,7 +52,11 @@ export function BotMemoryPanel({
   const load = useCallback(() => readBotMemoryHistory(bot), [bot])
   const undo = useCallback((id: string) => undoBotMemoryChange(bot, id), [bot])
   return (
-    <Tabs defaultValue={defaultTab}>
+    <Tabs
+      value={onTabChange ? defaultTab : undefined}
+      defaultValue={defaultTab}
+      onValueChange={onTabChange}
+    >
       <TabsList size="sm" className="w-full">
         <TabsTrigger value="facts">
           {t('settings.bots.memoryTabs.facts', 'What it knows')}

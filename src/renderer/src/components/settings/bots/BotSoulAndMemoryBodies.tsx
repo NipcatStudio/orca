@@ -93,12 +93,14 @@ export function BotSoulBody({
 export function BotMemoryBody({
   bot,
   home,
+  onTabChange,
   defaultTab,
   onOpenAsFile,
   children
 }: {
   bot: BotRef
   home: BotHome
+  onTabChange?: (tab: string) => void
   defaultTab?: 'facts' | 'history'
   onOpenAsFile?: () => void
   /** After the facts: the topic files. */
@@ -108,7 +110,13 @@ export function BotMemoryBody({
   return (
     <BotHomeFileBody home={home} file={memory} name="MEMORY.md">
       {(file) => (
-        <BotMemoryPanel bot={bot} file={file} defaultTab={defaultTab} onOpenAsFile={onOpenAsFile}>
+        <BotMemoryPanel
+          onTabChange={onTabChange}
+          bot={bot}
+          file={file}
+          defaultTab={defaultTab}
+          onOpenAsFile={onOpenAsFile}
+        >
           {children}
         </BotMemoryPanel>
       )}

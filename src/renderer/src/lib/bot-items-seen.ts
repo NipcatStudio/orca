@@ -154,3 +154,10 @@ export function markBotItemsSeen(bot: BotRef, seenEventId?: string): Promise<voi
     })
     .catch((error: unknown) => console.warn('[bots] items: marking them seen failed', error))
 }
+
+export function resetBotItemsSeenForTest(): void {
+  marks.clear()
+  clears.clear()
+  sendingClears.clear()
+  notify()
+}
