@@ -14,6 +14,7 @@ import type { prunePendingWorktreesForItemGone } from '../../window-ownership/ru
 import type { WorkspaceLookups } from '../catalog/workspace-lookups-contract'
 import type { RuntimeWorkspaces } from '../runtime-workspaces-contract'
 import type { StartupPrompts } from '../startup/startup-prompts-contract'
+import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
 import type { GroupFolderCreation } from './group-folder-creation'
 
 /** Creates worktrees and folder workspaces, with their first terminals. */
@@ -21,6 +22,12 @@ export type WorkspaceCreations = {
   readonly pendingCreatedWorktrees: ReadonlyMap<WorkspaceIdentity, Worktree>
 
   finishGroupFolderCreation: GroupFolderCreation['finish']
+  previewManagedWorktree(args: {
+    repoSelector: RuntimeManagedWorktreeCreateArgs['repoSelector']
+    name?: string
+    baseBranch?: string
+    branchNameOverride?: string
+  }): Promise<unknown>
   clearPendingCreatedWorktrees(): void
   forgetPendingCreatedWorktree(gone: Parameters<typeof prunePendingWorktreesForItemGone>[1]): void
   prunePendingCreatedWorktreesFromScan(): void

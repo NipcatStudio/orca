@@ -74,7 +74,9 @@ export type WorktreeActivateResult = {
 export type WorktreeRpcResults = {
   'worktree.activate': WorktreeActivateResult
   'worktree.adoptProvisionedRoot': CreateWorktreeResult
-  'worktree.create': CreateWorktreeResult & { agentTerminalHandle?: string }
+  'worktree.create':
+    | (CreateWorktreeResult & { agentTerminalHandle?: string })
+    | { dryRun: true; plan: unknown }
   'worktree.detectedList': DetectedWorktreeListResult & { removalReceipt?: WorktreeRemovalReceipt }
   'worktree.forceDeleteBranch': ForceDeleteWorktreeBranchResult
   'worktree.lineageList': LineageListResponse

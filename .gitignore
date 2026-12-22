@@ -114,6 +114,8 @@ docs/**
 !docs/STYLEGUIDE.md
 !docs/ARCHITECTURE.md
 !docs/GLOSSARY.md
+!docs/reference/
+!docs/reference/custom-worktree-creators.md
 !docs/development.md
 !docs/styleguide/
 !docs/styleguide/**

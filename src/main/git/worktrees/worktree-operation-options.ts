@@ -85,6 +85,7 @@ export type RemoveWorktreeOptions = GitWorktreeExecOptions & {
   savedDetachedBranch?: RemoveWorktreeResult['preservedBranch']
   onDetachedCleanupError?: (result: RemoveWorktreeResult) => Promise<void>
   /** Runs inside the acquired deletion slot, immediately before the checkout is deleted. */
+  creationManifestId?: string
   beforeCheckoutDelete?: () => Promise<void>
   emptyCheckoutBranch?: string
   expectedMarker?: string

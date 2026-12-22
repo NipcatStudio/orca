@@ -1,3 +1,4 @@
+import { readWorktreeMetaForRepo } from '../../../persistence/host-qualified-worktree-meta'
 import {
   CheckoutIdentityRefusal,
   worktreeRemovalOutcome
@@ -112,6 +113,11 @@ async function runFinishRuntimeLocalWorktreeRemoval(
   const localOptions = args.backgroundBranchProof
     ? { ...args.localOptions, backgroundBranchProof: true }
     : args.localOptions
+  const creationManifestId = readWorktreeMetaForRepo(
+    args.store,
+    args.target.id,
+    repo
+  )?.creationManifestId
   const canonicalPath = refreshed.path
   const native = usesNativeWindowsRemoval(canonicalPath, localOptions)
   const hasInlineGuard =
@@ -123,6 +129,7 @@ async function runFinishRuntimeLocalWorktreeRemoval(
     try {
       removalResult = args.preserveBranchHead(
         await removeWorktree(repo.path, canonicalPath, args.force, {
+          creationManifestId,
           ...(!args.deleteBranch ? { deleteBranch: args.deleteBranch } : {}),
           ...(args.verifiedMergedBranch ? { verifiedMergedBranch: args.verifiedMergedBranch } : {}),
           knownRemovedWorktree: refreshed,
@@ -139,7 +146,7 @@ async function runFinishRuntimeLocalWorktreeRemoval(
       )
     } catch (error) {
       // A refused identity check deleted nothing; recovery must not delete someone else's folder.
-      if (error instanceof CheckoutIdentityRefusal || native) {
+      if (creationManifestId || error instanceof CheckoutIdentityRefusal || native) {
         throw error
       }
       const leftoverRefusal = args.force

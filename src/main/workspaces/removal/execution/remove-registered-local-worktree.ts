@@ -1,3 +1,4 @@
+import { creationManifestIdForRepo } from '../../worktree-creation/manifest-identity'
 import { worktreeRemovalLifetime } from '../worktree-removal-lifetime'
 import { CheckoutIdentityRefusal, worktreeRemovalOutcome } from '../worktree-removal-leftover'
 import {
@@ -22,7 +23,6 @@ import { cleanupLocalOrphanedWorktreeDirectory } from '../local-orphaned-worktre
 import { recoverPartialLocalWorktreeRemoval } from '../local-worktree-removal-recovery'
 import { withWorktreeRemoveStageSpan } from '../../../observability/instrumentation'
 import { assertNestedWorktreeRemovalApproval } from '../nested-worktree-removal-plan'
-import { cleanupUnusedWorktreePushTargetRemote } from '../../../git/remotes/worktree-push-target-reconciliation'
 import {
   runOrcaWorktreeMutation,
   WORKTREE_REMOVE_MUTATION_MAX_HOLD_MS
@@ -35,17 +35,11 @@ import {
 } from './preserved-branch-cleanup'
 import { stopPtysForDestructiveWorktreeRemoval } from './worktree-removal-ownership'
 import * as backgroundRemoval from '../worktree-background-removal'
-import {
-  clearFailedWorktreeRemovalRecord,
-  recordWorktreeDetachedBranch,
-  recordWorktreeTrashPath
-} from '../worktree-removal-table'
+import { recordWorktreeDetachedBranch, recordWorktreeTrashPath } from '../worktree-removal-table'
 import { finishAlreadyRemovedLocalWorktree } from '../already-removed-local-worktree'
 import { worktreeHostIdentity } from '../../../persistence/worktree-meta-host-identity'
-import {
-  purgeRemovedLocalWorktree,
-  verifyLocalWorktreeCompanions
-} from './registered-local-worktree-purge'
+import { verifyLocalWorktreeCompanions } from './registered-local-worktree-purge'
+import { createRegisteredLocalWorktreePurge } from './registered-local-worktree-purge-binding'
 
 export async function removeRegisteredLocalWorktree(
   context: WorktreeRemovalContext,
@@ -66,6 +60,7 @@ export async function removeRegisteredLocalWorktree(
   preloadedLinkedPaths?: string[],
   checkoutGuard?: { gitdir: string | undefined }
 ): Promise<RemoveWorktreeResult> {
+  const creationManifestId = creationManifestIdForRepo(context.store, args.worktreeId, repo)
   const canonicalWorktreePath = registeredWorktree.path
   const { expectedCheckout, force = false } = args
   const verifyCompanions = () =>
@@ -75,6 +70,7 @@ export async function removeRegisteredLocalWorktree(
     repo,
     registeredWorktree,
     verifyCompanions,
+    creationManifestId,
     force,
     discardSubmoduleWork: args.allowUnverifiedPtyStop === true,
     localOptions: localWorktreeGitOptions,
@@ -86,27 +82,17 @@ export async function removeRegisteredLocalWorktree(
       ? (refreshed) => assertNestedWorktreeRemovalApproval([refreshed], [expectedCheckout])
       : undefined
   })
-  const cleanupPushTarget = () =>
-    cleanupUnusedWorktreePushTargetRemote(
-      repo.path,
-      args.worktreeId,
-      removedMeta,
-      context.store,
-      localWorktreeGitOptions
-    )
-  const purgeRemoved = (withStageSpans: boolean): Promise<void> => {
-    clearFailedWorktreeRemovalRecord(args.worktreeId)
-    return purgeRemovedLocalWorktree({
-      context,
-      args,
-      repoId,
-      canonicalWorktreePath,
-      removalHostId,
-      deleteBranch,
-      cleanupPushTarget,
-      withStageSpans
-    })
-  }
+  const { purgeRemoved } = createRegisteredLocalWorktreePurge({
+    context,
+    args,
+    repoPath: repo.path,
+    repoId,
+    canonicalWorktreePath,
+    removalHostId,
+    deleteBranch,
+    removedMeta,
+    localWorktreeGitOptions
+  })
   if (!prepared) {
     const result = await finishAlreadyRemovedLocalWorktree({
       repoId,
@@ -170,8 +156,8 @@ export async function removeRegisteredLocalWorktree(
       try {
         try {
           const removeOptions = {
+            creationManifestId,
             ...(!deleteBranch ? { deleteBranch } : {}),
-            // Reuse the authoritative listing instead of rescanning siblings during deletion.
             knownRemovedWorktree: refreshedRegisteredWorktree,
             onDetachedCleanupError: async (result: RemoveWorktreeResult) => {
               removalResult = result
@@ -190,6 +176,7 @@ export async function removeRegisteredLocalWorktree(
           )
         } catch (error) {
           if (
+            creationManifestId ||
             error instanceof CheckoutIdentityRefusal ||
             usesNativeWindowsRemoval(canonicalWorktreePath, cleanupOptions)
           ) {
