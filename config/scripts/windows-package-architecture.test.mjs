@@ -16,6 +16,8 @@ function loadBuilderConfigWithEnv(overrides) {
   const configPath = require.resolve('../electron-builder.config.cjs')
   const saved = new Map()
   for (const key of [
+    'ORCA_WIN_SIGNED',
+    'ORCA_SIGNPATH_UNINSTALLER_SIGNAL_DIR',
     'ORCA_WIN_HOURLY',
     'ORCA_WIN_ADHOC',
     'ORCA_HOURLY_BUILD_VERSION',
@@ -73,7 +75,7 @@ describe('Windows package architecture', () => {
   })
 
   it('configures dual bridge publisherName for release builds and omits it on unsigned dev channels', () => {
-    const releaseConfig = loadBuilderConfigWithEnv({})
+    const releaseConfig = loadBuilderConfigWithEnv({ ORCA_WIN_SIGNED: '1' })
     expect(releaseConfig.win.signtoolOptions.publisherName).toEqual([
       'SignPath Foundation',
       'Lovecast Inc. d/b/a Stably AI'
