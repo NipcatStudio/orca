@@ -30,6 +30,7 @@ import {
   botChatOffersDelete,
   type BotChatTreeChat
 } from '../../../../../shared/bots/chat-tree/bot-chat-tree'
+import { BotLaneIcon } from '../bot-lane-icon'
 
 type MenuKind = 'dropdown' | 'context'
 
@@ -37,12 +38,14 @@ function BotChatMenuItems({
   bot,
   chat,
   kind,
-  onOpen
+  onOpen,
+  onPromoteToLane
 }: {
   bot: Bot
   chat: BotChatTreeChat
   kind: MenuKind
   onOpen: () => void
+  onPromoteToLane?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
   const deleteChat = useDeleteOrcaChat()
@@ -50,12 +53,20 @@ function BotChatMenuItems({
   const Item = kind === 'context' ? ContextMenuItem : DropdownMenuItem
   const Separator = kind === 'context' ? ContextMenuSeparator : DropdownMenuSeparator
   const label = t('bots.chats.delete', 'Delete chat')
+  const promotable =
+    onPromoteToLane && !chat.closed && chat.origin !== 'home' && !chat.homeOf && !chat.run
   return (
     <>
       <Item onSelect={onOpen}>
         <ArrowUpRight className="size-3.5" />
         {t('bots.chats.open', 'Open')}
       </Item>
+      {promotable ? (
+        <Item onSelect={onPromoteToLane}>
+          <BotLaneIcon className="size-3.5" />
+          {t('bots.lanes.promoteChat', 'Promote to lane…')}
+        </Item>
+      ) : null}
       {botChatOffersDelete(chat) ? (
         <>
           <Separator />
@@ -108,11 +119,13 @@ export function BotChatContextMenu({
   bot,
   chat,
   onOpen,
+  onPromoteToLane,
   children
 }: {
   bot: Bot
   chat: BotChatTreeChat
   onOpen: () => void
+  onPromoteToLane?: () => void
   children: React.ReactElement
 }): React.JSX.Element {
   if (!botChatHasMenu(chat)) {
@@ -121,8 +134,14 @@ export function BotChatContextMenu({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-44">
-        <BotChatMenuItems bot={bot} chat={chat} kind="context" onOpen={onOpen} />
+      <ContextMenuContent className="w-48">
+        <BotChatMenuItems
+          bot={bot}
+          chat={chat}
+          kind="context"
+          onOpen={onOpen}
+          onPromoteToLane={onPromoteToLane}
+        />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -133,11 +152,13 @@ export function BotChatMoreButton({
   bot,
   chat,
   onOpen,
+  onPromoteToLane,
   className
 }: {
   bot: Bot
   chat: BotChatTreeChat
   onOpen: () => void
+  onPromoteToLane?: () => void
   className?: string
 }): React.JSX.Element | null {
   const t = useTranslate()
@@ -171,11 +192,17 @@ export function BotChatMoreButton({
       {/* React bubbles portal events to the row, which would open the chat on a menu pick. */}
       <DropdownMenuContent
         align="end"
-        className="w-44"
+        className="w-48"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <BotChatMenuItems bot={bot} chat={chat} kind="dropdown" onOpen={onOpen} />
+        <BotChatMenuItems
+          bot={bot}
+          chat={chat}
+          kind="dropdown"
+          onOpen={onOpen}
+          onPromoteToLane={onPromoteToLane}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

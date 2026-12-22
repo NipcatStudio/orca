@@ -112,7 +112,12 @@ type BotItemWriteAnswer = {
   intro?: string
 }
 
-type BotItemEventsPage = { events: BotItemEvent[]; nextCursor?: string; earlierCursor?: string }
+type BotItemEventsPage = {
+  events: BotItemEvent[]
+  nextCursor?: string
+  earlierCursor?: string
+  laneHandoffEventId?: string
+}
 
 type BotItemOwnerShown =
   | (BotItemEventsPage & { item: BotItem; workersTimedOut?: true })
@@ -224,6 +229,7 @@ export type BotRpcResults = {
     clearedThrough?: string
     pruneUnverified?: boolean
   }
+  'bots.items.owner.moveLane': { itemVersion: number; lastEventId: string }
   'bots.items.owner.opened': { seenEventId: string }
   'bots.items.owner.reassign': BotItemWriteAnswer
   'bots.items.owner.show': BotItemOwnerShown

@@ -1,3 +1,4 @@
+import { createBotLaneOpener } from '../bot-lane-open'
 import { sessionOpenDeps } from '@/lib/agent-session/open/session-open-deps'
 import { activateAiVaultStructuredSession } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 import { focusOpenSessionInTwinRow } from '@/lib/agent-session/open/twin-row-session-focus'
@@ -47,7 +48,7 @@ import { isBotGroupMemberSession } from '../../../../../shared/bots/groups/bot-g
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 
 /** A bot's home as the catalog stamps it: on the host that listed the bot, not only this computer. */
-type BotHome = Pick<Bot, 'folderWorkspaceId'> & BotOnHost
+export type BotHome = Pick<Bot, 'folderWorkspaceId'> & BotOnHost
 
 /** Why the open stopped, as the toast's one body line: the Home lives on the bot's host. */
 function homeDidNotLoad(): string {
@@ -114,8 +115,17 @@ export async function openBotChatTab(
   intent: ChatOpenIntent = clickBotOpen(),
   signal?: AbortSignal
 ): Promise<boolean> {
+  return Boolean(await openBotChatDestination(bot, sessionId, intent, signal))
+}
+
+async function openBotChatDestination(
+  bot: BotHome,
+  sessionId: string,
+  intent: ChatOpenIntent = clickBotOpen(),
+  signal?: AbortSignal
+): Promise<boolean | 'routed'> {
   const retry = (): Promise<boolean> => openBotChatTab(bot, sessionId)
-  if (signal?.aborted) {
+  if (signal?.aborted || intent.moved()) {
     intent.stop()
     return false
   }
@@ -134,14 +144,14 @@ export async function openBotChatTab(
       )
     ) {
       intent.stop()
-      return true
+      return 'routed'
     }
     if (
       !intent.moved() &&
       focusOpenSessionInTwinRow(folderWorkspaceKey(bot.folderWorkspaceId), sessionId)
     ) {
       intent.stop()
-      return true
+      return 'routed'
     }
   }
   if (isBotGroupMemberSession(sessionId)) {
@@ -157,6 +167,10 @@ export async function openBotChatTab(
     )
   }
   // The home switch below is this open's own move; nothing past it is watched.
+  const state = useAppStore.getState()
+  const recordVisit =
+    !state.isNavigatingHistory &&
+    state.activeWorktreeId === folderWorkspaceKey(bot.folderWorkspaceId)
   const home = await admitServerBotHome(
     bot,
     signal ? { ...intent, moved: () => signal.aborted || intent.moved() } : intent
@@ -176,11 +190,22 @@ export async function openBotChatTab(
   }
   const target = botTarget(bot)
   const workspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
-  return activateAiVaultStructuredSession(
+  const opened = await activateAiVaultStructuredSession(
     { structuredSession: { sessionId, workspaceId } },
     { retry, deps: sessionOpenDeps(signal) },
     target
   )
+  if (opened && !signal?.aborted && recordVisit) {
+    recordWorkerVisit(workspaceId)
+  }
+  return opened
+}
+
+function recordWorkerVisit(workspaceId: string): void {
+  const state = useAppStore.getState()
+  if (!state.isNavigatingHistory) {
+    state.recordWorktreeVisit(workspaceId)
+  }
 }
 
 export async function openReviewedBotChat(
@@ -188,11 +213,11 @@ export async function openReviewedBotChat(
   sessionId: string,
   signal?: AbortSignal
 ): Promise<boolean> {
-  const opened = await openBotChatTab(bot, sessionId, undefined, signal)
-  if (opened && !signal?.aborted) {
+  const opened = await openBotChatDestination(bot, sessionId, undefined, signal)
+  if (opened === true && !signal?.aborted) {
     void markSeen(bot, [sessionId])
   }
-  return opened
+  return Boolean(opened)
 }
 
 /** Starts a bot chat on its host from the user's click, then opens it here. A move to another
@@ -247,6 +272,7 @@ export function openBotSession(
     sessionId
   )
   if (shown) {
+    recordWorkerVisit(resolved?.workspaceId ?? folderWorkspaceKey(bot.folderWorkspaceId))
     cancelPendingBotThreadOpen()
     cancelPendingChatOpen()
     targetBotChatLatest(sessionId)
@@ -255,8 +281,8 @@ export function openBotSession(
   }
   if (!teammate) {
     const agent = resolved?.agent ?? bot
-    void openBotChatTab(agent, sessionId).then((opened) =>
-      opened ? markSeen(agent, [sessionId]) : undefined
+    void openBotChatDestination(agent, sessionId).then((opened) =>
+      opened === true ? markSeen(agent, [sessionId]) : undefined
     )
     return
   }
@@ -374,3 +400,7 @@ export function openWorkspaceChatRow(bot: Bot, chat: BotChatTreeChat, workspaceI
     openBotSession(resolved.agent, chat.chatId, resolved.workspaceId)
   }
 }
+
+const laneActions = { clickBotOpen, markSeen, openBotChatDestination, shownChatTab }
+export type BotLaneChatActions = typeof laneActions
+export const openBotLane = createBotLaneOpener(laneActions)

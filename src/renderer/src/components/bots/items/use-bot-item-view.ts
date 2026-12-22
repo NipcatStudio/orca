@@ -147,12 +147,18 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
           item = page.item
           workersTimedOut = page.workersTimedOut === true
           if (live) {
-            setLoaded(loadedFrom(page))
+            setLoaded({
+              item: page.item,
+              events: withReceipt(page.events, page.item, page.laneHandoffEventId),
+              earlierCursor: page.earlierCursor ?? null,
+              eventsRead: true
+            })
           }
         } else {
           // Changes since: only the events after the newest one shown; pages 2+ skip item & link joins.
           let after = known.events.at(-1)?.id
           item = known.item
+          let receipt: string | undefined
           const added: BotItemEvent[] = []
           let eventsOnly = false
           for (let remainingItemRefreshes = 3; live;) {
@@ -163,6 +169,7 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
             item = page.item ?? item
             if (!eventsOnly) {
               workersTimedOut = page.workersTimedOut === true
+              receipt = page.laneHandoffEventId
             }
             added.push(...page.events.filter((event) => event.id !== after))
             if (after && page.nextCursor) {
@@ -179,7 +186,14 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
             remainingItemRefreshes -= 1
           }
           if (live) {
-            setLoaded((prev) => withBotItemViewChanges(prev, item, added))
+            setLoaded((prev) => {
+              const next = withBotItemViewChanges(prev, item, added)
+              if (!next || !receipt) {
+                return next
+              }
+              const events = withReceipt(next.events, next.item, receipt)
+              return events === next.events ? next : { ...next, events }
+            })
           }
         }
         if (live) {
@@ -324,4 +338,18 @@ export function useBotItemView(bot: BotRef, uid: string, listed?: BotItem): BotI
     loadEarlier,
     retry: () => setAttempt((value) => value + 1)
   }
+}
+function withReceipt(events: BotItemEvent[], item: BotItem, receipt?: string): BotItemEvent[] {
+  const tail = events.at(-1)
+  if (
+    !receipt ||
+    receipt !== item.lastEventId ||
+    tail?.id !== receipt ||
+    tail.kind !== 'reassigned_lane' ||
+    tail.actor.kind !== 'owner' ||
+    tail.data.handoffSent === true
+  ) {
+    return events
+  }
+  return [...events.slice(0, -1), { ...tail, data: { ...tail.data, handoffSent: true } }]
 }

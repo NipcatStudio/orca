@@ -272,7 +272,13 @@ function BotActivityTab({
     setReturnTo(null)
     walk.close()
   }
-  useBotItemOpenRequest(bot, (uid, _owner, follow) => openItem(uid, follow), showList)
+  // A chat's item chip asks for an item: open it here when it is this bot's.
+  useBotItemOpenRequest(
+    bot,
+    (uid, _owner, follow) => openItem(uid, follow),
+    botRefKey(bot),
+    showList
+  )
   const back = (): void => {
     const left = walk.close()
     const listed = BOT_ITEM_GROUP_IDS.flatMap((id) => walkList.groups[id].map((item) => item.uid))

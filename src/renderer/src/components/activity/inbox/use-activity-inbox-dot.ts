@@ -22,6 +22,15 @@ import {
 } from './activity-inbox'
 import { useLiveAccessRequests } from './use-live-access-requests'
 import { botsWithItemMarkedUnread } from './activity-inbox-bot-item-marks'
+import {
+  hasActivityInboxHostFilter,
+  isActivityInboxWorktreeIdHostVisible,
+  resolveActivityInboxHostScope,
+  useActivityInboxHostScope,
+  type ResolvedActivityInboxHostScope
+} from './activity-inbox-host-filter'
+
+const NO_BOTS = [] as const
 
 // Same-turn heartbeats keep the epoch, so they never rerun the scan; turn and freshness changes bump it.
 function createAgentAttentionSelector() {
@@ -38,7 +47,8 @@ function createAgentAttentionSelector() {
       ptyIdsByTabId: AppState['ptyIdsByTabId'],
       // Empty without bots. Only changes when the set of bot-owned workspaces changes.
       botWorkspaceKey: string,
-      _orphanedRowsRevision: number
+      _orphanedRowsRevision: number,
+      hostScope: ResolvedActivityInboxHostScope
     ) =>
       hasActivityInboxAgentAttention(
         {
@@ -51,10 +61,26 @@ function createAgentAttentionSelector() {
         },
         getAgentStatusEpochNow(state.agentStatusEpoch),
         botWorkspaceKey ? (id, entry) => isBotAgentRow(state, readBots(), id, entry) : null,
-        orphanedRows.startScan(state)
+        orphanedRows.startScan(state),
+        hasActivityInboxHostFilter(hostScope)
+          ? (worktreeId, paneKey, entry, ptyId) =>
+              isActivityInboxWorktreeIdHostVisible(
+                state,
+                botWorkspaceKey ? readBots() : NO_BOTS,
+                worktreeId,
+                hostScope,
+                paneKey,
+                entry,
+                ptyId
+              )
+          : null
       )
   )
-  return (state: AppState, botWorkspaceKey: string): boolean =>
+  return (
+    state: AppState,
+    botWorkspaceKey: string,
+    hostScope: ResolvedActivityInboxHostScope
+  ): boolean =>
     select(
       state,
       state.migrationUnsupportedByPtyId,
@@ -64,7 +90,8 @@ function createAgentAttentionSelector() {
       state.agentStatusByPaneKey.projection.rowOwnersRevision(),
       state.ptyIdsByTabId,
       botWorkspaceKey,
-      orphanedRows.revision(state)
+      orphanedRows.revision(state),
+      hostScope
     )
 }
 
@@ -98,20 +125,31 @@ export type ActivityInboxAttention = {
 // One-off measurements use the same sources as the dot without subscribing to them.
 export function readActivityInboxAttention(state: AppState): boolean {
   const enabled = selectBotsEnabled(state)
-  const bots = enabled ? readBots() : []
+  const bots = enabled ? readBots() : NO_BOTS
+  const hostScope = resolveActivityInboxHostScope({
+    botsVisibleHostIds: state.botsVisibleHostIds,
+    visibleWorkspaceHostIds: state.visibleWorkspaceHostIds,
+    workspaceHostScope: state.workspaceHostScope
+  })
   return (
     hasActivityInboxAgentAttention(
       state,
       getAgentStatusEpochNow(state.agentStatusEpoch),
       bots.length ? (id, entry) => isBotAgentRow(state, bots, id, entry) : null,
-      (id, entry) => isOrphanedActivityAgentRow(state, id, entry)
+      (id, entry) => isOrphanedActivityAgentRow(state, id, entry),
+      hasActivityInboxHostFilter(hostScope)
+        ? (id, paneKey, entry, ptyId) =>
+            isActivityInboxWorktreeIdHostVisible(state, bots, id, hostScope, paneKey, entry, ptyId)
+        : null
     ) ||
     (enabled &&
-      (hasActivityInboxBotAttention(enabled) ||
-        readRequests().some((request) => isLiveAccessRequest(request)) ||
+      (hasActivityInboxBotAttention(enabled, hostScope.botsVisibleHostIds) ||
+        readRequests().some((request) =>
+          isLiveAccessRequest(request, Date.now(), hostScope.botsVisibleHostIds)
+        ) ||
         createMarkedUnreadSelector()(
           state.botItemActivityMarks,
-          readActivityInboxBotKeys(enabled)
+          readActivityInboxBotKeys(enabled, hostScope.botsVisibleHostIds)
         ) !== ''))
   )
 }
@@ -121,29 +159,31 @@ export function useActivityInboxAttention(): ActivityInboxAttention {
   const [selectAgentAttention] = useState(createAgentAttentionSelector)
   const allBots = useSyncExternalStore(subscribeToBotChanges, readBots)
   const botsEnabled = useAppStore(selectBotsEnabled)
+  const hostScope = useActivityInboxHostScope()
+  const botsVisibleHostIds = hostScope.botsVisibleHostIds
   const bots = botsEnabled && allBots.length > 0 ? allBots : null
   // Primitive key of bot-owned workspaces only, so unrelated worktree updates never re-scan panes.
   const botWorkspaceKey = useAppStoreWithHostStatuses((s, statuses) =>
     bots ? selectBotWorkspaceIdsKey(s, statuses, bots) : ''
   )
   const agents = useAppStoreWithHostStatuses((state) =>
-    selectAgentAttention(state, botWorkspaceKey)
+    selectAgentAttention(state, botWorkspaceKey, hostScope)
   )
   // Never useBots(): it would start a bots.list. The snapshot notifies only when its lists change.
   const botTasks = useSyncExternalStore(subscribeToBotsAndSeen, () =>
-    hasActivityInboxBotAttention(botsEnabled)
+    hasActivityInboxBotAttention(botsEnabled, botsVisibleHostIds)
   )
   // An item you re-marked unread is news again, though the bot's seen cursor has passed it; only for a bot
   // the inbox lists, as botTasks counts.
   const [selectMarkedUnread] = useState(createMarkedUnreadSelector)
   const countedBotKeys = useSyncExternalStore(subscribeToBotChanges, () =>
-    readActivityInboxBotKeys(botsEnabled)
+    readActivityInboxBotKeys(botsEnabled, botsVisibleHostIds)
   )
   const unreadMarkBotKeys = useAppStoreKey('botItemActivityMarks', (botItemActivityMarks) =>
     selectMarkedUnread(botItemActivityMarks, countedBotKeys)
   )
   // A request is a to-do: it lights the dot until it is decided or expires.
-  const access = useLiveAccessRequests().length > 0
+  const access = useLiveAccessRequests(botsVisibleHostIds).length > 0
   return {
     agents,
     bots: botsEnabled && (botTasks || unreadMarkBotKeys !== '' || access),

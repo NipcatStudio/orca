@@ -1,20 +1,19 @@
 import { systemPreferences } from 'electron'
 import {
-  HISTORY_SWIPE_AVAILABILITY_CHANNEL,
   HISTORY_SWIPE_GESTURE_CHANNEL,
   HISTORY_SWIPE_LOCK_CHANNEL,
   HISTORY_SWIPE_WHEEL_CHANNEL,
   HistorySwipeGesture,
-  readHistorySwipeAvailability,
   readHistorySwipeWheel,
-  type HistorySwipeAvailability,
   type HistorySwipeDirection,
   type HistorySwipeIndicatorState,
+  type HistorySwipeSurface,
   type HistorySwipeUpdate
 } from '../../../../shared/history-swipe/history-swipe-gesture'
 import { onMacTrackpadPhase } from './macos-trackpad-lift'
 
-const appHistoryAvailability = new WeakMap<Electron.WebContents, HistorySwipeAvailability>()
+import { canAppHistorySwipe } from './history-swipe-availability'
+export { canAppHistorySwipe, trackAppHistorySwipeAvailability } from './history-swipe-availability'
 
 function canPageGo(guest: Electron.WebContents, direction: HistorySwipeDirection): boolean {
   if (guest.isDestroyed()) {
@@ -22,17 +21,6 @@ function canPageGo(guest: Electron.WebContents, direction: HistorySwipeDirection
   }
   const history = guest.navigationHistory
   return direction === 'back' ? history.canGoBack() : history.canGoForward()
-}
-
-export function canAppHistorySwipe(
-  renderer: Electron.WebContents | null | undefined,
-  direction: HistorySwipeDirection
-): boolean {
-  const availability = renderer ? appHistoryAvailability.get(renderer) : undefined
-  if (!availability) {
-    return true
-  }
-  return availability[direction]
 }
 
 export function canHistorySwipeNavigate(
@@ -55,50 +43,19 @@ export function canHistorySwipeNavigate(
   return canAppHistorySwipe(renderer, direction)
 }
 
-/** Tracks each window renderer's app-history availability so unavailable swipes don't freeze scrolling. */
-export function trackAppHistorySwipeAvailability(host: Electron.WebContents): () => void {
-  if (process.platform !== 'darwin') {
-    return () => {}
-  }
-  const onMessage = (event: Electron.IpcMainEvent, channel: string, ...args: unknown[]): void => {
-    if (
-      channel !== HISTORY_SWIPE_AVAILABILITY_CHANNEL ||
-      host.isDestroyed() ||
-      !host.mainFrame ||
-      event.senderFrame !== host.mainFrame
-    ) {
-      return
-    }
-    const availability = readHistorySwipeAvailability(args[0])
-    if (availability) {
-      appHistoryAvailability.set(host, availability)
-    }
-  }
-  const onNavigation = (
-    details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>
-  ): void => {
-    if (details.isMainFrame && !details.isSameDocument) {
-      appHistoryAvailability.delete(host)
-    }
-  }
-  host.on('ipc-message', onMessage)
-  host.on('did-start-navigation', onNavigation)
-  return () => {
-    appHistoryAvailability.delete(host)
-    if (!host.isDestroyed()) {
-      host.off('ipc-message', onMessage)
-      host.off('did-start-navigation', onNavigation)
-    }
-  }
-}
-
 /** The one routing for every swipe source: a page's own history when available, else workspace history. */
 export function sendHistoryNavigation(
   renderer: Electron.WebContents | null | undefined,
   direction: HistorySwipeDirection,
-  page?: { guest: Electron.WebContents; browserPageId: string }
+  page?: { guest: Electron.WebContents; browserPageId: string },
+  /** A streamed page owns its history on its own host; this window only relays the step. */
+  remotePageId?: string
 ): void {
   if (!renderer || renderer.isDestroyed()) {
+    return
+  }
+  if (remotePageId) {
+    renderer.send('ui:browserHistoryNavigate', { browserPageId: remotePageId, direction })
     return
   }
   if (page) {
@@ -110,7 +67,7 @@ export function sendHistoryNavigation(
       return
     }
   }
-  renderer.send('ui:worktreeHistoryNavigate', direction)
+  renderer.send('ui:worktreeHistoryNavigate', direction, 'swipe')
 }
 
 /** Shows the swipe indicator in the window that owns the swipe, and navigates on commit. */
@@ -134,12 +91,19 @@ export function routeHistorySwipe(
     indicator = {
       direction: update.direction,
       progress: update.progress,
+      ...(!page && update.surface ? { surface: update.surface } : {}),
       browserPageId
     }
   }
   renderer.send('ui:historySwipe', indicator)
   if (update.kind === 'commit') {
-    sendHistoryNavigation(renderer, update.direction, page)
+    if (!page && update.surface === 'bot-panel') {
+      if (canAppHistorySwipe(renderer, update.direction, update.surface)) {
+        renderer.send('ui:botPanelHistoryNavigate', update.direction)
+      }
+      return
+    }
+    sendHistoryNavigation(renderer, update.direction, page, update.remotePageId)
   }
 }
 
@@ -155,7 +119,7 @@ export function trackHistorySwipe({
 }: {
   contents: Electron.WebContents
   isSuppressed: () => boolean
-  canNavigate?: (direction: HistorySwipeDirection) => boolean
+  canNavigate?: (direction: HistorySwipeDirection, surface?: HistorySwipeSurface) => boolean
   onUpdate: (update: HistorySwipeUpdate) => void
 }): () => void {
   if (process.platform !== 'darwin') {
@@ -166,6 +130,8 @@ export function trackHistorySwipe({
   let scrollAwaitingTouch = false
   let armed = false
   let locked = false
+  let activeId: number | null = null
+  let landing: { surface?: HistorySwipeSurface; remotePageId?: string } | null = null
 
   // Why: every settle path goes through here, which also unfreezes what the frame froze at lock.
   const disarm = (): void => {
@@ -175,6 +141,8 @@ export function trackHistorySwipe({
     armed = false
     locked = false
     scrollAwaitingTouch = false
+    activeId = null
+    landing = null
   }
 
   const arm = (): void => {
@@ -184,24 +152,32 @@ export function trackHistorySwipe({
       systemPreferences.isSwipeTrackingFromScrollEventsEnabled()
     ) {
       armed = true
-      contents.send(HISTORY_SWIPE_GESTURE_CHANNEL, gesture.begin())
+      activeId = gesture.begin()
+      contents.send(HISTORY_SWIPE_GESTURE_CHANNEL, activeId)
     }
   }
 
   // Why: suppression can start after the last wheel sample, so recheck it before a commit.
   const settle = (update: HistorySwipeUpdate | null): void => {
-    if (update) {
-      onUpdate(update.kind === 'commit' && isSuppressed() ? { kind: 'cancel' } : update)
+    const target = landing
+    disarm()
+    if (!update) {
+      return
     }
+    onUpdate(
+      update.kind === 'commit'
+        ? isSuppressed()
+          ? { kind: 'cancel' }
+          : { ...update, ...target }
+        : update
+    )
   }
 
   const release = (): void => {
-    disarm()
     settle(gesture.release())
   }
 
   const end = (): void => {
-    disarm()
     settle(gesture.end())
   }
 
@@ -270,16 +246,22 @@ export function trackHistorySwipe({
       return
     }
     const wheel = readHistorySwipeWheel(args[0])
-    if (!wheel) {
+    if (!wheel || wheel.gestureId !== activeId) {
       return
     }
+    // Why: the routing target is decided by where the gesture started, not by its later momentum samples.
+    landing ??= wheel.surface
+      ? { surface: wheel.surface }
+      : wheel.remotePageId
+        ? { remotePageId: wheel.remotePageId }
+        : {}
     if (isSuppressed()) {
       cancel()
       return
     }
     const update = gesture.record(wheel)
     if (update?.kind === 'progress' && !locked) {
-      if (canNavigate(update.direction)) {
+      if (canNavigate(update.direction, landing.surface)) {
         locked = true
         contents.send(HISTORY_SWIPE_LOCK_CHANNEL, wheel.gestureId)
       } else {
@@ -293,7 +275,11 @@ export function trackHistorySwipe({
       disarm()
     }
     if (update) {
-      onUpdate(update)
+      onUpdate(
+        update.kind === 'progress' && landing?.surface
+          ? { ...update, surface: landing.surface }
+          : update
+      )
     }
   }
 

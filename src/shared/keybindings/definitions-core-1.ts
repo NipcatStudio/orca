@@ -170,7 +170,9 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
     group: 'Global',
     scope: 'global',
     searchKeywords: ['shortcut', 'dictation', 'voice', 'speech', 'microphone'],
-    defaultBindings: platformBindings(['Mod+E'])
+    defaultBindings: platformBindings(['Mod+E']),
+    // Function keys (the Mac's dictation key arrives as F18) type nothing, so they may stand alone.
+    allowBareKeybindings: true
   },
   {
     id: 'view.tasks',

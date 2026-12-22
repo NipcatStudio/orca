@@ -2,7 +2,8 @@
 // (its header gear) and Settings › Bots. Hosts differ only in width, scrolling and where Back goes from the root.
 import { SettingsSubpageHeading } from '@/components/settings/navigation/SettingsBackButton'
 import { useResetOtherBotConnectorPage } from '@/lib/bots/settings/bot-connector-page'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
+import { botPanelHistory } from '../bot-panel-history'
+import { useCallback, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { ChevronLeft, CloudOff } from 'lucide-react'
 import { BreadcrumbButton } from '@/components/ui/breadcrumb-button'
 import { Button } from '@/components/ui/button'
@@ -179,6 +180,10 @@ export function BotSettingsView({
     () => (host === 'panel' ? registerBotSettingsPanelLeave(guards.ask) : undefined),
     [guards, host]
   )
+  useLayoutEffect(
+    () => (host === 'panel' ? botPanelHistory.registerGuards(guards) : undefined),
+    [guards, host]
+  )
   // The subpage Back left, whose row takes focus on the root, and the root scroll position to restore.
   const cameFrom = useRef<BotSettingsPage | null>(null)
   const screenRef = useRef<HTMLElement | null>(null)
@@ -281,6 +286,7 @@ export function BotSettingsView({
             event.key !== 'Escape' ||
             isImeOwnedKeyboardEvent(event) ||
             event.defaultPrevented ||
+            hasVisibleOverlay() ||
             !(event.target instanceof Node && event.currentTarget.contains(event.target))
           ) {
             return
@@ -326,6 +332,7 @@ export function BotSettingsView({
                 )}
               >
                 <BotSettingsSubpage
+                  host={host}
                   bot={bot}
                   home={home}
                   place={{ ...place, page: place.page }}
