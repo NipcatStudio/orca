@@ -10,7 +10,7 @@ import { StoreRuntimeState, type StoreRuntimeOptions } from './store-runtime-sta
 import {
   createStoreDomains,
   installStoreDomainContexts,
-  STORE_DOMAIN_OPERATION_CLASSES,
+  installStoreDomainOperations,
   type StoreDomains,
   type StoreDomainOperations
 } from './store-domain-composition'
@@ -41,6 +41,7 @@ import type { ProfileStateDatabaseQuarantine } from '../profile-state/recovery/p
 import type { Repo } from '../../../shared/repository/repo-types'
 import { createInitialHomeWorkspaceState } from './profile-loading/initial-home-workspace-state'
 import { registerLoadedPaneIdentity } from './profile-loading/register-loaded-pane-identity'
+import { setConfiguredWindowsCpuAffinity } from '../../windows/windows-cpu-affinity'
 import {
   beginProfileStateMaintenance,
   freezeProfileStateWrites,
@@ -145,8 +146,7 @@ export class Store {
       this.runtime.loadNeedsSave = true
     }
     this.profileBornThisLoad = !imported && !profileDocumentExisted
-    this.state = initialState
-    this.runtime.state = this.state
+    this.state = this.runtime.state = initialState
     this.runtime.activeViewPreference = new ActiveViewPreference(
       this.runtime.dataFile,
       this.state.ui?.activeView
@@ -159,13 +159,17 @@ export class Store {
     if (!options.skipLayoutOwnerLoadRepairs) {
       dropInvalidWorkspaceLayoutsAtLoad(this, this.state)
       const repaired = repairPersistedTabTerminalPanes(this.state)
-      this.state = foldRepeatedEditorFilesAtLoad(dropOrphanEditorTabsAtLoad(repaired))
-      this.runtime.state = this.state
+      this.state = this.runtime.state = foldRepeatedEditorFilesAtLoad(
+        dropOrphanEditorTabsAtLoad(repaired)
+      )
     }
-    this.state = restoreMarkdownPreviewsAtLoad(this.state, this.runtime.heldLayouts)
-    this.runtime.state = this.state
+    this.state = this.runtime.state = restoreMarkdownPreviewsAtLoad(
+      this.state,
+      this.runtime.heldLayouts
+    )
     // Imported snapshots cannot own the live hook server or write their source file.
     if (!imported) {
+      setConfiguredWindowsCpuAffinity(this.state.settings)
       // Finish interrupted blob installs; shell history waits for post-attach live-process evidence.
       this.domains.orcadMigrationBlobInstalls.installPendingOrcadMigrationReceivedBlobs()
       registerLoadedPaneIdentity(normalized, initial?.unboundPaneAliases ?? [])
@@ -322,11 +326,4 @@ export class Store {
 // oxlint-disable-next-line typescript-eslint/consistent-type-definitions, typescript/no-unsafe-declaration-merging -- declaration merging derives Store's prototype API directly from the exact concrete domain classes installed below
 export interface Store extends StoreDomainOperations {}
 
-for (const OperationClass of STORE_DOMAIN_OPERATION_CLASSES) {
-  const descriptors = Object.getOwnPropertyDescriptors(OperationClass.prototype)
-  for (const [name, descriptor] of Object.entries(descriptors)) {
-    if (name !== 'constructor') {
-      Object.defineProperty(Store.prototype, name, descriptor)
-    }
-  }
-}
+installStoreDomainOperations(Store.prototype)

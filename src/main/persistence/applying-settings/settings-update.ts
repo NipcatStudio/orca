@@ -1,4 +1,5 @@
 import { applySidebarIntroUpdate } from '../../../shared/settings/sidebar-sections-intro'
+import { applyWindowsAffinityUpdate } from '../../../shared/settings/windows-cpu-affinity-policy'
 import { publishSettingsUpdate } from './settings-update-effects'
 import { legacyChatPermissionWrite } from './legacy-chat-permission-write'
 import { stampDefaultOnMigrationGuards } from './default-on-migration-guards'
@@ -63,6 +64,7 @@ export function updateSettings(
 ): GlobalSettings {
   const sanitizedUpdates = normalizeWorkspaceDirSetting(stripRetiredGlobalSettings(updates))
   applySidebarIntroUpdate(operations.state.settings, sanitizedUpdates)
+  applyWindowsAffinityUpdate(sanitizedUpdates)
   applyProviderAccountOrderUpdate(operations.state.settings, sanitizedUpdates)
   applyAutomaticAccountSwitchSettingsUpdate(operations.state.settings, updates, sanitizedUpdates)
   if (

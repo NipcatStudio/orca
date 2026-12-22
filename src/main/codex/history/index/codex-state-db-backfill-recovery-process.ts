@@ -13,6 +13,7 @@ import {
 import type { CodexAppServerSpawn } from '../../app-server/codex-app-server-process-tree-kill'
 import { stopSupervisedChildProcess } from '../../../provider-process/supervised-child-process-stop'
 import { spawnProviderProcess } from '../../../provider-process/provider-process-spawn'
+import { attachWindowsProcessJobToChild } from '../../../windows/windows-process-job'
 import { resolveWslInteropSpawnCwd } from '../../../wsl/execution/wsl-interop-spawn-directory'
 
 const BACKFILL_RECOVERY_KILL_SITE = 'codex-state-db-backfill-recovery'
@@ -73,6 +74,7 @@ export function spawnCodexBackfillRecoveryProcess(
       detached: spec.detached
     })
   )
+  attachWindowsProcessJobToChild(child)
   child.stdout.resume()
   child.stderr.resume()
   return { child, supervised: spawnSpec.supervised }

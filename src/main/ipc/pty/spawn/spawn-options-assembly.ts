@@ -28,6 +28,7 @@ import { injectTerminalProjectEnv } from './terminal-project-env'
 import { keepClaudePluginUpdates } from './claude-plugin-update-env'
 import { withClaudeForkResumeFallback } from './claude-fork-resume-fallback'
 import type { PtySpawnIpcArgs } from '../ipc/spawn-types'
+import { getActiveWindowsAgentAffinityMask } from '../../../windows/windows-cpu-affinity'
 
 type TrustInput = Parameters<typeof applyAgentWorkspaceTrustToSpawn>[0]
 
@@ -260,6 +261,9 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
       ) {
         input.envToDelete.push('ORIGINAL_PATH')
       }
+      if (launchAgent) {
+        spawnOptions.windowsAffinityMask = getActiveWindowsAgentAffinityMask()
+      }
     }
   }
   const applyTeamRules = (options: PtySpawnOptions): void =>
@@ -271,3 +275,9 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
   }
   return { spawnOptions, env, launchCommand, terminalMcp: mcp.pane, applyTeamRules }
 }
+
+export {
+  restoreProvisionalPtySize,
+  seedPtySpawnSize,
+  type PtySpawnSizeSeed
+} from './pty-spawn-size-seed'

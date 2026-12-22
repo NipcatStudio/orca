@@ -34,6 +34,7 @@ vi.mock('../../windows/windows-process-table', () => ({
 }))
 
 import type { ManagedProviderProcess } from '../../provider-process/managed-provider-process'
+import { ProviderRelayCloseState } from './provider-relay-close-state'
 import { ProviderRelayWindowsJobs } from './provider-relay-windows-jobs'
 
 type FakeRelay = {
@@ -141,6 +142,39 @@ describe('Windows relay job lifetime', () => {
     expect([state.released, state.terminated]).toEqual([0, 1])
   })
 
+  it('withholds tree proof when a missing parent breaks the pre-assignment chain', async () => {
+    const closeState = new ProviderRelayCloseState()
+    const { relay, relays, jobs, job, managed } = makeHarness({ closeState })
+    const rows = [
+      { pid: 7, ppid: 1, name: 'root.exe', creationTimeMs: 1000 },
+      { pid: 8, ppid: 7, name: 'child.exe', creationTimeMs: 1001 },
+      { pid: 9, ppid: 8, name: 'grandchild.exe', creationTimeMs: 1002 }
+    ]
+    state.creationTime = (pid) => rows.find((row) => row.pid === pid)?.creationTimeMs ?? null
+    state.holds = (pid) => pid === 7
+    state.readTable = async () => rows.filter((row) => row.pid !== 8)
+    job.assignedBeforeRun = false
+    relays.set('r1', relay)
+    jobs.adopt('r1', job, managed, () => {})
+    jobs.bindRelay('r1', relay)
+    await flushMicrotasks()
+    relay.closeRequested = true
+    managed.close = async () => {
+      relay.live = false
+      return { root: 'exited', tree: 'unverifiable' }
+    }
+    const result = await closeState.close(true, managed, {
+      capture: async () => {},
+      reap: async () => 'unverifiable',
+      treeVerdict: 'unverifiable',
+      treeUnobservable: true
+    })
+    expect(state.terminated).toBe(1)
+    expect(jobs.endExited('r1')).toBe(false)
+    expect(closeState.proveTreeExited(result)).toBe(false)
+    expect(closeState.canRemove(true, result)).toBe(false)
+  })
+
   it('records endExited only after positive pre-assignment ownership and successful job termination', async () => {
     const ROOT = { pid: 7, ppid: 1, name: 'agent.exe', creationTimeMs: 1_000 }
     const CHILD = { pid: 8, ppid: 7, name: 'node.exe', creationTimeMs: 1_001 }
@@ -165,7 +199,7 @@ describe('Windows relay job lifetime', () => {
         job.assignedBeforeRun = true
         state.terminateReturns = false
       }),
-      'strict catch-up verified root and child in job': await runCase(() => {
+      'visible root and child already in job': await runCase(() => {
         state.creationTime = (pid) => (pid === 7 ? 1_000 : null)
         state.readTable = async () => [ROOT, CHILD]
       }),
@@ -197,7 +231,7 @@ describe('Windows relay job lifetime', () => {
     }).toEqual({
       'suspended spawn before run': true,
       'suspended spawn with failed terminateJob': false,
-      'strict catch-up verified root and child in job': true,
+      'visible root and child already in job': false,
       'skipped catch-up (no root creation time)': false,
       'unreadable catch-up table': false,
       'incomplete catch-up at close': false,

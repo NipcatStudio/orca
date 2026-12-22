@@ -104,7 +104,8 @@ class SuspendedJobChild extends EventEmitter {
   constructor(
     private readonly api: SuspendedSpawnApi,
     readonly spawnfile: string,
-    readonly spawnargs: string[]
+    readonly spawnargs: string[],
+    private readonly beforeResume?: (pid: number) => void
   ) {
     super()
   }
@@ -162,6 +163,13 @@ class SuspendedJobChild extends EventEmitter {
   private resume(): void {
     if (this.killed || this.exitCode !== null || this.process === null) {
       return
+    }
+    if (this.pid !== undefined) {
+      try {
+        this.beforeResume?.(this.pid)
+      } catch {
+        // Pre-resume affinity is best-effort and must never block process start.
+      }
     }
     if (this.api.resumeSpawned(this.process)) {
       this.emit('spawn')
@@ -239,8 +247,13 @@ export function spawnSuspendedChildInJob(
   spec: ProcessSpec,
   {
     pipePrefix = `\\\\.\\pipe\\orca-agent-${process.pid}-${randomUUID()}`,
-    requireNestedJob = false
-  }: { pipePrefix?: string; requireNestedJob?: boolean } = {}
+    requireNestedJob = false,
+    beforeResume
+  }: {
+    pipePrefix?: string
+    requireNestedJob?: boolean
+    beforeResume?: (pid: number) => void
+  } = {}
 ): SuspendedJobSpawn | null {
   const { resumeSpawned, terminateSpawned } = api
   const spawn = requireNestedJob ? api.spawnSuspendedWithJobList : api.spawnSuspendedInJob
@@ -267,7 +280,12 @@ export function spawnSuspendedChildInJob(
       resolved.options.windowsVerbatimArguments ? arg : quoteWindowsArgumentLikeLibuv(arg)
     )
     .join(' ')
-  const child = new SuspendedJobChild({ resumeSpawned, terminateSpawned }, resolved.file, argv)
+  const child = new SuspendedJobChild(
+    { resumeSpawned, terminateSpawned },
+    resolved.file,
+    argv,
+    beforeResume
+  )
   const result = spawn(
     job,
     resolved.file,

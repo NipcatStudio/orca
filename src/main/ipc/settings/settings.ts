@@ -173,6 +173,19 @@ export function registerSettingsHandlers(
     return readAgentHookRows(store, agents)
   })
 
+  ipcMain.handle('settings:windowsAgentCpu', async () => {
+    const {
+      detectWindowsCpuTopology,
+      WINDOWS_CPU_AFFINITY_MODE_ENV,
+      WINDOWS_CPU_AFFINITY_MASK_ENV
+    } = await import('../../windows/windows-cpu-affinity')
+    return {
+      topology: detectWindowsCpuTopology(),
+      modeOverride: process.env[WINDOWS_CPU_AFFINITY_MODE_ENV],
+      maskOverride: process.env[WINDOWS_CPU_AFFINITY_MASK_ENV]
+    }
+  })
+
   ipcMain.handle('settings:listFonts', async () => {
     const { listSystemFontFamilies } = await import('../../window/desktop-integration/system-fonts')
     return listSystemFontFamilies()

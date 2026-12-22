@@ -11,6 +11,7 @@ import {
 } from '../provider-process/provider-process-launch'
 import { processEnvWithoutAgentSession } from '../../shared/agent-launch/startup/parent-agent-session-env'
 import { resolveProviderExecPath } from '../provider-process/provider-exec-path'
+import { getActiveWindowsAgentAffinityMask } from '../windows/windows-cpu-affinity'
 import { inspectMacProcessCodeIdentity } from '../daemon/executable-host/macos/daemon-mac-code-identity'
 import type { ProviderRelayLaunch } from './provider-relay-launch'
 import {
@@ -94,6 +95,9 @@ export function providerRelaySpawnSpec(
     ownerExecutable: resolveProviderExecPath(),
     appVersion,
     ...(identity.entryPath ? { entryPath: identity.entryPath } : {}),
+    ...(process.platform === 'win32'
+      ? { windowsAffinityMask: getActiveWindowsAgentAffinityMask() }
+      : {}),
     ...(exclusive ? { exclusive } : {})
   }
 }

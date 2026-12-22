@@ -55,6 +55,7 @@ import { leaseAppImageGenerationForCurrentProcess } from '../cli/appimage/appima
 import { createDaemonShutdownDeadline } from './launch/daemon-shutdown-deadline'
 import { setDaemonProcessName } from './daemon-process-name'
 import { startIdleMallocTrim } from '../memory/idle-malloc-trim'
+import { prepareWindowsProcessIsolator } from '../startup/windows-startup/windows-process-isolator'
 
 async function main(): Promise<void> {
   withHostProcessBootstrap('daemon-entry', (host) => {
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
   process.once('exit', () => daemonLog.close())
   const daemonScope = ownFreshDaemonScope(freshDaemonScope === true, launchNonce)
   const log: typeof daemonLog.log = (event, details) => daemonLog.log(event, details)
+  await prepareWindowsProcessIsolator(log)
   const processCeiling = initializeTerminalScopes(daemonScope, log)
   // Relayed chat agents join the terminal slice too, so a heavy one cannot starve the daemon.
   installProviderOwnerScope((file, args, env) => wrapProviderOwnerInTerminalScope(file, args, env))
@@ -114,15 +116,12 @@ async function main(): Promise<void> {
       : {}),
     ...hostScopeController
   })
-  // Detached stderr is unavailable; retain TCC preflight failures in diagnostic logs.
-  const runMacosLoginPreflight = async (): Promise<void> => {
-    const outcome = await prepareMacosTccLoginShell()
+  // Detached stderr is unavailable; warm the PAM probe and retain TCC failures in diagnostic logs.
+  void prepareMacosTccLoginShell().then((outcome) => {
     if (outcome && !outcome.ok) {
       daemonLog.log('macos-login-preflight', { ok: outcome.ok, reason: outcome.reason })
     }
-  }
-  // Warm the PAM probe before the first terminal spawn pays its latency.
-  void runMacosLoginPreflight()
+  })
 
   // Suppress native PTY callback exceptions to preserve other sessions; rethrow unrelated errors.
   process.on('uncaughtException', (err) => {

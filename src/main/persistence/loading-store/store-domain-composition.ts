@@ -224,3 +224,14 @@ export function createStoreDomains(runtime: StoreRuntimeState): StoreDomains {
     orcadMigrationBlobInstalls: new OrcadMigrationBlobInstallPersistence(runtime)
   }
 }
+
+export function installStoreDomainOperations(targetPrototype: object): void {
+  for (const OperationClass of STORE_DOMAIN_OPERATION_CLASSES) {
+    const descriptors = Object.getOwnPropertyDescriptors(OperationClass.prototype)
+    for (const [name, descriptor] of Object.entries(descriptors)) {
+      if (name !== 'constructor') {
+        Object.defineProperty(targetPrototype, name, descriptor)
+      }
+    }
+  }
+}
