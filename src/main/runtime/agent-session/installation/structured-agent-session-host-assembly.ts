@@ -140,6 +140,7 @@ export async function installOnJournal(
     },
     observeCommittedRows: observePRWatchCommittedRows,
     onSessionStatusChanged: structuredQuestionStatusObserver(deps, store),
+    isAutomationSession: deps.isAutomationSession,
     bindWorkerRuntime: deps.bindWorkerRuntime,
     ...(deps.readWorkerDockPresence ? { readWorkerDockPresence: deps.readWorkerDockPresence } : {}),
     ...(deps.sessionMembershipCurrent

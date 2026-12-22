@@ -114,11 +114,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     this.adapters().forEach((adapter) => adapter.stopProviderNaming?.())
 
   // Every adapter, so a session still starting hears it; only one that holds the session acts.
-  promptSuggestionInterestChanged = (sessionId: string, wanted: boolean): void => {
-    for (const adapter of this.adapters()) {
-      adapter.promptSuggestionInterestChanged?.(sessionId, wanted)
-    }
-  }
+  promptSuggestionInterestChanged = (id: string, wanted: boolean): void =>
+    this.adapters().forEach((adapter) => adapter.promptSuggestionInterestChanged?.(id, wanted))
 
   renameProviderSession: NonNullable<Adapter['renameProviderSession']> = (input) =>
     this.capabilityOwner(
@@ -262,8 +259,15 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return adapter.copyConversation(input)
   }
 
-  prepareChatDelete: NonNullable<Adapter['prepareChatDelete']> = async (id, roots) =>
-    this.liveOwnerOrNull(id)?.prepareChatDelete?.(id, roots)
+  archiveAutomationThreadOnClose: NonNullable<Adapter['archiveAutomationThreadOnClose']> = (r) =>
+    this.liveOwnerOrNull(r.sessionId)?.archiveAutomationThreadOnClose?.(r)
+
+  prepareChatDelete: NonNullable<Adapter['prepareChatDelete']> = async (id, roots) => {
+    const route = this.routes.get(id)
+    if (route?.state === 'live' || route?.state === 'acquiring') {
+      await route.registration.adapter.prepareChatDelete?.(id, roots)
+    }
+  }
 
   closeSession: NonNullable<Adapter['closeSession']> = (...args) =>
     this.stopSession(args[0], (adapter) => adapter.closeSession?.(...args))
@@ -351,10 +355,8 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
     return live ?? (agent ? this.agents.registration(agent) : null)
   }
 
-  private liveOwnerOrNull(sessionId: string): Adapter | null {
-    const route = this.routes.get(sessionId)
-    return route?.state === 'live' ? route.registration.adapter : null
-  }
+  private liveOwnerOrNull = (id: string): Adapter | null =>
+    this.capabilityOwner(id)?.adapter ?? null
 
   private requireAgent(
     identity: Pick<AgentSessionJournalIdentity, 'agent'>

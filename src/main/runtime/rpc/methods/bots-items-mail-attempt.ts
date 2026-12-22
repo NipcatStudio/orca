@@ -20,7 +20,7 @@ export type MailAttempt = {
   runtime: OrcaRuntimeService
   owed: BotItemMail
   id: string
-  selfEcho: boolean
+  resolveSelfEcho: (recipientSessionId: string | null | undefined) => boolean
   handoff?: LaneHandoff
   insert: (message: Parameters<OrchestrationDb['insertMessage']>[0]) => void
 }
@@ -77,17 +77,39 @@ function receiptResult(db: OrchestrationDb, mail: BotItemDelivery): BotItemMailR
   return count === mail.changes.length || (count > 0 && covered)
 }
 
-function isSameBotSelfEcho(botId: string, changes: BotItemMail['changes']): boolean {
-  return (
-    changes.length > 0 &&
-    changes.every(
-      ({ event }) =>
-        event.kind !== 'reassigned' &&
-        event.kind !== 'reassigned_lane' &&
-        event.actor.kind === 'bot' &&
-        event.actor.botId === botId
-    )
-  )
+function safeChatRoot(
+  runtime: OrcaRuntimeService,
+  chatId: string | null | undefined
+): string | null {
+  const trimmed = chatId?.trim()
+  if (!trimmed) {
+    return null
+  }
+  try {
+    const root = runtime.botItems?.chatRootOf?.(trimmed)?.trim()
+    return root && root.length > 0 ? root : null
+  } catch {
+    return null
+  }
+}
+
+export function isSameSessionSelfEcho(
+  runtime: OrcaRuntimeService,
+  botId: string,
+  changes: BotItemMail['changes'],
+  recipientSessionId: string | null | undefined
+): boolean {
+  const recipientRoot = safeChatRoot(runtime, recipientSessionId)
+  if (!recipientRoot || changes.length === 0) {
+    return false
+  }
+  return changes.every(({ event }) => {
+    if (event.kind === 'reassigned' || event.actor.kind !== 'bot' || event.actor.botId !== botId) {
+      return false
+    }
+    const actorRoot = safeChatRoot(runtime, event.actor.chatId)
+    return actorRoot !== null && actorRoot === recipientRoot
+  })
 }
 
 /** Only a known pre-insert failure can be split into new batches by the outbox. */
@@ -99,28 +121,30 @@ export async function attemptBotItemMail(
 ): Promise<BotItemMailResult> {
   const db = runtime.getOrchestrationDb()
   const id = botItemMailId(owed.id)
-  const selfEcho = isSameBotSelfEcho(owed.ownerBotId, owed.changes)
-  const noteKey = selfEcho
-    ? JSON.stringify(owed.changes.map(({ event }) => [event.itemUid, event.id]))
-    : null
+  const noteKey = JSON.stringify(owed.changes.map(({ event }) => [event.itemUid, event.id]))
   if (!handoff) {
     const existing = receiptResult(db, owed)
     if (existing) {
       return existing
     }
-    if (noteKey && notedSelfEchoes.get(db)?.has(noteKey)) {
+    if (notedSelfEchoes.get(db)?.has(noteKey)) {
       return true
     }
   }
   let inserting = false
+  let selfEcho = false
+  const resolveSelfEcho = (recipientSessionId: string | null | undefined): boolean => {
+    selfEcho = isSameSessionSelfEcho(runtime, owed.ownerBotId, owed.changes, recipientSessionId)
+    return selfEcho
+  }
   const insert: MailAttempt['insert'] = (message) => {
     handoff?.admit()
     inserting = true
     db.insertMessage(message)
   }
   try {
-    const sent = await deliver({ runtime, owed, id, selfEcho, insert, handoff })
-    if (sent && noteKey) {
+    const sent = await deliver({ runtime, owed, id, resolveSelfEcho, insert, handoff })
+    if (sent && selfEcho) {
       const seen = notedSelfEchoes.get(db) ?? new Set<string>()
       seen.add(noteKey)
       notedSelfEchoes.set(db, seen)

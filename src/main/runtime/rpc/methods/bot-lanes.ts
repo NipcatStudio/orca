@@ -4,6 +4,7 @@ import { ownerActor } from './bots-items-owner-person'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
 import { botHomeOpenable, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
+import { isBotLaneReplaceDeferredError } from '../../../bots/bot-lane-idle-guard'
 import type { botHomeOfChat } from '../../../bots/bot-conversation-acts-for'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
 import { botItemPeopleOfChat } from '../../../bots/bot-item-access'
@@ -97,22 +98,37 @@ export const BOT_LANE_METHODS = [
     permission: 'workspace',
     share: SHARE_BY_BOT,
     params: BotLaneParams,
-    handler: (params, context) => {
+    handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
-      const { name, purpose, charter, defaults, externalSyncDefault } = params
-      return editBotLane(
-        context.runtime,
-        bot,
-        botLaneCallerHome(context, bot, params.callerSessionId),
-        params.slug,
-        {
-          ...(name !== undefined ? { name } : {}),
-          ...(purpose !== undefined ? { purpose } : {}),
-          ...(charter !== undefined ? { charter } : {}),
-          ...(externalSyncDefault !== undefined ? { externalSyncDefault } : {}),
-          ...(defaults !== undefined ? { defaults } : {})
+      const homeOf = botLaneCallerHome(context, bot, params.callerSessionId)
+      const { name, purpose, charter, defaults, externalSyncDefault, resetIfChanged } = params
+      const updated = await editBotLane(context.runtime, bot, homeOf, params.slug, {
+        ...(name !== undefined ? { name } : {}),
+        ...(purpose !== undefined ? { purpose } : {}),
+        ...(charter !== undefined ? { charter } : {}),
+        ...(externalSyncDefault !== undefined ? { externalSyncDefault } : {}),
+        ...(defaults !== undefined ? { defaults } : {})
+      })
+      if (resetIfChanged) {
+        const view = botLaneView(context.runtime, bot, updated)
+        if (view.currentSessionId && view.matchesDefaults === false) {
+          try {
+            return await resetBotLane(context.runtime, bot, homeOf, params.slug, {
+              requireIdle: true,
+              expectedLaneId: updated.id,
+              expectedVersion: updated.version,
+              expectedChatId: updated.currentChatId,
+              expectedSessionId: view.currentSessionId
+            })
+          } catch (error) {
+            if (isBotLaneReplaceDeferredError(error)) {
+              return { ...updated, resetDeferredBusy: true }
+            }
+            throw error
+          }
         }
-      )
+      }
+      return updated
     }
   }),
   defineMethod({
