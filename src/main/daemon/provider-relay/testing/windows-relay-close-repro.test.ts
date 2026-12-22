@@ -334,6 +334,59 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
     await host.dispose()
   })
 
+  /** A forced close that can read no snapshot and gets no report from taskkill. */
+  async function forceCloseUnreadableTree(waitForCatchUp = false): Promise<{
+    host: ProviderRelayHost
+    relayId: string
+    closed: boolean
+  }> {
+    const { host, relayId } = await spawnRelay()
+    if (waitForCatchUp) {
+      await new Promise((resolve) => setImmediate(resolve))
+      await Promise.resolve()
+    }
+    osBoundary.tableUnreadable = true
+    osBoundary.taskkill = () => false
+    return { host, relayId, closed: await forceClose(host, relayId) }
+  }
+
+  // #58044: with no snapshot and the root gone, no retry could ever prove more, so the relay
+  // stayed unproven (and its chat refused a new agent) until the daemon stopped.
+  it('settles a tree it could not snapshot at close once the job that proved ownership is ended', async () => {
+    osBoundary.suspendedSpawn = true
+    const { host, relayId, closed } = await forceCloseUnreadableTree()
+    expect(closed).toBe(true)
+    expect(osBoundary.terminatedJobs).toBe(1)
+    expect(host.list([relayId]).relays).toEqual([])
+    await host.dispose()
+  })
+
+  it.each([false, true])(
+    'leaves an unreadable close unproven after post-spawn assignment (catch-up complete: %s)',
+    async (complete) => {
+      const { host, relayId, closed } = await forceCloseUnreadableTree(complete)
+      expect(closed).toBe(false)
+      expect(osBoundary.terminatedJobs).toBe(1)
+      const listed = host.list([relayId]).relays[0]
+      expect(listed?.exit).not.toBeNull()
+      expect(listed?.treeCloseUnproven).toBe(true)
+      expect(listed?.treeCloseRetryable).toBeUndefined()
+      await host.dispose()
+    }
+  )
+
+  it('leaves a tree no job held unproven, without claiming a retry could prove it', async () => {
+    osBoundary.jobTakesRoot = false
+    const { host, relayId, closed } = await forceCloseUnreadableTree()
+    expect(closed).toBe(false)
+    expect(await host.close(relayId, undefined)).toBe(false)
+    const listed = host.list([relayId]).relays[0]
+    expect(listed?.exit).not.toBeNull()
+    expect(listed?.treeCloseUnproven).toBe(true)
+    expect(listed?.treeCloseRetryable).toBeUndefined()
+    await host.dispose()
+  })
+
   it('neither ends nor waits on processes that reused the tree pids', async () => {
     osBoundary.unkillable = [SLEEP.pid]
     const { host, relayId, closed } = await forceClosedRelay()

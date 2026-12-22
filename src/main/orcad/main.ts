@@ -101,6 +101,7 @@ function loadServeModules() {
     import('../providers/pty/node-pty-load-failure'),
     import('../pty/rust-pty-host/rust-pty-binary-path'),
     import('./native-runtime/orcad-native-preflight'),
+    import('../windows/windows-process-isolator'),
     import('./serve-startup/orcad-command-startup'),
     import('../memory/idle-malloc-trim')
   ])
@@ -169,6 +170,7 @@ function startOrcadProcess(): void {
             { onNodePtyLoadFailure },
             { probeRustPtyHostReadiness },
             { runOrcadNativePreflightVerdict },
+            { prepareWindowsProcessIsolator },
             { main },
             { startIdleMallocTrim }
           ]) => {
@@ -188,6 +190,7 @@ function startOrcadProcess(): void {
             ) {
               forgetBundledOrcadStartupQualification()
             }
+            await prepareWindowsProcessIsolator()
             await main()
             await confirmBundledOrcadStartupQualified()
             startIdleMallocTrim()
