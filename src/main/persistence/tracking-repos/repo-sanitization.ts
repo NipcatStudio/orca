@@ -1,3 +1,4 @@
+import { normalizeRepoWorktreeCreator } from '#shared/worktree-creator-config'
 import type { RepoProjectHostSetupMethod } from '../../../shared/project/project-types'
 import type { Repo } from '../../../shared/repository/repo-types'
 import { editorFormatterSchema } from '../../../shared/editor/formatting/editor-formatter'
@@ -78,6 +79,7 @@ export function sanitizeRepoUpdatesForPersistence<
   T extends Partial<
     Pick<
       Repo,
+      | 'worktreeCreator'
       | 'badgeColor'
       | 'editorFormatter'
       | 'repoIcon'
@@ -97,6 +99,9 @@ export function sanitizeRepoUpdatesForPersistence<
   }
 >(updates: T): T {
   const sanitized = { ...updates }
+  if ('worktreeCreator' in sanitized) {
+    sanitized.worktreeCreator = normalizeRepoWorktreeCreator(sanitized.worktreeCreator)
+  }
   if ('editorFormatter' in sanitized && sanitized.editorFormatter !== undefined) {
     sanitized.editorFormatter = editorFormatterSchema.parse(sanitized.editorFormatter)
   }

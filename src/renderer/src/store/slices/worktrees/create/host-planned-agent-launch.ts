@@ -32,8 +32,8 @@ export async function createWorktreeOnRuntimeHost(
   const call = async (
     launch?: HostAgentLaunch,
     creationLaunch?: NonNullable<WorktreeCreateRequest['options']>['creationAgentLaunch']
-  ): Promise<CreatedWorktreeResult> => ({
-    ...(await callRuntimeRpc<RpcResultByMethod['worktree.create']>(
+  ): Promise<CreatedWorktreeResult> => {
+    const result = await callRuntimeRpc<RpcResultByMethod['worktree.create']>(
       { kind: 'environment', environmentId },
       'worktree.create',
       {
@@ -43,9 +43,15 @@ export async function createWorktreeOnRuntimeHost(
       },
       // Creating a workspace is the user's act: it may wake an idle-stopped WSL host (#46567).
       { timeoutMs: 10 * 60_000, wake: true }
-    )),
-    ...(hostOwnsCreateSettings ? { hostOwnsCreateSettings: true as const } : {})
-  })
+    )
+    if ('dryRun' in result) {
+      throw new Error('Unexpected dry-run preview response from worktree.create')
+    }
+    return {
+      ...result,
+      ...(hostOwnsCreateSettings ? { hostOwnsCreateSettings: true as const } : {})
+    }
+  }
   const creationLaunch = request.options?.creationAgentLaunch
   if (
     creationLaunch &&

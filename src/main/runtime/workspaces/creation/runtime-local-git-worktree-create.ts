@@ -1,3 +1,4 @@
+import type { CreationProgressEvent } from '../../../workspaces/worktree-creation/types'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { normalizeSparseDirectories } from '../../../workspaces/creation/sparse-checkout-directories'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
@@ -134,9 +135,18 @@ export async function createRuntimeLocalGitWorktree(
     base: RuntimeLocalWorktreeCreateBase
     effectiveSanitizedName?: string
     baseRefRefresh: RuntimeLocalBaseRefRefresh
+    onCreatorProgress?: (progress: CreationProgressEvent) => void
   }
 ): Promise<LocalWorktreeCheckout & { sparseDirectories: string[]; staleBaseWarning?: string }> {
-  const { request, base, effectiveSanitizedName, baseRefRefresh, store, ...checkout } = args
+  const {
+    request,
+    base,
+    effectiveSanitizedName,
+    baseRefRefresh,
+    store,
+    onCreatorProgress,
+    ...checkout
+  } = args
   const staleBaseWarning = await baseRefRefresh.finish(args.checkoutExistingBranch, {
     skipRequiredBaseSettlement:
       request.branchIntent === 'open-existing-v2' && args.checkoutExistingBranch
@@ -163,6 +173,8 @@ export async function createRuntimeLocalGitWorktree(
         ? effectiveSanitizedName
         : undefined,
     onCheckoutProgress: undefined,
+    onCreatorProgress,
+    signal: request.signal,
     allowPreparedCheckout: true,
     pathExists: runtimePathExists
   })

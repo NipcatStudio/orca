@@ -45,7 +45,7 @@ type CallerParent = { parent: CrossStoreParentRef; source: CrossStoreInferredSou
 
 export type WorktreeRpcResults = {
   'worktree.adoptProvisionedRoot': CreateWorktreeResult
-  'worktree.create': CreateWorktreeResult
+  'worktree.create': CreateWorktreeResult | { dryRun: true; plan: unknown }
   'worktree.detectedList': DetectedWorktreeListResult & { removalReceipt?: WorktreeRemovalReceipt }
   'worktree.forceDeleteBranch': ForceDeleteWorktreeBranchResult
   'worktree.lineageList': LineageListResponse
