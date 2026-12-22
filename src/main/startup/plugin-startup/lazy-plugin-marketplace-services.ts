@@ -17,6 +17,7 @@ export function createLazyPluginMarketplaceServicesLoader(deps: {
   pluginsDataDir: string
   userDataPath: string
   hostVersion: string
+  appVersion: string
   imageCache: PluginImageCache
   getPluginBlock: (key: string) => PluginKillListEntry | null
 }): () => Promise<PluginMarketplaceServicesPair> {
@@ -46,6 +47,7 @@ export function createLazyPluginMarketplaceServicesLoader(deps: {
               pluginsDataDir: deps.pluginsDataDir,
               getKillListEntry: deps.getPluginBlock,
               hostVersion: deps.hostVersion,
+              appVersion: deps.appVersion,
               getTeamCapabilities: getActiveTeamCapabilities
             })
             const installer = new PluginMarketplaceInstaller({
