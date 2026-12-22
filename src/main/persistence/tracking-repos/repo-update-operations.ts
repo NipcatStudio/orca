@@ -86,10 +86,6 @@ export class RepoUpdatePersistenceOperations {
     this.operations.scheduleSave(options)
   }
 
-  private hydrateRepo(repo: Repo): Repo {
-    return this.operations.hydrateRepo(repo)
-  }
-
   updateRepo(
     target: RepoHostTarget,
     updates: Partial<
@@ -101,6 +97,7 @@ export class RepoUpdatePersistenceOperations {
         | 'upstream'
         | 'gitRemoteIdentity'
         | 'hookSettings'
+        | 'worktreeCreator'
         | 'editorFormatter'
         | 'worktreeBaseRef'
         | 'worktreeBasePath'
@@ -312,6 +309,6 @@ export class RepoUpdatePersistenceOperations {
     this.bumpLocalWorktreeScanGeneration(repo.id)
     this.syncProjectHostSetupCompatibilityState()
     this.scheduleSave(preservesRoutingCatalog ? { preservesRoutingCatalog: true } : undefined)
-    return this.hydrateRepo(repo)
+    return this.operations.hydrateRepo(repo)
   }
 }

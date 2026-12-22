@@ -1,3 +1,6 @@
+import type { CreationProgressEvent } from '../../../worktree-creation/types'
+import { createWorktreeWithStrategy } from '../../../worktree-creation/service'
+import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { runOrcaWorktreeMutation } from '../../../ipc/worktrees/listing/orca-worktree-mutation-echo'
 import type { GitPushTarget, GitWorktreeInfo } from '../../../../shared/worktree/types'
@@ -13,15 +16,7 @@ import type {
 } from '../../../git/worktrees/worktree-operation-options'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
-import type {
-  RemoteFetchResult,
-  RemoteTrackingBase
-} from '../../repositories/runtime-remote-fetch-controller'
-import { staleRemoteTrackingBaseWarning } from '../../repositories/runtime-remote-tracking-base-fetch'
-import {
-  applyDeferredTrackingBaseFallbackIfAbsent,
-  type RuntimeLocalWorktreeCreateBase
-} from './runtime-local-worktree-create-base'
+import type { RuntimeLocalWorktreeCreateBase } from './runtime-local-worktree-create-base'
 import { isGeneratedWorktreeCreateName } from '../../../../shared/new-workspace/worktree-create-retry-policy'
 import {
   consumePreparedWorktreeCreate,
@@ -35,96 +30,9 @@ import type { WorktreeCreateTimingRecorder } from '../../../workspaces/creation/
 import { exactNameLateCollision } from '../../../workspaces/creation/worktree-create-exact-name'
 import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
 
-export type RuntimeLocalBaseRefRefresh = {
-  /** Awaits the deferred refresh started before naming, if any; returns a warning when it failed. */
-  finish: (
-    checkoutExistingBranch: boolean,
-    options?: { skipRequiredBaseSettlement?: boolean }
-  ) => Promise<string | undefined>
-}
-
-// Refresh cannot change base/name; overlap it with naming's PR lookup, then await before add as desktop does.
-export function startRuntimeLocalBaseRefRefresh(args: {
-  repoPath: string
-  base: RuntimeLocalWorktreeCreateBase
-  allowLocalBaseFallback?: boolean
-  localWorktreeGitOptions: LocalGitExecOptions
-  hasRemoteTrackingRef?: (
-    repoPath: string,
-    base: RemoteTrackingBase,
-    options?: LocalGitExecOptions
-  ) => Promise<boolean>
-  refreshRemoteTrackingBase: (
-    repoPath: string,
-    base: RemoteTrackingBase,
-    options?: LocalGitExecOptions
-  ) => Promise<RemoteFetchResult>
-  fetchRemote: (repoPath: string, remote: string, options?: LocalGitExecOptions) => Promise<void>
-  timing: WorktreeCreateTimingRecorder
-}): RuntimeLocalBaseRefRefresh {
-  const { remoteTrackingBase, deferredRefresh } = args.base
-  if (remoteTrackingBase && deferredRefresh === 'tracking_ref') {
-    const refresh = args.refreshRemoteTrackingBase(
-      args.repoPath,
-      remoteTrackingBase,
-      args.localWorktreeGitOptions
-    )
-    // Handle refresh rejection even if naming throws before finish awaits it.
-    void refresh.catch(() => undefined)
-    let settledRefresh: Promise<RemoteFetchResult> | null = null
-    let settledFallback: Promise<boolean> | null = null
-    const awaitRefresh = (): Promise<RemoteFetchResult> =>
-      (settledRefresh ??= args.timing.time('refresh_base_ref', () => refresh))
-    const settleRequiredBase = async (result: RemoteFetchResult): Promise<boolean> => {
-      if (
-        (!result.ok || result.cached) &&
-        args.hasRemoteTrackingRef &&
-        !(await args.hasRemoteTrackingRef(
-          args.repoPath,
-          remoteTrackingBase,
-          args.localWorktreeGitOptions
-        ))
-      ) {
-        // Confirm true absence before switching bases so a transient object read error never picks a different branch.
-        return applyDeferredTrackingBaseFallbackIfAbsent({
-          repoPath: args.repoPath,
-          base: args.base,
-          remoteTrackingBase,
-          refreshOk: result.ok,
-          allowLocalBaseFallback: args.allowLocalBaseFallback,
-          localWorktreeGitOptions: args.localWorktreeGitOptions
-        })
-      }
-      return false
-    }
-    return {
-      finish: async (checkoutExistingBranch, options) => {
-        const result = await awaitRefresh()
-        if (options?.skipRequiredBaseSettlement) {
-          return staleRemoteTrackingBaseWarning(result, remoteTrackingBase, checkoutExistingBranch)
-        }
-        const fellBack = await (settledFallback ??= settleRequiredBase(result))
-        if (fellBack) {
-          return undefined
-        }
-        return staleRemoteTrackingBaseWarning(result, remoteTrackingBase, checkoutExistingBranch)
-      }
-    }
-  }
-  if (deferredRefresh === 'origin') {
-    const originFetch = args.fetchRemote(args.repoPath, 'origin', args.localWorktreeGitOptions)
-    void originFetch.catch(() => undefined)
-    return {
-      finish: async () => {
-        try {
-          await args.timing.time('refresh_base_ref', () => originFetch)
-        } catch {}
-        return undefined
-      }
-    }
-  }
-  return { finish: async () => undefined }
-}
+import type { RuntimeLocalBaseRefRefresh } from './runtime-local-git-worktree-base-ref'
+export { startRuntimeLocalBaseRefRefresh } from './runtime-local-git-worktree-base-ref'
+export type { RuntimeLocalBaseRefRefresh } from './runtime-local-git-worktree-base-ref'
 
 export async function createRuntimeLocalGitWorktree(args: {
   request: RuntimeManagedWorktreeCreateArgs
@@ -144,6 +52,7 @@ export async function createRuntimeLocalGitWorktree(args: {
   checkoutExistingBranch: boolean
   localWorktreeGitOptions: LocalGitExecOptions
   baseRefRefresh: RuntimeLocalBaseRefRefresh
+  onCreatorProgress?: (progress: CreationProgressEvent) => void
   rearm: PreparationRearmHolder
   timing: WorktreeCreateTimingRecorder
 }): Promise<{
@@ -152,6 +61,7 @@ export async function createRuntimeLocalGitWorktree(args: {
   created: GitWorktreeInfo
   addResult: AddWorktreeResult
   staleBaseWarning?: string
+  creationMetadata: Partial<WorktreeMeta>
 }> {
   const staleBaseWarning = await args.baseRefRefresh.finish(args.checkoutExistingBranch, {
     skipRequiredBaseSettlement:
@@ -191,66 +101,84 @@ export async function createRuntimeLocalGitWorktree(args: {
     Boolean(args.effectiveSanitizedName) &&
     isGeneratedWorktreeCreateName(args.effectiveSanitizedName!)
   const exactName = args.request.branchIntent === 'create-exact'
+  let creationMetadata: Partial<WorktreeMeta> = {}
   let addResult: AddWorktreeResult
   try {
     // The mutation's trailing invalidation drops scans started before the new worktree appeared.
     addResult = await runOrcaWorktreeMutation(args.repo.id, () =>
       args.timing.time('git_worktree_add', async () => {
-        // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
-        if (
-          sparseDirectories.length > 0 ||
-          args.checkoutExistingBranch ||
-          args.request.branchIntent === 'open-existing-v2' ||
-          exactName
-        ) {
-          args.timing.recordPreparedCheckout({
-            status: 'miss',
-            reason: sparseDirectories.length > 0 ? 'sparse_checkout' : 'checkout_existing_branch'
-          })
-        } else {
-          const preparedAttempt = await consumePreparedWorktreeCreate({
-            repoPath: args.repo.path,
-            workspaceRoot: args.workspaceRoot,
-            worktreePath: args.worktreePath,
-            branch: args.branchName,
-            baseBranch,
-            refreshLocalBaseRef: args.settings.refreshLocalBaseRefOnWorktreeCreate,
-            options: preparedWorktreeOptions,
-            timing: args.timing
-          })
-          if (preparedAttempt.status === 'hit') {
-            // Return rearm unstarted: reset --hard must wait until materialization and terminal startup finish.
-            args.rearm.fire = preparedAttempt.rearm
-            return preparedAttempt.result
+        const result = await createWorktreeWithStrategy({
+          repo: args.repo,
+          targetPath: args.worktreePath,
+          signal: args.request.signal,
+          onProgress: args.onCreatorProgress,
+          branch: args.branchName,
+          baseRef: baseBranch,
+          reuseExistingBranch: args.checkoutExistingBranch,
+          branchPolicy: addOptions,
+          sparseDirectories,
+          wslDistro: args.localWorktreeGitOptions.wslDistro,
+          defaultCreate: async () => {
+            // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
+            if (
+              sparseDirectories.length > 0 ||
+              args.checkoutExistingBranch ||
+              args.request.branchIntent === 'open-existing-v2' ||
+              exactName
+            ) {
+              args.timing.recordPreparedCheckout({
+                status: 'miss',
+                reason:
+                  sparseDirectories.length > 0 ? 'sparse_checkout' : 'checkout_existing_branch'
+              })
+            } else {
+              const preparedAttempt = await consumePreparedWorktreeCreate({
+                repoPath: args.repo.path,
+                workspaceRoot: args.workspaceRoot,
+                worktreePath: args.worktreePath,
+                branch: args.branchName,
+                baseBranch,
+                refreshLocalBaseRef: args.settings.refreshLocalBaseRefOnWorktreeCreate,
+                options: preparedWorktreeOptions,
+                timing: args.timing
+              })
+              if (preparedAttempt.status === 'hit') {
+                // Return rearm unstarted: reset --hard must wait until materialization and terminal startup finish.
+                args.rearm.fire = preparedAttempt.rearm
+                return preparedAttempt.result
+              }
+              if (preparedAttempt.rearm) {
+                args.rearm.fire = preparedAttempt.rearm
+              }
+            }
+            if (sparseDirectories.length > 0) {
+              return (
+                (await addSparseWorktree(
+                  args.repo.path,
+                  args.worktreePath,
+                  args.branchName,
+                  sparseDirectories,
+                  baseBranch,
+                  args.settings.refreshLocalBaseRefOnWorktreeCreate,
+                  addOptions
+                )) ?? {}
+              )
+            }
+            return (
+              (await addWorktree(
+                args.repo.path,
+                args.worktreePath,
+                args.branchName,
+                baseBranch,
+                args.settings.refreshLocalBaseRefOnWorktreeCreate,
+                false,
+                addOptions
+              )) ?? {}
+            )
           }
-          if (preparedAttempt.rearm) {
-            args.rearm.fire = preparedAttempt.rearm
-          }
-        }
-        if (sparseDirectories.length > 0) {
-          return (
-            (await addSparseWorktree(
-              args.repo.path,
-              args.worktreePath,
-              args.branchName,
-              sparseDirectories,
-              baseBranch,
-              args.settings.refreshLocalBaseRefOnWorktreeCreate,
-              addOptions
-            )) ?? {}
-          )
-        }
-        return (
-          (await addWorktree(
-            args.repo.path,
-            args.worktreePath,
-            args.branchName,
-            baseBranch,
-            args.settings.refreshLocalBaseRefOnWorktreeCreate,
-            false,
-            addOptions
-          )) ?? {}
-        )
+        })
+        creationMetadata = result.metadata
+        return result.gitResult
       })
     )
   } catch (error) {
@@ -306,6 +234,7 @@ export async function createRuntimeLocalGitWorktree(args: {
     ...(configuredPushTarget ? { configuredPushTarget } : {}),
     created,
     addResult,
-    ...(staleBaseWarning ? { staleBaseWarning } : {})
+    ...(staleBaseWarning ? { staleBaseWarning } : {}),
+    creationMetadata
   }
 }
