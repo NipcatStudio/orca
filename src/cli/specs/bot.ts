@@ -1,3 +1,4 @@
+import { BOT_LANE_COMMAND_SPECS, BOT_NEW_CHAT_COMMAND_SPEC } from './bot-lanes'
 import type { CommandSpec } from '../discovery/command-spec'
 import { CLI_GLOBAL_FLAGS as GLOBAL_FLAGS } from '../../shared/cli/cli-argument-boundary'
 import { BOT_REPLY_COMMAND_SPEC } from './bot-reply'
@@ -6,6 +7,7 @@ import { BOT_CHATS_CLOSE_COMMAND_SPEC } from './bot-chats-close'
 const BOT_NOTES = ['A bot lives on the computer that runs the command, in ~/.orca/bots/<name>.']
 
 export const BOT_COMMAND_SPECS: CommandSpec[] = [
+  ...BOT_LANE_COMMAND_SPECS,
   {
     path: ['bot', 'create'],
     summary:
@@ -98,17 +100,7 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     ],
     examples: ['orca bot chats open chat:orca_session_id:2f9e... --bot ranger --focus']
   },
-  {
-    path: ['bot', 'new-chat'],
-    hidden: true,
-    summary:
-      'Start a new Home Chat: the bot forgets this conversation but keeps its soul and memory',
-    usage: 'orca bot new-chat [--bot <name>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'bot'],
-    notes: [
-      'The old chat stays in history. Run from a bot’s Home Chat it starts that bot’s, once its owner asks.'
-    ]
-  },
+  BOT_NEW_CHAT_COMMAND_SPEC,
   {
     path: ['bot', 'memory', 'forget'],
     hidden: true,

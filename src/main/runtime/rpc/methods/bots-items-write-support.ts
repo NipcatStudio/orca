@@ -2,6 +2,10 @@
 // item it answers with.
 import { botOfAddress, parseBotAddress } from '../../../../shared/bot-roster'
 import type { Bot } from '../../../../shared/bot-types'
+import type { Automation } from '../../../../shared/automations/automation-definition'
+import { itemWaitFacts, type ItemWaitFacts } from '../../../../shared/automations/item-wait-events'
+import { dispatchStarterBotId } from '../../../bots/bot-item-dispatch-facts'
+import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
 import {
   botItemEventId,
   botItemPrRefOfUrl,
@@ -24,6 +28,10 @@ import { runtimeBotOwnerNotice } from '../../../bots/automations/bot-could-not-f
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
 import type { RpcContext } from '../core'
 import { itemsWriter, type BotItemWriter } from './bots-items-caller'
+import { requireBotLane } from '../../../bots/bot-lanes'
+import { withBotLaneLock } from '../../../bots/bot-lane-lock'
+import { assertLanePeople } from '../../../bots/bot-lane-mail'
+import { botLaneCallerHome } from './bot-lanes'
 import { botItemsForClient } from './bots-items-waiting-compat'
 
 export type BotItemWriteResult = {
@@ -177,4 +185,80 @@ export function parseCursor(
 
 export function pageSize(limit: number | undefined, fallback: number, max: number): number {
   return Math.min(Math.max(1, Math.floor(limit ?? fallback)), max)
+}
+
+export function resolveAuthorizedItemLane(
+  context: RpcContext,
+  writer: BotItemWriter,
+  item: BotItemRecord,
+  laneSlug: string | undefined,
+  callerSessionId: string | undefined
+) {
+  if (laneSlug === undefined) {
+    return undefined
+  }
+  const lane = requireBotLane(
+    context.runtime,
+    writer.bot.id,
+    botLaneCallerHome(context, writer.bot, callerSessionId),
+    laneSlug
+  )
+  assertLanePeople(lane, item.ownerBotId, item.actsForAccounts)
+  return lane
+}
+
+export async function writeBotItemWithOptionalLane(
+  context: RpcContext,
+  writer: BotItemWriter,
+  store: BotItemsRemote,
+  item: BotItemRecord,
+  lane: ReturnType<typeof resolveAuthorizedItemLane>,
+  defined: Record<string, unknown>,
+  expectedVersion: number | undefined
+): Promise<BotItemWriteOutcome> {
+  if (!lane) {
+    return store.set(item.uid, defined, writer.actor)
+  }
+  return withBotLaneLock(lane.botId, lane.homeOf, lane.slug, () => {
+    const current = requireBotLane(context.runtime, lane.botId, lane.homeOf, lane.slug)
+    if (current.id !== lane.id || current.version !== lane.version) {
+      throw new Error('lane_version_conflict')
+    }
+    return store.set(
+      item.uid,
+      { ...defined, laneId: lane.id, expectedVersion: expectedVersion ?? item.version },
+      writer.actor
+    )
+  })
+}
+
+/** Each linked automation's name and triggers, kept on the item for when it is gone. */
+export function linkedAutomationFacts(
+  runtime: { showAutomation: (id: string) => Pick<Automation, 'id' | 'name' | 'on'> },
+  links: readonly BotItemLinkInput[]
+): ItemWaitFacts[] {
+  return links.flatMap((link) => {
+    if (link.kind !== 'automation') {
+      return []
+    }
+    try {
+      return [itemWaitFacts(runtime.showAutomation(link.ref))]
+    } catch {
+      // Already gone: the link keeps only its id, as before.
+      return []
+    }
+  })
+}
+
+/** Who started each worker named, read only for a link to someone else's item. */
+export function startersOf(
+  db: OrchestrationDb,
+  links: readonly BotItemLinkInput[],
+  bots: readonly Bot[]
+): Record<string, string | null> {
+  return Object.fromEntries(
+    links.flatMap((link) =>
+      link.kind === 'dispatch' ? [[link.ref, dispatchStarterBotId(db, link.ref, bots)]] : []
+    )
+  )
 }

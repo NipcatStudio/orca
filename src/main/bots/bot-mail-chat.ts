@@ -22,8 +22,13 @@ import { botHome } from '../../shared/bots/bot-home-of'
 export async function botMailSession(
   runtime: OrcaRuntimeService,
   bot: Bot,
-  chatId: string
+  chatId: string,
+  item?: Pick<BotItemRecord, 'laneId' | 'actsForAccounts'>
 ): Promise<string> {
+  if (item?.laneId) {
+    const { laneMailTarget } = await import('./bot-lane-mail')
+    return (await laneMailTarget(runtime, bot, item.laneId, item.actsForAccounts)).sessionId
+  }
   const original = await botChatTakingMail(runtime, bot, chatId)
   if (original) {
     return original.sessionId

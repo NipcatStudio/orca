@@ -3,7 +3,9 @@ import type { NativeChatPromptSuggestionSettingsSlice } from '../../../shared/na
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { VoiceSettings } from '../../../shared/speech/speech-types'
 
-export type RuntimeStore = {
+type BotStore = Pick<Store, 'getBotLanes' | 'saveBotLane' | 'getBots' | 'saveBot' | 'removeBot'>
+
+export type RuntimeStore = Partial<BotStore> & {
   getRepos: Store['getRepos']
   getSshTargets?: Store['getSshTargets']
   getSshTarget?: Store['getSshTarget']
@@ -137,10 +139,7 @@ export type RuntimeStore = {
   deleteAutomation?: Store['deleteAutomation']
   getSparsePresets?: Store['getSparsePresets']
   saveSparsePreset?: Store['saveSparsePreset']
-  getBots?: Store['getBots']
   getBotsIncludingPending?: Store['getBotsIncludingPending']
-  saveBot?: Store['saveBot']
-  removeBot?: Store['removeBot']
   getBotOfferRow?: Store['getBotOfferRow']
   saveBotOfferRow?: Store['saveBotOfferRow']
   saveBotOfferDraft?: Store['saveBotOfferDraft']

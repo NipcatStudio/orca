@@ -4,10 +4,13 @@
 // changes only show the passive chat note without waking the bot.
 import type { Bot } from '../../../../shared/bot-types'
 import { botItemEventId, type BotItemActor } from '../../../../shared/bots/bot-items'
-import { BOT_ITEM_MAIL_ID_PREFIX } from '../../../../shared/bots/bot-item-note-runs'
+import type { BotItemDelivery, BotItemMailResult } from '../../../bots/bot-item-owed-mail'
 import { nativeChatBotNoteAskedItems } from '../../../../shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
 import { BOT_ITEM_MAIL_SENDER } from '../../../../shared/bots/bot-item-mail-sender'
 import { botMailSession, botMailSessionStillCurrent } from '../../../bots/bot-mail-chat'
+import { laneMailTarget, laneMailStillCurrent } from '../../../bots/bot-lane-mail'
+import { attemptBotItemMail, type MailAttempt, type LaneHandoff } from './bots-items-mail-attempt'
+import { botItemMailAdmission } from '../../../bots/bot-item-mail-admission'
 import { ownerCommentAttachmentBody } from '../../../bots/bot-item-comment-attachment-body'
 import { takeAdmittedCommentClaim } from '../../../bots/bot-item-comment-admitted-claims'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
@@ -36,10 +39,7 @@ import { noteQuestionEdge } from '../../orchestration/db/messages/question-edges
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { botChatTakingMail } from './bots-chats'
 
-/** A message id from the first item event it carries. */
-export function botItemMailId(eventId: number): string {
-  return `${BOT_ITEM_MAIL_ID_PREFIX}${botItemEventId(eventId)}`
-}
+export { botItemMailId } from './bots-items-mail-attempt'
 
 /** Who a mailed change's note names: the owner, the bot's chat that made it ('other-chat' once
  *  that chat is gone), or another agent. */
@@ -134,18 +134,6 @@ async function claimItemMailUploads(
   }
 }
 
-const notedSelfEchoes = new WeakMap<object, Set<number>>()
-
-function isSameBotSelfEcho(botId: string, changes: BotItemMail['changes']): boolean {
-  return (
-    changes.length > 0 &&
-    changes.every(
-      ({ event }) =>
-        event.kind !== 'reassigned' && event.actor.kind === 'bot' && event.actor.botId === botId
-    )
-  )
-}
-
 function leadActor(botId: string, changes: BotItemMail['changes']): BotItemActor | undefined {
   return (
     changes.find(({ event }) => event.actor.kind === 'owner')?.event.actor ??
@@ -156,22 +144,29 @@ function leadActor(botId: string, changes: BotItemMail['changes']): BotItemActor
 }
 
 /** Handles one owed item write: mails and wakes the chat unless every change is this bot's own sibling-chat echo, and appends the passive chat note. */
-export async function sendBotItemMail(
+export function sendBotItemMail(
   runtime: OrcaRuntimeService,
-  owed: BotItemMail
-): Promise<boolean> {
-  const db = runtime.getOrchestrationDb()
-  const id = botItemMailId(owed.id)
-  if (db.getMessageById(id) || notedSelfEchoes.get(db)?.has(owed.id)) {
-    return true
-  }
+  owed: BotItemDelivery,
+  handoff?: LaneHandoff
+): Promise<BotItemMailResult> {
+  return attemptBotItemMail(runtime, owed, handoff, deliver)
+}
+
+async function deliver({
+  runtime,
+  owed,
+  id,
+  insert,
+  selfEcho,
+  handoff
+}: MailAttempt): Promise<boolean> {
+  const laneHandoff = handoff?.cursor
   const mail = botItemChangeMail(owed.changes)
   const bot = runtime.bots.list().find((entry) => entry.id === owed.ownerBotId)
   // Changes with nothing to say, or a bot that's gone, owe nothing.
   if (!mail || !bot) {
-    return true
+    return !laneHandoff
   }
-  const selfEcho = isSameBotSelfEcho(bot.id, owed.changes)
   // Before the recipient is chosen: a retried send settles again (skips only move forward), and no
   // await falls between the recipient check and the insert.
   for (const question of answeredChatQuestions(owed.changes)) {
@@ -182,7 +177,30 @@ export async function sendBotItemMail(
       console.warn('[bots] could not settle an answered chat question', error)
     }
   }
-  let { chatId, sessionId } = await mailRecipient(runtime, bot, owed)
+  const laneItem = owed.changes[0]?.item
+  const itemStillCurrent = await botItemMailAdmission(runtime.botItems, owed, Boolean(laneHandoff))
+  if (!itemStillCurrent()) {
+    return false
+  }
+  const resolveLane = (targetBot: typeof bot) =>
+    laneItem?.laneId
+      ? laneMailTarget(
+          runtime,
+          targetBot,
+          laneItem.laneId,
+          laneItem.actsForAccounts,
+          undefined,
+          !laneHandoff
+        )
+      : Promise.resolve(null)
+  let laneTarget = await resolveLane(bot)
+  // Never reset a session or fall back to Home for an explicit handoff under the lane lock.
+  if (laneHandoff && (!laneTarget || laneTarget.archivedNote)) {
+    return false
+  }
+  let { chatId, sessionId } = laneTarget
+    ? { chatId: owed.chatId, sessionId: laneTarget.sessionId }
+    : await mailRecipient(runtime, bot, owed)
   if (!selfEcho) {
     const expired = new Set<string>()
     const comment = owed.changes.find(
@@ -208,7 +226,11 @@ export async function sendBotItemMail(
           ) {
             await claimItemMailUploads(claim, store.rootDir, sessionId, attachment, expired)
           }
-          if (botMailSessionStillCurrent(runtime, bot.id, chatId, sessionId)) {
+          if (
+            laneTarget
+              ? laneMailStillCurrent(runtime, bot, laneTarget)
+              : botMailSessionStillCurrent(runtime, bot.id, chatId, sessionId)
+          ) {
             break
           }
           const current = runtime.bots.list().find((entry) => entry.id === bot.id)
@@ -218,7 +240,10 @@ export async function sendBotItemMail(
           if (attempt === 1) {
             return false
           }
-          ;({ chatId, sessionId } = await mailRecipient(runtime, current, owed))
+          laneTarget = await resolveLane(current)
+          ;({ chatId, sessionId } = laneTarget
+            ? { chatId: owed.chatId, sessionId: laneTarget.sessionId }
+            : await mailRecipient(runtime, current, owed))
         }
       }
     }
@@ -234,6 +259,7 @@ export async function sendBotItemMail(
       ({ event }) => event.actor.kind === 'owner' && !event.actor.person
     )
     const payload = JSON.stringify({
+      laneHandoff,
       botItems: owed.changes.map(({ event, item }) => ({
         uid: item.uid,
         number: item.number,
@@ -248,16 +274,25 @@ export async function sendBotItemMail(
       // checks it is that chat (conversation-ask-answer.ts).
       ...(asker ? { askedInConversation: asker } : {})
     })
+    if (!itemStillCurrent() || (laneTarget && !laneMailStillCurrent(runtime, bot, laneTarget))) {
+      return false
+    }
     const to = `orca_session_id:${sessionId}`
-    db.insertMessage({
+    insert({
       id,
       from: BOT_ITEM_MAIL_SENDER,
       to,
       type: 'status',
       subject: mail.subject,
-      body: expired.size
-        ? `${delivered.body}\n\n[Orca: Some of the owner's attachments expired before delivery.]`
-        : delivered.body,
+      body: [
+        delivered.body,
+        laneHandoff &&
+          `Continue from itemVersion=${laneHandoff.itemVersion}, lastEventId=${laneHandoff.lastEventId}. Read the current item and later events first. Do not replay earlier work or assume workspace, lease or worker ownership.`,
+        laneTarget?.archivedNote,
+        expired.size ? "[Orca: Some of the owner's attachments expired before delivery.]" : null
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
       payload,
       orcaAuthored: 'item-mail'
     })
@@ -281,14 +316,6 @@ export async function sendBotItemMail(
         return false
       }
     }
-  }
-  if (selfEcho) {
-    let seen = notedSelfEchoes.get(db)
-    if (!seen) {
-      seen = new Set()
-      notedSelfEchoes.set(db, seen)
-    }
-    seen.add(owed.id)
   }
   return true
 }

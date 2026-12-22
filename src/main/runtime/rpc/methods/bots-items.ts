@@ -10,13 +10,13 @@ import {
   type BotItemStatus
 } from '../../../../shared/bots/bot-items'
 import type { Bot } from '../../../../shared/bot-types'
+import { requireBotLane } from '../../../bots/bot-lanes'
+import { botLaneCallerHome } from './bot-lanes'
 import {
-  BotItemChatOpenTarget,
   BotItemsList,
   BotItemsOwnerReassign,
   BotItemsReassign,
-  BotItemsShow,
-  type BotItemChatOpenTargetResult
+  BotItemsShow
 } from '../../../../shared/rpc-contract/bots-items-params'
 import { noteBotItemWrite } from '../../../bots/bot-item-chat-notes'
 import { BotItemError } from '../../../bots/bot-item-error'
@@ -25,7 +25,7 @@ import { botHomeFolder } from '../../../bots/bot-home'
 import { assertBotItemVersion } from '../../../bots/bot-items-edits'
 import type { BotItemReassignTarget, BotItemRecord } from '../../../bots/bot-items-schema'
 import { assertBotItemOwnerWrite } from '../../../bots/bot-items-tables'
-import { botHomeMailSession, botItemChatOpenTarget } from '../../../bots/bot-mail-chat'
+import { botHomeMailSession } from '../../../bots/bot-mail-chat'
 import { isBotOwnChat } from '../../../bots/bot-own-chat'
 import { actingTeammateOf } from '../../../bots/team-share/bot-share-chats'
 import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
@@ -34,6 +34,7 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import { defineMethod, type RpcContext } from '../core'
 import { itemsAccess, itemsReader, itemsWriter } from './bots-items-caller'
 import { assertItemsOfBot, ownerActor } from './bots-items-owner-person'
+import { BOT_ITEMS_CHAT_OPEN_TARGET } from './bots-items-chat-open-target'
 import { BOT_ITEMS_OWNER_METHODS } from './bots-items-owner-methods'
 import { BOT_ITEMS_WRITE_METHODS } from './bots-items-write-methods'
 import {
@@ -74,6 +75,16 @@ const LIST = defineMethod({
     const cursor = parseCursor(params.cursor)
     const link = params.link !== undefined ? parseItemLink(params.link) : undefined
     const page = await runtime.botItems.store().list({
+      ...(params.lane !== undefined
+        ? {
+            laneId: requireBotLane(
+              runtime,
+              bot.id,
+              botLaneCallerHome(context, bot, params.callerSessionId),
+              params.lane
+            ).id
+          }
+        : {}),
       botId: bot.id,
       statuses,
       ...botItemListScope(itemsAccess(context), params.everyone === true),
@@ -286,19 +297,6 @@ const OWNER_REASSIGN = defineMethod({
   }
 })
 
-const CHAT_OPEN_TARGET = defineMethod({
-  name: 'bots.items.chatOpenTarget',
-  permission: 'workspace',
-  share: 'not-shared',
-  params: BotItemChatOpenTarget,
-  handler: async (params, { runtime }): Promise<BotItemChatOpenTargetResult> => {
-    runtime.bots.assertEnabled()
-    const item = await resolveItem(runtime.botItems.store(), params.item)
-    const bot = runtime.bots.list().find((entry) => entry.id === item.ownerBotId)
-    return { sessionId: bot ? await botItemChatOpenTarget(runtime, bot, item) : item.chatId }
-  }
-})
-
 export const BOT_ITEMS_METHODS = [
   ...BOT_ITEMS_WRITE_METHODS,
   REASSIGN,
@@ -306,5 +304,5 @@ export const BOT_ITEMS_METHODS = [
   OWNER_REASSIGN,
   LIST,
   SHOW,
-  CHAT_OPEN_TARGET
+  BOT_ITEMS_CHAT_OPEN_TARGET
 ]

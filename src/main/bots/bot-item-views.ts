@@ -8,6 +8,7 @@ import type { BotItemsRemote } from './bot-items-ops'
 import type { BotItemRecord } from './bot-items-schema'
 
 export type BotItemViewDeps = {
+  lane?: (id: string) => BotItem['lane']
   join: BotItemLinkJoin
   bots: () => readonly Bot[]
   owningChat: (item: Pick<BotItemRecord, 'chatId' | 'ownerBotId' | 'source'>) => BotItem['chat']
@@ -56,6 +57,7 @@ export async function botItemViewsFromRows(
       doneMeans: summary ? null : item.doneMeans,
       status: item.status,
       chat: deps.owningChat(item),
+      lane: item.laneId ? (deps.lane?.(item.laneId) ?? null) : null,
       madeBy: madeBy
         ? { botId: madeBy.botId, name: nameOf(madeBy.botId), chatId: madeBy.chatId }
         : null,

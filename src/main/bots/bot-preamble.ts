@@ -1,5 +1,6 @@
 // What every session in a bot's home is told before its first message: how it works, who it is, and what it remembers.
 import { join } from 'node:path'
+import { botLaneCharter, type BotLane } from '../../shared/bots/bot-lanes'
 import {
   botHasWakeConnection,
   botSlackApps,
@@ -189,6 +190,7 @@ export function buildBotPreamble(
     agent: BotAgent
     soul: string | null
     memory: string | null
+    lane?: BotLane
     /** Connected chat apps for this bot; rendered outside the shared rules cache. */
     chatApps?: readonly ChatAppSource[]
   },
@@ -199,6 +201,7 @@ export function buildBotPreamble(
     `You are ${input.name}, a bot that runs in Orca. Your home is the current folder.`,
     block,
     `## SOUL.md\n\n${soul || '(empty)'}`,
+    ...(input.lane ? [botLaneCharter(input.lane)] : []),
     botNameLine(input.name),
     `## MEMORY.md\n\n${quotedBotMemory(input.memory)}`
   ].join('\n\n')

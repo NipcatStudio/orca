@@ -1,3 +1,4 @@
+import type { BotLane } from './bot-lanes'
 // Bot items: what a bot is doing for its owner and what it needs from them. One list per host; each
 // item belongs to one bot and one of its chats. The host's store is the truth; this is the wire shape.
 import type { BotItemCommentMail } from './bot-item-comment-wait'
@@ -217,6 +218,7 @@ export function botItemAssignee(item: Pick<BotItem, 'owner' | 'assignee'>): BotI
 }
 
 export const BOT_ITEM_EVENT_KINDS = [
+  'reassigned_lane',
   'made',
   'edited',
   'status',
@@ -281,6 +283,7 @@ export type BotItemEvent = {
 }
 
 export type BotItem = BotItemDescriptionFields & {
+  lane?: Pick<BotLane, 'id' | 'slug' | 'name' | 'state'> | null
   uid: string
   number: number
   owner: { botId: string; name: string | null }
@@ -363,9 +366,9 @@ export function parseGitHubPrRefOrLink(raw: string): string | null {
   return match ? `${match[1]}/${match[2]}#${match[3]}` : null
 }
 
-export const BOT_ITEM_DEFAULT_STALE_DAYS = 5
+import { BOT_ITEM_DAY_MS, BOT_ITEM_DEFAULT_STALE_DAYS, botItemActivityAt } from './bot-item-snooze'
 
-export const BOT_ITEM_DAY_MS = 24 * 60 * 60_000
+export { BOT_ITEM_DAY_MS, BOT_ITEM_DEFAULT_STALE_DAYS, botItemActivityAt }
 
 /** Snoozed is derived, never a status: an open item whose wake time hasn't come. */
 export function isBotItemSnoozed(
@@ -373,17 +376,6 @@ export function isBotItemSnoozed(
   now: number
 ): boolean {
   return isOpenBotItemStatus(item.status) && item.snoozedUntil !== null && item.snoozedUntil > now
-}
-
-/** What the row's age, its order and the stale clock count from: its last activity, or the time it
- *  came back from a snooze when that is later. */
-export function botItemActivityAt(
-  item: Pick<BotItem, 'lastActivityAt' | 'snoozedUntil'>,
-  now: number
-): number {
-  return item.snoozedUntil !== null && item.snoozedUntil <= now
-    ? Math.max(item.lastActivityAt, item.snoozedUntil)
-    : item.lastActivityAt
 }
 
 type StaleItem = Pick<BotItem, 'status' | 'lastActivityAt' | 'snoozedUntil' | 'links'>
