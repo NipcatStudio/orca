@@ -44,6 +44,7 @@ export const SendParams = lazyZodSchema(() =>
       /** With `to: bot:<name>`, the one of that bot's chats the mail lands in instead of its Home Chat;
        *  `new` starts a new chat for it. */
       chat: OptionalString,
+      lane: OptionalString,
       /** With `to: bot:<name>`, an item number: the mail lands in the chat that owns it. With
        *  `to: dispatch:<id>` of a finished worker, its follow-up is for that item, as `worker-start --item`. */
       item: OptionalString,
@@ -65,6 +66,15 @@ export const SendParams = lazyZodSchema(() =>
       devMode: OptionalBoolean
     })
     .superRefine((params, ctx) => {
+      if (params.lane !== undefined) {
+        const message =
+          !params.to?.startsWith('bot:') || params.chat !== undefined || params.item !== undefined
+            ? '--lane requires --to bot:<name> and is mutually exclusive with --chat and --item.'
+            : null
+        if (message) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ['lane'] })
+        }
+      }
       if (isDispatchMutationMessageType(params.type) && params.to && isGroupAddress(params.to)) {
         // Lifecycle authority targets one coordinator; fanout would leak signals to unrelated terminals.
         ctx.addIssue({

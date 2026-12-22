@@ -65,7 +65,7 @@ async function postOwnerComment(
       chat: async () => {
         const bot = runtime.bots.list().find((entry) => entry.id === item.ownerBotId)
         return bot
-          ? { sessionId: await botMailSession(runtime, bot, item.chatId), title: null }
+          ? { sessionId: await botMailSession(runtime, bot, item.chatId, item), title: null }
           : null
       }
     },

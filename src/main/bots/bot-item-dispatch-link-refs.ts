@@ -52,6 +52,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   prWatchSync: 'neutral',
   prWatchForgetBot: 'neutral',
   // Writes that never insert rows into item_links
+  promoteChatItems: 'neutral',
   set: 'write',
   comment: 'write',
   close: 'write',
@@ -61,6 +62,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   waitingCheckBacks: 'write',
   orcaComment: 'write',
   ownerComment: 'write',
+  ownerMoveLane: 'write',
   ownerStatus: 'write',
   ownerSnooze: 'write',
   markMailSent: 'write',

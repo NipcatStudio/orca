@@ -27,12 +27,12 @@ import {
   readBotItemMarkFacts,
   withBotItemMarkWrites
 } from './bots-items-owner-mark-prune'
+import { BOT_ITEM_OWNER_MOVE_LANE_METHOD, laneReceipt } from './bots-items-owner-move-lane'
 import { BOT_ITEM_OWNER_COMMENT_METHOD } from './bots-items-owner-comment'
 import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
 import {
   assertItemsOfBot,
   itemsSeenOf,
-  itemsViewerOf,
   itemMarksOf,
   itemMarksChange,
   itemsClearedOf,
@@ -41,7 +41,7 @@ import {
   ownerActor
 } from './bots-items-owner-person'
 import { resolveItem } from './bots-items-write-support'
-import { listOwnerItems } from './bots-items-owner-reads'
+import { listOwnerItems, ownerViews } from './bots-items-owner-reads'
 import { botItemEventsForClient, botItemsForClient } from './bots-items-waiting-compat'
 
 const LIST = defineMethod({
@@ -68,10 +68,8 @@ const SHOW = defineMethod({
       throw new BotItemError('invalid_argument', 'after and before take an event id such as e41.')
     }
     const limit = BOT_ITEM_LIMITS.eventsPage
-    const [item] = botItemsForClient(
-      await botItems.views([record], false, true, itemsViewerOf(context)),
-      context
-    )
+    const views = await ownerViews(context, record.ownerBotId, [record], false, true, true)
+    const [item] = botItemsForClient(views, context)
     if (params.newest) {
       // The newest page; `earlierCursor` pages back from its oldest event.
       const events = await botItems.eventsBefore(record.uid, before, limit + 1)
@@ -80,6 +78,7 @@ const SHOW = defineMethod({
       return {
         item: item!,
         events: botItemEventsForClient(page, context),
+        ...laneReceipt(context, record, page.at(-1), after),
         ...(events.length > limit && first ? { earlierCursor: first.id } : {})
       }
     }
@@ -89,6 +88,7 @@ const SHOW = defineMethod({
     return {
       item: item!,
       events: botItemEventsForClient(page, context),
+      ...laneReceipt(context, record, page.at(-1), after),
       ...(events.length > limit && last ? { nextCursor: last.id } : {})
     }
   }
@@ -292,6 +292,7 @@ export const BOT_ITEMS_OWNER_METHODS = [
   LIST,
   SHOW,
   BOT_ITEM_OWNER_COMMENT_METHOD,
+  BOT_ITEM_OWNER_MOVE_LANE_METHOD,
   STATUS,
   SNOOZE,
   OPENED,

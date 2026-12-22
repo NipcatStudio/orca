@@ -25,16 +25,17 @@ import {
 } from './bot-items-ops'
 import type { ItemWaitEnded } from '../../shared/automations/item-wait-events'
 import { eventViewOf } from './bot-items-rows'
-import type { BotItemMail, BotItemRecord, BotItemSource } from './bot-items-schema'
+import type { BotItemRecord, BotItemSource } from './bot-items-schema'
 import type { BotWorkRuntime } from './bot-work-runtime'
 import type { BotsDbWorkerClient } from './db-worker/bots-db-worker-client'
 import { BotItemUsageLimitWaits } from './bot-item-usage-limit-wait'
 import { BotItemWaitingCheckBacks } from './bot-item-waiting-check-back'
-import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
+import { sendOwedBotItemMailOnce, type SendBotItemMail } from './bot-item-owed-mail'
 import type { BotItemSlackDrain } from './bot-item-slack-drain'
 import { BotItemWriteRevisions } from './bot-item-write-revisions'
 
 export type BotItemsHostDeps = {
+  lane?: BotItemViewDeps['lane']
   workRuntime: BotWorkRuntime
   /** The bots DB worker the store's SQL runs in. */
   db: Pick<BotsDbWorkerClient, 'items' | 'dispose'>
@@ -52,8 +53,8 @@ export type BotItemsHostDeps = {
   /** Automation runs' chats. */
   automationRunChats: () => readonly string[]
   notify: (scope: BotChangeScope) => void
-  /** Stores a write's mail for its items' chat; true once nothing is owed. */
-  sendMail: (mail: BotItemMail) => Promise<boolean>
+  /** True once nothing is owed, or just the receipts found before regrouping. */
+  sendMail: SendBotItemMail
 }
 
 function isHomeChat(
@@ -324,6 +325,7 @@ export class BotItemsHost {
 
   private viewDeps(): BotItemViewDeps {
     return {
+      lane: this.deps.lane,
       join: this.join,
       bots: () => this.deps.bots(),
       owningChat: (item) => this.owningChat(item)
