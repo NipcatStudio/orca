@@ -7,6 +7,7 @@ import {
   type IntegrationStateFileCache
 } from '../credentials/integration-state-file-cache'
 import type { BotToolEntry } from '../bots/bot-tool-entry-extras'
+import { pluginMarkOf } from './mcp-plugin-server-mark'
 import { mcpHostListFolder } from './mcp-host-list-folder'
 
 /** A host list entry's id; also what names a shared server on the relay. */
@@ -24,6 +25,7 @@ export type McpLaunchServers = {
 const sharedId = ({ server, extras }: BotToolEntry): string | null =>
   !('url' in server) &&
   extras.sharedProcess === true &&
+  pluginMarkOf(extras)?.bundled !== 'pending' &&
   typeof extras.id === 'string' &&
   ID_PATTERN.test(extras.id)
     ? extras.id

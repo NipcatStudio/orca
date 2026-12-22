@@ -202,10 +202,11 @@ An item in the status bar. Requires the `declarative` profile; a `trusted-worker
 An MCP server Orca offers to the agents it launches, beside the user’s own.
 
 - `name` (string, required, since 1.4.276): Server name agents see, unique in this plugin: letters, digits, `-` and `_`, at most 64.
-- `url` (string, since 1.4.276): Streamable HTTP address of a remote server. Give either `url` or `command`.
+- `url` (string, since 1.4.276): Streamable HTTP address of a remote server. Give exactly one of `url`, `command` and `entry`.
 - `command` (string, since 1.4.276): Executable that starts a local (stdio) server.
-- `args` (string[], since 1.4.276): Arguments for `command`.
-- `env` (object, since 1.4.276): Environment variables for `command`; nothing secret.
+- `entry` (string, since 1.4.310): JavaScript stdio server run with your account’s permissions by the host runtime. Use a POSIX path ending in .mjs, .cjs or .js.
+- `args` (string[], since 1.4.276): Arguments for `command` or `entry`.
+- `env` (object, since 1.4.276): Public environment variables for `command` or `entry`.
 
 ## Capability
 

@@ -20,6 +20,7 @@ import {
   type BotToolsSnapshot
 } from '../bots/bot-tools-file'
 import type { BotToolEntry } from '../bots/bot-tool-entry-extras'
+import { pluginMarkOf } from './mcp-plugin-server-mark'
 import { mcpHostListFolder } from './mcp-host-list-folder'
 import { sharedIds, type McpLaunchServers } from './mcp-shared-process-servers'
 import { isFileMissing } from '../../shared/errors/errno-code'
@@ -54,6 +55,9 @@ function isOnForLaunch(
   agent: string,
   workspace: LaunchWorkspace
 ): boolean {
+  if (pluginMarkOf(extras)?.bundled === 'pending') {
+    return false
+  }
   const settings = mcpServerSettingsOf(extras)
   const normalized = normalizeMcpAgentId(agent)
   return (
