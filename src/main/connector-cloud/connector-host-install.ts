@@ -31,6 +31,7 @@ import { installLarkHost } from '../lark/lark-host-install'
 import { localLinkThreadMute } from './connector-thread-mute-saves'
 import { splitBotsByOlderBuildSupport } from '../../shared/bots/sharing/bot-older-build-support'
 import { createPhoneAccountAccess } from '../phone-account-access/phone-account-access-install'
+import { installNipcatConnectors } from './install-nipcat-connectors'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../shared/orca-profiles/orca-cloud-team-policy'
 import { onTeamFeatureBlockChanged } from '../orca-profiles/cloud-auth/active-team-capabilities'
 import { onOrcaCloudSessionInvalidated } from '../orca-profiles/cloud-session/profile-cloud-session-invalidation'
@@ -138,7 +139,9 @@ export function installConnectorHost({
       onHelloAnswered: () => avatars.changed()
     })
   )
-  const stops: (() => void)[] = []
+  const stops: (() => void)[] = [
+    installNipcatConnectors({ runtime, store, userDataPath, isFenced })
+  ]
   // Only a host with Orca Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
   const phoneAccess = createPhoneAccountAccess(runtime, kind, authConfig, userDataPath, account)

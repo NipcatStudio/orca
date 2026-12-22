@@ -8,7 +8,8 @@ export const CONNECTOR_SOURCES = [
   'discord',
   'telegram',
   'lark',
-  'imessage'
+  'imessage',
+  'bridge'
 ] as const
 export type ConnectorSource = (typeof CONNECTOR_SOURCES)[number]
 
@@ -20,7 +21,8 @@ export const CONNECTOR_SOURCE_NAMES: Record<ConnectorSource, string> = {
   discord: 'Discord',
   telegram: 'Telegram',
   lark: 'Feishu / Lark',
-  imessage: 'iMessage'
+  imessage: 'iMessage',
+  bridge: 'MCP Bridge'
 }
 
 /** Where a conversation's replies land, as a bot reads it: "the Slack thread in #orca", "ENG-42 on Linear". */
@@ -40,8 +42,10 @@ export function conversationPlaceText(link: { source: ConnectorSource; place?: s
 /** The conversation a chat is bound to, and whether its answer to one piece of mail lands there. */
 export type ChatMailPlace = { place: string; answersThere: boolean }
 
-/** A bot's home a conversation runs in: its own chat for a thread (`bot`), or the bot's Chat (`bot-chat`). */
-export type ExternalConversationBot = { kind: 'bot' | 'bot-chat'; botId: string }
+/** A bot's home a conversation runs in: its own chat for a thread (`bot`), the bot's Chat (`bot-chat`), or a specific lane's current chat (`bot-lane`). */
+export type ExternalConversationBot =
+  | { kind: 'bot' | 'bot-chat'; botId: string }
+  | { kind: 'bot-lane'; botId: string; laneId: string; laneSlug?: string }
 
 /** Who began a chat's turn: its conversation, or someone in Orca (typing, other chats' mail, automations). */
 export type ExternalConversationTurnSource = 'conversation' | 'orca'
