@@ -97,7 +97,8 @@ export async function stopLeaseWork(
       targets,
       RELEASE_REQUEST_TIMEOUT_MS,
       server.threadClosings,
-      moving
+      moving,
+      moving ? undefined : lease.archiveThreadId
     )
   }
   const workloadGone = abandonedGone && commandsGone && unsubscribed

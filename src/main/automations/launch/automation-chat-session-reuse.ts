@@ -22,10 +22,21 @@ import {
   publishChatTabInBackground,
   type ChatTabPublishing
 } from '../../runtime/session-tabs/chat/background-chat-tab-publication'
+import {
+  hostChatIsIdle,
+  hostJournalStateDirectory,
+  tryReadLaneJournalSafety
+} from '../../bots/bot-lane-idle-guard'
+import {
+  effectiveAutomationReuseContextThreshold,
+  shouldRollOverAutomationSessionContext,
+  tryReadAutomationSessionContextBudget
+} from './automation-session-context-budget'
 
 export async function reuseAutomationChat(
   runtime: OrcaRuntimeService,
-  { automation, run, runs, gate }: AutomationChatLaunchRequest
+  { automation, run, runs, gate }: AutomationChatLaunchRequest,
+  options?: { onRollover?: (carryoverSummary: string | null) => void }
 ): Promise<AutomationChatAgentLaunch | null> {
   let preparationError: { error: unknown } | undefined
   const store = await runtime.parts.host.openAgentSessionRecordStore().catch((error: unknown) => {
@@ -84,6 +95,22 @@ export async function reuseAutomationChat(
       }
       if (preparationError || !host) {
         throw preparationError?.error ?? new Error('Chat host is unavailable')
+      }
+      const threshold = effectiveAutomationReuseContextThreshold(automation, run.trigger)
+      if (threshold > 0 && hostChatIsIdle(host, id)) {
+        const stateDir = hostJournalStateDirectory(host)
+        const budgetRead = await tryReadAutomationSessionContextBudget(stateDir, id)
+        if (budgetRead.ok && shouldRollOverAutomationSessionContext(budgetRead.budget, threshold)) {
+          const journal = await tryReadLaneJournalSafety(stateDir, id)
+          if (
+            journal.ok &&
+            !journal.snapshot.hasPendingPrompt &&
+            !journal.snapshot.hasQueuedMessages
+          ) {
+            options?.onRollover?.(budgetRead.budget.carryoverSummary)
+            return null
+          }
+        }
       }
       const operationId = automationRunOperationId(run, 'reuse-send')
       const callerKey = rpcCallerOperationKey(AUTOMATION_AGENT_CALLER)

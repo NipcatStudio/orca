@@ -1,7 +1,5 @@
 import type { SqliteMigration } from '../sqlite/sqlite-schema-write-floor'
-import type SyncDatabase from '../sqlite/sync-database'
-import type { LaneMoveDetails } from '../../shared/bots/bot-item-lane-move'
-import type { BotItemSource } from './bot-items-schema'
+import type { BotItemSource } from './items/bot-items-schema'
 
 export type BotItemReassignTarget =
   | { kind: 'bot'; botId: string; name: string | null; chatId?: string; source?: BotItemSource }
@@ -13,17 +11,6 @@ export type BotItemReassignOptions = {
   fromBotId?: string
   fromBotName?: string | null
   fromBotFolder?: string
-}
-
-export function updateItemLaneColumn(
-  db: SyncDatabase,
-  uid: string,
-  from: string | null,
-  to: string | null,
-  details?: LaneMoveDetails
-): Record<string, unknown> {
-  db.prepare('UPDATE items SET lane_id = ? WHERE uid = ?').run(to, uid)
-  return { from, to, ...details }
 }
 
 export const BOT_ITEMS_LANE_STEP: SqliteMigration = {

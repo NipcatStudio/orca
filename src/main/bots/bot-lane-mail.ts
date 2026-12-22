@@ -1,9 +1,86 @@
-import type { Bot } from '../../shared/bot-types'
-import type { BotLane } from '../../shared/bots/bot-lanes'
-import { botHomeOpenable, sameBotHome, type BotHomeOf } from '../../shared/bots/bot-home-of'
+import type { Bot } from '#shared/bot-types'
+import type { BotLane } from '#shared/bots/bot-lanes'
+import { botHomeOpenable, sameBotHome, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { BotItemRecord } from './items/bot-items-schema'
+import { inspectBotChatLane } from './bot-lane-automation-target'
+import { isBotLaneReplacementPending } from './bot-lane-lock'
 import { botLaneState, botLaneView, requireBotLane, resetBotLane } from './bot-lanes'
-import { botHomeMailSession } from './bot-mail-chat'
+import { botHomeMailSession } from './chats/bot-mail-chat'
+
+export function isLaneMailReplacementPending(
+  runtime: OrcaRuntimeService,
+  bot: Pick<Bot, 'id'>,
+  laneId?: string | null,
+  fallbackChatId?: string | null
+): boolean {
+  if (laneId) {
+    if (isBotLaneReplacementPending(runtime, laneId)) {
+      return true
+    }
+    try {
+      const lanes = botLaneState(runtime).lanes
+      const lane = lanes.find((entry) => entry.id === laneId)
+      if (lane?.state === 'archived') {
+        const home = lanes.find(
+          (entry) =>
+            entry.botId === lane.botId &&
+            sameBotHome(entry.homeOf, lane.homeOf) &&
+            entry.slug === 'home' &&
+            entry.state === 'active'
+        )
+        if (home && isBotLaneReplacementPending(runtime, home.id)) {
+          return true
+        }
+      }
+    } catch {
+      return false
+    }
+  }
+  if (fallbackChatId) {
+    const inspected = inspectBotChatLane(runtime, bot, fallbackChatId)
+    if (inspected.kind === 'lane' && isBotLaneReplacementPending(runtime, inspected.lane.id)) {
+      return true
+    }
+  }
+  return false
+}
+
+type LaneMailLookupRuntime = {
+  parts: {
+    host: Pick<OrcaRuntimeService['parts']['host'], 'requireStore'>
+    bots: { botItems: Pick<OrcaRuntimeService['parts']['bots']['botItems'], 'chatRootOf'> }
+  }
+}
+
+export function laneRecipientChatId(runtime: LaneMailLookupRuntime, lane: BotLane): string | null {
+  const lanes = runtime.parts.host.requireStore?.()?.getBotLanes?.()?.lanes
+  const active =
+    lane.state === 'archived'
+      ? lanes?.find(
+          (entry) =>
+            entry.botId === lane.botId &&
+            sameBotHome(entry.homeOf, lane.homeOf) &&
+            entry.slug === 'home' &&
+            entry.state === 'active'
+        )
+      : lane
+  return active?.currentChatId ? runtime.parts.bots.botItems.chatRootOf(active.currentChatId) : null
+}
+
+export function itemRecipientChatId(
+  runtime: LaneMailLookupRuntime,
+  item: Pick<BotItemRecord, 'chatId' | 'laneId'>
+): string | null | undefined {
+  if (!item.laneId) {
+    return undefined
+  }
+  const lane = runtime.parts.host
+    .requireStore?.()
+    ?.getBotLanes?.()
+    ?.lanes.find((entry) => entry.id === item.laneId)
+  return lane ? laneRecipientChatId(runtime, lane) : undefined
+}
 
 export function assertLanePeople(
   lane: BotLane,
@@ -63,7 +140,9 @@ export async function laneMailTarget(
     }
     lane = await resetBotLane(runtime, bot, lane.homeOf, lane.slug, {
       onlyIfGone: true,
-      expectedLaneId: lane.id
+      expectedLaneId: lane.id,
+      expectedVersion: lane.version,
+      expectedChatId: lane.currentChatId
     })
     sessionId = botLaneView(runtime, bot, lane).currentSessionId
   }
@@ -109,11 +188,15 @@ export function laneMailStillCurrent(
     !currentBot ||
     lane.botId !== currentBot.id ||
     !botHomeOpenable(currentBot, lane.homeOf) ||
-    lane.version !== target.version
+    lane.version !== target.version ||
+    isBotLaneReplacementPending(runtime, target.laneId)
   ) {
     return false
   }
   const destination =
     lane.state === 'archived' ? requireBotLane(runtime, bot.id, lane.homeOf, 'home') : lane
+  if (isBotLaneReplacementPending(runtime, destination.id)) {
+    return false
+  }
   return botLaneView(runtime, currentBot, destination).currentSessionId === target.sessionId
 }

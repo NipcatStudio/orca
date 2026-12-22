@@ -1,16 +1,19 @@
+import type { Bot } from '#shared/bot-types'
+import type { BotItemNoteBy } from '#shared/bots/items/bot-item-note'
+import type { BotItemActor } from '#shared/bots/items/bot-items'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import type { BotItemMail } from '../../../bots/bot-items-schema'
+import type { BotItemMail } from '../../../bots/items/bot-items-schema'
 import * as z from 'zod'
-import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
-import { botItemEventId } from '../../../../shared/bots/bot-items'
-import { BOT_ITEM_MAIL_ID_PREFIX } from '../../../../shared/bots/bot-item-note-runs'
-import { BOT_ITEM_MAIL_SENDER } from '../../../../shared/bots/bot-item-mail-sender'
+import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
+import { botItemEventId } from '#shared/bots/items/bot-items'
+import { BOT_ITEM_MAIL_ID_PREFIX } from '#shared/bots/items/bot-item-note-runs'
+import { BOT_ITEM_MAIL_SENDER } from '#shared/bots/items/bot-item-mail-sender'
 import {
   BotItemMailNotInserted,
   type BotItemDelivery,
   type BotItemMailResult
-} from '../../../bots/bot-item-owed-mail'
+} from '../../../bots/items/bot-item-owed-mail'
 
 export type LaneHandoff = {
   cursor: { itemVersion: number; lastEventId: string }
@@ -20,15 +23,41 @@ export type MailAttempt = {
   runtime: OrcaRuntimeService
   owed: BotItemMail
   id: string
-  selfEcho: boolean
+  resolveSelfEcho: (recipientSessionId: string | null | undefined) => boolean
   handoff?: LaneHandoff
-  insert: (message: Parameters<OrchestrationDb['insertMessage']>[0]) => void
+  insert: (message: Parameters<OrchestrationDb['messages']['insertMessage']>[0]) => void
 }
 
 const notedSelfEchoes = new WeakMap<object, Set<string>>()
 
 export function botItemMailId(eventId: number): string {
   return `${BOT_ITEM_MAIL_ID_PREFIX}${botItemEventId(eventId)}`
+}
+
+/** Who a mailed change's note names: the owner, the bot's chat that made it ('other-chat' once
+ *  that chat is gone), or another agent. */
+export function botItemNoteBy(
+  runtime: OrcaRuntimeService,
+  bot: Bot,
+  actor: BotItemActor | undefined
+): BotItemNoteBy {
+  if (actor?.kind === 'owner') {
+    return 'owner'
+  }
+  if (actor?.kind !== 'bot') {
+    return 'other-chat'
+  }
+  if (actor.botId !== bot.id) {
+    return 'other-agent'
+  }
+  const items = runtime.parts.bots.botItems
+  const source = items.chatSource(bot, actor.chatId, (id) => items.chatRootOf(id), null)
+  const chat = items.owningChat({ chatId: actor.chatId, ownerBotId: bot.id, source })
+  if (chat.gone) {
+    return 'other-chat'
+  }
+  const home = chat.kind === 'home' ? { home: true as const } : {}
+  return { kind: 'chat', chatId: chat.id, title: chat.title, ...home }
 }
 
 const ItemMailPayload = lazyZodSchema(() =>
@@ -48,7 +77,7 @@ function recordedEvents(db: OrchestrationDb, mail: BotItemDelivery): ReadonlySet
   const members = new Map(events.map((event) => [botItemEventId(event.id), event]))
   const covered = new Set<number>()
   for (const [first, event] of members) {
-    const message = db.getMessageById(botItemMailId(event.id))
+    const message = db.inbox.getMessageById(botItemMailId(event.id))
     if (!message) {
       continue
     }
@@ -77,17 +106,39 @@ function receiptResult(db: OrchestrationDb, mail: BotItemDelivery): BotItemMailR
   return count === mail.changes.length || (count > 0 && covered)
 }
 
-function isSameBotSelfEcho(botId: string, changes: BotItemMail['changes']): boolean {
-  return (
-    changes.length > 0 &&
-    changes.every(
-      ({ event }) =>
-        event.kind !== 'reassigned' &&
-        event.kind !== 'reassigned_lane' &&
-        event.actor.kind === 'bot' &&
-        event.actor.botId === botId
-    )
-  )
+function safeChatRoot(
+  runtime: OrcaRuntimeService,
+  chatId: string | null | undefined
+): string | null {
+  const trimmed = chatId?.trim()
+  if (!trimmed) {
+    return null
+  }
+  try {
+    const root = runtime.parts.bots.botItems?.chatRootOf?.(trimmed)?.trim()
+    return root && root.length > 0 ? root : null
+  } catch {
+    return null
+  }
+}
+
+export function isSameSessionSelfEcho(
+  runtime: OrcaRuntimeService,
+  botId: string,
+  changes: BotItemMail['changes'],
+  recipientSessionId: string | null | undefined
+): boolean {
+  const recipientRoot = safeChatRoot(runtime, recipientSessionId)
+  if (!recipientRoot || changes.length === 0) {
+    return false
+  }
+  return changes.every(({ event }) => {
+    if (event.kind === 'reassigned' || event.actor.kind !== 'bot' || event.actor.botId !== botId) {
+      return false
+    }
+    const actorRoot = safeChatRoot(runtime, event.actor.chatId)
+    return actorRoot !== null && actorRoot === recipientRoot
+  })
 }
 
 /** Only a known pre-insert failure can be split into new batches by the outbox. */
@@ -99,28 +150,30 @@ export async function attemptBotItemMail(
 ): Promise<BotItemMailResult> {
   const db = runtime.parts.orchestration.getOrchestrationDb()
   const id = botItemMailId(owed.id)
-  const selfEcho = isSameBotSelfEcho(owed.ownerBotId, owed.changes)
-  const noteKey = selfEcho
-    ? JSON.stringify(owed.changes.map(({ event }) => [event.itemUid, event.id]))
-    : null
+  const noteKey = JSON.stringify(owed.changes.map(({ event }) => [event.itemUid, event.id]))
   if (!handoff) {
     const existing = receiptResult(db, owed)
     if (existing) {
       return existing
     }
-    if (noteKey && notedSelfEchoes.get(db)?.has(noteKey)) {
+    if (notedSelfEchoes.get(db)?.has(noteKey)) {
       return true
     }
   }
   let inserting = false
+  let selfEcho = false
+  const resolveSelfEcho = (recipientSessionId: string | null | undefined): boolean => {
+    selfEcho = isSameSessionSelfEcho(runtime, owed.ownerBotId, owed.changes, recipientSessionId)
+    return selfEcho
+  }
   const insert: MailAttempt['insert'] = (message) => {
     handoff?.admit()
     inserting = true
-    db.insertMessage(message)
+    db.messages.insertMessage(message)
   }
   try {
-    const sent = await deliver({ runtime, owed, id, selfEcho, insert, handoff })
-    if (sent && noteKey) {
+    const sent = await deliver({ runtime, owed, id, resolveSelfEcho, insert, handoff })
+    if (sent && selfEcho) {
       const seen = notedSelfEchoes.get(db) ?? new Set<string>()
       seen.add(noteKey)
       notedSelfEchoes.set(db, seen)
@@ -142,7 +195,7 @@ export async function attemptBotItemMail(
   } finally {
     // A lost wake/response must not hide a committed handoff from other windows.
     const item = owed.changes[0]?.item
-    if (handoff && inserting && item && db.getMessageById(id)) {
+    if (handoff && inserting && item && db.inbox.getMessageById(id)) {
       runtime.parts.bots.botItems.changed([item])
     }
   }
