@@ -3,14 +3,14 @@
 // owns the items, so neither has to know the other's persistence.
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { BOT_ITEM_OPEN_STATUSES, BOT_ITEM_STATUSES } from '../../shared/bots/bot-items'
+import { BOT_ITEM_OPEN_STATUSES, BOT_ITEM_STATUSES } from '#shared/bots/items/bot-items'
 import type {
   PluginChannelAttachmentInput,
   PluginChannelBotItemEventRow,
   PluginChannelBotItemRow
-} from '../../shared/plugins/workers/plugin-host-api-channel-bridge'
-import type { BotItemsRemote } from '../bots/bot-items-ops'
-import type { BotItemRecord } from '../bots/bot-items-schema'
+} from '#shared/plugins/workers/plugin-host-api-channel-bridge'
+import type { BotItemsRemote } from '../bots/items/bot-items-ops'
+import type { BotItemRecord } from '../bots/items/bot-items-schema'
 import { parseAgentSessionAttachmentStorePath } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
 import type { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
 import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
@@ -219,7 +219,7 @@ export function pluginChannelBotItems(
             ).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)
           ).sessionId
         : await (
-            await import('../bots/bot-chat-session')
+            await import('../bots/chats/bot-chat-session')
           )
             .runtimeBotChats(deps.runtime)
             .ensure(bot.id, 'owner')
@@ -241,7 +241,7 @@ export function pluginChannelBotItems(
         { kind: 'bot', botId: bot.id, chatId }
       )
       const comment = await (
-        await import('../runtime/rpc/methods/bots-items-owner-comment')
+        await import('../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {
@@ -252,7 +252,8 @@ export function pluginChannelBotItems(
           ...(requestId ? { requestId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { itemUid: created.uid, eventId: comment.eventId }
     },
@@ -279,7 +280,7 @@ export function pluginChannelBotItems(
       const item = await ownedItem(pluginKey, itemUid)
       const stored = await imagePaths(paths, images)
       const comment = await (
-        await import('../runtime/rpc/methods/bots-items-owner-comment')
+        await import('../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {
@@ -291,7 +292,8 @@ export function pluginChannelBotItems(
           ...(questionId ? { questionId } : {})
         },
         { kind: 'owner' },
-        false
+        false,
+        { kind: 'plugin-channel', pluginKey }
       )
       return { eventId: comment.eventId }
     },
