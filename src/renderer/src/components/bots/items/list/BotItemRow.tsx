@@ -78,6 +78,7 @@ const ITEM_FIELD_RULES: Record<keyof BotItem, ItemFieldEqual> = {
   description: skipped,
   descriptionSnippet: (a, b) => a.descriptionSnippet === b.descriptionSnippet,
   doneMeans: skipped,
+  externalSync: skipped,
   status: (a, b) => a.status === b.status,
   chat: (a, b) => structuralValuesEqual(a.chat, b.chat),
   madeBy: (a, b) => structuralValuesEqual(a.madeBy, b.madeBy),

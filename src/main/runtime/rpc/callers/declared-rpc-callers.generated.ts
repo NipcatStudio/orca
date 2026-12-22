@@ -438,6 +438,9 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'bots.avatar.slackIcon.upload': { phone: 'refused', teammate: 'refused' },
   'bots.avatar.slackIcon.wanted': { phone: 'refused', teammate: 'refused' },
   'bots.avatar.upload': { phone: 'execution-host', teammate: 'refused' },
+  'bots.channels.catalog': { phone: 'refused', teammate: 'refused' },
+  'bots.channels.invoke': { phone: 'refused', teammate: 'refused' },
+  'bots.channels.status': { phone: 'refused', teammate: 'refused' },
   'bots.chat.open': { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
   'bots.chat.reset': { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
   'bots.chatTree': { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
@@ -547,6 +550,8 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
     teammate: { class: 'filtered', hostWindow: 'none' }
   },
   'bots.discord.unlink': { phone: 'refused', teammate: 'accountWide' },
+  'bots.geminiWeb.rotateKey': { phone: 'refused', teammate: 'refused' },
+  'bots.geminiWeb.status': { phone: 'refused', teammate: 'refused' },
   'bots.github.setDefaultBot': { phone: 'execution-host', teammate: 'accountWide' },
   'bots.github.state': {
     phone: 'execution-host',
@@ -600,12 +605,20 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
     phone: 'execution-host',
     teammate: { class: 'scoped', hostWindow: 'none' }
   },
+  'bots.items.owner.externalSync': {
+    phone: 'execution-host',
+    teammate: { class: 'scoped', hostWindow: 'none' }
+  },
   'bots.items.owner.list': {
     phone: 'execution-host',
     teammate: { class: 'scoped', hostWindow: 'none' }
   },
   'bots.items.owner.mark': {
     phone: 'execution-host',
+    teammate: { class: 'scoped', hostWindow: 'none' }
+  },
+  'bots.items.owner.moveLane': {
+    phone: 'refused',
     teammate: { class: 'scoped', hostWindow: 'none' }
   },
   'bots.items.owner.opened': {
@@ -632,6 +645,11 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'bots.items.set': { phone: 'refused', teammate: 'refused' },
   'bots.items.show': { phone: 'refused', teammate: 'refused' },
   'bots.kickoff.retry': { phone: 'execution-host', teammate: 'refused' },
+  'bots.lane.archive': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+  'bots.lane.create': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+  'bots.lane.reset': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+  'bots.lane.update': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+  'bots.lanes': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
   'bots.lark.cancelQr': { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
   'bots.lark.checkApproval': {
     phone: 'refused',
