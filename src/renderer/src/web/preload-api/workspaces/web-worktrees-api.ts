@@ -113,6 +113,9 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
           ...(ORCA_SIDEBAR_INPUTS_IS_MAIN ? { creationId: args.creationId } : {})
         }
       )
+      if ('dryRun' in owned.result) {
+        throw new Error('Unexpected dry-run preview response from worktree.create')
+      }
       return {
         ...owned.result,
         worktree: withRuntimeWorktreeOwner(owned.result.worktree, owned.hostId)

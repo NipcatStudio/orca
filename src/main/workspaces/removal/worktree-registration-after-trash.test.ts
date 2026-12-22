@@ -182,12 +182,14 @@ describe('checkoutRegistrationAfterTrash listing certification', () => {
 describe('checkoutRegistrationAfterTrash time and cancellation', () => {
   it('is unknown at the deadline and aborts the Git read', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    let readSignal: AbortSignal | undefined
+    const readStarted = Promise.withResolvers<AbortSignal | undefined>()
     seams.listing = (options) => {
-      readSignal = options.signal
+      readStarted.resolve(options.signal)
       return new Promise(() => {})
     }
     const verdict = check()
+    const readSignal = await readStarted.promise
+    expect(readSignal?.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(await verdict).toBe('unknown')
     expect(readSignal?.aborted).toBe(true)

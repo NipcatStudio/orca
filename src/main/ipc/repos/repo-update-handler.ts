@@ -57,6 +57,7 @@ export function registerRepoUpdateHandler(
             | 'hookSettings'
             | 'editorFormatter'
             | 'worktreeBaseRef'
+            | 'worktreeCreator'
             | 'worktreeBasePath'
             | 'kind'
             | 'symlinkPaths'

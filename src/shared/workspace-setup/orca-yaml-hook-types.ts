@@ -29,7 +29,10 @@ export type OrcaHooks = {
   worktree?: OrcaWorktreeDefaults // Project-scoped defaults applied when a worktree is created
 }
 
+import type { CustomWorktreeCreatorConfig } from '../worktree-creator-config'
+
 export type OrcaWorktreeDefaults = {
+  creator?: CustomWorktreeCreatorConfig
   // Share large rebuildable directories such as node_modules across worktrees instead of copying installs.
   sharedDirectories?: string[]
   // Copy untracked files matching these relative paths/patterns (e.g. .env.local) into new worktrees.
