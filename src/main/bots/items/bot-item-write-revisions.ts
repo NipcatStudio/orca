@@ -62,6 +62,7 @@ const OP_MARK_REACH: Record<BotItemsOp, BotItemMarkReach> = {
   prWatchForgetBot: 'none',
   markMailSent: 'none',
   // Writes to one named item. A reassign changes the item's owner, so a read for either bot names it.
+  promoteChatItems: 'all',
   set: 'uid',
   comment: 'uid',
   close: 'uid',
@@ -71,6 +72,7 @@ const OP_MARK_REACH: Record<BotItemsOp, BotItemMarkReach> = {
   usageLimitWait: 'uid',
   orcaComment: 'uid',
   ownerComment: 'uid',
+  ownerMoveLane: 'uid',
   add: 'add',
   ownerStatus: 'ownerStatus',
   ownerSnooze: 'ownerSnooze',

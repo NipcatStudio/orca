@@ -101,6 +101,7 @@ export function assertCheckedLinksUnchanged(
 }
 
 export type BotItemAddInput = {
+  laneId?: string | null
   ownerBotId: string
   chatId: string
   source: BotItemSource
@@ -140,6 +141,7 @@ export function isBotItemChatQuestion(value: unknown): value is BotItemChatQuest
 }
 
 export type BotItemSetInput = {
+  laneId?: string
   expectedVersion?: number
   title?: string
   description?: string

@@ -8,6 +8,7 @@ import {
 import type { BotItemLinkInput } from './bot-items-input'
 
 export type BotItemListQuery = {
+  laneId?: string
   botId: string
   statuses: readonly BotItemStatus[]
   /** Only these chats' items, counts included. */

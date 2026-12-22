@@ -56,7 +56,6 @@ export class BotItemsOwner {
       'endSnooze' | 'moveToWait' | 'writeSnooze' | 'writeStatus'
     >
   ) {}
-
   /** `images` were admitted and claimed on the host first; attachments alone make a comment.
    *  `requestId`: the sender's id for this comment; sent again (a retry after a lost answer), it
    *  returns the comment it already made instead of a second one. */

@@ -28,6 +28,7 @@ const ITEM_FIELDS = [
   'assignee_kind',
   'reassign_event',
   'chat_id',
+  'lane_id',
   'source',
   'made_by',
   'acts_for_accounts',
@@ -158,6 +159,7 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     assigneeKind: row.assignee_kind === 'owner' ? 'owner' : null,
     reassignEvent: optionalInteger(row, 'reassign_event'),
     chatId: text(row, 'chat_id'),
+    laneId: optionalText(row, 'lane_id'),
     source: sourceOf(json(row, 'source')),
     madeBy: madeByOf(json(row, 'made_by')),
     actsForAccounts: accountsOf(json(row, 'acts_for_accounts')),
@@ -234,4 +236,10 @@ export function reassignEventData(
       ? { kind: 'owner' }
       : { kind: 'bot', botId: target.botId, name: target.name }
   return note ? { from, to, note } : { from, to }
+}
+
+/** Null so a failed read can `.catch(warn)` to "unknown". */
+export function warn(error: unknown): null {
+  console.warn('[bots] items', error)
+  return null
 }
