@@ -17,7 +17,7 @@ import {
   type BotHostRead,
   type BotHostReadState
 } from './use-bot-host-read'
-import { useBotHostReadState } from './use-bot-host-read-state'
+import { useBotHostReadPending, useBotHostReadState } from './use-bot-host-read-state'
 
 const NO_LANES: readonly BotLaneView[] = []
 const LANE_READ_GAP_MS = 300
@@ -86,7 +86,8 @@ export function useBotLanes(
   retry: () => void
 } {
   const lanes = useBotHostRead(lanesRead, bot, undefined, undefined, rereadHeld) ?? NO_LANES
-  return { lanes, ...useBotHostReadState(lanesRead, bot) }
+  const pending = useBotHostReadPending(lanesRead, bot)
+  return { lanes, ...useBotHostReadState(lanesRead, bot), pending }
 }
 
 /** Last cached lanes for `bot` without subscribing. */

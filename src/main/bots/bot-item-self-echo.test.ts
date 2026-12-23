@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
 import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
 import { itemRecipientChatId, laneRecipientChatId } from './bot-lane-mail'
 import { CLEAR, HOME, OLD, routingFixture } from './bot-lane-routing.test-fixture'
@@ -86,7 +87,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
         throw error
       }
     )
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   })
 
   it('suppresses legacy/recovery same-session reassigned_lane mail while delivering cross-session lane handoffs and owner updates', async () => {
@@ -132,7 +133,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
       }
     )
     expect(items.owedMail(0).mails).toEqual([])
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
     expect(woke).toEqual([])
 
     // 2. Cross-session reassigned_lane from Home Chat -> lane-1 MUST owe mail and wake lane-1's live session (CLEAR).
@@ -168,7 +169,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     )
     expect(items.owedMail(0).mails).toEqual([])
     expect(woke).toEqual([`orca_session_id:${CLEAR}`])
-    const delivered = db.getInbox(10)
+    const delivered = readInboxReply(db, { limit: 10 }).messages
     expect(delivered).toHaveLength(1)
     expect(delivered[0]).toMatchObject({
       to_handle: `orca_session_id:${CLEAR}`,

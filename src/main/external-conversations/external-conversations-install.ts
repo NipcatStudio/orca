@@ -6,7 +6,8 @@ import {
   type LeaveLinesCloud
 } from './external-conversation-leave-lines'
 import { leaveLineReplyId } from './external-conversation-leave-line-rows'
-import { localLeaveLineJournalDeps } from './local-connector-replies'
+import { wakeReplyDrainers } from './connector-replies-filled'
+import { localLeaveLineJournalDeps, localTurnReplyAccount } from './local-connector-replies'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { RuntimeWorktreeLifecycleEvent } from '../runtime/workspaces/lifecycle/worktree-lifecycle-event'
 import { createRuntimePlaceNamer, type LarkPlaceNameResolver } from './external-conversation-place'
@@ -142,6 +143,8 @@ export function installExternalConversations(
       replyFill: () => replyOutbox?.fill ?? null,
       enqueueLocalTurnReply: (event, mode) =>
         replyOutbox?.enqueueLocalTurnReply(event, mode) ?? false,
+      localTurnReplyAccount: (key) =>
+        localTurnReplyAccount(key, runtime.getLocalChannelRegistry?.() ?? null),
       unwatchedChatHost: runtimeChatHost({
         ensureStructuredAgentSessionHost: async () => {
           await runtime.ensureStructuredAgentSessionHost?.()

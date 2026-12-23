@@ -5,10 +5,20 @@ import {
 } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { connectorReplyTurnStamps } from '../../shared/agent-session/journal/journal-connector-reply-turn'
-import type { LocalChannelSendReplyInput } from '../../shared/connectors/local-channel-contract'
-import { applyJournalDomainDispatch } from '../native-chat/agent-session-journal/journal-domain-dispatch'
-import { journalDomainSubmission } from '../native-chat/agent-session-journal/journal-domain-status-inputs'
-import { JournalSqlScope } from '../native-chat/agent-session-journal/journal-sql-scope'
+import type {
+  LocalChannelProvider,
+  LocalChannelSendReplyInput
+} from '../../shared/connectors/local-channel-contract'
+import type { JournalConnectorFilledReply } from '../../shared/agent-session/journal/journal-connector-reply'
+import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
+import { enqueueFilledJournalConnectorReply } from '../native-chat/agent-session-journal/connector-replies/journal-connector-replies'
+import { applyJournalDomainDispatch } from '../native-chat/agent-session-journal/dispatch/journal-domain-dispatch'
+import { journalDomainSubmission } from '../native-chat/agent-session-journal/status/journal-domain-status-inputs'
+import { JournalSqlScope } from '../native-chat/agent-session-journal/chat-reads/journal-sql-scope'
+import { LocalTurnReplyQueue } from './local-turn-reply-queue'
+import { LocalChannelRegistry } from './local-channel-registry'
+import { localTurnReplyAccount } from './local-connector-replies'
+import { chatPaneKey } from './external-conversation-chat'
 import { LocalChannelReplyOutbox } from './local-channel-reply-outbox'
 import {
   NOW,
@@ -56,6 +66,22 @@ function messageOf(
       localOutbox: true,
       ...(routeKind ? { routeKind } : {})
     }
+  }
+}
+
+function pluginProviderOf(
+  account: string,
+  capabilities: NonNullable<LocalChannelProvider['descriptor']>['capabilities']
+): LocalChannelProvider {
+  const source = account.split(':')[0]!
+  return {
+    source,
+    descriptor: { source, displayName: 'Test', capabilities },
+    status: async () => null,
+    sendReply: async () => ({ ok: false, error: 'unused', status: null }),
+    act: async () => ({ ok: false, refusal: 'connector_refused', message: 'unused' }),
+    react: async () => ({ ok: false, error: 'unused' }),
+    outboxAccounts: () => [account]
   }
 }
 
@@ -168,7 +194,7 @@ describe('DM thread and home replies in one turn', () => {
     { name: 'thread first', order: ['thread', 'home'] as const },
     { name: 'home first', order: ['home', 'thread'] as const }
   ])(
-    'answers only the thread ($name), settles the home silently and sends once',
+    'answers both the thread and the DM home ($name) with their own replies',
     async ({ order }) => {
       const p = start()
       const deliveries: Delivery[] = order.map((kind, index) =>
@@ -200,17 +226,26 @@ describe('DM thread and home replies in one turn', () => {
       const threadId = deliveries.find((delivery) => delivery.routeKind === 'thread')!.id
       expect(p.outcomes()).toEqual({
         [threadId]: { outcome: 'answered', prose: 'Thread answer.', head: threadId },
-        [homeId]: { outcome: 'unattributed', head: homeId }
+        [homeId]: { outcome: 'answered', prose: 'Thread answer.', head: homeId }
       })
 
       const posted: LocalChannelSendReplyInput[] = []
       await outboxOf(p, posted).drain()
-      expect(posted).toHaveLength(1)
-      expect(posted[0]).toMatchObject({
-        conversation: DM_THREAD,
-        routeKind: 'thread',
-        text: 'Thread answer.'
-      })
+      expect(posted).toHaveLength(2)
+      expect(posted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            conversation: DM_THREAD,
+            routeKind: 'thread',
+            text: 'Thread answer.'
+          }),
+          expect.objectContaining({
+            conversation: DM_HOME,
+            routeKind: 'default_dm',
+            text: 'Thread answer.'
+          })
+        ])
+      )
       expect(await p.journal.read(target.sessionId)).toEqual([])
     }
   )
@@ -268,13 +303,16 @@ describe('DM thread and home replies in one turn', () => {
 
     expect(p.outcomes()).toEqual({
       d1: { outcome: 'answered', prose: 'First thread answer.', head: 'd1' },
-      d2: { outcome: 'unattributed', head: 'd2' },
+      d2: { outcome: 'answered', prose: 'First thread answer.', head: 'd2' },
       d3: { outcome: 'answered', prose: 'Second answer.', head: 'd3' }
     })
 
     const posted: LocalChannelSendReplyInput[] = []
     await outboxOf(p, posted).drain()
-    expect(posted.map(({ conversation }) => conversation)).toEqual([DM_THREAD, DM_HOME])
+    expect(posted.map(({ conversation }) => conversation)).toHaveLength(3)
+    expect(posted.map(({ conversation }) => conversation)).toEqual(
+      expect.arrayContaining([DM_THREAD, DM_HOME, DM_HOME])
+    )
     expect(await p.journal.read(target.sessionId)).toEqual([])
   })
 
@@ -306,22 +344,31 @@ describe('DM thread and home replies in one turn', () => {
     await p.recovery.boot()
     expect(p.outcomes()).toEqual({
       d1: { outcome: 'answered', prose: 'Recovered.', head: 'd1' },
-      d2: { outcome: 'unattributed', head: 'd2' }
+      d2: { outcome: 'answered', prose: 'Recovered.', head: 'd2' }
     })
 
     const posted: LocalChannelSendReplyInput[] = []
     await outboxOf(p, posted).drain()
-    expect(posted).toHaveLength(1)
-    expect(posted[0]).toMatchObject({
-      conversation: DM_THREAD,
-      routeKind: 'thread',
-      text: 'Recovered.'
-    })
+    expect(posted).toHaveLength(2)
+    expect(posted).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          conversation: DM_THREAD,
+          routeKind: 'thread',
+          text: 'Recovered.'
+        }),
+        expect.objectContaining({
+          conversation: DM_HOME,
+          routeKind: 'default_dm',
+          text: 'Recovered.'
+        })
+      ])
+    )
     expect(await p.journal.read(target.sessionId)).toEqual([])
   })
 
   it.each(['interrupted', 'unverifiable'] as const)(
-    'keeps the thread notice and silences the home when recovery closes a real %s turn',
+    'notifies both the thread and the DM home when recovery closes a real %s turn',
     async (ended) => {
       const p = restartWithRealDispatch(ended)
       const opener = realSubmission(p, 'm-thread')
@@ -333,16 +380,77 @@ describe('DM thread and home replies in one turn', () => {
       await vi.advanceTimersByTimeAsync(2_000)
       expect(p.outcomes()).toEqual({
         d1: { outcome: 'interrupted', head: 'd1' },
-        d2: { outcome: 'unattributed', head: 'd2' }
+        d2: { outcome: 'interrupted', head: 'd2' }
       })
 
       const posted: LocalChannelSendReplyInput[] = []
       await outboxOf(p, posted).drain()
-      expect(posted).toHaveLength(1)
-      expect(posted[0]).toMatchObject({ conversation: DM_THREAD, routeKind: 'thread' })
+      expect(posted).toHaveLength(2)
+      expect(posted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ conversation: DM_THREAD, routeKind: 'thread' }),
+          expect.objectContaining({ conversation: DM_HOME, routeKind: 'default_dm' })
+        ])
+      )
       expect(await p.journal.read(target.sessionId)).toEqual([])
     }
   )
+
+  it('persists a worker report for a plugin outbox channel and sends it once', async () => {
+    const p = start()
+    const registry = new LocalChannelRegistry()
+    registry.register(
+      pluginProviderOf(ACCOUNT, {
+        outbox: true,
+        leaveThread: false,
+        askerImages: false,
+        itemTopics: false
+      })
+    )
+    const enqueued: string[] = []
+    const journal: ConnectorReplyJournal = {
+      ...p.journal,
+      enqueueFilled: async (entry: JournalConnectorFilledReply) => {
+        enqueueFilledJournalConnectorReply(p.db, entry)
+        enqueued.push(entry.deliveryId)
+        return true
+      }
+    }
+    const onSaved = vi.fn()
+    const queue = new LocalTurnReplyQueue({
+      journal: () => journal,
+      onSaved,
+      replyAccount: (key) => localTurnReplyAccount(key, registry)
+    })
+    const event = {
+      kind: 'turn-ended' as const,
+      conversation: DM_HOME,
+      worktreeId: 'worktree',
+      paneKey: chatPaneKey(target.sessionId),
+      turnId: NOW,
+      stopReason: 'success' as const,
+      origin: 'delivery' as const,
+      lastAssistantMessage: 'Weekly report body.',
+      at: NOW
+    }
+
+    await expect(queue.persistWatched(event)).resolves.toBe(true)
+    expect(enqueued).toHaveLength(1)
+    expect(enqueued[0]?.startsWith('report:')).toBe(true)
+    expect(onSaved).toHaveBeenCalledTimes(1)
+
+    const posted: LocalChannelSendReplyInput[] = []
+    await outboxOf(p, posted).drain()
+    expect(posted).toEqual([
+      expect.objectContaining({
+        conversation: DM_HOME,
+        text: 'Weekly report body.'
+      })
+    ])
+    expect(posted[0]?.routeKind).toBeUndefined()
+    expect(await p.journal.read(target.sessionId)).toEqual([])
+    queue.dispose()
+  })
 
   it('does not suppress a lone DM home delivery when recovery closes its cut turn', async () => {
     const before = start()

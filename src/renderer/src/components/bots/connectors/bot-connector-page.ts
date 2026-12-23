@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
-import { botPanelHistory } from './bot-panel-history'
+import { botPanelHistory } from '../bot-panel-history'
 import { botRefKey, type BotRef } from '@/lib/bot-hosts'
 import { createListenerSet } from '../../../../../shared/collections/listener-set'
 
@@ -54,7 +54,7 @@ export function useResetOtherBotConnectorPage(bot: BotRef | null): void {
 
 const readPage = (): string | null => openPage
 export function useSelectedConnector(): string | null {
-  return useSyncExternalStore(subscribe, readPage, readPage)
+  return useSyncExternalStore(listeners.subscribe, readPage, readPage)
 }
 
 /** An absent row is only a removal after its service has answered. */

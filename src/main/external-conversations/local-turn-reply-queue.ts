@@ -14,7 +14,7 @@ import {
   type ChatTurnEnd,
   type SlackMirrorTurn
 } from './external-conversation-turn-ends'
-import { conversationPane } from './external-conversation-types'
+import { conversationPane, type ConversationKey } from './external-conversation-types'
 import { enqueueLocalFilledReply } from '../local-connectors/disconnect-replies'
 import { localReplyAccount, localTurnReplyEntry } from './local-connector-replies'
 
@@ -31,6 +31,7 @@ type QueuedLocalReply = {
 export type LocalTurnReplyQueueDeps = {
   journal: () => ConnectorReplyJournal | null
   onSaved?: () => void
+  replyAccount?: (key: ConversationKey) => string | null
   setTimer?: (run: () => void, delayMs: number) => TimerHandle
   retryBaseMs?: number
 }
@@ -40,6 +41,7 @@ export class LocalTurnReplyQueue {
   private readonly queuedKeys = new Set<string>()
   private readonly setTimer: (run: () => void, delayMs: number) => TimerHandle
   private readonly retryBaseMs: number
+  private readonly replyAccount: (key: ConversationKey) => string | null
   private flushing: Promise<void> | null = null
   private flushAgain = false
   private retryTimer: TimerHandle | null = null
@@ -49,6 +51,7 @@ export class LocalTurnReplyQueue {
   constructor(private readonly deps: LocalTurnReplyQueueDeps) {
     this.setTimer = deps.setTimer ?? HOST_CLOCK.setTimer
     this.retryBaseMs = deps.retryBaseMs ?? RETRY_BASE_MS
+    this.replyAccount = deps.replyAccount ?? localReplyAccount
   }
 
   get pendingCount(): number {
@@ -60,7 +63,7 @@ export class LocalTurnReplyQueue {
     if (this.disposed || this.deps.journal()?.readOnly) {
       return false
     }
-    const entry = localTurnReplyEntry(event)
+    const entry = localTurnReplyEntry(event, this.replyAccount)
     if (!entry) {
       return false
     }
@@ -87,7 +90,7 @@ export class LocalTurnReplyQueue {
     if (this.disposed || !journal?.enqueueFilled || journal.readOnly) {
       return false
     }
-    const entry = localTurnReplyEntry(event)
+    const entry = localTurnReplyEntry(event, this.replyAccount)
     if (!entry) {
       return false
     }
@@ -246,6 +249,7 @@ export function handleUnwatchedLocalTurnEnd(input: {
   origin: ConnectorTurnOrigin
   signal: AbortSignal
   enqueueLocalTurnReply: EnqueueLocalTurnReply
+  replyAccount?: (key: ConversationKey) => string | null
 }): void {
   const { store, news, origin, signal, enqueueLocalTurnReply } = input
   if (signal.aborted) {
@@ -253,7 +257,7 @@ export function handleUnwatchedLocalTurnEnd(input: {
   }
   const paneKey = chatPaneKey(news.sessionId)
   const linked = findLinkForPane(store, paneKey)
-  if (!linked || !localReplyAccount(linked.link)) {
+  if (!linked || !(input.replyAccount ?? localReplyAccount)(linked.link)) {
     return
   }
   void news.readTurn().then(

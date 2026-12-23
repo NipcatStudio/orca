@@ -6,7 +6,6 @@ import {
   type JournalConnectorReplyReader,
   type JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
-import { threadAnsweredDmHomeMatcher } from '../../shared/agent-session/journal/journal-connector-reply-dm-home'
 import {
   connectorReplyConversationKey,
   connectorReplyTurnOutcome,
@@ -166,13 +165,20 @@ export function conversationReplyFill(
     }
     const rows = (await store.read(turn.sessionId, { keys }))
       .filter((row) => order.has(keyOf(row.account, row.deliveryId)))
-      .sort((a, b) => (order.get(keyOf(a.account, a.deliveryId)) ?? 0) - (order.get(keyOf(b.account, b.deliveryId)) ?? 0))
+      .sort(
+        (a, b) =>
+          (order.get(keyOf(a.account, a.deliveryId)) ?? 0) -
+          (order.get(keyOf(b.account, b.deliveryId)) ?? 0)
+      )
     const covered = new Set(rows.map((row) => row.conversation.externalId))
     const claimedHere = (row: JournalConnectorReplyRow) =>
-      row.claimMessageId !== undefined && agentJournalSubmissionKey(row.claimMessageId) === turn.openerItemId
+      row.claimMessageId !== undefined &&
+      agentJournalSubmissionKey(row.claimMessageId) === turn.openerItemId
     const cutHere = ({ fill, cut }: JournalConnectorReplyRow) =>
       !fill && cut?.kind === 'usage_limit' && cut.turnId === turn.turnItemId
-    const own = rows.filter((row) => !row.fill && (claimedHere(row) || (row.claimMessageId === undefined && !row.cut)))
+    const own = rows.filter(
+      (row) => !row.fill && (claimedHere(row) || (row.claimMessageId === undefined && !row.cut))
+    )
     if (own.some((row) => retry?.sending(row))) {
       return { covered, paused: false }
     }
@@ -269,9 +275,12 @@ export function conversationReplyFill(
       }
       const answered = answeredIn(row).prose
       const legacy = row.quietRule === undefined
-      const quiet = turn.bot && turn.outcome === 'success' && (legacy
-        ? LEGACY_QUIET_ENDING.test(turn.prose ? (turn.earlierProse ?? turn.prose) : answered)
-        : isQuietBotResult(answered))
+      const quiet =
+        turn.bot &&
+        turn.outcome === 'success' &&
+        (legacy
+          ? LEGACY_QUIET_ENDING.test(turn.prose ? (turn.earlierProse ?? turn.prose) : answered)
+          : isQuietBotResult(answered))
       if (!quiet) {
         if (answered) {
           silencedWhole.set(conversation, false)
@@ -285,7 +294,6 @@ export function conversationReplyFill(
           (await askedByOwner?.(turn.sessionId, row.messageId).catch(() => false)) === true)
       silencedWhole.set(conversation, legacy && !ownerDm)
     }
-    const threadAnsweredHome = threadAnsweredDmHomeMatcher(rows)
     const fills: JournalConnectorReplyFill[] = []
     for (const row of own) {
       const conversation = groupOf(row)
@@ -302,15 +310,12 @@ export function conversationReplyFill(
           : handled === false && answer.outcome === 'quiet'
             ? 'no_answer'
             : answer.outcome
-      const suppressed = threadAnsweredHome(row)
-      if (!suppressed && baseOutcome === 'no_answer' && pending.has(conversation)) {
+      if (baseOutcome === 'no_answer' && pending.has(conversation)) {
         continue
       }
       const outcome =
-        suppressed || (baseOutcome === 'no_answer' && isSuperseded(row))
-          ? 'unattributed'
-          : baseOutcome
-      const prose = suppressed ? undefined : answer.prose
+        baseOutcome === 'no_answer' && isSuperseded(row) ? 'unattributed' : baseOutcome
+      const prose = answer.prose
       // A leave stands on its own; an acknowledgement refused before this write does not.
       const acknowledged =
         outcome === 'quiet' &&
