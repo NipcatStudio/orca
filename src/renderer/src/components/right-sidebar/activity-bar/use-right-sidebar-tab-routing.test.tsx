@@ -88,7 +88,9 @@ function groupTabs(key: string, ...plugins: ActivityBarItem['id'][]): RightSideb
     installedPluginTabKeys: new Set(plugins),
     showsHomeTab: true,
     isGroupHome: true,
-    groupMembers: []
+    groupMembers: [],
+    panelOwner: null,
+    isBotPage: false
   }
 }
 

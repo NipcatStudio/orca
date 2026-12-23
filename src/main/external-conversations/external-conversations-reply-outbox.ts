@@ -17,6 +17,7 @@ import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
 import { replyHandoff } from './external-conversation-reply-handoff'
 import { wakeReplyDrainers } from './connector-replies-filled'
 import { LocalTurnReplyQueue } from './local-turn-reply-queue'
+import { localTurnReplyAccount } from './local-connector-replies'
 import { setConnectorClaimSource } from '../native-chat/agent-session-wire/recovery/structured-agent-session-connector-claims'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 
@@ -35,7 +36,11 @@ export function connectorReplyOutbox(
 ) {
   const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
   const filled = () => wakeReplyDrainers(runtime)
-  const localTurnReplies = new LocalTurnReplyQueue({ journal, onSaved: filled })
+  const localTurnReplies = new LocalTurnReplyQueue({
+    journal,
+    onSaved: filled,
+    replyAccount: (key) => localTurnReplyAccount(key, runtime.getLocalChannelRegistry?.() ?? null)
+  })
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)

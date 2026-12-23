@@ -59,6 +59,8 @@ function deps(
     onAgentPaneChange: () => () => {},
     pendingPrompt: () => null,
     pendingPrompts: () => [],
+    openAsyncQuestionId: () => null,
+    asyncQuestionOpener: () => null,
     promptStanding: () => 'unknown',
     onChatNews: () => () => {},
     chatTurnOrigin: () => 'delivery',

@@ -66,18 +66,7 @@ async function main(): Promise<void> {
   process.stderr.on('error', () => {})
   setDaemonProcessName()
 
-  const {
-    socketPath,
-    tokenPath,
-    pidPath,
-    launchNonce,
-    entryPath,
-    appVersion,
-    spawnerExecPath,
-    loginSessionWatch,
-    freshDaemonScope,
-    logFilePath
-  } = parseArgs(process.argv.slice(2))
+  const args = parseArgs(process.argv.slice(2))
   const startedAtMs = Date.now() - process.uptime() * 1000
   // Keep the extracted AppImage generation alive after its launcher exits.
   void leaseAppImageGenerationForCurrentProcess()
@@ -86,23 +75,25 @@ async function main(): Promise<void> {
     readCurrentDaemonReadyIdentity(startedAtMs),
     readSystemBootId()
   ])
-  const daemonLog = logFilePath ? createDaemonFileLog(logFilePath) : createNoopDaemonFileLog()
-  daemonLog.log('startup', { protocolVersion: PROTOCOL_VERSION, socketPath })
+  const daemonLog = args.logFilePath
+    ? createDaemonFileLog(args.logFilePath)
+    : createNoopDaemonFileLog()
+  daemonLog.log('startup', { protocolVersion: PROTOCOL_VERSION, socketPath: args.socketPath })
   // Log writes are async; every exit, including process.exit below, flushes the queued tail.
   process.once('exit', () => daemonLog.close())
-  const daemonScope = ownFreshDaemonScope(freshDaemonScope === true, launchNonce)
+  const daemonScope = ownFreshDaemonScope(args.freshDaemonScope === true, args.launchNonce)
   const log: typeof daemonLog.log = (event, details) => daemonLog.log(event, details)
   await prepareWindowsProcessIsolator(log)
   const processCeiling = initializeTerminalScopes(daemonScope, log)
   // Relayed chat agents join the terminal slice too, so a heavy one cannot starve the daemon.
   installProviderOwnerScope((file, args, env) => wrapProviderOwnerInTerminalScope(file, args, env))
-  const runtimeDir = dirname(tokenPath)
+  const runtimeDir = dirname(args.tokenPath)
   const ownerFilePath = terminalHostOwnerFilePath(runtimeDir)
   startDaemonScopeDeathWatch({ daemonScope, ownerFilePath, log })
   // Detached orca-terminal-host lives alongside daemon endpoints in its own scope so PTYs survive upgrades.
   const hostScopeController = createTerminalHostScopeController({
     daemonScope,
-    ownerId: process.platform === 'linux' ? null : launchNonce,
+    ownerId: process.platform === 'linux' ? null : args.launchNonce,
     ownerFilePath,
     setSliceHost: setTerminalScopeHost,
     log
@@ -116,12 +107,15 @@ async function main(): Promise<void> {
       : {}),
     ...hostScopeController
   })
-  // Detached stderr is unavailable; warm the PAM probe and retain TCC failures in diagnostic logs.
-  void prepareMacosTccLoginShell().then((outcome) => {
+  // Detached stderr is unavailable; retain TCC preflight failures in diagnostic logs.
+  const runMacosLoginPreflight = async (): Promise<void> => {
+    const outcome = await prepareMacosTccLoginShell()
     if (outcome && !outcome.ok) {
       daemonLog.log('macos-login-preflight', { ok: outcome.ok, reason: outcome.reason })
     }
-  })
+  }
+  // Warm the PAM probe before the first terminal spawn pays its latency.
+  void runMacosLoginPreflight()
 
   // Suppress native PTY callback exceptions to preserve other sessions; rethrow unrelated errors.
   process.on('uncaughtException', (err) => {
@@ -191,7 +185,7 @@ async function main(): Promise<void> {
     }
   }
   deathWatch =
-    loginSessionWatch && process.platform === 'darwin'
+    args.loginSessionWatch && process.platform === 'darwin'
       ? new MacosLoginSessionDeathWatch({
           probeLoginSession: e2eProbeFile
             ? async () => {
@@ -235,38 +229,39 @@ async function main(): Promise<void> {
       : null
 
   daemon = await startDaemon({
-    socketPath,
-    tokenPath,
+    socketPath: args.socketPath,
+    tokenPath: args.tokenPath,
     providerSpawn:
       process.platform === 'darwin' &&
       process.ppid === 1 &&
       process.env.ORCA_PROVIDER_HOST === '1' &&
       process.execPath.endsWith('/Orca Agents.app/Contents/MacOS/Orca Agents'),
-    ...(pidPath ? { pidPath } : {}),
-    ...(launchNonce ? { launchNonce } : {}),
-    ...(pidPath ? { startedAtMs } : {}),
-    ...(entryPath ? { entryPath } : {}),
-    ...(appVersion ? { appVersion } : {}),
-    ...(spawnerExecPath ? { spawnerExecPath } : {}),
-    ...(launchNonce
+    ...(args.pidPath ? { pidPath: args.pidPath, startedAtMs } : {}),
+    ...(args.launchNonce ? { launchNonce: args.launchNonce } : {}),
+    ...(args.entryPath ? { entryPath: args.entryPath } : {}),
+    ...(args.appVersion ? { appVersion: args.appVersion } : {}),
+    ...(args.spawnerExecPath ? { spawnerExecPath: args.spawnerExecPath } : {}),
+    ...(args.launchNonce
       ? {
           publishEndpointOwnership: (targetPidPath?: string) => {
-            const effectivePidPath = targetPidPath || pidPath
+            const effectivePidPath = targetPidPath || args.pidPath
             if (!effectivePidPath) {
               return
             }
-            const rebound = Boolean(pidPath && effectivePidPath !== pidPath)
+            const rebound = Boolean(args.pidPath && effectivePidPath !== args.pidPath)
             publishDaemonPidFile(effectivePidPath, {
               ...readyIdentity,
               ...(bootId ? { bootId } : {}),
-              ...(entryPath ? { entryPath } : {}),
-              ...(appVersion ? { appVersion } : {}),
-              ...(spawnerExecPath ? { spawnerExecPath } : {}),
-              ...(rebound ? { launchSocketPath: socketPath, launchTokenPath: tokenPath } : {}),
+              ...(args.entryPath ? { entryPath: args.entryPath } : {}),
+              ...(args.appVersion ? { appVersion: args.appVersion } : {}),
+              ...(args.spawnerExecPath ? { spawnerExecPath: args.spawnerExecPath } : {}),
+              ...(rebound
+                ? { launchSocketPath: args.socketPath, launchTokenPath: args.tokenPath }
+                : {}),
               // Record actual cgroup membership rather than unverified launcher intent.
               cgroupUnit: detectOwnCgroupScopeUnit(),
               processCeiling,
-              launchNonce
+              launchNonce: args.launchNonce
             })
           }
         }

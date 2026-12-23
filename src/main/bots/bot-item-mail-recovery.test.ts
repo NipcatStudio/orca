@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { BOT_ITEM_MAIL_SENDER } from '../../shared/bots/bot-item-mail-sender'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
 import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
 import { expect, it, vi, onTestFinished } from 'vitest'
 import { memoryBotItemsRemote } from '../runtime/rpc/methods/orchestration/messaging/bot-recipient.test-fixture'
@@ -46,7 +47,7 @@ it('splits only still-owed changes after a failed batch and stops at a second re
     }
   )
   expect(attempts).toEqual([[5, 6], [5], [6]])
-  expect(db.getInbox(10)).toHaveLength(1)
+  expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   expect(db.getMessageById(botItemMailId(6))?.to_handle).toBe(`orca_session_id:${HOME}`)
   expect(items.owedMail(0).mails.map((mail) => mail.id)).toEqual([5])
 })
@@ -76,7 +77,7 @@ it.each(['committed', 'unknown'])(
       }
     )
     expect(attempts).toBe(1)
-    expect(db.getInbox(10)).toHaveLength(outcome === 'committed' ? 1 : 0)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(outcome === 'committed' ? 1 : 0)
     expect(items.owedMail(0).mails).toHaveLength(outcome === 'committed' ? 0 : 1)
   }
 )
@@ -116,7 +117,7 @@ it.each(['merge', 'split', 'partial-ack', 'ack-rejected', 'notify-failed'])(
         items.markMailSent([5])
       }
     }
-    expect(db.getInbox(10)).toHaveLength(1)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
     await move.handler(
       {
         ...(merge ? tools : home),
@@ -131,7 +132,7 @@ it.each(['merge', 'split', 'partial-ack', 'ack-rejected', 'notify-failed'])(
     await flush()
     await flush()
     expect(groups()).toEqual([])
-    const inbox = db.getInbox(10).toReversed()
+    const inbox = readInboxReply(db, { limit: 10 }).messages.toReversed()
     expect(inbox.map((row) => row.to_handle)).toEqual(
       (merge ? [CLEAR, CLEAR] : [CLEAR]).map((id) => `orca_session_id:${id}`)
     )
@@ -169,7 +170,7 @@ it('finds the acknowledged head of a later batch of the same write', async () =>
   await flush()
   await flush()
   expect(items.owedMail(0).mails).toEqual([])
-  const messages = db.getInbox(10).toReversed()
+  const messages = readInboxReply(db, { limit: 10 }).messages.toReversed()
   expect(messages.map((row) => row.id)).toEqual([botItemMailId(7), botItemMailId(8)])
   expect(messages.flatMap((row) => JSON.parse(row.payload!).botItems)).toEqual([
     expect.objectContaining({ uid: a, eventId: 'e7' }),
@@ -215,7 +216,7 @@ it.each(['sender', 'uid', 'kind', 'first', 'cross-action', 'payload', 'handoff']
     await flush()
     expect(errors).toHaveLength(2)
     expect(items.owedMail(0).mails.map((mail) => mail.id)).toEqual([2])
-    expect(db.getInbox(10)).toHaveLength(1)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   }
 )
 
@@ -272,9 +273,8 @@ it.each(['first', 'second'])(
     await drain(fixture)
     expect(items.owedMail(0).mails).toEqual([])
     expect(
-      db
-        .getInbox(10)
-        .toReversed()
+      readInboxReply(db, { limit: 10 })
+        .messages.toReversed()
         .map((row) => JSON.parse(row.payload!).botItems)
     ).toEqual([
       [
@@ -303,9 +303,8 @@ it('reopens a retired batch across processes and delivers only the outstanding g
   await drain(fixture)
   expect(items.owedMail(0).mails).toEqual([])
   expect(
-    db
-      .getInbox(10)
-      .toReversed()
+    readInboxReply(db, { limit: 10 })
+      .messages.toReversed()
       .map((row) => [row.id, row.to_handle, JSON.parse(row.payload!).botItems])
   ).toEqual([
     [

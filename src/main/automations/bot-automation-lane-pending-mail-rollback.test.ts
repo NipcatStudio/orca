@@ -12,6 +12,7 @@ import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
 import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { runtimeBotAutomationSessions } from '../bots/bot-automation-sessions'
 import type { startBotSession } from '../bots/bot-chat-session'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
 import { BotItemLinkJoin } from '../bots/bot-items-link-join'
 import { sendOwedBotItemMailOnce } from '../bots/bot-item-owed-mail'
 import type { BotItemRecord } from '../bots/bot-items-schema'
@@ -425,7 +426,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       await fix.drainOutbox()
 
       // Must defer: 0 messages inserted to G2, 0 wakes, outbox retains pending event!
-      expect(fix.orchDb.getInbox(10)).toEqual([])
+      expect(readInboxReply(fix.orchDb, { limit: 10 }).messages).toEqual([])
       expect(fix.woke).toEqual([])
       expect(fix.items.owedMail(0).mails).toHaveLength(1)
 
@@ -455,7 +456,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       // Drain outbox now that replacement settled back to G1: exactly 1 reachable recipient (G1)!
       await fix.drainOutbox()
       expect(fix.items.owedMail(0).mails).toEqual([])
-      const inbox = fix.orchDb.getInbox(10)
+      const inbox = readInboxReply(fix.orchDb, { limit: 10 }).messages
       expect(inbox).toHaveLength(1)
       expect(inbox[0]?.to_handle).toBe(`orca_session_id:${GEN1}`)
       expect(fix.woke).toEqual([`orca_session_id:${GEN1}`])

@@ -309,7 +309,7 @@ export function BotItemBody(
                         {...scrollerProps}
                         data-bot-item-scroll={deleted ? '' : 'comment-box'}
                         onWheel={(event) =>
-                          !headerRef.current?.querySelector('[data-bot-item-title]:active') &&
+                          !stickyHeaderRef.current?.querySelector('[data-bot-item-title]:active') &&
                           scrollerProps.onWheel?.(event)
                         }
                         // Chromium's selection autoscroll jumps to the top while the sticky title is dragged over.

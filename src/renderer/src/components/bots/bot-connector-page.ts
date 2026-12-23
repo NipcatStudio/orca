@@ -54,7 +54,7 @@ export function useResetOtherBotConnectorPage(bot: BotRef | null): void {
 
 const readPage = (): string | null => openPage
 export function useSelectedConnector(): string | null {
-  return useSyncExternalStore(subscribe, readPage, readPage)
+  return useSyncExternalStore(listeners.subscribe, readPage, readPage)
 }
 
 /** An absent row is only a removal after its service has answered. */

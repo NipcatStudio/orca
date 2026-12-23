@@ -7,6 +7,7 @@ import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../shared/remote-runtime/
 import { botItemEventsForClient } from '../runtime/rpc/methods/bots-items-waiting-compat'
 import { BotItemShowReadSchema } from '../../shared/bots/bot-item-schema'
 import { makeTestBotItem } from '../../shared/bots/bot-item.test-fixture'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
 import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
 import { expect, it, vi } from 'vitest'
 import { BOT_ITEM_OWNER_MOVE_LANE_METHOD as move } from '../runtime/rpc/methods/bots-items-owner-move-lane'
@@ -98,7 +99,7 @@ it('commits just one racing owner move, keeps the source and history, and undoes
   )
   expect(items.get(item)).toMatchObject({ laneId: 'lane-1', version: 6, chatId: OLD })
   expect(items.owedMail(0).mails).toEqual([])
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 it('refuses agent, foreign, changed, archived and busy moves without committing', async () => {
@@ -181,7 +182,7 @@ it('sends only one explicit handoff for the committed cursor, then routes the ne
     'lane_version_conflict'
   )
   await Promise.all([move.handler(handoff, context), move.handler(handoff, context)])
-  expect(db.getInbox(10)).toHaveLength(1)
+  expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   expect(db.getMessageById(botItemMailId(2))).toMatchObject({
     to_handle: `orca_session_id:${CLEAR}`,
     body: expect.stringContaining('itemVersion=2, lastEventId=e2')
@@ -203,7 +204,7 @@ it('preserves a committed move if the handoff session is unavailable, without fa
     move.handler({ ...target, action: 'handoff', expectedVersion: 2, lastEventId: 'e2' }, context)
   ).rejects.toThrow('lane_session_unavailable')
   expect(items.get(item)).toMatchObject({ version: 2, laneId: 'empty' })
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 function start(db: OrchestrationDb, options: { originRef?: string; followUpOf?: string } = {}) {
@@ -294,7 +295,7 @@ it.each(['followup', 'pending', 'automation', 'unrelated'])(
       await expect(undo).rejects.toThrow('active work')
       expect(items.get(item)).toMatchObject({ version: 2, laneId: 'lane-1' })
     }
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   }
 )
 
@@ -327,7 +328,7 @@ it.each(['followup', 'pending', 'automation', 'unrelated'])(
     changeActivity(db, change, first, wait, item)
     gate.release()
     await (change === 'unrelated' ? handoff : expect(handoff).rejects.toThrow('active work'))
-    expect(db.getInbox(10)).toHaveLength(change === 'unrelated' ? 1 : 0)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(change === 'unrelated' ? 1 : 0)
   }
 )
 
@@ -337,7 +338,7 @@ it('can reconfirm a first session and retry an uncertain delivery without replay
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: null, version: 2 }))
   await move.handler({ ...request(item), laneId: 'empty' }, context)
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: FIRST, version: 3 }))
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   await expect(move.handler({ ...continueMove(item), laneId: 'empty' }, context)).rejects.toThrow(
     'lane_version_conflict'
   )
@@ -346,7 +347,7 @@ it('can reconfirm a first session and retry an uncertain delivery without replay
     new Error('transient')
   )
   await expect(move.handler(fresh, context)).rejects.toThrow('transient')
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   vi.spyOn(runtime, 'notifyMessageArrived').mockImplementationOnce(() => {
     throw new Error('lost response')
   })
@@ -365,7 +366,7 @@ it('can reconfirm a first session and retry an uncertain delivery without replay
   })
   await move.handler(fresh, context)
   expect(items.get(item)?.lastEventId).toBe(2)
-  expect(db.getInbox(10)).toHaveLength(1)
+  expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   expect(db.getMessageById(botItemMailId(2))?.to_handle).toBe(`orca_session_id:${FIRST}`)
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: FIRST, version: 4 }))
   await expect(move.handler({ ...fresh, laneVersion: 4 }, context)).rejects.toThrow(
@@ -390,7 +391,7 @@ it('can undo to the original chat after opening the first session', async () => 
     context
   )
   expect(items.get(item)?.laneId ?? null).toBeNull()
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 it.each(['refused', 'throw-before-insert', 'ABA'])(
@@ -437,7 +438,7 @@ it.each(['refused', 'throw-before-insert', 'ABA'])(
       `orca_session_id:${mode === 'ABA' ? CLEAR : HOME}`
     )
     await flush()
-    expect(db.getInbox(10)).toHaveLength(1)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   }
 )
 
@@ -561,5 +562,5 @@ it('rejects a retired root, allows undo, and never carries an old cursor across 
     move.handler({ ...handoff, laneVersion: 3, expectedVersion: 4, lastEventId: 'e4' }, context)
   ).rejects.toThrow('lane_version_conflict')
   expect(items.get(item)?.version).toBe(4)
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })

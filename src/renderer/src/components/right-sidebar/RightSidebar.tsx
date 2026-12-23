@@ -98,7 +98,13 @@ function RightSidebarInner(): React.JSX.Element {
   const setActivityBarPosition = appStoreActions.setActivityBarPosition
   const [topActivityStripWidth, setTopActivityStripWidth] = useState<number | null>(null)
   const items = useRightSidebarBotActivityItems({ rightSidebarOpen })
-  const { visibleItems: availableItems, botBadgeSource, groupMembers, showsHomeTab } = items
+  const {
+    visibleItems: availableItems,
+    botBadgeSource,
+    groupMembers,
+    showsHomeTab,
+    panelOwner
+  } = items
   const { effectiveTab, selectActivityTab } = useRightSidebarTabRouting(items)
 
   const { order, botOrder, hidden } = useAppStoreFields(

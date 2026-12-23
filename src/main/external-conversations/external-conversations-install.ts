@@ -6,6 +6,7 @@ import {
   leaveLines,
   type LeaveLinesCloud
 } from './external-conversation-leave-lines'
+import { wakeReplyDrainers } from './connector-replies-filled'
 import { localLeaveLineJournalDeps } from './local-connector-replies'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { RuntimeWorktreeLifecycleEvent } from '../runtime/workspaces/lifecycle/worktree-lifecycle-event'
@@ -39,6 +40,7 @@ import { ownsHostReadMarks } from '../bots/team-share/teammate-rules'
 import type { RpcCallerScope } from '../runtime/rpc/callers/rpc-caller-scope'
 import { runtimeChatHost } from './external-conversation-chat'
 import { connectorReplyOutbox } from './external-conversations-reply-outbox'
+import { localTurnReplyAccount } from './local-connector-replies'
 
 /** The seam is local and subscribes to nothing until watched, so it lives for the process, built on first use. */
 export function installExternalConversations(
@@ -142,6 +144,8 @@ export function installExternalConversations(
       replyFill: () => replyOutbox?.fill ?? null,
       enqueueLocalTurnReply: (event, mode) =>
         replyOutbox?.enqueueLocalTurnReply(event, mode) ?? false,
+      localTurnReplyAccount: (key) =>
+        localTurnReplyAccount(key, runtime.getLocalChannelRegistry?.() ?? null),
       unwatchedChatHost: runtimeChatHost({
         ensureStructuredAgentSessionHost: async () => {
           await runtime.ensureStructuredAgentSessionHost?.()

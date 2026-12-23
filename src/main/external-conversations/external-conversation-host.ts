@@ -73,6 +73,8 @@ export type ExternalConversationSeamDeps = {
     event: Extract<ConversationEvent, { kind: 'turn-ended' }>,
     mode?: 'watched' | 'unwatched'
   ) => boolean | Promise<boolean>
+  /** The outbox account that delivers a conversation's replies, when its channel has one. */
+  localTurnReplyAccount?: (key: ConversationKey) => string | null
   /** Chat host followed for desktop turn ends even when no connector watcher is attached. */
   unwatchedChatHost?: ConversationChatHost
   /** A delivery was admitted to this chat through the reply outbox. */
