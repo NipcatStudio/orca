@@ -3,28 +3,28 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { testOrcaSessionId } from '../../shared/agent-session/identity/orca-session-address-test-fixture'
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { agentSessionConversationView } from '../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
-import type { Automation } from '../../shared/automations/automation-definition'
-import { makeTestBot } from '../../shared/bots/bot.test-fixture'
-import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
-import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import { runtimeBotAutomationSessions } from '../bots/bot-automation-sessions'
-import type { startBotSession } from '../bots/bot-chat-session'
-import { BotItemLinkJoin } from '../bots/bot-items-link-join'
-import { sendOwedBotItemMailOnce } from '../bots/bot-item-owed-mail'
-import type { BotItemRecord } from '../bots/bot-items-schema'
-import { BotItemsStore } from '../bots/bot-items-store'
-import { botItemViewsFromRows } from '../bots/bot-item-views'
-import { BotItemWriteRevisions } from '../bots/bot-item-write-revisions'
+import { testOrcaSessionId } from '#shared/agent-session/identity/orca-session-address-test-fixture'
+import type { AgentJournalRenderItem } from '#shared/agent-session/journal/agent-session-journal-types'
+import { agentSessionConversationView } from '#shared/agent-session/lifecycle/leases/agent-session-conversation-view'
+import type { Automation } from '#shared/automations/automation-definition'
+import { makeTestBot } from '#shared/bots/core/bot.test-fixture'
+import type { BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
+import { runtimeBotAutomationSessions } from '../bots/runs/bot-automation-sessions'
+import type { startBotSession } from '../bots/chats/bot-chat-session'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
+import { BotItemLinkJoin } from '../bots/items/bot-items-link-join'
+import { sendOwedBotItemMailOnce } from '../bots/items/bot-item-owed-mail'
+import type { BotItemRecord } from '../bots/items/bot-items-schema'
+import { BotItemsStore } from '../bots/items/bot-items-store'
+import { botItemViewsFromRows } from '../bots/items/bot-item-views'
 import {
   inspectBotChatLane,
   resolveBotAutomationLaneMailTarget
 } from '../bots/bot-lane-automation-target'
 import { resetBotLane } from '../bots/bot-lanes'
 import { journalDomainDatabasePath } from '../native-chat/agent-session-journal/database/journal-host-database'
-import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/journal-domain-schema'
+import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/database/journal-domain-schema'
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { agentSessionRecordFixture } from '../native-chat/testing/agent-session-record-test-fixture'
 import { replaceBotLane } from '../persistence/loading-store/bot-state/bot-lane-state'
@@ -32,12 +32,13 @@ import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import '../runtime/orchestration/db/contract-constants'
 import '../runtime/orchestration/db/dispatch-row-writer'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
+import { sendBotItemMail } from '../runtime/rpc/methods/bots/items/items-mail'
 import { memoryBotItemsRemote } from '../runtime/rpc/methods/orchestration/messaging/bot-recipient.test-fixture'
 import SyncDatabase from '../sqlite/sync-database'
 import { maybeRollOverBotAutomationChatLane } from './bot-automation-lane-rollover'
 import {
   createRolloverTestHost,
+  createRolloverTestRuntime,
   installStandaloneJournalReaderForTests
 } from './bot-automation-rollover-host.test-fixture'
 import { AutomationRetryableStartError } from './launch/automation-launch'
@@ -47,8 +48,6 @@ const GEN2 = testOrcaSessionId('00000000-0000-4000-8000-000000000702')
 const GEN3 = testOrcaSessionId('00000000-0000-4000-8000-000000000703')
 const GEN4 = testOrcaSessionId('00000000-0000-4000-8000-000000000704')
 const NOW = 1_790_000_000_000
-
-type RoutingRuntime = OrcaRuntimeService & { linkStore: () => null }
 
 function seedOverBudgetJournal(filePath: string, sessionIds: readonly string[]): void {
   const db = new SyncDatabase(filePath)
@@ -175,7 +174,6 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
     })
     const items = BotItemsStore.open(':memory:')
     const remote = memoryBotItemsRemote(items)
-    const itemWrites = new BotItemWriteRevisions()
     const orchDb = new OrchestrationDb(':memory:')
     storeDisposers.push(() => {
       items.dispose()
@@ -266,72 +264,70 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
         startSession
       })
 
+    const base = createRolloverTestRuntime({
+      bot,
+      db: orchDb,
+      items: remote,
+      getBotLanes: () => {
+        config?.onGetBotLanes?.()
+        return laneState
+      },
+      saveBotLane: async (lane, expectedVersion) => {
+        saveCalls += 1
+        const current = laneState.lanes.find((entry) => entry.id === lane.id)
+        if (expectedVersion !== null && current && current.version !== expectedVersion) {
+          throw new Error('lane_version_conflict')
+        }
+        laneState = replaceBotLane(laneState, lane)
+        await config?.onAfterSaveBotLane?.(lane)
+      }
+    })
+    const botItems = {
+      ...base.parts.bots.botItems,
+      chatSource: () => ({ kind: 'chat' as const, title: 'Patrol' }),
+      owningChat: () => ({ kind: 'chat' as const, id: GEN1, title: 'Patrol', gone: false }),
+      changed: () => undefined,
+      views: async (itemRecords: BotItemRecord[]) =>
+        botItemViewsFromRows(
+          {
+            join,
+            bots: () => [bot],
+            owningChat: () => ({ kind: 'chat', id: GEN1, title: 'Patrol' }),
+            lane: (id) => laneState.lanes.find((lane) => lane.id === id) ?? null
+          },
+          itemRecords,
+          items.viewRows(
+            itemRecords.map((row) => row.uid),
+            true
+          ),
+          false
+        ),
+      get join(): BotItemLinkJoin {
+        return join
+      }
+    }
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: controlled runtime seam wiring real BotItemsStore, OrchestrationDb, lane persistence, and real close path.
     const runtime = {
-      bots: { assertEnabled: () => undefined, enabled: () => true, list: () => [bot] },
-      lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
-      listAutomationRuns: () => [],
-      ensureStructuredAgentSessionHost: async () => testHost.host,
-      getExistingOrchestrationDb: () => orchDb,
-      getOrchestrationDb: () => orchDb,
-      linkStore: () => null,
-      notifyMessageArrived: (to: string) => {
-        woke.push(to)
-      },
-      requireStore: () => ({
-        getBotLanes: () => {
-          config?.onGetBotLanes?.()
-          return laneState
-        },
-        saveBotLane: async (lane: BotLane, expectedVersion: number | null) => {
-          saveCalls += 1
-          const current = laneState.lanes.find((l) => l.id === lane.id)
-          if (expectedVersion !== null && current && current.version !== expectedVersion) {
-            throw new Error('lane_version_conflict')
+      ...base,
+      parts: {
+        ...base.parts,
+        bots: { ...base.parts.bots, botItems },
+        mail: {
+          notifyMessageArrived: (to: string) => {
+            woke.push(to)
           }
-          laneState = replaceBotLane(laneState, lane)
-          await config?.onAfterSaveBotLane?.(lane)
         }
-      }),
-      botItems: {
-        store: () => remote,
-        openedStore: () => remote,
-        itemWrites,
-        chatRootOf: (id: string) => id,
-        chatSource: () => ({ kind: 'chat' as const, title: 'Patrol' }),
-        owningChat: () => ({ kind: 'chat' as const, id: GEN1, title: 'Patrol', gone: false }),
-        changed: () => undefined,
-        views: async (itemRecords: BotItemRecord[]) =>
-          botItemViewsFromRows(
-            {
-              join,
-              bots: () => [bot],
-              owningChat: () => ({ kind: 'chat', id: GEN1, title: 'Patrol' }),
-              lane: (id) => laneState.lanes.find((lane) => lane.id === id) ?? null
-            },
-            itemRecords,
-            items.viewRows(
-              itemRecords.map((row) => row.uid),
-              true
-            ),
-            false
-          ),
-        get join(): BotItemLinkJoin {
-          return join
-        }
-      },
-      chatTabPersonOf: () => 'owner',
-      chatTabPeople: () => ['owner'],
-      closeChatTabs: async () => ({ hostList: true }),
-      captureStructuredAgentSessionPresentation: () => ({ raw: null, saved: [] }),
-      currentLocalStructuredSessionPresentation: () => null,
-      retireStructuredAgentSessionTabFromSnapshot: () => undefined,
-      removeCapturedStructuredSessionSavedTabs: () => undefined,
-      notifyBotsChanged: () => undefined
-    } as unknown as RoutingRuntime
+      }
+    } as unknown as OrcaRuntimeService
 
     const join = new BotItemLinkJoin(
-      runtime,
+      {
+        parts: runtime.parts,
+        linkStore: () => null,
+        showManagedTerminalWorkspace: async () => {
+          throw new Error('No managed workspace in lane rollback fixture')
+        }
+      },
       () => ({ pr: {}, issue: {} }),
       () => []
     )
@@ -348,7 +344,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
     return {
       bot,
       items,
-      itemWrites,
+      itemWrites: botItems.itemWrites,
       orchDb,
       runtime,
       testHost,
@@ -425,7 +421,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       await fix.drainOutbox()
 
       // Must defer: 0 messages inserted to G2, 0 wakes, outbox retains pending event!
-      expect(fix.orchDb.getInbox(10)).toEqual([])
+      expect(readInboxReply(fix.orchDb, { limit: 10 }).messages).toEqual([])
       expect(fix.woke).toEqual([])
       expect(fix.items.owedMail(0).mails).toHaveLength(1)
 
@@ -455,7 +451,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       // Drain outbox now that replacement settled back to G1: exactly 1 reachable recipient (G1)!
       await fix.drainOutbox()
       expect(fix.items.owedMail(0).mails).toEqual([])
-      const inbox = fix.orchDb.getInbox(10)
+      const inbox = readInboxReply(fix.orchDb, { limit: 10 }).messages
       expect(inbox).toHaveLength(1)
       expect(inbox[0]?.to_handle).toBe(`orca_session_id:${GEN1}`)
       expect(fix.woke).toEqual([`orca_session_id:${GEN1}`])
@@ -553,7 +549,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
         }
         if (closingId === GEN2 && !injectedG2Mail) {
           injectedG2Mail = true
-          fixMail.orchDb.insertMessage({
+          fixMail.orchDb.messages.insertMessage({
             id: 'msg_direct_to_g2',
             from: 'bot-item-mail',
             to: `orca_session_id:${GEN2}`,
@@ -654,8 +650,9 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
 
     // The database lookup can also fail while preparing the commit arguments.
     let failRead = false
-    const readDb = fix.runtime.getOrchestrationDb
-    fix.runtime.getOrchestrationDb = () => {
+    const { orchestration } = fix.runtime.parts
+    const readDb = orchestration.getOrchestrationDb.bind(orchestration)
+    orchestration.getOrchestrationDb = () => {
       if (failRead) {
         failRead = false
         throw new Error('transient_orchestration_read_error')
@@ -701,7 +698,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: tests runtime store contract where optional getBotLanes is omitted.
     const runtimeWithoutGetBotLanes = {
       ...fix.runtime,
-      requireStore: () => ({})
+      parts: { ...fix.runtime.parts, host: { requireStore: () => ({}) } }
     } as unknown as OrcaRuntimeService
 
     expect(inspectBotChatLane(runtimeWithoutGetBotLanes, fix.bot, GEN1)).toEqual({

@@ -327,5 +327,5 @@ export function turnReply(link: ExternalConversationLink, turn: EndedChatTurn): 
   return words
 }
 
-import { retryAskerOf } from './external-conversation-turn-end-helpers'
+import { retryAskerOf } from './external-conversation-turn-retry-asker'
 export { retryAskerOf }

@@ -79,7 +79,7 @@ export function BotItemView(
     onColdRestoreOutcome?: (result: BotItemRestoreResult) => void
   }
 ): React.JSX.Element {
-  const { bot, uid, listed, takeFocus, commentRef, nav, onShown, onLoading } = p
+  const { bot, uid, listed, takeFocus, commentRef, nav, onShown, onLoading, onGone } = p
   const raw = useBotItemView(bot, uid, listed)
   const view = useBotItemColdRestoreOutcome(bot.hostId, uid, raw, p.onGone, p.onColdRestoreOutcome)
   const { deleted, item } = view
@@ -290,7 +290,7 @@ export function BotItemBody(
                         {...scrollerProps}
                         data-bot-item-scroll={deleted ? '' : 'comment-box'}
                         onWheel={(event) =>
-                          !headerRef.current?.querySelector('[data-bot-item-title]:active') &&
+                          !stickyHeaderRef.current?.querySelector('[data-bot-item-title]:active') &&
                           scrollerProps.onWheel?.(event)
                         }
                         // Chromium's selection autoscroll jumps to the top while the sticky title is dragged over.

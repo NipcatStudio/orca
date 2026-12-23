@@ -1,11 +1,11 @@
-import { PLUGIN_CHANNEL_HOST_API } from '../../shared/plugins/workers/plugin-host-api-channel'
+import { PLUGIN_CHANNEL_HOST_API } from '#shared/plugins/workers/plugin-host-api-channel'
 import { PluginLocalChannelProvider } from './plugin-local-channel-provider'
-import { CONNECTOR_SOURCES } from '../../shared/connectors/external-conversation-link'
+import { CONNECTOR_SOURCES } from '#shared/connectors/external-conversation-link'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   LocalChannelProvider,
   LocalChannelStatusSummary
-} from '../../shared/connectors/local-channel-contract'
+} from '#shared/connectors/local-channel-contract'
 import { leaveEligibleBatch } from './external-conversation-leave-eligibility'
 import { LocalChannelRegistry, resolveChannelDispatch } from './local-channel-registry'
 
@@ -81,6 +81,45 @@ describe('LocalChannelRegistry with a plugin-contributed channel', () => {
       'explicit_target'
     )
     expect(sendParams.safeParse({ ...send, routeKind: 'other' }).success).toBe(false)
+  })
+
+  it('resolves a conversation outbox account by account id, never guessing between accounts', () => {
+    const registry = new LocalChannelRegistry()
+    registry.register(
+      providerOf('testchan', { outboxAccounts: () => ['testchan:a', 'testchan:b'] })
+    )
+    expect(registry.outboxAccountFor({ source: 'testchan', externalId: 'a:oc_1:dm' })).toBe(
+      'testchan:a'
+    )
+    expect(registry.outboxAccountFor({ source: 'testchan', externalId: 'b:oc_1:om_root' })).toBe(
+      'testchan:b'
+    )
+    expect(registry.outboxAccountFor({ source: 'testchan', externalId: 'c:oc_1:dm' })).toBeNull()
+    expect(registry.outboxAccountFor({ source: 'other', externalId: 'a:oc_1:dm' })).toBeNull()
+
+    const single = new LocalChannelRegistry()
+    single.register(providerOf('testchan', { outboxAccounts: () => ['testchan:only'] }))
+    expect(single.outboxAccountFor({ source: 'testchan', externalId: 'external-chat' })).toBe(
+      'testchan:only'
+    )
+
+    const noOutbox = new LocalChannelRegistry()
+    noOutbox.register(
+      providerOf('testchan', {
+        descriptor: {
+          source: 'testchan',
+          displayName: 'testchan',
+          capabilities: {
+            outbox: false,
+            leaveThread: false,
+            askerImages: false,
+            itemTopics: false
+          }
+        },
+        outboxAccounts: () => ['testchan:a']
+      })
+    )
+    expect(noOutbox.outboxAccountFor({ source: 'testchan', externalId: 'a:chat' })).toBeNull()
   })
 
   it('never guesses between outbox accounts or accepts an account from another source', () => {

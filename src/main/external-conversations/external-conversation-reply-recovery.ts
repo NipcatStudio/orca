@@ -9,7 +9,6 @@ import type {
   JournalConnectorReplyReader,
   JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
-import { recoveryThreadAnsweredDmHomeMatcher } from '../../shared/agent-session/journal/journal-connector-reply-dm-home'
 import { readAgentJournalTurn } from '../../shared/agent-session/lifecycle/records/agent-session-turn-record'
 import { readAgentSessionFailureFact } from '../../shared/agent-session/failures/agent-session-failure'
 import type { ConnectorFailure } from '../../shared/connectors/connector-cloud-contract'
@@ -230,15 +229,10 @@ export class ConnectorReplyRecovery {
       queuedConversations: handoff ? undefined : queuedSupersededConversations(left, view),
       rejectionOf
     }
-    const answeredDmHome = recoveryThreadAnsweredDmHomeMatcher(left, view)
     const fills: { row: JournalConnectorReplyRow; verdict: ReplyRecoveryVerdict }[] = []
     for (const row of left) {
       const verdict = rowVerdict(row, facts)
       if (!verdict) {
-        continue
-      }
-      if (answeredDmHome(row)) {
-        fills.push({ row, verdict: { outcome: 'unattributed' } })
         continue
       }
       if (verdict.outcome === 'no_answer' && row.cut) {

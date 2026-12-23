@@ -6,7 +6,7 @@ import {
   type LeaveLinesCloud
 } from './external-conversation-leave-lines'
 import { leaveLineReplyId } from './external-conversation-leave-line-rows'
-import { localLeaveLineJournalDeps } from './local-connector-replies'
+import { localLeaveLineJournalDeps, localTurnReplyAccount } from './local-connector-replies'
 import type { AgentTransitionDetector } from '../agent-hooks/observations/agent-transition-detector'
 import type { ChatHostRuntime } from '../runtime/session-tabs/chat/structured-chat-host-contract'
 import type { RuntimeEvents } from '../runtime/events/runtime-events-contract'
@@ -144,6 +144,8 @@ export function installExternalConversations(
       replyFill: () => replyOutbox?.fill ?? null,
       enqueueLocalTurnReply: (event, mode) =>
         replyOutbox?.enqueueLocalTurnReply(event, mode) ?? false,
+      localTurnReplyAccount: (key) =>
+        localTurnReplyAccount(key, runtime.getLocalChannelRegistry?.() ?? null),
       unwatchedChatHost: runtimeChatHost(runtime),
       replyAdmitted: (sessionId) => replyOutbox?.admitted(sessionId),
       store,
