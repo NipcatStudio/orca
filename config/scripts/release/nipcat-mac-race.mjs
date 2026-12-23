@@ -269,7 +269,7 @@ export async function reconcile(options) {
   if (
     skip ||
     !['race', 'cloud'].includes(route) ||
-    result !== 'cancelled' ||
+    !['cancelled', 'abandoned'].includes(result) ||
     ![1, 2].includes(attempt)
   ) {
     return
@@ -307,7 +307,7 @@ export async function reconcile(options) {
         tag,
         request_id: requestId,
         cloud_attempt: String(attempt + 1),
-        skip_private_dispatch: true
+        skip_private_dispatch: 'true'
       }
     })
     const backup = ['queued', 'waiting'].includes(state)
