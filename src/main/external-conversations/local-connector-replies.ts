@@ -5,7 +5,6 @@ import {
   type JournalConnectorFilledReply,
   type JournalConnectorReplyRow
 } from '../../shared/agent-session/journal/journal-connector-reply'
-import type { ConnectorSource } from '../../shared/connectors/external-conversation-link'
 import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
 import { outcomeSentence } from '../connector-cloud/connector-reply-outcome-sentence'
 import { capAnswer } from '../connector-cloud/connector-snapshot'
@@ -102,6 +101,13 @@ export function localReplyAccount(key: ConversationKey): string | null {
     : null
 }
 
+export function localTurnReplyAccount(
+  key: ConversationKey,
+  registry?: { outboxAccountFor(conversation: ConversationKey): string | null } | null
+): string | null {
+  return localReplyAccount(key) ?? registry?.outboxAccountFor(key) ?? null
+}
+
 /** `orca bot reply` in a local connector's chat: a report row its own drainer posts, once per reply id. */
 export async function queueLocalReply(
   journal: ConnectorReplyJournal | null | undefined,
@@ -168,9 +174,10 @@ export function localOwnedTurnReplyProse(
 
 /** Builds the filled outbox row for a desktop owned turn-ended event, or null if not applicable. */
 export function localTurnReplyEntry(
-  event: Extract<ConversationEvent, { kind: 'turn-ended' }>
+  event: Extract<ConversationEvent, { kind: 'turn-ended' }>,
+  replyAccount: (key: ConversationKey) => string | null = localReplyAccount
 ): JournalConnectorFilledReply | null {
-  const account = localReplyAccount(event.conversation)
+  const account = replyAccount(event.conversation)
   const prose = rawOwnedTurnReplyProse(event)
   if (!account || !prose) {
     return null
@@ -251,7 +258,7 @@ export async function drainLocalReplies(
   }
 }
 
-type LeaveLineLink = { source: ConnectorSource; externalId: string; sessionId: string }
+type LeaveLineLink = { source: string; externalId: string; sessionId: string }
 type LeaveLineJournal = ConnectorReplyJournal & {
   unsentAnswer?: (sessionId: string, link: ConversationKey, turnId: number) => Promise<boolean>
 }

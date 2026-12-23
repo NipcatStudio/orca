@@ -42,7 +42,14 @@ export function createSeamEvents(
         host.chat ?? deps.unwatchedChatHost,
         enqueueLocalTurnReply
           ? (news, origin) =>
-              handleUnwatchedLocalTurnEnd({ store, news, origin, signal, enqueueLocalTurnReply })
+              handleUnwatchedLocalTurnEnd({
+                store,
+                news,
+                origin,
+                signal,
+                enqueueLocalTurnReply,
+                ...(deps.localTurnReplyAccount ? { replyAccount: deps.localTurnReplyAccount } : {})
+              })
           : undefined
       )
     },

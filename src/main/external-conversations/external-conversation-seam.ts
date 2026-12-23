@@ -95,7 +95,8 @@ export class ExternalConversationSeam {
                 news,
                 origin,
                 signal: this.abort.signal,
-                enqueueLocalTurnReply
+                enqueueLocalTurnReply,
+                ...(deps.localTurnReplyAccount ? { replyAccount: deps.localTurnReplyAccount } : {})
               })
           : undefined
       )
