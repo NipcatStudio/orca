@@ -198,7 +198,7 @@ export class ExternalConversationSeam {
     if (host.account) {
       claimLinks(this.deps.store, host.account)
     }
-    return this.audiences.watch(host, listener, (heard) => events.watch(heard), this.deps.watched)
+    return this.audiences.watch(host, listener, (heard) => events.watch(heard, this.deps.watched))
   }
 
   /** A turn end held for the owner's Slack posts, told now; false while no watch takes it. */
@@ -216,7 +216,7 @@ export class ExternalConversationSeam {
   ): Promise<ConversationStart> {
     const { agent, target, prompt, ...message } = input
     const opening = { ...message, text: prompt, deliveryId }
-    const args = input.overrides ? [agent, target, prompt, input.overrides] : [agent, target, prompt]
+    const args = [agent, target, prompt, ...(input.overrides ? [input.overrides] : [])]
     const initial = await this.deps.receipts.run(key, deliveryId, 'connector.start', args, () =>
       this.chain.deliver(conversationId(key), opening, prepare, async (delivered, signal) => {
         if (!isBotAgent(agent)) {

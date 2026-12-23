@@ -1,4 +1,4 @@
-import type { AgentJournalItemBody } from '../../shared/agent-session/journal/agent-session-journal-types'
+import type { AgentJournalItemBody } from '#shared/agent-session/journal/agent-session-journal-types'
 import type { EndedTurnReplies } from './external-conversation-reply-fill'
 
 /** How a retry of the turn is asked, only when one request opened it (or a continuation of one cut

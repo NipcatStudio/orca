@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { getDefaultNotificationSettings } from '../../shared/notifications/notification-settings-defaults'
-import type { NotificationDispatchRequest } from '../../shared/notifications/notification-settings-types'
+import { getDefaultNotificationSettings } from '#shared/notifications/notification-settings-defaults'
+import type { NotificationDispatchRequest } from '#shared/notifications/notification-settings-types'
 import { createAnnouncedNotificationRegistry } from './announced-notification-registry'
 import {
   createNotificationDeliveryService,
@@ -104,6 +104,7 @@ it('suppresses desktop and mobile notifications on bot dirty-tail NO_REPLY but d
   const service = createNotificationDeliveryService({
     readNotificationSettings: () => getDefaultNotificationSettings(),
     findActiveWindow: () => null,
+    isAppFocused: () => false,
     isWindowVisible: () => false,
     setTrayAttention: () => {},
     isNotificationSupported: () => true,

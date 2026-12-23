@@ -17,6 +17,7 @@ import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
 import { replyHandoff } from './external-conversation-reply-handoff'
 import { wakeReplyDrainers } from './connector-replies-filled'
 import { LocalTurnReplyQueue } from './local-turn-reply-queue'
+import { localTurnReplyAccount } from './local-connector-replies'
 import { setConnectorClaimSource } from '../native-chat/agent-session-wire/recovery/structured-agent-session-connector-claims'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 
@@ -29,13 +30,17 @@ export function connectorReplyOutbox(
     getConnectorCloud?: () => { repliesFilled(): void } | null
     telegramHost?: { repliesFilled(): void } | null
     larkHost?: { repliesFilled(): void; placeNames?: { resolve: LarkPlaceNameResolver } } | null
-    structuredAgentSessionLaunchContinuation?: { continued: Promise<unknown> }
+    parts: { chats: { structuredAgentSessionLaunchContinuation: { continued: Promise<unknown> } } }
   },
   signal: AbortSignal
 ) {
   const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
   const filled = () => wakeReplyDrainers(runtime)
-  const localTurnReplies = new LocalTurnReplyQueue({ journal, onSaved: filled })
+  const localTurnReplies = new LocalTurnReplyQueue({
+    journal,
+    onSaved: filled,
+    replyAccount: (key) => localTurnReplyAccount(key, runtime.getLocalChannelRegistry?.() ?? null)
+  })
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)
@@ -72,9 +77,7 @@ export function connectorReplyOutbox(
     usageLimitDisposition,
     retrySending: retry.sending,
     // This start's own continuations of restart cuts claim first; whatever they left closes then.
-    ...(runtime.structuredAgentSessionLaunchContinuation
-      ? { continuationsSettled: runtime.structuredAgentSessionLaunchContinuation.continued }
-      : {})
+    continuationsSettled: runtime.parts.chats.structuredAgentSessionLaunchContinuation.continued
   })
   settleWith(recovery)
   setConnectorClaimSource((sessionId, cut) => recovery.claimFor(sessionId, cut, store))
@@ -109,13 +112,16 @@ export function connectorReplyOutbox(
   })
   boot()
   return {
-    fill: async (turn) => {
+    fill: async (turn: Parameters<typeof fill>[0]) => {
       const filledTurn = await fill(turn)
       recovery.turnEnded(turn.sessionId)
       return filledTurn
     },
-    admitted: (sessionId) => recovery.admitted(sessionId),
-    enqueueLocalTurnReply: (event, mode) =>
+    admitted: (sessionId: string) => recovery.admitted(sessionId),
+    enqueueLocalTurnReply: (
+      event: Parameters<LocalTurnReplyQueue['enqueue']>[0],
+      mode?: 'watched' | 'unwatched'
+    ) =>
       mode === 'watched' ? localTurnReplies.persistWatched(event) : localTurnReplies.enqueue(event),
     flushLocalTurnReplies: () => void localTurnReplies.flush()
   }

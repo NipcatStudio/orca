@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import type { AgentStatusIpcPayload } from '../../shared/agent-status/contracts/agent-status-ipc-payload'
-import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
+import type { AgentStatusIpcPayload } from '#shared/agent-status/contracts/agent-status-ipc-payload'
+import type { ExternalConversationLink } from '#shared/connectors/external-conversation-link'
 import { chatPaneKey, type ChatNews } from './external-conversation-chat'
 import { ConversationEvents, type ConversationEventsDeps } from './external-conversation-events'
 import type { ExternalConversationLinkStore } from './external-conversation-links'
@@ -59,6 +59,8 @@ function deps(
     onAgentPaneChange: () => () => {},
     pendingPrompt: () => null,
     pendingPrompts: () => [],
+    openAsyncQuestionId: () => null,
+    asyncQuestionOpener: () => null,
     promptStanding: () => 'unknown',
     onChatNews: () => () => {},
     chatTurnOrigin: () => 'delivery',
