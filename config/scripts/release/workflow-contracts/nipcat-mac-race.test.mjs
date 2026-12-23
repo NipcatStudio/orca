@@ -8,6 +8,77 @@ const builder = parse(
   readFileSync(new URL('../private-mac-runner-workflow.example.yml', import.meta.url), 'utf8')
 )
 
+function evaluateReconcile(source, { skip, route, result }) {
+  const fields = new Map([
+    ['needs.verify-and-route.outputs.skip', skip],
+    ['needs.verify-and-route.outputs.route', route],
+    ['needs.build-macos.result', result]
+  ])
+  const tokens = source.match(/'[^']*'|[\w.-]+|==|!=|&&|\|\||\S/g)
+  function consume(expected) {
+    if (tokens.shift() !== expected) {
+      throw new Error(`Expected ${expected} in ${source}`)
+    }
+  }
+  function primary() {
+    if (tokens[0] === '(') {
+      consume('(')
+      const value = or()
+      consume(')')
+      return value
+    }
+    const [field, operator, literal] = tokens.splice(0, 3)
+    if (!fields.has(field) || !['==', '!='].includes(operator) || !/^'[^']*'$/.test(literal)) {
+      throw new Error(`Invalid comparison in ${source}`)
+    }
+    const equal = fields.get(field).toLowerCase() === literal.slice(1, -1).toLowerCase()
+    return operator === '==' ? equal : !equal
+  }
+  function and() {
+    let value = primary()
+    while (tokens[0] === '&&') {
+      consume('&&')
+      const right = primary()
+      value = value && right
+    }
+    return value
+  }
+  function or() {
+    let value = and()
+    while (tokens[0] === '||') {
+      consume('||')
+      const right = and()
+      value = value || right
+    }
+    return value
+  }
+  for (const token of ['always', '(', ')', '&&']) {
+    consume(token)
+  }
+  const value = or()
+  if (tokens.length) {
+    throw new Error(`Unexpected token ${tokens[0]} in ${source}`)
+  }
+  return value
+}
+
+for (const skip of ['false', 'true']) {
+  for (const route of ['cloud', 'race', 'private_runner', '']) {
+    it.each(['success', 'failure', 'cancelled', 'skipped', 'abandoned'])(
+      `evaluates reconcile-cloud for skip=${skip}, route='${route}', result=%s`,
+      (result) => {
+        const expected =
+          skip === 'false' &&
+          ['cloud', 'race'].includes(route) &&
+          ['cancelled', 'abandoned'].includes(result)
+        expect(
+          evaluateReconcile(backfill.jobs['reconcile-cloud'].if, { skip, route, result })
+        ).toBe(expected)
+      }
+    )
+  }
+}
+
 it('isolates the private build from publishing and cancellation credentials', () => {
   expect(readdirSync(workflows).sort()).toEqual([
     'nipcat-macos-backfill.yml',
