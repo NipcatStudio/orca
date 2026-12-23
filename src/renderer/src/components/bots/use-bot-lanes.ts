@@ -1,23 +1,22 @@
-import { useCallback } from 'react'
 import { botRefKey, callBotRpc, type BotRef } from '@/lib/bot-hosts'
-import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
-import type { Bot } from '../../../../shared/bot-types'
-import type { BotChangeKind } from '../../../../shared/bots/bot-change-scope'
+import { HOSTS_BEFORE, isMethodMissing } from '#shared/older-versions/hosts-before'
+import type { Bot } from '#shared/bot-types'
+import type { BotChangeKind } from '#shared/bots/core/bot-change-scope'
 import type {
   BotLane,
   BotLaneDefaults,
   BotLaneEdit,
   BotLaneUpdateResult,
   BotLaneView
-} from '../../../../shared/bots/bot-lanes'
-import { reuseEqualJson } from '../../../../shared/reuse-equal-json'
+} from '#shared/bots/bot-lanes'
+import { reuseEqualJson } from '#shared/reuse-equal-json'
 import {
   createBotHostRead,
   useBotHostRead,
   type BotHostRead,
   type BotHostReadState
-} from './use-bot-host-read'
-import { useBotHostReadState } from './use-bot-host-read-state'
+} from './hosts/use-bot-host-read'
+import { useBotHostReadPending, useBotHostReadState } from './hosts/use-bot-host-read-state'
 
 const NO_LANES: readonly BotLaneView[] = []
 const LANE_READ_GAP_MS = 300
@@ -40,25 +39,21 @@ export type BotLaneUpdateInput = BotLaneEdit & {
   resetIfChanged?: boolean
 }
 
-function isMethodNotFound(error: unknown): boolean {
-  return error instanceof RuntimeRpcCallError && error.code === 'method_not_found'
-}
-
 async function fetchBotLanes(bot: BotRef): Promise<BotLaneView[]> {
   try {
-    const result = await callBotRpc<{ lanes: BotLaneView[] }>(bot, 'bots.lanes', { botId: bot.id })
+    const result = await callBotRpc(bot, 'bots.lanes', { botId: bot.id })
     return result.lanes
   } catch (error) {
-    if (isMethodNotFound(error)) {
+    if (isMethodMissing(error, HOSTS_BEFORE.v1_4_301_nipcat_4)) {
       return []
     }
     throw error
   }
 }
 
-const lanesRead: BotHostRead<readonly BotLaneView[]> = createBotHostRead<readonly BotLaneView[]>(
+const lanesRead: BotHostRead<readonly BotLaneView[]> = createBotHostRead(
   'bots.lanes',
-  (result: { lanes: BotLaneView[] }) => result.lanes,
+  (result): readonly BotLaneView[] => result.lanes,
   'Failed to read bot lanes:',
   LANE_KINDS,
   LANE_READ_GAP_MS,
@@ -86,7 +81,8 @@ export function useBotLanes(
   retry: () => void
 } {
   const lanes = useBotHostRead(lanesRead, bot, undefined, undefined, rereadHeld) ?? NO_LANES
-  return { lanes, ...useBotHostReadState(lanesRead, bot) }
+  const pending = useBotHostReadPending(lanesRead, bot)
+  return { lanes, ...useBotHostReadState(lanesRead, bot), pending }
 }
 
 /** Last cached lanes for `bot` without subscribing. */
@@ -107,7 +103,7 @@ export async function readBotLanesFresh(bot: BotRef): Promise<readonly BotLaneVi
 }
 
 export async function createBotLaneRpc(bot: BotRef, input: BotLaneCreateInput): Promise<BotLane> {
-  const lane = await callBotRpc<BotLane>(bot, 'bots.lane.create', {
+  const lane = await callBotRpc(bot, 'bots.lane.create', {
     botId: bot.id,
     ...input
   })
@@ -120,7 +116,7 @@ export async function updateBotLaneRpc(
   slug: string,
   input: BotLaneUpdateInput
 ): Promise<BotLaneUpdateResult> {
-  const lane = await callBotRpc<BotLaneUpdateResult>(bot, 'bots.lane.update', {
+  const lane = await callBotRpc(bot, 'bots.lane.update', {
     botId: bot.id,
     slug,
     ...input
@@ -134,7 +130,7 @@ export async function resetBotLaneRpc(
   slug: string,
   options: { handover?: boolean; onlyIfGone?: boolean } = {}
 ): Promise<BotLaneView> {
-  const lane = await callBotRpc<BotLaneView>(bot, 'bots.lane.reset', {
+  const lane = await callBotRpc(bot, 'bots.lane.reset', {
     botId: bot.id,
     slug,
     ...options
@@ -144,21 +140,10 @@ export async function resetBotLaneRpc(
 }
 
 export async function archiveBotLaneRpc(bot: BotRef, slug: string): Promise<BotLane> {
-  const lane = await callBotRpc<BotLane>(bot, 'bots.lane.archive', {
+  const lane = await callBotRpc(bot, 'bots.lane.archive', {
     botId: bot.id,
     slug
   })
   lanesRead.request(bot)
   return lane
-}
-
-/** Convenience hook returning a stable refresh callback for `bot`'s lanes. */
-export function useRefreshBotLanes(bot: BotRef | null): () => void {
-  const hostId = bot?.hostId
-  const id = bot?.id
-  return useCallback(() => {
-    if (hostId && id) {
-      lanesRead.request({ hostId, id })
-    }
-  }, [hostId, id])
 }

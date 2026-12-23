@@ -219,8 +219,8 @@ it.each([
   [
     'D11',
     notes,
-    'activeWorkSlot(botId, audience, agent)',
-    'skipSiblingChats ? undefined : activeWorkSlot(botId, audience, agent)'
+    'activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })',
+    'skipSiblingChats ? undefined : activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })'
   ],
   ['D12', snapshot, 'liveLinkAgent(deps.agentOf, link)', 'link.agent'],
   ['D12', snapshot, 'liveLinkAgent(deps.agentOf, link)', 'liveLinkAgent(link, deps.agentOf)']

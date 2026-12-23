@@ -216,7 +216,6 @@ export async function readReplyEvidence(
     },
     isSupersededEmpty: supersededEmptyChecker(snapshot, turnRowOf, openerIdOf, openerIds),
     // Only turns that could have answered a row still unfilled.
-    cutTurnItemId: (cutTurnId: string) => turnRowOf(cutTurnId)?.itemId,
     turns: () => {
       // A row whose request is not in this journal starts at the continuation that claimed it.
       const placed = rows

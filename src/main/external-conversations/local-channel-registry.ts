@@ -1,4 +1,4 @@
-import { isAvailableChannelSource } from '../../shared/connectors/external-conversation-link'
+import { isAvailableChannelSource } from '#shared/connectors/external-conversation-link'
 import { localChannelFacts } from './local-channel-facts'
 import {
   isLocalChannelSource,
@@ -10,7 +10,7 @@ import {
   type LocalChannelSettingsActionInput,
   type LocalChannelSource,
   type LocalChannelStatusSummary
-} from '../../shared/connectors/local-channel-contract'
+} from '#shared/connectors/local-channel-contract'
 
 export type ChannelDispatchRoute =
   | { kind: 'local'; adapter: LocalChannelProvider }
@@ -190,6 +190,30 @@ export class LocalChannelRegistry {
       const declared = provider.descriptor?.capabilities ?? HIDDEN_CAPABILITIES
       return declared[capability] === true
     })
+  }
+
+  /** A channel's outbox account for a conversation: its only account, or the id naming the conversation. */
+  outboxAccountFor(conversation: { source: string; externalId: string }): string | null {
+    const provider = this.get(conversation.source)
+    if (!provider || !this.described(provider, conversation.source).capabilities.outbox) {
+      return null
+    }
+    const accounts = provider.outboxAccounts?.() ?? []
+    if (accounts.length === 0) {
+      return null
+    }
+    const prefix = `${provider.source}:`
+    const matched = accounts.filter((account) => {
+      const id = account.startsWith(prefix) ? account.slice(prefix.length) : ''
+      return (
+        id.length > 0 &&
+        (conversation.externalId === id || conversation.externalId.startsWith(`${id}:`))
+      )
+    })
+    if (matched.length === 1) {
+      return matched[0] ?? null
+    }
+    return matched.length === 0 && accounts.length === 1 ? (accounts[0] ?? null) : null
   }
 
   /** A channel-agnostic status for a Bot's row; null when the channel cannot answer. */

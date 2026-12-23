@@ -18,14 +18,28 @@ import { conversationWorkerActivities } from './external-conversation-workers'
 import { handleUnwatchedLocalTurnEnd } from './local-turn-reply-queue'
 
 export function followUnwatchedSeam(
-  deps: Pick<ExternalConversationSeamDeps, 'store' | 'enqueueLocalTurnReply'>,
+  deps: Pick<
+    ExternalConversationSeamDeps,
+    'store' | 'enqueueLocalTurnReply' | 'localTurnReplyAccount'
+  >,
   chatDeliveries: ChatDeliveries,
   chatHost: ExternalConversationSeamDeps['unwatchedChatHost'],
   signal: AbortSignal
 ): void {
   const { store, enqueueLocalTurnReply } = deps
-  chatDeliveries.followUnwatched(chatHost, (news, origin) =>
-    handleUnwatchedLocalTurnEnd({ store, news, origin, signal, enqueueLocalTurnReply })
+  chatDeliveries.followUnwatched(
+    chatHost,
+    enqueueLocalTurnReply
+      ? (news, origin) =>
+          handleUnwatchedLocalTurnEnd({
+            store,
+            news,
+            origin,
+            signal,
+            enqueueLocalTurnReply,
+            ...(deps.localTurnReplyAccount ? { replyAccount: deps.localTurnReplyAccount } : {})
+          })
+      : undefined
   )
 }
 
