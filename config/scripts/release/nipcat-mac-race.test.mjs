@@ -376,6 +376,8 @@ async function retry({
 it('retries only cloud after a queue loss and distinguishes hosted preflight from an assigned Mac', async () => {
   for (const options of [
     {},
+    { route: 'cloud', result: 'abandoned' },
+    { route: 'race', result: 'abandoned' },
     { route: 'cloud', status: null },
     { route: 'cloud', builderToken: '' },
     { status: 'in_progress', build: 'queued', attempt: 2 }
@@ -391,7 +393,7 @@ it('retries only cloud after a queue loss and distinguishes hosted preflight fro
             tag,
             request_id: '42',
             cloud_attempt: options.attempt === 2 ? '3' : '2',
-            skip_private_dispatch: true
+            skip_private_dispatch: 'true'
           }
         }
       ]
@@ -400,13 +402,20 @@ it('retries only cloud after a queue loss and distinguishes hosted preflight fro
   }
 })
 
+it.each(['failure', 'success', 'skipped'])('ignores %s before any API request', async (result) => {
+  const request = async () => {
+    throw new Error('Unexpected request')
+  }
+  expect(await retry({ result, request })).toEqual({ posts: [], delays: [], summary: undefined })
+})
+
 it('stops at three attempts, on cancellation, completed assets or a working private Mac', async () => {
   for (const options of [
     { attempt: 3 },
     { attempt: 0 },
     { skip: true },
     { route: 'private_runner' },
-    { result: 'failure' },
+    { result: 'abandoned', assigned: true },
     { ready: true },
     { readyAfterPause: true },
     { status: 'in_progress' },
