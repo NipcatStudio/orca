@@ -1,16 +1,17 @@
-import { BOT_ITEMS_OWNER_METHODS } from '../runtime/rpc/methods/bots-items-owner-methods'
+import { BOT_ITEMS_OWNER_METHODS } from '../runtime/rpc/methods/bots/items/owner-methods'
 import { commitBotLaneReplacement } from './bot-lane-replacement'
-import { eventViewOf } from './bot-items-rows'
+import { eventViewOf } from './items/bot-items-rows'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { BOT_LANE_METHODS } from '../runtime/rpc/methods/bot-lanes'
-import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../shared/remote-runtime/cli-agent-caller-capability'
-import { botItemEventsForClient } from '../runtime/rpc/methods/bots-items-waiting-compat'
-import { BotItemShowReadSchema } from '../../shared/bots/bot-item-schema'
-import { makeTestBotItem } from '../../shared/bots/bot-item.test-fixture'
-import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
+import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '#shared/remote-runtime/cli-agent-caller-capability'
+import { botItemEventsForClient } from '../runtime/rpc/methods/bots/items/waiting-compat'
+import { BotItemShowReadSchema } from '#shared/bots/items/bot-item-schema'
+import { makeTestBotItem } from '#shared/bots/items/bot-item.test-fixture'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
+import { sendOwedBotItemMailOnce } from './items/bot-item-owed-mail'
 import { expect, it, vi } from 'vitest'
 import { BOT_ITEM_OWNER_MOVE_LANE_METHOD as move } from '../runtime/rpc/methods/bots-items-owner-move-lane'
-import { botItemMailId, sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
+import { botItemMailId, sendBotItemMail } from '../runtime/rpc/methods/bots/items/items-mail'
 import { LOCAL_CLI_RPC_CALLER } from '../runtime/rpc/callers/rpc-caller-identity'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { laneFixture } from './bot-lane.test-fixture'
@@ -98,7 +99,7 @@ it('commits just one racing owner move, keeps the source and history, and undoes
   )
   expect(items.get(item)).toMatchObject({ laneId: 'lane-1', version: 6, chatId: OLD })
   expect(items.owedMail(0).mails).toEqual([])
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 it('refuses agent, foreign, changed, archived and busy moves without committing', async () => {
@@ -119,8 +120,8 @@ it('refuses agent, foreign, changed, archived and busy moves without committing'
     move.handler({ ...req, laneId: 'foreign', laneVersion: 1 }, context)
   ).rejects.toThrow('lane_access_denied')
   await expect(move.handler(request(add('working')), context)).rejects.toThrow('active work')
-  const task = db.createTask({ runId: 'run_legacy_local', spec: 'Test' })
-  const { dispatch } = db.createStartingWorkerDispatch({
+  const task = db.tasks.createTask({ runId: 'run_legacy_local', spec: 'Test' })
+  const { dispatch } = db.workerStarts.createStartingWorkerDispatch({
     creator: { kind: 'system' },
     maxDepth: 10,
     taskId: task.id,
@@ -181,8 +182,8 @@ it('sends only one explicit handoff for the committed cursor, then routes the ne
     'lane_version_conflict'
   )
   await Promise.all([move.handler(handoff, context), move.handler(handoff, context)])
-  expect(db.getInbox(10)).toHaveLength(1)
-  expect(db.getMessageById(botItemMailId(2))).toMatchObject({
+  expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
+  expect(db.inbox.getMessageById(botItemMailId(2))).toMatchObject({
     to_handle: `orca_session_id:${CLEAR}`,
     body: expect.stringContaining('itemVersion=2, lastEventId=e2')
   })
@@ -190,7 +191,9 @@ it('sends only one explicit handoff for the committed cursor, then routes the ne
   await expect(move.handler(handoff, context)).rejects.toMatchObject({ code: 'item_changed' })
   const [owed] = items.owedMail(0).mails
   expect(await sendBotItemMail(runtime, owed!)).toBe(true)
-  expect(db.getMessageById(botItemMailId(owed!.id))?.to_handle).toBe(`orca_session_id:${CLEAR}`)
+  expect(db.inbox.getMessageById(botItemMailId(owed!.id))?.to_handle).toBe(
+    `orca_session_id:${CLEAR}`
+  )
 })
 
 it('preserves a committed move if the handoff session is unavailable, without falling back to Home', async () => {
@@ -203,12 +206,12 @@ it('preserves a committed move if the handoff session is unavailable, without fa
     move.handler({ ...target, action: 'handoff', expectedVersion: 2, lastEventId: 'e2' }, context)
   ).rejects.toThrow('lane_session_unavailable')
   expect(items.get(item)).toMatchObject({ version: 2, laneId: 'empty' })
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 function start(db: OrchestrationDb, options: { originRef?: string; followUpOf?: string } = {}) {
-  const task = db.createTask({ runId: 'run_legacy_local', spec: 'Work' })
-  return db.createStartingWorkerDispatch({
+  const task = db.tasks.createTask({ runId: 'run_legacy_local', spec: 'Work' })
+  return db.workerStarts.createStartingWorkerDispatch({
     creator: { kind: 'system' },
     maxDepth: 10,
     taskId: task.id,
@@ -252,10 +255,10 @@ function changeActivity(
 it('rejects a follow-up starting during the idle read before an initial move', async () => {
   const { db, items, runtime, context, add } = routingFixture()
   const first = start(db)
-  db.failDispatch(first, 'Stopped', { workerProcessExited: true })
+  db.dispatchCompletion.failDispatch(first, 'Stopped', { workerProcessExited: true })
   const item = add('planned', null, first)
   const gate = barrier()
-  const join = runtime.botItems.join
+  const join = runtime.parts.bots.botItems.join
   const read = join.readLinkedWorkers.bind(join)
   vi.spyOn(join, 'readLinkedWorkers').mockImplementationOnce(async (...args) => {
     const snapshot = await read(...args)
@@ -275,7 +278,7 @@ it.each(['followup', 'pending', 'automation', 'unrelated'])(
   async (change) => {
     const { db, items, context, remote, add, wait } = routingFixture()
     const first = start(db)
-    db.failDispatch(first, 'Stopped', { workerProcessExited: true })
+    db.dispatchCompletion.failDispatch(first, 'Stopped', { workerProcessExited: true })
     const item = add('planned', null, change === 'automation' ? wait.id : first)
     await move.handler(request(item), context)
     const gate = barrier()
@@ -294,7 +297,7 @@ it.each(['followup', 'pending', 'automation', 'unrelated'])(
       await expect(undo).rejects.toThrow('active work')
       expect(items.get(item)).toMatchObject({ version: 2, laneId: 'lane-1' })
     }
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   }
 )
 
@@ -304,7 +307,7 @@ it('refuses a new dispatch before the asynchronous item link exists', async () =
   const id = start(db, { originRef: `bot-item:${item}` })
   await expect(move.handler(request(item), context)).rejects.toThrow('active work')
   expect(items.get(item)?.version).toBe(1)
-  db.failDispatch(id, 'Stopped', { workerProcessExited: true })
+  db.dispatchCompletion.failDispatch(id, 'Stopped', { workerProcessExited: true })
   await move.handler(request(item), context)
 })
 
@@ -313,21 +316,23 @@ it.each(['followup', 'pending', 'automation', 'unrelated'])(
   async (change) => {
     const { db, runtime, context, add, wait } = routingFixture()
     const first = start(db)
-    db.failDispatch(first, 'Stopped', { workerProcessExited: true })
+    db.dispatchCompletion.failDispatch(first, 'Stopped', { workerProcessExited: true })
     const item = add('planned', null, change === 'automation' ? wait.id : first)
     await move.handler(request(item), context)
     const gate = barrier()
-    const host = await runtime.ensureStructuredAgentSessionHost()
-    vi.spyOn(runtime, 'ensureStructuredAgentSessionHost').mockImplementationOnce(async () => {
-      await gate.pause()
-      return host
-    })
+    const host = await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
+    vi.spyOn(runtime.parts.chatHost, 'ensureStructuredAgentSessionHost').mockImplementationOnce(
+      async () => {
+        await gate.pause()
+        return host
+      }
+    )
     const handoff = move.handler(continueMove(item), context)
     await gate.ready
     changeActivity(db, change, first, wait, item)
     gate.release()
     await (change === 'unrelated' ? handoff : expect(handoff).rejects.toThrow('active work'))
-    expect(db.getInbox(10)).toHaveLength(change === 'unrelated' ? 1 : 0)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(change === 'unrelated' ? 1 : 0)
   }
 )
 
@@ -337,17 +342,17 @@ it('can reconfirm a first session and retry an uncertain delivery without replay
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: null, version: 2 }))
   await move.handler({ ...request(item), laneId: 'empty' }, context)
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: FIRST, version: 3 }))
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   await expect(move.handler({ ...continueMove(item), laneId: 'empty' }, context)).rejects.toThrow(
     'lane_version_conflict'
   )
   const fresh = { ...continueMove(item), laneId: 'empty', laneVersion: 3 }
-  vi.spyOn(runtime, 'ensureStructuredAgentSessionHost').mockRejectedValueOnce(
+  vi.spyOn(runtime.parts.chatHost, 'ensureStructuredAgentSessionHost').mockRejectedValueOnce(
     new Error('transient')
   )
   await expect(move.handler(fresh, context)).rejects.toThrow('transient')
-  expect(db.getInbox(10)).toEqual([])
-  vi.spyOn(runtime, 'notifyMessageArrived').mockImplementationOnce(() => {
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
+  vi.spyOn(runtime.parts.mail, 'notifyMessageArrived').mockImplementationOnce(() => {
     throw new Error('lost response')
   })
   await expect(move.handler(fresh, context)).rejects.toThrow('lost response')
@@ -365,8 +370,8 @@ it('can reconfirm a first session and retry an uncertain delivery without replay
   })
   await move.handler(fresh, context)
   expect(items.get(item)?.lastEventId).toBe(2)
-  expect(db.getInbox(10)).toHaveLength(1)
-  expect(db.getMessageById(botItemMailId(2))?.to_handle).toBe(`orca_session_id:${FIRST}`)
+  expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
+  expect(db.inbox.getMessageById(botItemMailId(2))?.to_handle).toBe(`orca_session_id:${FIRST}`)
   put(laneFixture({ id: 'empty', slug: 'empty', currentChatId: FIRST, version: 4 }))
   await expect(move.handler({ ...fresh, laneVersion: 4 }, context)).rejects.toThrow(
     'lane_version_conflict'
@@ -390,7 +395,7 @@ it('can undo to the original chat after opening the first session', async () => 
     context
   )
   expect(items.get(item)?.laneId ?? null).toBeNull()
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })
 
 it.each(['refused', 'throw-before-insert', 'ABA'])(
@@ -401,14 +406,16 @@ it.each(['refused', 'throw-before-insert', 'ABA'])(
     await move.handler(request(item), context)
     items.ownerComment(item, 'Continue', { kind: 'owner' })
     const gate = barrier()
-    const host = await runtime.ensureStructuredAgentSessionHost()
-    vi.spyOn(runtime, 'ensureStructuredAgentSessionHost').mockImplementationOnce(async () => {
-      await gate.pause()
-      if (mode === 'throw-before-insert') {
-        throw new Error('old target gone')
+    const host = await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
+    vi.spyOn(runtime.parts.chatHost, 'ensureStructuredAgentSessionHost').mockImplementationOnce(
+      async () => {
+        await gate.pause()
+        if (mode === 'throw-before-insert') {
+          throw new Error('old target gone')
+        }
+        return host
       }
-      return host
-    })
+    )
     const flush = () =>
       sendOwedBotItemMailOnce(
         remote,
@@ -433,11 +440,11 @@ it.each(['refused', 'throw-before-insert', 'ABA'])(
     gate.release()
     await sent
     expect(items.owedMail(0).mails).toEqual([])
-    expect(db.getMessageById(botItemMailId(3))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(3))?.to_handle).toBe(
       `orca_session_id:${mode === 'ABA' ? CLEAR : HOME}`
     )
     await flush()
-    expect(db.getInbox(10)).toHaveLength(1)
+    expect(readInboxReply(db, { limit: 10 }).messages).toHaveLength(1)
   }
 )
 
@@ -561,5 +568,5 @@ it('rejects a retired root, allows undo, and never carries an old cursor across 
     move.handler({ ...handoff, laneVersion: 3, expectedVersion: 4, lastEventId: 'e4' }, context)
   ).rejects.toThrow('lane_version_conflict')
   expect(items.get(item)?.version).toBe(4)
-  expect(db.getInbox(10)).toEqual([])
+  expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
 })

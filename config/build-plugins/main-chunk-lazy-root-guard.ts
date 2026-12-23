@@ -23,7 +23,8 @@ const ISOLATED_LAZY_CHUNKS = [
     allowed: new Set([
       `${PACKED_LAZY_CHUNK_PREFIX}backend-ready`,
       'packed-backend-startup',
-      'electron'
+      'electron',
+      'rolldown-runtime'
     ]),
     rootsOnly: true,
     why: 'A missing helper in an unrelated chunk must not block renderer recovery.'
