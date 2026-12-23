@@ -160,7 +160,7 @@ jobs:
     if: >-
       always() && needs.verify-and-route.outputs.skip != 'true' &&
       (needs.verify-and-route.outputs.route == 'cloud' || needs.verify-and-route.outputs.route == 'race') &&
-      needs.build-macos.result == 'cancelled'
+      (needs.build-macos.result == 'cancelled' || needs.build-macos.result == 'abandoned')
     runs-on: ubuntu-latest
     permissions:
       actions: write
