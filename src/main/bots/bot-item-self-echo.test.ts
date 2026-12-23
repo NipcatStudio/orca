@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { sendOwedBotItemMailOnce } from './bot-item-owed-mail'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
+import { sendOwedBotItemMailOnce } from './items/bot-item-owed-mail'
 import { itemRecipientChatId, laneRecipientChatId } from './bot-lane-mail'
 import { CLEAR, HOME, OLD, routingFixture } from './bot-lane-routing.test-fixture'
-import { botItemMailId, sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
-import { botItemChangeMail } from './bot-items-mail-text'
+import { botItemMailId, sendBotItemMail } from '../runtime/rpc/methods/bots/items/items-mail'
+import { botItemChangeMail } from './items/bot-items-mail-text'
 
 describe('bot item same-session self-echo elimination and cross-session delivery', () => {
   it('writes mail = null when a lane modifies, links, closes, or self-assigns its own item', async () => {
@@ -86,7 +87,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
         throw error
       }
     )
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
   })
 
   it('suppresses legacy/recovery same-session reassigned_lane mail while delivering cross-session lane handoffs and owner updates', async () => {
@@ -132,7 +133,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
       }
     )
     expect(items.owedMail(0).mails).toEqual([])
-    expect(db.getInbox(10)).toEqual([])
+    expect(readInboxReply(db, { limit: 10 }).messages).toEqual([])
     expect(woke).toEqual([])
 
     // 2. Cross-session reassigned_lane from Home Chat -> lane-1 MUST owe mail and wake lane-1's live session (CLEAR).
@@ -168,7 +169,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     )
     expect(items.owedMail(0).mails).toEqual([])
     expect(woke).toEqual([`orca_session_id:${CLEAR}`])
-    const delivered = db.getInbox(10)
+    const delivered = readInboxReply(db, { limit: 10 }).messages
     expect(delivered).toHaveLength(1)
     expect(delivered[0]).toMatchObject({
       to_handle: `orca_session_id:${CLEAR}`,
@@ -183,7 +184,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     expect(rendered?.body).not.toContain('Check with `orca bot item show <n>` before acting:')
     expect(await sendBotItemMail(runtime, ownerOwed!)).toBe(true)
     items.markMailSent(ownerOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(ownerOwed!.id))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(ownerOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
 
@@ -195,7 +196,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     expect(commentOwed).toBeDefined()
     expect(await sendBotItemMail(runtime, commentOwed!)).toBe(true)
     items.markMailSent(commentOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(commentOwed!.id))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(commentOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
     expect(woke).toEqual([`orca_session_id:${CLEAR}`])
@@ -211,7 +212,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     expect(statusOwed).toBeDefined()
     expect(await sendBotItemMail(runtime, statusOwed!)).toBe(true)
     items.markMailSent(statusOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(statusOwed!.id))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(statusOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
     expect(woke).toEqual([`orca_session_id:${CLEAR}`])
@@ -230,7 +231,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     expect(linkOwed).toBeDefined()
     expect(await sendBotItemMail(runtime, linkOwed!)).toBe(true)
     items.markMailSent(linkOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(linkOwed!.id))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(linkOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
     expect(woke).toEqual([`orca_session_id:${CLEAR}`])
@@ -243,7 +244,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     const [sameRootOwed] = items.owedMail(0).mails
     expect(await sendBotItemMail(runtime, sameRootOwed!)).toBe(true)
     items.markMailSent(sameRootOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(sameRootOwed!.id))).toBeUndefined()
+    expect(db.inbox.getMessageById(botItemMailId(sameRootOwed!.id))).toBeUndefined()
     expect(woke).toEqual([])
 
     const originalChatRootOf = runtime.botItems.chatRootOf
@@ -264,7 +265,7 @@ describe('bot item same-session self-echo elimination and cross-session delivery
     const [fallbackOwed] = items.owedMail(0).mails
     expect(await sendBotItemMail(runtime, fallbackOwed!)).toBe(true)
     items.markMailSent(fallbackOwed!.changes.map(({ event }) => event.id))
-    expect(db.getMessageById(botItemMailId(fallbackOwed!.id))?.to_handle).toBe(
+    expect(db.inbox.getMessageById(botItemMailId(fallbackOwed!.id))?.to_handle).toBe(
       `orca_session_id:${CLEAR}`
     )
   })

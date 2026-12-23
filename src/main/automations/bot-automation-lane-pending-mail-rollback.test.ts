@@ -3,28 +3,29 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { testOrcaSessionId } from '../../shared/agent-session/identity/orca-session-address-test-fixture'
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { agentSessionConversationView } from '../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
-import type { Automation } from '../../shared/automations/automation-definition'
-import { makeTestBot } from '../../shared/bots/bot.test-fixture'
-import type { BotLane, BotLaneStore } from '../../shared/bots/bot-lanes'
-import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import { runtimeBotAutomationSessions } from '../bots/bot-automation-sessions'
-import type { startBotSession } from '../bots/bot-chat-session'
-import { BotItemLinkJoin } from '../bots/bot-items-link-join'
-import { sendOwedBotItemMailOnce } from '../bots/bot-item-owed-mail'
-import type { BotItemRecord } from '../bots/bot-items-schema'
-import { BotItemsStore } from '../bots/bot-items-store'
-import { botItemViewsFromRows } from '../bots/bot-item-views'
-import { BotItemWriteRevisions } from '../bots/bot-item-write-revisions'
+import { testOrcaSessionId } from '#shared/agent-session/identity/orca-session-address-test-fixture'
+import type { AgentJournalRenderItem } from '#shared/agent-session/journal/agent-session-journal-types'
+import { agentSessionConversationView } from '#shared/agent-session/lifecycle/leases/agent-session-conversation-view'
+import type { Automation } from '#shared/automations/automation-definition'
+import { makeTestBot } from '#shared/bots/core/bot.test-fixture'
+import type { BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
+import { runtimeBotAutomationSessions } from '../bots/runs/bot-automation-sessions'
+import type { startBotSession } from '../bots/chats/bot-chat-session'
+import { readInboxReply } from '../runtime/orchestration/db/messages/inbox-reply-read'
+import { BotItemLinkJoin } from '../bots/items/bot-items-link-join'
+import { sendOwedBotItemMailOnce } from '../bots/items/bot-item-owed-mail'
+import type { BotItemRecord } from '../bots/items/bot-items-schema'
+import { BotItemsStore } from '../bots/items/bot-items-store'
+import { botItemViewsFromRows } from '../bots/items/bot-item-views'
+import { BotItemWriteRevisions } from '../bots/items/bot-item-write-revisions'
 import {
   inspectBotChatLane,
   resolveBotAutomationLaneMailTarget
 } from '../bots/bot-lane-automation-target'
 import { resetBotLane } from '../bots/bot-lanes'
 import { journalDomainDatabasePath } from '../native-chat/agent-session-journal/database/journal-host-database'
-import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/journal-domain-schema'
+import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/database/journal-domain-schema'
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { agentSessionRecordFixture } from '../native-chat/testing/agent-session-record-test-fixture'
 import { replaceBotLane } from '../persistence/loading-store/bot-state/bot-lane-state'
@@ -32,7 +33,7 @@ import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import '../runtime/orchestration/db/contract-constants'
 import '../runtime/orchestration/db/dispatch-row-writer'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
+import { sendBotItemMail } from '../runtime/rpc/methods/bots/items/items-mail'
 import { memoryBotItemsRemote } from '../runtime/rpc/methods/orchestration/messaging/bot-recipient.test-fixture'
 import SyncDatabase from '../sqlite/sync-database'
 import { maybeRollOverBotAutomationChatLane } from './bot-automation-lane-rollover'
@@ -425,7 +426,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       await fix.drainOutbox()
 
       // Must defer: 0 messages inserted to G2, 0 wakes, outbox retains pending event!
-      expect(fix.orchDb.getInbox(10)).toEqual([])
+      expect(readInboxReply(fix.orchDb, { limit: 10 }).messages).toEqual([])
       expect(fix.woke).toEqual([])
       expect(fix.items.owedMail(0).mails).toHaveLength(1)
 
@@ -455,7 +456,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
       // Drain outbox now that replacement settled back to G1: exactly 1 reachable recipient (G1)!
       await fix.drainOutbox()
       expect(fix.items.owedMail(0).mails).toEqual([])
-      const inbox = fix.orchDb.getInbox(10)
+      const inbox = readInboxReply(fix.orchDb, { limit: 10 }).messages
       expect(inbox).toHaveLength(1)
       expect(inbox[0]?.to_handle).toBe(`orca_session_id:${GEN1}`)
       expect(fix.woke).toEqual([`orca_session_id:${GEN1}`])
@@ -553,7 +554,7 @@ describe('Item 138 R3 closing gates: pending-replacement mail deferral, guarded 
         }
         if (closingId === GEN2 && !injectedG2Mail) {
           injectedG2Mail = true
-          fixMail.orchDb.insertMessage({
+          fixMail.orchDb.messages.insertMessage({
             id: 'msg_direct_to_g2',
             from: 'bot-item-mail',
             to: `orca_session_id:${GEN2}`,

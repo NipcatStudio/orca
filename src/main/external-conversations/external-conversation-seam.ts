@@ -208,7 +208,7 @@ export class ExternalConversationSeam {
   ): Promise<ConversationStart> {
     const { agent, target, prompt, ...message } = input
     const opening = { ...message, text: prompt, deliveryId }
-    const args = input.overrides ? [agent, target, prompt, input.overrides] : [agent, target, prompt]
+    const args = [agent, target, prompt, ...(input.overrides ? [input.overrides] : [])]
     const initial = await this.deps.receipts.run(key, deliveryId, 'connector.start', args, () =>
       this.chain.deliver(conversationId(key), opening, prepare, async (delivered, signal) => {
         if (!isBotAgent(agent)) {

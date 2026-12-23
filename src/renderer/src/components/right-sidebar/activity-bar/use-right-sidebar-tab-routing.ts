@@ -23,8 +23,9 @@ export type RightSidebarTabRouting = {
   selectActivityTab: (tab: ActiveRightSidebarTab, fromKeyboard: boolean) => void
 }
 
-type RightSidebarTabRoutingItems = Omit<RightSidebarActivityItems, 'panelOwner'> & {
+type RightSidebarTabRoutingItems = Omit<RightSidebarActivityItems, 'panelOwner' | 'isBotPage'> & {
   panelOwner?: PanelOwner | null
+  isBotPage?: boolean
 }
 
 // Read the route without consuming a request or starting panel watchers while the shell loads.
