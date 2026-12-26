@@ -105,7 +105,8 @@ export function createUpdaterHandlerContext(
     isLocalBuildCheck: () => feed.source === 'local',
     // Explicit pinned jumps may target versions older than the running build.
     isPinnedBuildCheck: () => feed.isPinnedBuild,
-    shouldHandleUpdaterErrorEvent: () => !macChannel.active && results.ownsUpdaterError(),
+    shouldHandleUpdaterErrorEvent: () =>
+      !(macChannel.active || macChannel.ready) && results.ownsUpdaterError(),
     clearUpdateAvailableEventPending: (attemptId) => attempts.clearAvailableEventPending(attemptId),
     isActiveUpdateCheckAttempt: (attemptId) => attempts.isActive(attemptId),
     markUpdateCheckEventAttempt: () => attempts.markEvent(),
@@ -122,7 +123,8 @@ export function createUpdaterHandlerContext(
     isAwaitingMacStaging: () => installer.isAwaitingMacStaging(),
     isMacStagingDeferredToInstall: () => quitTimeInstall.isMacStagingDeferred(),
     shouldAcceptDownloadedUpdate: (version, obsolete) =>
-      !macChannel.active && quitTimeInstall.acceptsDownload(version, obsolete),
+      !(macChannel.active || macChannel.ready) &&
+      quitTimeInstall.acceptsDownload(version, obsolete),
     watchMacStaging: (version) => macStaging.start(version),
     shouldDeferMacQuitForInstall: () => settings.installMode === 'interactive',
     recordCompletedUpdateCheck: () => schedule.recordCompletedCheck(),
@@ -132,7 +134,10 @@ export function createUpdaterHandlerContext(
     sendErrorStatus: (failure, userInitiated, sourceError) =>
       status.sendError(failure, userInitiated, sourceError),
     sendStatus: (next) => {
-      if (!macChannel.active || !['downloading', 'downloaded'].includes(next.state)) {
+      if (
+        !(macChannel.active || macChannel.ready) ||
+        !['downloading', 'downloaded'].includes(next.state)
+      ) {
         downloads.publishProgress(next)
       }
     },

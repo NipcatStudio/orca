@@ -206,23 +206,41 @@ runs:
         done
 
     - name: Sign and verify the macOS update manifest
-      if: hashFiles('config/scripts/release/nipcat-mac-update-sign.mjs') != ''
+      id: mac-manifest
       shell: bash
       env:
         NIPCAT_UPDATE_SIGNING_PRIVATE_KEY: ${{ inputs.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY }}
-      run: node config/scripts/release/nipcat-mac-update-sign.mjs
+      run: |
+        set -euo pipefail
+        # Enablement order: commit the Ed25519 public key into src/main/updater/mac-install/nipcat/release-key.json first,
+        # then configure the matching NIPCAT_UPDATE_SIGNING_PRIVATE_KEY secret.
+        if [[ -f config/scripts/release/nipcat-mac-update-sign.mjs ]]; then
+          node config/scripts/release/nipcat-mac-update-sign.mjs
+        fi
+        {
+          echo "paths<<EOF"
+          echo "dist/orca-macos-arm64.dmg"
+          echo "dist/orca-macos-arm64.dmg.blockmap"
+          echo "dist/Orca-${ORCA_NIPCAT_BUILD_VERSION}-arm64-mac.zip"
+          echo "dist/Orca-${ORCA_NIPCAT_BUILD_VERSION}-arm64-mac.zip.blockmap"
+          echo "dist/latest-mac.yml"
+          if [[ -n "${NIPCAT_UPDATE_SIGNING_PRIVATE_KEY:-}" ]]; then
+            [[ -f dist/nipcat-mac-update-manifest.json && -s dist/nipcat-mac-update-manifest.json && ! -L dist/nipcat-mac-update-manifest.json ]] || {
+              echo "::error::Missing dist/nipcat-mac-update-manifest.json while NIPCAT_UPDATE_SIGNING_PRIVATE_KEY is configured"
+              exit 1
+            }
+            echo "dist/nipcat-mac-update-manifest.json"
+          elif [[ -f dist/nipcat-mac-update-manifest.json && -s dist/nipcat-mac-update-manifest.json && ! -L dist/nipcat-mac-update-manifest.json ]]; then
+            echo "dist/nipcat-mac-update-manifest.json"
+          fi
+          echo "EOF"
+        } >>"$GITHUB_OUTPUT"
 
     - name: Upload macOS artifacts
       uses: actions/upload-artifact@v7
       with:
         name: nipcat-macos-arm64-${{ env.TAG }}
-        path: |
-          dist/orca-macos-arm64.dmg
-          dist/orca-macos-arm64.dmg.blockmap
-          dist/Orca-${{ env.ORCA_NIPCAT_BUILD_VERSION }}-arm64-mac.zip
-          dist/Orca-${{ env.ORCA_NIPCAT_BUILD_VERSION }}-arm64-mac.zip.blockmap
-          dist/latest-mac.yml
-          dist/nipcat-mac-update-manifest.json
+        path: ${{ steps.mac-manifest.outputs.paths }}
         if-no-files-found: error
         compression-level: 0
         retention-days: 3

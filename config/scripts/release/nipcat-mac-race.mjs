@@ -3,7 +3,13 @@ import { appendFileSync, createReadStream, lstatSync, openAsBlob, readdirSync } 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import { buildNotes, history, macReady, validateUpload } from './nipcat-release-notes.mjs'
+import {
+  buildNotes,
+  history,
+  macManifestAsset,
+  macReady,
+  validateUpload
+} from './nipcat-release-notes.mjs'
 
 const source = 'NipcatStudio/orca'
 const workflow = 'nipcat-macos-backfill.yml'
@@ -48,14 +54,14 @@ function api(repo, token, request = fetch) {
 const valid = (asset) => asset.state === 'uploaded' && asset.size > 0
 const stale = (asset) => !valid(asset) && Date.parse(asset.updated_at) < Date.now() - 15 * 60000
 
-export async function readRelease(client, tag) {
-  macReady([], tag)
+export async function readRelease(client, tag, options = {}) {
+  macReady([], tag, options)
   const release = await client(`releases/tags/${tag}`)
   if (release.draft !== false || release.tag_name !== tag) {
     throw new Error('Expected a published release')
   }
   const files = release.assets.filter(valid).map((asset) => asset.name)
-  return { ...release, files, ready: macReady(files, tag) }
+  return { ...release, files, ready: macReady(files, tag, options) }
 }
 
 async function digest(path) {
@@ -71,11 +77,14 @@ export async function publish({
   token,
   directory = 'release-assets',
   request,
-  pause = sleep
+  pause = sleep,
+  requireManifest = false
 }) {
   const client = api(source, token, request)
   const names = readdirSync(directory).sort()
-  validateUpload(names, tag, 'macos')
+  const expectManifest = Boolean(requireManifest) || names.includes(macManifestAsset)
+  const manifestOptions = { requireManifest: expectManifest }
+  validateUpload(names, tag, 'macos', manifestOptions)
   const files = names.map((name) => {
     const path = join(directory, name)
     const stat = lstatSync(path)
@@ -84,7 +93,7 @@ export async function publish({
     }
     return { name, path }
   })
-  const release = await readRelease(client, tag)
+  const release = await readRelease(client, tag, manifestOptions)
   if (release.ready) {
     return false
   }
@@ -95,7 +104,7 @@ export async function publish({
       if (i) {
         await pause(10000)
       }
-      if ((await readRelease(client, tag)).ready) {
+      if ((await readRelease(client, tag, manifestOptions)).ready) {
         return false
       }
     }
@@ -122,7 +131,9 @@ export async function publish({
   missing.sort((a, b) => Number(a.name === 'latest-mac.yml') - Number(b.name === 'latest-mac.yml'))
   for (const { name, path, asset } of missing) {
     if (asset) {
-      const current = (await readRelease(client, tag)).assets.find((a) => a.name === name)
+      const current = (await readRelease(client, tag, manifestOptions)).assets.find(
+        (a) => a.name === name
+      )
       if (!current || current.id !== asset.id || !stale(current)) {
         return waitForWinner()
       }
@@ -145,7 +156,7 @@ export async function publish({
       throw error
     }
   }
-  const final = await readRelease(client, tag)
+  const final = await readRelease(client, tag, manifestOptions)
   if (!final.ready || final.id !== release.id) {
     throw new Error('Incomplete or changed release')
   }
@@ -154,7 +165,8 @@ export async function publish({
     files: final.files,
     tag,
     previous: () => ({ tag: tag.split('-')[0] }),
-    subjects: (prev) => history(prev, tag, tag)
+    subjects: (prev) => history(prev, tag, tag),
+    requireManifest: expectManifest
   })
   await client(`releases/${release.id}`, 'PATCH', { body })
   return true
@@ -274,9 +286,10 @@ export async function reconcile(options) {
   ) {
     return
   }
+  const manifestOptions = { requireManifest: Boolean(options.requireManifest) }
   const client = api(source, token, request)
   const path = `actions/runs/${runId}`
-  if ((await readRelease(client, tag)).ready) {
+  if ((await readRelease(client, tag, manifestOptions)).ready) {
     return
   }
   const { jobs } = await client(`${path}/attempts/${runAttempt}/jobs`)
@@ -286,7 +299,7 @@ export async function reconcile(options) {
   for (const delay of [0, 45000]) {
     if (delay) {
       await pause(delay)
-      if ((await readRelease(client, tag)).ready) {
+      if ((await readRelease(client, tag, manifestOptions)).ready) {
         return
       }
     }
@@ -323,12 +336,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = env.GH_TOKEN
   const builderRepo = env.NIPCAT_MAC_BUILDER_REPO
   const mode = process.argv[2]
+  const requireManifest =
+    Boolean(env.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY) || env.NIPCAT_MAC_REQUIRE_MANIFEST === 'true'
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`)
   if (mode === '--check' || mode === '--preflight') {
     const check = mode === '--check'
     let ready = false
     try {
-      ready = (await readRelease(api(source, token), tag)).ready
+      ready = (await readRelease(api(source, token), tag, { requireManifest })).ready
     } catch (error) {
       if (!check || token || ![403, 404, 429].includes(error.status)) {
         throw error
@@ -342,10 +357,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     output(check ? 'already_ready' : 'skip', ready)
     if (ready) {
-      appendFileSync(env.GITHUB_STEP_SUMMARY, 'All five macOS assets are already available.\n')
+      appendFileSync(env.GITHUB_STEP_SUMMARY, 'All required macOS assets are already available.\n')
     }
   } else if (mode === '--publish') {
-    output('published', await publish({ tag, token }))
+    output('published', await publish({ tag, token, requireManifest }))
   } else if (mode === '--cancel-public' || mode === '--cancel-private') {
     await cancelPeer({ tag, token, builderRepo, isPublic: mode === '--cancel-public' })
   } else if (mode === '--reconcile') {
@@ -360,7 +375,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       attempt: Number(env.CLOUD_ATTEMPT),
       requestId: env.REQUEST_ID,
       runId: env.GITHUB_RUN_ID,
-      runAttempt: env.GITHUB_RUN_ATTEMPT
+      runAttempt: env.GITHUB_RUN_ATTEMPT,
+      requireManifest
     })
     if (summary) {
       appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`)

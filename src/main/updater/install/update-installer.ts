@@ -57,6 +57,7 @@ export class UpdateInstaller {
       quitTimeInstall: QuitTimeInstall
       requiredRestart: RequiredTeamRestart
       macChannel: MacUpdateChannel
+      refreshMacCapability?: () => void
     }
   ) {}
 
@@ -293,21 +294,18 @@ export class UpdateInstaller {
         return
       }
       const quitAndInstallNativeInvokedBeforeReset = handoff.isNativeInvoked
-      if (this.updater.macChannel.ready) {
-        status.notifyWindow('updater:quitAndInstallAborted')
-      }
       failServeUpdateHandoff('Could not invoke the native updater.')
       handoff.reset()
       recordUpdaterLifecycle(
         'quit_and_install_failed',
         { errorType: error instanceof Error ? error.name : typeof error },
-        {
-          level: 'warn',
-          message: 'Could not start update install'
-        }
+        { level: 'warn', message: 'Could not start update install' }
       )
       this.recordOutcome('failed', preparingProfile ? 'prepare_failed' : 'native_install_failed')
-      if ((preparingProfile || this.updater.macChannel.ready) && pendingVersion) {
+      if (this.handleResignedInstallFailure(pendingVersion, preparingProfile, error)) {
+        return
+      }
+      if (preparingProfile && pendingVersion) {
         requiredRestart.sendInstallFailure({
           state: 'error',
           version: pendingVersion,
@@ -325,6 +323,42 @@ export class UpdateInstaller {
           : updaterCodedMessage('restartToInstallFailedMac'))
       })
     }
+  }
+
+  private handleResignedInstallFailure(
+    pendingVersion: string,
+    preparingProfile: boolean,
+    error: unknown
+  ): boolean {
+    const { status, requiredRestart, macChannel, refreshMacCapability } = this.updater
+    if (macChannel.isHandedOff) {
+      status.notifyWindow('updater:quitAndInstallAborted')
+      refreshMacCapability?.()
+      requiredRestart.sendInstallFailure({
+        state: 'error',
+        ...(pendingVersion ? { version: pendingVersion } : {}),
+        retryable: false,
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : 'The macOS update handoff did not confirm completion. Refresh update status or restart Orca to recover.'
+      })
+      return true
+    }
+    if (!preparingProfile && macChannel.ready && pendingVersion) {
+      status.notifyWindow('updater:quitAndInstallAborted')
+      requiredRestart.sendInstallFailure({
+        state: 'error',
+        version: pendingVersion,
+        retryAction: 'install',
+        message: withInstallFailureCause('Could not start the macOS update.', error)
+      })
+      return true
+    }
+    if (macChannel.ready) {
+      status.notifyWindow('updater:quitAndInstallAborted')
+    }
+    return false
   }
 
   isAwaitingMacStaging(): boolean {
