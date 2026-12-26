@@ -18,12 +18,18 @@ vi.mock('electron', async () => {
 })
 vi.mock('./shipit-leftover-recovery', () => ({ prepareThisProcessShipItStaging: () => null }))
 vi.mock('./macos-shipit-scheduling', () => ({ configureMacShipItScheduling: () => {} }))
+vi.mock('./nipcat/install-capability', () => ({
+  probeMac: async () => ({ kind: 'native', reason: 'available' })
+}))
 vi.mock('../install/mac-install-preflight', () => ({ preflightMacInstall: async () => true }))
 vi.mock('./macos-update-running-instances', () => ({
   getMacUpdateRunningInstances: async () => []
 }))
 vi.mock('../lifecycle/electron-updater-proxy-session')
 vi.mock('../electron-updater-loader', () => ({ loadElectronAutoUpdater: () => jsUpdater }))
+vi.mock('../releases/updater-github-private-feed-server', () => ({
+  resolveReleaseFeedUrlForRepo: async () => 'https://example.invalid/releases/v1.1.0'
+}))
 vi.mock('../releases/updater-prerelease-feed', () => ({
   fetchNewerReleaseTagsWithReadiness: async () => ({ state: 'ready', tags: ['v1.1.0'] })
 }))

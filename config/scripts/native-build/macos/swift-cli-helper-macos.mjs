@@ -22,7 +22,7 @@ export function buildSwiftCliHelper({ nativeDir, executable, argv, minimumMacOSV
     const builtBinaries = triples.map((triple) => {
       const output = path.join(workDir, `${executable}-${triple}`)
       execFileSync(
-        'swiftc',
+        '/usr/bin/swiftc',
         ['-O', sourcePath, '-target', `${triple}${minimumMacOSVersion}`, '-o', output],
         { stdio: 'inherit' }
       )
@@ -30,9 +30,9 @@ export function buildSwiftCliHelper({ nativeDir, executable, argv, minimumMacOSV
     })
     mkdirSync(path.dirname(outputPath), { recursive: true })
     if (builtBinaries.length === 1) {
-      execFileSync('cp', [builtBinaries[0], outputPath])
+      execFileSync('/bin/cp', [builtBinaries[0], outputPath])
     } else {
-      execFileSync('lipo', ['-create', ...builtBinaries, '-output', outputPath])
+      execFileSync('/usr/bin/lipo', ['-create', ...builtBinaries, '-output', outputPath])
     }
     chmodSync(outputPath, 0o755)
   } finally {
