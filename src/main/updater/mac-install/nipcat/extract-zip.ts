@@ -1,5 +1,5 @@
-import { mkdir, realpath, statfs, symlink, type FileHandle } from 'node:fs/promises'
-import { open } from '../../../filesystem/asar-transparent-fs'
+import { statfs, type FileHandle } from 'node:fs/promises'
+import { mkdir, open, realpath, symlink } from '../../../filesystem/asar-transparent-fs'
 import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { crc32, createInflateRaw } from 'node:zlib'
@@ -111,7 +111,7 @@ export async function extractBundle(
       parts[0] !== 'Orca.app' ||
       parts.length > 80 ||
       parts.some((part) => !part || part === '.' || part === '..' || /[\0\\:]/.test(part)) ||
-      parts.slice(0, -1).some((part) => part.endsWith('.asar')) ||
+      parts.slice(0, -1).some((part) => part.toLowerCase().endsWith('.asar')) ||
       (kind && folder !== (kind === 0o040000)) ||
       (folder && unpacked) ||
       (kind === 0o120000 && unpacked > 1024)
@@ -227,8 +227,9 @@ export async function extractBundle(
     await symlink(target, join(root, name))
   }
   const app = join(root, 'Orca.app')
+  const realApp = await realpath(app)
   for (const name of links.keys()) {
-    if (!(await realpath(join(root, name))).startsWith(`${app}/`)) {
+    if (!(await realpath(join(root, name))).startsWith(`${realApp}/`)) {
       invalid()
     }
   }

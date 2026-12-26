@@ -1,7 +1,16 @@
 import { spawnProcess } from '@orca/process-host'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, statfs, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  statfs,
+  unlink,
+  writeFile
+} from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -13,8 +22,17 @@ import {
   isShipItRunningForBundleId,
   listProcessCommands
 } from '../../../../shared/desktop-distribution/macos/shipit-process-listing'
-import { appBundle, cleanEnv, directoryID, probeMac } from './install-capability'
+import { appBundle, cleanEnv, command, directoryID, probeMac } from './install-capability'
 import type { Staged } from './stage-bundle'
+
+export class MacCommitUncertainError extends Error {
+  constructor(
+    message = 'macOS installer did not confirm commit. Refresh update status or restart Orca before retrying.'
+  ) {
+    super(message)
+    this.name = 'MacCommitUncertainError'
+  }
+}
 
 const coordination = (home: string): string =>
   join(macCoordinationRoot(home), 'bundle-coordination')
@@ -37,7 +55,7 @@ export async function recoveryRequired(
   home = homedir()
 ): Promise<boolean> {
   const record = await readJournal(home)
-  if (!record || record.state === 'verified') {
+  if (!record || record.state === 'verified' || record.state === 'failed_before_swap') {
     return false
   }
   if (record.state === 'rolled_back') {
@@ -60,7 +78,12 @@ export async function acknowledgeStartup(
   argv = process.argv
 ): Promise<void> {
   const record = await readJournal(home)
-  if (!record || record.state === 'verified' || record.state === 'rolled_back') {
+  if (
+    !record ||
+    record.state === 'verified' ||
+    record.state === 'rolled_back' ||
+    record.state === 'failed_before_swap'
+  ) {
     return
   }
   const target = appBundle(executable)
@@ -97,8 +120,44 @@ export async function acknowledgeStartup(
   )
 }
 
+async function isLockHolderAlive(lockPath: string): Promise<boolean> {
+  let holder: unknown = null
+  try {
+    holder = JSON.parse(await readFile(lockPath, 'utf8'))
+  } catch {
+    // Unreadable or half-written: cannot prove holder is alive, treat as stale.
+    return false
+  }
+  if (typeof holder !== 'object' || holder === null || !('pid' in holder)) {
+    return false
+  }
+  const holderPid = Number((holder as { pid: unknown }).pid)
+  if (!Number.isSafeInteger(holderPid) || holderPid <= 0 || !isProcessAlive(holderPid)) {
+    return false
+  }
+  const startedAt =
+    'startedAt' in holder ? Number((holder as { startedAt: unknown }).startedAt) : Number.NaN
+  if (process.platform === 'darwin' && Number.isFinite(startedAt) && startedAt > 0) {
+    try {
+      const lstart = await command('/bin/ps', ['-p', String(holderPid), '-o', 'lstart='], 5000)
+      const parsedMs = Date.parse(lstart)
+      if (Number.isFinite(parsedMs)) {
+        const expectedSec = Math.floor(startedAt / 1_000_000)
+        const actualSec = Math.floor(parsedMs / 1000)
+        if (Math.abs(expectedSec - actualSec) > 5) {
+          return false
+        }
+      }
+    } catch {
+      return isProcessAlive(holderPid)
+    }
+  }
+  return true
+}
+
 export async function assertShipItIdle(home: string): Promise<string> {
   const dir = coordination(home)
+  const lockPath = join(dir, 'install.lock')
   const shipIt = join(home, 'Library/Caches/com.stablyai.orca.ShipIt/ShipItState.plist')
   const missing = (error: NodeJS.ErrnoException): null => {
     if (error.code !== 'ENOENT') {
@@ -106,9 +165,25 @@ export async function assertShipItIdle(home: string): Promise<string> {
     }
     return null
   }
+  const lockStat = await lstat(lockPath).catch(missing)
+  if (lockStat) {
+    if (await isLockHolderAlive(lockPath)) {
+      throw new Error('Another macOS update is staged or active')
+    }
+    const recheck = await lstat(lockPath).catch(missing)
+    if (
+      recheck &&
+      recheck.dev === lockStat.dev &&
+      recheck.ino === lockStat.ino &&
+      !(await isLockHolderAlive(lockPath))
+    ) {
+      await unlink(lockPath).catch(() => undefined)
+    } else if (recheck) {
+      throw new Error('Another macOS update is staged or active')
+    }
+  }
   const owners = await readdir(join(dir, 'shipit-staging-owners')).catch(missing)
   if (
-    (await lstat(join(dir, 'install.lock')).catch(missing)) ||
     (await lstat(shipIt).catch(missing)) ||
     owners?.some((pid) => /^[1-9]\d*$/.test(pid) && isProcessAlive(Number(pid)))
   ) {
@@ -126,7 +201,13 @@ export async function handoff(
   current: string,
   profile: string,
   canCommit: () => boolean,
-  options: { executable?: string; keychain?: string; keyConfigured?: boolean; home?: string } = {}
+  options: {
+    executable?: string
+    keychain?: string
+    keyConfigured?: boolean
+    home?: string
+    onCommitSent?: () => void
+  } = {}
 ): Promise<void> {
   const { destination, root, candidate, newHash, newID, manifest } = staged
   const { target, oldID, parentID, signature } = destination
@@ -182,6 +263,7 @@ export async function handoff(
       )
     }
   }
+  let commitSent = false
   try {
     child.stdin.write(
       `${JSON.stringify({
@@ -205,8 +287,18 @@ export async function handoff(
     if (!canCommit()) {
       throw new Error('Update is no longer admitted')
     }
+    if (child.stdin.destroyed || !child.stdin.writable) {
+      throw new Error('macOS installer disconnected before commit')
+    }
+    commitSent = true
+    options.onCommitSent?.()
     child.stdin.end('COMMIT\n')
     await expectLine('COMMITTED')
+  } catch (error) {
+    if (commitSent) {
+      throw new MacCommitUncertainError()
+    }
+    throw error
   } finally {
     clearTimeout(timer)
     child.stdin.destroy()

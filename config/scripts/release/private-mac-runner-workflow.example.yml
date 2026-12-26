@@ -54,6 +54,8 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
+          # Enablement order: commit publicKey in src/main/updater/mac-install/nipcat/release-key.json first, then set NIPCAT_UPDATE_SIGNING_PRIVATE_KEY.
+          NIPCAT_MAC_REQUIRE_MANIFEST: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY != '' && 'true' || 'false' }}
         run: node config/scripts/release/nipcat-mac-race.mjs --preflight
 
   build:
@@ -68,6 +70,7 @@ jobs:
       ORCA_BACKGROUND_LAUNCH: '1'
       ORCA_PUBLISH_OWNER: NipcatStudio
       NODE_OPTIONS: --max-old-space-size=4096
+      NIPCAT_MAC_REQUIRE_MANIFEST: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -158,6 +161,7 @@ jobs:
         id: upload
         env:
           GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
+          NIPCAT_MAC_REQUIRE_MANIFEST: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY != '' && 'true' || 'false' }}
         run: node config/scripts/release/nipcat-mac-race.mjs --publish
       - name: Cancel redundant public runs
         if: steps.upload.outputs.published == 'true'

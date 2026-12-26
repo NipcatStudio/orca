@@ -32,7 +32,7 @@ const release = (assets) => ({
 const token = 'test'
 const builderRepo = 'example/builder'
 
-function runCheck(mode, status, ghToken = '', assets = []) {
+function runCheck(mode, status, ghToken = '', assets = [], extraEnv = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'check-'))
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
   const output = join(directory, 'output')
@@ -58,7 +58,8 @@ function runCheck(mode, status, ghToken = '', assets = []) {
         TAG: tag,
         GH_TOKEN: ghToken,
         GITHUB_OUTPUT: output,
-        GITHUB_STEP_SUMMARY: summary
+        GITHUB_STEP_SUMMARY: summary,
+        ...extraEnv
       }
     }
   )
@@ -89,7 +90,30 @@ it('skips only complete releases and keeps unrelated check failures fatal', () =
   expect(runCheck('--check', 200, '', complete)).toMatchObject({
     code: 0,
     output: 'already_ready=true\n',
-    summary: 'All five macOS assets are already available.\n'
+    summary: 'All required macOS assets are already available.\n'
+  })
+  const manifestAsset = {
+    id: 99,
+    name: 'nipcat-mac-update-manifest.json',
+    state: 'uploaded',
+    size: 42,
+    digest: `sha256:${createHash('sha256').update('nipcat-mac-update-manifest.json').digest('hex')}`
+  }
+  expect(
+    runCheck('--check', 200, '', complete, { NIPCAT_MAC_REQUIRE_MANIFEST: 'true' })
+  ).toMatchObject({
+    code: 0,
+    output: 'already_ready=false\n',
+    summary: ''
+  })
+  expect(
+    runCheck('--check', 200, '', [...complete, manifestAsset], {
+      NIPCAT_MAC_REQUIRE_MANIFEST: 'true'
+    })
+  ).toMatchObject({
+    code: 0,
+    output: 'already_ready=true\n',
+    summary: 'All required macOS assets are already available.\n'
   })
   for (const result of [
     runCheck('--check', 200, '', complete.slice(1)),
@@ -98,6 +122,39 @@ it('skips only complete releases and keeps unrelated check failures fatal', () =
     expect(result).toEqual({ code: 0, stderr: '', output: 'already_ready=false\n', summary: '' })
   }
   expect(runCheck('--check', 500)).toMatchObject({ code: 1, output: '', summary: '' })
+})
+
+it('uploads the 6th manifest asset when present locally even if the first 5 assets already exist remotely', async () => {
+  const options = fixture()
+  const manifestName = 'nipcat-mac-update-manifest.json'
+  writeFileSync(join(options.directory, manifestName), manifestName)
+  const manifestAsset = {
+    id: 5,
+    name: manifestName,
+    state: 'uploaded',
+    size: manifestName.length,
+    digest: `sha256:${createHash('sha256').update(manifestName).digest('hex')}`
+  }
+  const assets = [...complete]
+  const writes = []
+  const request = async (url, { method, body }) => {
+    if (method === 'GET') {
+      return Response.json(release(assets))
+    }
+    if (method === 'POST') {
+      const name = new URL(url).searchParams.get('name')
+      expect(await body.text()).toBe(name)
+      assets.push(manifestAsset)
+      writes.push(name)
+    } else if (method === 'PATCH') {
+      writes.push('notes')
+    }
+    return Response.json({})
+  }
+  expect(await publish({ ...options, request })).toBe(true)
+  expect(writes).toEqual([manifestName, 'notes'])
+  // Rejects 5-asset local directory when requireManifest is explicitly enabled.
+  await expect(publish({ ...fixture(), requireManifest: true, request })).rejects.toThrow(/Invalid/)
 })
 
 function fixture() {

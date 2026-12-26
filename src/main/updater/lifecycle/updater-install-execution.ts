@@ -219,20 +219,17 @@ export abstract class UpdaterInstallExecution extends MacInstallLifecycle {
         return
       }
       const quitAndInstallNativeInvokedBeforeReset = this.quitAndInstallNativeInvoked
-      if (this.macChannel.ready) {
-        this.sendToMainWindow('updater:quitAndInstallAborted')
-      }
       failServeUpdateHandoff('Could not invoke the native updater.')
       this.resetQuitForUpdateState()
       recordUpdaterLifecycle(
         'quit_and_install_failed',
         { errorType: error instanceof Error ? error.name : typeof error },
-        {
-          level: 'warn',
-          message: 'Could not start update install'
-        }
+        { level: 'warn', message: 'Could not start update install' }
       )
-      if ((preparingProfile || this.macChannel.ready) && pendingVersion) {
+      if (this.handleResignedInstallFailure(pendingVersion, preparingProfile, error)) {
+        return
+      }
+      if (preparingProfile && pendingVersion) {
         this.sendInstallFailureStatus({
           state: 'error',
           version: pendingVersion,

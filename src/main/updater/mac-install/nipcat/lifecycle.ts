@@ -3,9 +3,45 @@ import { resolveUnsignedMacReleaseDownloadUrl } from '../macos-squirrel-signatur
 import { UpdaterMacInstallPreflight } from '../updater-mac-install-preflight'
 import { setMacInstallPreflightInProgress } from '../updater-mac-install'
 import * as sessions from '../../lifecycle/updater-installer-session-release'
+import { withInstallFailureCause } from '../../lifecycle/install-failure-message'
 
 export abstract class MacInstallLifecycle extends UpdaterMacInstallPreflight {
   protected abstract commitInFlightInstall(): void
+
+  protected handleResignedInstallFailure(
+    pendingVersion: string,
+    preparingProfile: boolean,
+    error: unknown
+  ): boolean {
+    if (this.macChannel.isHandedOff) {
+      this.sendToMainWindow('updater:quitAndInstallAborted')
+      void this.refreshMacCapability()
+      this.sendInstallFailureStatus({
+        state: 'error',
+        ...(pendingVersion ? { version: pendingVersion } : {}),
+        retryable: false,
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : 'The macOS update handoff did not confirm completion. Refresh update status or restart Orca to recover.'
+      })
+      return true
+    }
+    if (!preparingProfile && this.macChannel.ready && pendingVersion) {
+      this.sendToMainWindow('updater:quitAndInstallAborted')
+      this.sendInstallFailureStatus({
+        state: 'error',
+        version: pendingVersion,
+        retryAction: 'install',
+        message: withInstallFailureCause('Could not start the macOS update.', error)
+      })
+      return true
+    }
+    if (this.macChannel.ready) {
+      this.sendToMainWindow('updater:quitAndInstallAborted')
+    }
+    return false
+  }
 
   protected async installResignedBundle(version: string, canProceed: () => boolean): Promise<void> {
     sessions.freezeWindowListForInstaller()
@@ -27,15 +63,14 @@ export abstract class MacInstallLifecycle extends UpdaterMacInstallPreflight {
 
   protected admitMacDownload(
     version: string,
-    automatic: boolean,
-    remote: boolean,
+    silent: boolean,
     probed: boolean,
     retry: () => void
   ): boolean {
     if (process.platform !== 'darwin') {
       return true
     }
-    if (!probed && !remote && this.macChannel.capability.kind !== 'native') {
+    if (!probed && this.macChannel.capability.kind !== 'native') {
       this.downloadInFlight = true
       const offer = this.currentStatus
       void this.refreshMacCapability().then(() => {
@@ -50,20 +85,33 @@ export abstract class MacInstallLifecycle extends UpdaterMacInstallPreflight {
     if (reason === 'available') {
       return true
     }
-    if (automatic || remote) {
+    if (silent) {
+      return false
+    }
+    if (this.activeUpdateSource === 'local') {
+      this.sendLocalBuildErrorAndRestore(
+        'Automatic installation of local builds is unavailable for this macOS build.',
+        true
+      )
       return false
     }
     if (
       reason === 'mac-keychain' ||
       reason === 'mac-recovery' ||
-      this.activeUpdateSource !== 'release'
+      this.activeUpdateSource !== 'release' ||
+      this.isPinnedBuildActive
     ) {
-      this.sendErrorStatus(
+      const message =
         reason === 'mac-keychain'
-          ? 'Unlock your login keychain and allow codesign to use the current signing key, or download manually.'
-          : 'Automatic installation is unavailable for this build. Download manually.',
-        true
-      )
+          ? 'Unlock your login keychain and allow codesign (including apple-tool: partition access via security set-key-partition-list) to use the current signing key, or download manually.'
+          : reason === 'mac-recovery'
+            ? 'A previous macOS update needs recovery before automatic updates can resume. Download manually or check nipcat-transaction.json.'
+            : 'Automatic installation is unavailable for this build. Download manually.'
+      if (this.isPinnedBuildActive) {
+        this.clearAvailableUpdateContext()
+        this.restoreReleaseUpdateSource()
+      }
+      this.sendErrorStatus(message, true)
       return false
     }
     this.downloadInFlight = true

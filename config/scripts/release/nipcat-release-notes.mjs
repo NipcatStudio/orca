@@ -76,29 +76,35 @@ const windowsAssets = [
   'stable.yml'
 ]
 
-function macAssets(tag) {
+export const macManifestAsset = 'nipcat-mac-update-manifest.json'
+
+function macAssets(tag, { requireManifest = false } = {}) {
   if (!/^v\d+\.\d+\.\d+-nipcat\.\d+$/.test(tag)) {
     throw new Error('Expected a versioned Nipcat release tag.')
   }
   const zip = `Orca-${tag.slice(1)}-arm64-mac.zip`
-  return [
+  const assets = [
     'orca-macos-arm64.dmg',
     'orca-macos-arm64.dmg.blockmap',
     'latest-mac.yml',
     zip,
     `${zip}.blockmap`
   ]
+  if (requireManifest) {
+    assets.push(macManifestAsset)
+  }
+  return assets
 }
 
-export function macReady(files, tag) {
-  return macAssets(tag).every((name) => files.includes(name))
+export function macReady(files, tag, options = {}) {
+  return macAssets(tag, options).every((name) => files.includes(name))
 }
 
-export function validateUpload(files, tag, platform) {
+export function validateUpload(files, tag, platform, options = {}) {
   const expected =
-    platform === 'macos' ? macAssets(tag) : platform === 'windows' ? windowsAssets : []
-  if (platform === 'macos' && files.includes('nipcat-mac-update-manifest.json')) {
-    expected.push('nipcat-mac-update-manifest.json')
+    platform === 'macos' ? macAssets(tag, options) : platform === 'windows' ? windowsAssets : []
+  if (platform === 'macos' && !options.requireManifest && files.includes(macManifestAsset)) {
+    expected.push(macManifestAsset)
   }
   if (
     !expected.length ||
@@ -109,9 +115,9 @@ export function validateUpload(files, tag, platform) {
   }
 }
 
-function downloadBlock(files, tag) {
+function downloadBlock(files, tag, options = {}) {
   const windows = windowsAssets.every((file) => files.includes(file))
-  const mac = macReady(files, tag)
+  const mac = macReady(files, tag, options)
   return [
     start,
     `- **Windows x64**：${
@@ -131,9 +137,10 @@ export function buildNotes({
   tag,
   repo = 'NipcatStudio/orca',
   previous,
-  subjects
+  subjects,
+  requireManifest = false
 }) {
-  const block = downloadBlock(files, tag)
+  const block = downloadBlock(files, tag, { requireManifest })
   let body = input.trim() || (hasChanges(existing) ? existing : '')
   if (body.includes(start) || body.includes(end)) {
     const rest = body.replace(downloads, '')
@@ -194,17 +201,22 @@ export function history(prev, tag, commit = 'HEAD') {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, file, ...names] = process.argv.slice(2)
+  const requireManifest =
+    Boolean(process.env.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY) ||
+    process.env.NIPCAT_MAC_REQUIRE_MANIFEST === 'true'
   if (mode === '--validate') {
     if (!file) {
       throw new Error('Expected --validate <notes-file>.')
     }
     validate(readFileSync(file, 'utf8'))
   } else if (mode === '--validate-assets') {
-    validateUpload(names, process.env.TAG, file)
+    validateUpload(names, process.env.TAG, file, { requireManifest })
     process.stdout.write(`${names.join('\n')}\n`)
   } else if (mode === '--mac-ready') {
     process.stdout.write(
-      String(macReady(readFileSync(file, 'utf8').split(/\r?\n/), process.env.TAG))
+      String(
+        macReady(readFileSync(file, 'utf8').split(/\r?\n/), process.env.TAG, { requireManifest })
+      )
     )
   } else {
     const {
@@ -220,7 +232,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       existing: readFileSync(0, 'utf8'),
       files: file ? readFileSync(file, 'utf8').trim().split(/\r?\n/) : [],
       previous: () => previousRelease(git('show-ref', '--tags', '--dereference'), tag),
-      subjects: (prev) => history(prev, tag, commit)
+      subjects: (prev) => history(prev, tag, commit),
+      requireManifest
     })
     process.stdout.write(body)
   }

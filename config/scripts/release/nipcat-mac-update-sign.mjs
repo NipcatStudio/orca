@@ -1,3 +1,6 @@
+// Enablement order: commit the Ed25519 SPKI PEM public key into
+// src/main/updater/mac-install/nipcat/release-key.json first, then configure
+// the matching NIPCAT_UPDATE_SIGNING_PRIVATE_KEY secret in GitHub Actions.
 import { execFileSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
 import { createReadStream, lstatSync, readFileSync, writeFileSync } from 'node:fs'

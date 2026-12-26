@@ -415,6 +415,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          NIPCAT_MAC_REQUIRE_MANIFEST: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY != '' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "### $TAG · $GITHUB_JOB · Windows: $WINDOWS_RESULT · macOS: $MACOS_RESULT" >>"$GITHUB_STEP_SUMMARY"

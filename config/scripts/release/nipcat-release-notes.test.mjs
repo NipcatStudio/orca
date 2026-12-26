@@ -153,3 +153,23 @@ it('keeps a partial macOS upload pending until the matching ZIP blockmap arrives
   expect(complete).not.toContain('构建补齐中')
   expect(complete.startsWith('搜索更快了。')).toBe(true)
 })
+
+it('enforces the 6th macOS update manifest asset when signing is enabled while keeping 5-asset mode optional', () => {
+  const manifest = 'nipcat-mac-update-manifest.json'
+  const sixMacFiles = [...macFiles, manifest]
+  // Without requireManifest: both 5-asset and 6-asset sets are accepted.
+  expect(macReady(macFiles, release.tag)).toBe(true)
+  expect(macReady(sixMacFiles, release.tag)).toBe(true)
+  expect(() => validateUpload(macFiles, release.tag, 'macos')).not.toThrow()
+  expect(() => validateUpload(sixMacFiles, release.tag, 'macos')).not.toThrow()
+
+  // With requireManifest: 5-asset set is incomplete and rejected; 6-asset set passes.
+  expect(macReady(macFiles, release.tag, { requireManifest: true })).toBe(false)
+  expect(macReady(sixMacFiles, release.tag, { requireManifest: true })).toBe(true)
+  expect(() => validateUpload(macFiles, release.tag, 'macos', { requireManifest: true })).toThrow(
+    /Invalid/
+  )
+  expect(() =>
+    validateUpload(sixMacFiles, release.tag, 'macos', { requireManifest: true })
+  ).not.toThrow()
+})

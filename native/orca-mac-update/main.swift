@@ -12,6 +12,12 @@ let files = FileManager.default
 let flags = SecCSFlags(rawValue: 0)
 let identifier = "com.stablyai.orca"
 
+func nowMicros() -> UInt64 {
+    var tv = timeval()
+    gettimeofday(&tv, nil)
+    return UInt64(tv.tv_sec) * 1_000_000 + UInt64(tv.tv_usec)
+}
+
 func identity(_ path: String) throws -> String {
     var info = stat()
     guard path.hasPrefix("/"), realpathString(path) == path,
@@ -73,6 +79,32 @@ func inspect(_ path: String, deep: Bool = false) throws -> Signature {
                      requirement: text as String, cdhash: hex(hash), native: native)
 }
 
+// Verify partition list (set via `security set-key-partition-list -S apple-tool:,apple:,codesign:`) allows non-interactive codesign.
+func partitionAllowsCodesign(_ access: SecAccess) -> Bool {
+    var partitionACLs = (SecAccessCopyMatchingACLList(access, kSecACLAuthorizationPartitionID) as? [SecACL]) ?? []
+    if partitionACLs.isEmpty {
+        var allACLs: CFArray?
+        if SecAccessCopyACLList(access, &allACLs) == 0, let list = allACLs as? [SecACL] {
+            let targetAuth = kSecACLAuthorizationPartitionID as String
+            partitionACLs = list.filter { acl in
+                (SecACLCopyAuthorizations(acl) as? [String])?.contains(targetAuth) == true
+            }
+        }
+    }
+    if partitionACLs.isEmpty { return true }
+    for acl in partitionACLs {
+        var apps: CFArray?
+        var label: CFString?
+        var prompt = SecKeychainPromptSelector()
+        guard SecACLCopyContents(acl, &apps, &label, &prompt) == 0, prompt.rawValue & 1 == 0,
+              let xml = label as String?, let data = xml.data(using: .utf8),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let partitions = plist["Partitions"] as? [String] else { continue }
+        if partitions.contains("apple-tool:") { return true }
+    }
+    return false
+}
+
 func checkKey(_ path: String, _ fingerprint: String) throws {
     var store: SecKeychain?
     var status = SecKeychainStatus()
@@ -94,6 +126,7 @@ func checkKey(_ path: String, _ fingerprint: String) throws {
         var access: SecAccess?
         guard let start = date(kSecOIDX509V1ValidityNotBefore), let end = date(kSecOIDX509V1ValidityNotAfter), start <= now, now <= end,
               SecKeychainItemCopyAccess(unsafeBitCast(key, to: SecKeychainItem.self), &access) == 0, let access,
+              partitionAllowsCodesign(access),
               let permissions = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationSign) as? [SecACL] else { continue }
         for permission in permissions {
             var apps: CFArray?
@@ -119,7 +152,7 @@ func processInfo(_ pid: Int32) -> proc_bsdinfo? {
 
 func started(_ pid: Int32) -> UInt64? {
     guard let info = processInfo(pid) else { return nil }
-    return info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec
+    return info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
 }
 
 func running(_ path: String) -> Bool {
@@ -127,15 +160,106 @@ func running(_ path: String) -> Bool {
     var pids = [Int32](repeating: 0, count: Int(capacity))
     let count = proc_listallpids(&pids, capacity * 4)
     if count <= 0 || count >= capacity { return true }
+    let selfPid = getpid()
+    let uid = getuid()
+    let prefix = path + "/"
     var bytes = [CChar](repeating: 0, count: 4096)
-    for pid in pids.prefix(Int(count)) where pid > 0 {
+    for pid in pids.prefix(Int(count)) where pid > 0 && pid != selfPid {
         if proc_pidpath(pid, &bytes, 4096) > 0 {
-            if String(cString: bytes).hasPrefix(path + "/") { return true }
-        } else if let info = processInfo(pid), info.pbi_uid == getuid(), info.pbi_status != SZOMB {
-            if proc_name(pid, &bytes, 4096) <= 0 || String(cString: bytes) == "Orca" { return true }
+            if String(cString: bytes).hasPrefix(prefix) { return true }
+        } else {
+            let err = errno
+            // ESRCH: already exited; ENOENT: process running from an unlinked/other executable, not this intact bundle.
+            if err == ESRCH || err == ENOENT { continue }
+            guard let info = processInfo(pid), info.pbi_uid == uid, info.pbi_status != SZOMB else { continue }
+            if proc_name(pid, &bytes, 4096) > 0 {
+                let name = String(cString: bytes)
+                if name == "Orca" || name.hasPrefix("Orca ") { return true }
+            } else if let again = processInfo(pid), again.pbi_uid == uid, again.pbi_status != SZOMB {
+                return true
+            }
         }
     }
     return false
+}
+
+func bundleProcesses(_ path: String, startedAtOrAfter minStart: UInt64) -> [Int32] {
+    let capacity = proc_listallpids(nil, 0) + 1024
+    var pids = [Int32](repeating: 0, count: Int(capacity))
+    let count = proc_listallpids(&pids, capacity * 4)
+    guard count > 0, count < capacity else { return [] }
+    let selfPid = getpid()
+    let uid = getuid()
+    let prefix = path + "/"
+    var bytes = [CChar](repeating: 0, count: 4096)
+    var matched: [Int32] = []
+    for pid in pids.prefix(Int(count)) where pid > 0 && pid != selfPid {
+        guard proc_pidpath(pid, &bytes, 4096) > 0,
+              String(cString: bytes).hasPrefix(prefix),
+              let info = processInfo(pid),
+              info.pbi_uid == uid,
+              info.pbi_status != SZOMB else { continue }
+        let start = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
+        if start >= minStart {
+            matched.append(pid)
+        }
+    }
+    return matched
+}
+
+func terminateBundleProcesses(_ path: String, since swapTime: UInt64) {
+    #if UPDATE_TEST
+    let termWait = 2.0
+    let killWait = 2.0
+    #else
+    let termWait = 5.0
+    let killWait = 5.0
+    #endif
+    let initial = bundleProcesses(path, startedAtOrAfter: swapTime)
+    for pid in initial { _ = kill(pid, SIGTERM) }
+    let termDeadline = ProcessInfo.processInfo.systemUptime + termWait
+    while ProcessInfo.processInfo.systemUptime < termDeadline {
+        let remaining = bundleProcesses(path, startedAtOrAfter: swapTime)
+        if remaining.isEmpty && !running(path) { return }
+        for pid in remaining { _ = kill(pid, SIGTERM) }
+        usleep(100000)
+    }
+    let stubborn = bundleProcesses(path, startedAtOrAfter: swapTime)
+    for pid in stubborn { _ = kill(pid, SIGKILL) }
+    let killDeadline = ProcessInfo.processInfo.systemUptime + killWait
+    while ProcessInfo.processInfo.systemUptime < killDeadline {
+        if bundleProcesses(path, startedAtOrAfter: swapTime).isEmpty && !running(path) { return }
+        usleep(100000)
+    }
+}
+
+func isLockHolderAlive(_ lockPath: String) -> Bool {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: lockPath)),
+          let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let pidNum = value["pid"] as? NSNumber else {
+        return false
+    }
+    let holderPid = pidNum.int32Value
+    guard holderPid > 0 else { return false }
+    if let startedNum = value["startedAt"] as? NSNumber {
+        let expectedStart = startedNum.uint64Value
+        if let current = started(holderPid) {
+            return current == expectedStart
+        }
+        return kill(holderPid, 0) == 0
+    }
+    return kill(holderPid, 0) == 0 || errno == EPERM
+}
+
+func cleanupResidualUpdateDirs(beside target: String) {
+    let parent = URL(fileURLWithPath: target).deletingLastPathComponent()
+    guard let entries = try? files.contentsOfDirectory(atPath: parent.path) else { return }
+    for entry in entries where entry.hasPrefix(".nipcat-update-") {
+        let path = parent.appendingPathComponent(entry).path
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, !running(path) else { continue }
+        try? files.removeItem(atPath: path)
+    }
 }
 
 struct Plan: Codable {
@@ -148,7 +272,7 @@ struct Plan: Codable {
 
     func record(_ state: String, reason: String = "") throws {
         let data = try JSONSerialization.data(withJSONObject: ["state": state, "target": target, "candidate": candidate,
-            "nonce":nonce, "version":version, "pid":getpid(), "oldID":oldID, "newID":newID, "profile":profile, "reason":reason])
+            "nonce": nonce, "version": version, "pid": getpid(), "oldID": oldID, "newID": newID, "profile": profile, "reason": reason])
         try data.write(to: journal, options: .atomic)
         let handle = try FileHandle(forWritingTo: journal)
         try handle.synchronize()
@@ -176,8 +300,45 @@ struct Plan: Codable {
     }
 
     func ownsLock() -> Bool {
-        guard let data = try? Data(contentsOf: lockURL), let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return value["nonce"] as? String == nonce && value["pid"] as? Int32 == getpid()
+        guard let data = try? Data(contentsOf: lockURL),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pidNum = value["pid"] as? NSNumber else { return false }
+        return value["nonce"] as? String == nonce && pidNum.int32Value == getpid()
+    }
+
+    func acquireLock() throws {
+        let lockDir = lockURL.deletingLastPathComponent()
+        let ticket = lockDir.appendingPathComponent(".install-ticket-\(UUID().uuidString)")
+        var payload: [String: Any] = ["nonce": nonce, "pid": getpid()]
+        if let selfStart = started(getpid()) {
+            payload["startedAt"] = selfStart
+        }
+        let encoded = try JSONSerialization.data(withJSONObject: payload)
+        let fd = open(ticket.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw Failure("Could not create lock ticket") }
+        defer { try? files.removeItem(at: ticket) }
+        do {
+            defer { close(fd) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            try handle.write(contentsOf: encoded)
+            try handle.synchronize()
+        }
+        for _ in 0..<2 {
+            if link(ticket.path, lock) == 0 { return }
+            guard errno == EEXIST else { throw Failure("Install lock failed: \(errno)") }
+            var st = stat()
+            guard lstat(lock, &st) == 0 else { continue }
+            if !isLockHolderAlive(lock) {
+                usleep(50000)
+                var st2 = stat()
+                if lstat(lock, &st2) == 0 && st.st_dev == st2.st_dev && st.st_ino == st2.st_ino && !isLockHolderAlive(lock) {
+                    _ = unlink(lock)
+                    continue
+                }
+            }
+            throw Failure("Install locked")
+        }
+        throw Failure("Install locked")
     }
 
     func swap(_ swapped: Bool) throws {
@@ -203,7 +364,10 @@ struct Plan: Codable {
         try task.run()
         let deadline = ProcessInfo.processInfo.systemUptime + 15
         while task.isRunning && ProcessInfo.processInfo.systemUptime < deadline { usleep(100000) }
-        if task.isRunning { throw Failure("Launch unresolved") }
+        if task.isRunning {
+            task.terminate()
+            throw Failure("Launch unresolved")
+        }
         return task.terminationStatus == 0
     }
 
@@ -216,10 +380,7 @@ struct Plan: Codable {
         guard getuid() != 0, getppid() == pid, let start = started(pid), root.lastPathComponent.hasPrefix(".nipcat-update-"),
               root.deletingLastPathComponent().path == URL(fileURLWithPath: target).deletingLastPathComponent().path,
               candidate == root.path + "/payload/Orca.app", target.hasSuffix(".app"), profile.hasPrefix("/") else { throw Failure("Invalid plan") }
-        let ticket = root.appendingPathComponent("ticket-\(UUID().uuidString)")
-        try JSONSerialization.data(withJSONObject: ["nonce":nonce, "pid":getpid()]).write(to: ticket, options: .withoutOverwriting)
-        defer { try? files.removeItem(at: ticket) }
-        guard link(ticket.path, lock) == 0 else { throw Failure("Install locked") }
+        try acquireLock()
         defer { if ownsLock() { try? files.removeItem(at: lockURL) } }
         try valid(false)
         print("READY"); fflush(stdout)
@@ -229,38 +390,87 @@ struct Plan: Codable {
               message == Array("COMMIT\n".utf8) else { return }
         try record("committed")
         print("COMMITTED"); fflush(stdout)
+
+        #if UPDATE_TEST
+        let waitTimeout = 8.0
+        let healthTimeout = 3.0
+        #else
+        let waitTimeout = 55.0
+        let healthTimeout = 90.0
+        #endif
+
+        var parentExited = false
+        var swapped = false
+        var swapTime: UInt64 = 0
         do {
-            let deadline = ProcessInfo.processInfo.systemUptime + 55
+            let deadline = ProcessInfo.processInfo.systemUptime + waitTimeout
             while true {
                 if let current = started(pid) {
-                    if current != start { break }
-                } else if kill(pid, 0) != 0 && errno == ESRCH { break }
+                    if current != start { parentExited = true; break }
+                } else if kill(pid, 0) != 0 && (errno == ESRCH || errno == EPERM) {
+                    parentExited = true
+                    break
+                }
                 guard ProcessInfo.processInfo.systemUptime < deadline else { throw Failure("Quit timeout") }
                 usleep(150000)
             }
+            while running(target) || running(candidate) {
+                guard ProcessInfo.processInfo.systemUptime < deadline else { throw Failure("Bundle still in use") }
+                usleep(150000)
+            }
+            swapTime = nowMicros()
             try swap(false)
+            swapped = true
+        } catch {
+            let reason = (error as? Failure)?.description ?? "Pre-swap failure"
+            if !swapped && (try? identity(target)) == oldID {
+                try? record("failed_before_swap", reason: reason)
+                try? files.removeItem(at: root)
+                if parentExited {
+                    _ = try? launch(false)
+                }
+            } else {
+                try? record("ambiguous", reason: reason)
+            }
+            throw error
+        }
+
+        var verified = false
+        do {
             try record("swapped")
             let launched = try launch(true)
             if launched { try record("launched") }
-            #if UPDATE_TEST
-            let timeout = 3.0
-            #else
-            let timeout = 90.0
-            #endif
-            let finish = ProcessInfo.processInfo.systemUptime + timeout
+            let finish = ProcessInfo.processInfo.systemUptime + healthTimeout
             while launched && !healthy() && ProcessInfo.processInfo.systemUptime < finish { usleep(200000) }
             if launched && healthy() {
                 try valid(true)
                 try record("verified")
                 try? files.removeItem(at: root)
-            } else {
-                try swap(true)
-                try record("rolled_back")
-                guard try launch(false) else { throw Failure("Could not restart original") }
+                cleanupResidualUpdateDirs(beside: target)
+                verified = true
             }
         } catch {
-            try? record("ambiguous", reason: (error as? Failure)?.description ?? "Transaction I/O failure")
-            throw error
+            // Any post-swap launch/journal/verification failure falls through to rollback below.
+        }
+
+        if !verified {
+            var rolledBack = false
+            do {
+                terminateBundleProcesses(target, since: swapTime)
+                let drainDeadline = ProcessInfo.processInfo.systemUptime + 10
+                while (running(target) || running(candidate)) && ProcessInfo.processInfo.systemUptime < drainDeadline {
+                    usleep(100000)
+                }
+                try swap(true)
+                rolledBack = true
+                try record("rolled_back")
+                guard try launch(false) else { throw Failure("Could not restart original") }
+            } catch {
+                if !rolledBack {
+                    try? record("ambiguous", reason: (error as? Failure)?.description ?? "Transaction I/O failure")
+                }
+                throw error
+            }
         }
     }
 }
@@ -269,6 +479,9 @@ do {
     let args = CommandLine.arguments
     if args.count == 3 && args[1] == "inspect" {
         let signature = try inspect(args[2])
+        print(String(decoding: try JSONEncoder().encode(signature), as: UTF8.self))
+    } else if args.count == 4 && args[1] == "inspect" && args[2] == "--deep" {
+        let signature = try inspect(args[3], deep: true)
         print(String(decoding: try JSONEncoder().encode(signature), as: UTF8.self))
     } else if args.count == 4 && args[1] == "key" {
         try checkKey(args[2], args[3])
