@@ -270,6 +270,11 @@ if (preflightReady) {
         openMainWindow,
         handleMacAppActivation
       })
+      if (process.platform === 'darwin' && app.isPackaged && !state.isServeMode) {
+        void import('./updater/mac-install/nipcat/install-handoff')
+          .then(({ acknowledgeDesktop }) => acknowledgeDesktop(app, isOrcadSidecarLaunch()))
+          .catch(() => console.warn('[updater] Could not acknowledge macOS update'))
+      }
     } catch (error) {
       const detail = errorMessage(error)
       const message =

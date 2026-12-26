@@ -21,6 +21,7 @@ import type { InstallPreparation } from './install-preparation'
 import type { QuitTimeInstall } from './quit-time-install'
 import type { RequiredTeamRestart } from './required-team-restart'
 import type { UpdateInstaller } from './update-installer'
+import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 
 /** Answers every request to restart into an update, and starts the ones it admits. */
 export class InstallRequests {
@@ -37,6 +38,7 @@ export class InstallRequests {
       quitTimeInstall: Pick<QuitTimeInstall, 'isMacStagingDeferred'>
       requiredRestart: Pick<RequiredTeamRestart, 'recordAttempt'>
       installer: Pick<UpdateInstaller, 'run'>
+      macChannel?: Pick<MacUpdateChannel, 'ready'>
     }
   ) {}
 
@@ -69,6 +71,7 @@ export class InstallRequests {
     // A queued check must not repoint the feed while native staging or installation is pending.
     check.stop()
     if (
+      !this.updater.macChannel?.ready &&
       !quitTimeInstall.isMacStagingDeferred() &&
       deferMacQuitUntilInstallerReady(
         status.current,
