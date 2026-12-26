@@ -15,12 +15,12 @@ import { getLinuxPackageType } from '../linux-package/linux-update-package-type'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import { requestServeUpdateHandoff, failServeUpdateHandoff } from '../serve-update-handoff'
-import { UpdaterMacInstallPreflight } from '../mac-install/updater-mac-install-preflight'
+import { MacInstallLifecycle } from '../mac-install/nipcat/lifecycle'
 import { MAC_DEFERRED_STAGING_TIMEOUT_MS, type UpdateInstallTrigger } from './updater-state'
 import { getPreCommitInstallFailure, withInstallFailureCause } from './install-failure-message'
 import { requiresTeamRelease } from '../releases/updater-release-policy'
 
-export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight {
+export abstract class UpdaterInstallExecution extends MacInstallLifecycle {
   protected isRequiredTeamUpdate(version: string): boolean {
     return (
       requiresTeamRelease(this.getTeamUpdatePolicy?.(), app.getVersion(), version) &&
@@ -154,6 +154,10 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
           return
         }
 
+        if (this.macChannel.ready) {
+          await this.installResignedBundle(pendingVersion, canProceed)
+          return
+        }
         // Mark before native invoke so synchronous errors can recover; pre-native errors cannot.
         setMacInstallPreflightInProgress(false)
         this.quitAndInstallNativeInvoked = true
@@ -215,6 +219,9 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
         return
       }
       const quitAndInstallNativeInvokedBeforeReset = this.quitAndInstallNativeInvoked
+      if (this.macChannel.ready) {
+        this.sendToMainWindow('updater:quitAndInstallAborted')
+      }
       failServeUpdateHandoff('Could not invoke the native updater.')
       this.resetQuitForUpdateState()
       recordUpdaterLifecycle(
@@ -225,7 +232,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
           message: 'Could not start update install'
         }
       )
-      if (preparingProfile && pendingVersion) {
+      if ((preparingProfile || this.macChannel.ready) && pendingVersion) {
         this.sendInstallFailureStatus({
           state: 'error',
           version: pendingVersion,
@@ -248,6 +255,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
   // These downloads reach Squirrel inside quitAndInstall, after the final policy check.
   protected isMacStagingDeferredToInstall(): boolean {
     return (
+      !this.macChannel.ready &&
       process.platform === 'darwin' &&
       (this.macTeamDownloadDeferred || this.updateInstallMode === 'supervised-headless-serve')
     )

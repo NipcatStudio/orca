@@ -34,7 +34,6 @@ import { reportUpdateBlockedMarker } from '../update-blocked-marker'
 import { UpdaterDownloadInstall } from './updater-download-install'
 import { sameTeamUpdateRestartScope } from './team-update-restart-record'
 import { configureMacShipItScheduling } from '../mac-install/macos-shipit-scheduling'
-import { hasMacDeveloperIdSignature } from '../mac-install/macos-squirrel-signature'
 import { handleElectronUpdaterProxyLogin } from './electron-updater-proxy-session'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
 import type { UpdateInstallMode, UpdateInstallTrigger } from './updater-state'
@@ -57,8 +56,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     super.checkForUpdatesFromMenu(options)
   }
 
-  downloadUpdate(automatic = false): void {
-    super.downloadUpdate(automatic)
+  downloadUpdate(automatic = false, remote = false): void {
+    super.downloadUpdate(automatic, remote)
   }
 
   applyAutomaticUpdatesSetting(): void {
@@ -186,9 +185,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     }
 
     if (process.platform === 'darwin') {
-      void hasMacDeveloperIdSignature().then((signed) => {
-        this.macDeveloperIdSigned = signed
-      })
+      void this.refreshMacCapability().then(() => this.downloadAvailableUpdateAutomatically())
+      app.once('will-quit', () => this.macChannel.invalidate())
     }
     const autoUpdater = this.getAutoUpdater()
     configureMacShipItScheduling()
@@ -267,7 +265,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       isLocalBuildCheck: () => this.activeUpdateSource === 'local',
       // Explicit pinned jumps may target versions older than the running build.
       isPinnedBuildCheck: () => this.isPinnedBuildActive,
-      shouldHandleUpdaterErrorEvent: () => this.shouldHandleUpdaterErrorEvent(),
+      shouldHandleUpdaterErrorEvent: () =>
+        !this.macChannel.active && this.shouldHandleUpdaterErrorEvent(),
       clearUpdateAvailableEventPending: (attemptId) =>
         this.checkAttempts.clearAvailableEventPending(attemptId),
       isActiveUpdateCheckAttempt: (attemptId) => this.checkAttempts.isActive(attemptId),
@@ -285,7 +284,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       isAwaitingMacStaging: () => this.isAwaitingMacStaging(),
       isMacStagingDeferredToInstall: () => this.isMacStagingDeferredToInstall(),
       shouldAcceptDownloadedUpdate: (version, obsolete) =>
-        this.shouldAcceptDownloadedUpdate(version, obsolete),
+        !this.macChannel.active && this.shouldAcceptDownloadedUpdate(version, obsolete),
       watchMacStaging: (version) => this.watchMacStaging(version),
       shouldDeferMacQuitForInstall: () => this.updateInstallMode === 'interactive',
       recordCompletedUpdateCheck: () => this.recordCompletedUpdateCheck(),
@@ -293,7 +292,11 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       sendCheckFailureStatus: (message, userInitiated, source, sourceError) =>
         this.sendCheckFailureStatus(message, userInitiated, source, sourceError),
       sendErrorStatus: (message, userInitiated) => this.sendErrorStatus(message, userInitiated),
-      sendStatus: (status) => this.publishDownloadStatus(status),
+      sendStatus: (status) => {
+        if (!this.macChannel.active || !['downloading', 'downloaded'].includes(status.state)) {
+          this.publishDownloadStatus(status)
+        }
+      },
       publishUpdateOffer: (status, options) => this.publishUpdateOffer(status, options),
       scheduleAutomaticUpdateCheck: (delayMs) => this.scheduleAutomaticUpdateCheck(delayMs),
       shouldSuppressMissingManifestPrereleaseFallbackEvent: (message, error) =>

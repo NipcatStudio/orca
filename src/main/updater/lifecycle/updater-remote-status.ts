@@ -65,6 +65,12 @@ export abstract class UpdaterRemoteStatus extends UpdaterNudge {
         reason: 'manual-service-update-required'
       }
     }
+    if (process.platform === 'darwin') {
+      const reason = this.macUpdateReason()
+      if (reason !== 'available') {
+        return { installMode: this.updateInstallMode, automatic: false, reason }
+      }
+    }
     return { installMode: this.updateInstallMode, automatic: true, reason: 'available' }
   }
 
@@ -102,7 +108,7 @@ export abstract class UpdaterRemoteStatus extends UpdaterNudge {
     if (this.currentStatus.state !== 'available') {
       throw new Error('remote_update_not_available')
     }
-    this.downloadUpdate()
+    this.downloadUpdate(false, true)
     return this.getRemoteServerUpdaterSnapshot(runtimeId)
   }
 
@@ -157,6 +163,6 @@ export abstract class UpdaterRemoteStatus extends UpdaterNudge {
     return hasServeUpdateSupervisor() ? 'supervised-headless-serve' : 'unsupported-headless-serve'
   }
 
-  protected abstract downloadUpdate(): void
+  protected abstract downloadUpdate(automatic?: boolean, remote?: boolean): void
   protected abstract quitAndInstall(trigger: UpdateInstallTrigger): void
 }

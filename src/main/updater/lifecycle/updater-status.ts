@@ -8,8 +8,25 @@ import { isTeamUpdatesDisabled, requiredMinimumVersion } from '../releases/updat
 import { UpdateCheckAttempts } from './update-check-attempts'
 import { UpdaterState as BaseUpdaterState } from './updater-state'
 import { isMacInstallerReady } from '../mac-install/updater-mac-install'
+import { MacUpdateChannel } from '../mac-install/nipcat/channel'
 
 export abstract class UpdaterStatus extends BaseUpdaterState {
+  protected readonly macChannel = new MacUpdateChannel()
+
+  async refreshMacCapability(): Promise<void> {
+    if (process.platform === 'darwin') {
+      await this.macChannel.refresh(app.isPackaged, app.getVersion(), this.availableVersion)
+    }
+  }
+
+  protected macUpdateReason() {
+    return this.macChannel.reason(
+      this.activeUpdateSource,
+      this.updateInstallMode,
+      app.getVersion(),
+      this.availableVersion
+    )
+  }
   protected readonly checkAttempts = new UpdateCheckAttempts(() => this.handleStalledUpdateCheck())
 
   protected isTeamUpdatesDisabled(): boolean {
@@ -97,6 +114,7 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
   }
 
   protected clearAvailableUpdateContext(): void {
+    this.macChannel.invalidate()
     this.availableVersion = null
     this.availableReleaseUrl = null
     this.automaticDownloadOfferVersion = null
@@ -167,6 +185,9 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
 
   /** `force` re-delivers a status the renderer must not miss even when it repeats the current one. */
   protected sendStatus(status: UpdateStatus, options?: { force?: boolean }): void {
+    if (status.state === 'checking') {
+      this.macChannel.invalidate()
+    }
     const pendingUserInitiatedCheckOptions = this.pendingUserInitiatedCheckAfterInFlight
     const shouldLaunchPendingUserInitiatedCheck =
       pendingUserInitiatedCheckOptions !== null &&
