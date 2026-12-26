@@ -932,6 +932,11 @@ module.exports = {
       )
       await signMacStandaloneHelper(menuBarApp, 'Orca Menu Bar app', context.packager)
       await signMacStandaloneHelper(
+        join(resourcesDir, '..', 'MacOS', 'orca-mac-update'),
+        'orca-mac-update',
+        context.packager
+      )
+      await signMacStandaloneHelper(
         join(resourcesDir, '..', 'MacOS', 'orca-notification-status'),
         'orca-notification-status',
         context.packager
@@ -1080,11 +1085,15 @@ module.exports = {
       '/Contents/Resources/Orca Menu Bar\\.app(?:/|$)',
       // afterPack signs these with their own entitlements; osx-sign would replace them with entitlementsInherit (#27320).
       '/Contents/Resources/Orca Computer Use\\.app(?:/|$)',
-      '/Contents/MacOS/orca-(notification-status|keyboard-layout|process-footprint|socket-owner|provider-exec|process-query)$',
+      '/Contents/MacOS/orca-(notification-status|keyboard-layout|process-footprint|socket-owner|provider-exec|process-query|mac-update)$',
       ...macTerminalHostSignIgnore
     ],
     // Assets.car lets macOS 26+ render the layered icon; icon.icns alone freezes in an old bevel.
-    extendInfo: { ...macUsageDescriptions, CFBundleIconName: 'icon' },
+    extendInfo: {
+      ...macUsageDescriptions,
+      CFBundleIconName: 'icon',
+      NipcatUpdateRepository: 'NipcatStudio/orca'
+    },
     // Local macOS builds need no release credentials; hardening/notarization stay on explicit release paths.
     hardenedRuntime: isMacRelease,
     // Dev notarization preserves TCC identifier/team identity across cdhash changes; unticketed hourly updates otherwise lose folder grants with EPERM and no prompt.
@@ -1092,6 +1101,7 @@ module.exports = {
     extraResources: [
       ...commonExtraResources,
       { from: 'resources/build/Assets.car', to: 'Assets.car' },
+      { from: 'resources/build', to: 'update-signing', filter: ['entitlements*.mac.plist'] },
       browserRelayResource,
       worktreeCowCloneExtraResource,
       ...createPlatformRustHelperResources('darwin'),
@@ -1115,6 +1125,10 @@ module.exports = {
     ],
     // macOS 26 UNUserNotificationCenter aborts helpers launched from Resources; execute from Contents/MacOS (#7929).
     extraFiles: [
+      {
+        from: 'native/orca-mac-update/.build/release/orca-mac-update',
+        to: 'MacOS/orca-mac-update'
+      },
       {
         from: 'native/notification-status-macos/.build/release/orca-notification-status',
         to: 'MacOS/orca-notification-status'

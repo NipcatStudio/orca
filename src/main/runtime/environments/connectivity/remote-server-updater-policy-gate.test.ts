@@ -48,6 +48,7 @@ function hostStatus(overrides: Partial<RuntimeStatus> = {}): RuntimeStatus {
 
 function hostWithDownload(version: string) {
   const updater = createUpdaterCollaborators()
+  updater.macChannel.capability = { kind: 'native', reason: 'available' }
   updater.available.offer(version)
   updater.status.send({ state: 'downloaded', version })
   const requestRestart = vi.spyOn(updater.installs, 'request').mockReturnValue({ accepted: true })

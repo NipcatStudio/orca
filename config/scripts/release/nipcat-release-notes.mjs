@@ -97,6 +97,9 @@ export function macReady(files, tag) {
 export function validateUpload(files, tag, platform) {
   const expected =
     platform === 'macos' ? macAssets(tag) : platform === 'windows' ? windowsAssets : []
+  if (platform === 'macos' && files.includes('nipcat-mac-update-manifest.json')) {
+    expected.push('nipcat-mac-update-manifest.json')
+  }
   if (
     !expected.length ||
     files.length !== expected.length ||

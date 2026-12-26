@@ -78,8 +78,8 @@ export class UpdaterSetup {
     this.updater.checks.checkFromMenu(options)
   }
 
-  downloadUpdate(automatic = false): void {
-    this.updater.downloads.download(automatic)
+  downloadUpdate(automatic = false, remote = false): void {
+    this.updater.downloads.download(automatic, remote)
   }
 
   applyAutomaticUpdatesSetting(): void {
@@ -143,6 +143,10 @@ export class UpdaterSetup {
 
   getRemoteServerUpdateSupport(): RemoteServerUpdateSupport {
     return this.remote.support()
+  }
+
+  refreshMacCapability(): Promise<void> {
+    return this.updater.downloads.refreshMacCapability()
   }
 
   getRemoteServerUpdaterSnapshot(runtimeId: string): RemoteServerUpdaterSnapshot {
@@ -234,7 +238,12 @@ export class UpdaterSetup {
       return
     }
 
-    this.updater.downloads.primeMacSignature()
+    if (process.platform === 'darwin') {
+      void this.updater.downloads
+        .refreshMacCapability()
+        .then(() => this.updater.downloads.downloadOfferAutomatically())
+      app.once('will-quit', () => this.updater.macChannel.invalidate())
+    }
     const autoUpdater = feed.autoUpdater()
     configureMacShipItScheduling()
     // Start automatic downloads after Orca publishes the offer and finishes release checks.

@@ -32,7 +32,7 @@ export class RemoteServerUpdates {
       macStaging: Pick<MacStagingWatch, 'version'>
       handoff: Pick<InstallHandoff, 'isRequested'>
       checks: Pick<UpdateChecks, 'checkFromMenu'>
-      downloads: Pick<UpdateDownloads, 'download'>
+      downloads: Pick<UpdateDownloads, 'download' | 'macUpdateReason'>
       installs: Pick<InstallRequests, 'request' | 'selfInstallablePackageType'>
       isUpdaterReady: () => boolean
     }
@@ -71,6 +71,12 @@ export class RemoteServerUpdates {
         automatic: false,
         reason: 'manual-service-update-required',
         distribution
+      }
+    }
+    if (process.platform === 'darwin') {
+      const reason = this.updater.downloads.macUpdateReason()
+      if (reason !== 'available') {
+        return { installMode: settings.installMode, automatic: false, reason, distribution }
       }
     }
     return {
@@ -113,7 +119,7 @@ export class RemoteServerUpdates {
     if (status.current.state !== 'available') {
       throw new Error('remote_update_not_available')
     }
-    downloads.download()
+    downloads.download(false, true)
     return this.snapshot(runtimeId)
   }
 
