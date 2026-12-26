@@ -90,7 +90,11 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
               undefined
             )
           : undefined,
-        activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })
+        activeWorkSlot(botId, audience, {
+          agent,
+          cliCommand: botSessionCliCommand(sessionId),
+          ...(skipSiblingChats ? { sessionId } : {})
+        })
       ])
       return {
         chats,
@@ -115,7 +119,12 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
             cliCommand
           )
         : null
-      const work = await activeWorkSlot(botId, audience, { agent, cliCommand })
+      const isTopic = sources.isTopicLane?.(sessionId) === true
+      const work = await activeWorkSlot(botId, audience, {
+        agent,
+        cliCommand,
+        ...(isTopic ? { sessionId } : {})
+      })
       const needsYou =
         !automationRun && work?.needsYou && scope.ownerAsks
           ? botNeedsYouInChatNote(needsYouSaid, sessionId, work.needsYou, cliCommand)

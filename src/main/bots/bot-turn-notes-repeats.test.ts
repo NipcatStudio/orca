@@ -315,26 +315,45 @@ it('retains authorized active work on topic lanes without reading sibling chats'
   })
 })
 
-it('does not advance the unanswered-question counter on worker-report turns, and fires on the 5th person turn', async () => {
+it('suppresses the every-5-turn unanswered-question nudge across 10 person turns while keeping Needs you single-shot', async () => {
   const chat = await setupWiredChat()
-  expect(await chat.sendAndComplete(personMsg('Person 1'))).not.toContain(
-    unansweredQuestionNoteText()
+  const { uid } = items!.add(
+    {
+      ownerBotId: BOT_ID,
+      chatId: SESSION,
+      source: { kind: 'home', title: null },
+      title: 'Pick deploy window',
+      status: 'working',
+      links: []
+    },
+    BOT_ACTOR,
+    chat.now()
   )
-  // Six worker reports must neither fire the note nor advance the person-turn count.
-  for (let i = 1; i <= 6; i += 1) {
-    expect(
-      await chat.sendAndComplete(workerReportMsg(`Worker report ${i}`), { internal: true })
-    ).not.toContain(unansweredQuestionNoteText())
-  }
-  for (let i = 2; i <= 4; i += 1) {
-    expect(await chat.sendAndComplete(personMsg(`Person ${i}`))).not.toContain(
-      unansweredQuestionNoteText()
-    )
-  }
-  expect(await chat.sendAndComplete(personMsg('Person 5'))).toContain(unansweredQuestionNoteText())
-  expect(await chat.sendAndComplete(personMsg('Person 6'))).not.toContain(
-    unansweredQuestionNoteText()
+  items!.set(
+    uid,
+    {
+      status: 'needs_you',
+      ask: {
+        questions: [
+          { prompt: 'Tonight or tomorrow?', options: [{ label: 'Tonight' }, { label: 'Tomorrow' }] }
+        ]
+      }
+    },
+    BOT_ACTOR,
+    chat.now()
   )
+  const first = await chat.sendAndComplete(personMsg('Person 1'))
+  expect(first).toContain('your items in Needs you from this chat')
+  expect(first).toContain('#1 "Pick deploy window"')
+  expect(first).toContain('Tonight or tomorrow?')
+  expect(first).not.toContain(unansweredQuestionNoteText())
+  // Turns 2..10 must neither repeat the Needs you reminder nor inject the periodic nudge.
+  for (let i = 2; i <= 10; i += 1) {
+    const text = await chat.sendAndComplete(personMsg(`Person ${i}`))
+    expect(text).not.toContain(unansweredQuestionNoteText())
+    expect(text).not.toContain('your items in Needs you from this chat')
+  }
+  expect(rig!.store.getRecord(SESSION)?.botContextKeys?.personTurns).toBeUndefined()
 })
 
 it('persists the idle-item note across a simulated Orca restart without repeating', async () => {
@@ -363,7 +382,7 @@ it('persists the idle-item note across a simulated Orca restart without repeatin
   ).not.toContain('Item 1 is In progress')
 })
 
-it('preserves the unanswered-question person-turn count across an Orca restart and fires on the 5th person turn', async () => {
+it('keeps the unanswered-question nudge disabled across an Orca restart', async () => {
   const chat = await setupWiredChat()
   for (let i = 1; i <= 4; i += 1) {
     expect(await chat.sendAndComplete(personMsg(`Person ${i}`))).not.toContain(
@@ -371,21 +390,16 @@ it('preserves the unanswered-question person-turn count across an Orca restart a
     )
   }
 
-  // The restart is a crash, which may lose a count not saved yet.
-  await eventually(() =>
-    expect(rig!.store.getRecord(SESSION)?.botContextKeys?.personTurns).toBe('4')
-  )
   await chat.restartOrca()
 
-  // Mail after restart must not count toward the 5-turn cadence.
   expect(
     await chat.sendAndComplete(workerReportMsg('Mail after restart'), { internal: true })
   ).not.toContain(unansweredQuestionNoteText())
 
-  expect(await chat.sendAndComplete(personMsg('Person 5'))).toContain(unansweredQuestionNoteText())
-  for (let i = 6; i <= 8; i += 1) {
+  for (let i = 5; i <= 10; i += 1) {
     expect(await chat.sendAndComplete(personMsg(`Person ${i}`))).not.toContain(
       unansweredQuestionNoteText()
     )
   }
+  expect(rig!.store.getRecord(SESSION)?.botContextKeys?.personTurns).toBeUndefined()
 })

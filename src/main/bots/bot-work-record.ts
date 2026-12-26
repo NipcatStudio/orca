@@ -2,7 +2,9 @@
 // orchestration on every use. A row closes only on proof; anything unknown keeps it.
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { BotWorkerSummary } from '../../shared/bots/bot-work-list'
+import { BoundedMap } from '../../shared/collections/bounded-map'
 import { withTimeout } from '../../shared/concurrency/promise-timeout-fallback'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { ownPullRequest } from './bot-work-pr-match'
 import type { BotWorkPullRequest } from '../../shared/bots/bot-work-pull-request'
 import type { BotWorkAddress, BotWorkHost, BotWorkRow } from './bot-work-store'
@@ -27,9 +29,15 @@ export type {
 // A stalled host never holds a message back: past this, the turn goes without a note.
 export const BOT_WORK_NOTE_TIMEOUT_MS = 1_500
 
+const WORK_NOTE_MEMO_MAX = 500
+const WORK_NOTE_TIMED_OUT = Symbol('work-note-timed-out')
+
 export class BotWorkRecord {
   // Each session's current turn, as its handover named it; cleared when the turn ends.
   private readonly turns = new Map<string, Promise<BotTurnAddress | null>>()
+  private readonly lastWorkNoteKey = new BoundedMap<string, string>({
+    maxEntries: WORK_NOTE_MEMO_MAX
+  })
 
   constructor(private readonly deps: BotWorkRecordDeps) {}
 
@@ -123,6 +131,11 @@ export class BotWorkRecord {
     }
   }
 
+  /** Clears the deduplicated work-note fingerprint so the next turn resends it. */
+  clearTurnNoteMemo(sessionId: string): void {
+    this.lastWorkNoteKey.delete(sessionId)
+  }
+
   /** What a turn from a conversation with live work is told: which worker to send follow-ups to. */
   async turnNote(
     sessionId: string,
@@ -130,17 +143,49 @@ export class BotWorkRecord {
   ): Promise<string | null> {
     this.handedOver(sessionId, message)
     const turn = await this.turnOf(sessionId)
+    if (!turn) {
+      this.lastWorkNoteKey.delete(sessionId)
+      return null
+    }
     const read = async () => {
-      const live = turn && (await this.deps.store().live(turn.botId, turn.address))
+      const live = await this.deps.store().live(turn.botId, turn.address)
       return live ? this.check(live) : null
     }
     // The store's read is within the wait too: a stalled worker never holds the turn back.
-    const checked = turn && (await withTimeout(read(), BOT_WORK_NOTE_TIMEOUT_MS, null))
-    return checked ? botWorkTurnNote(checked, this.deps.cliCommand?.(sessionId)) : null
+    const checked = await withTimeout<BotWorkCheck | null | typeof WORK_NOTE_TIMED_OUT>(
+      read(),
+      BOT_WORK_NOTE_TIMEOUT_MS,
+      WORK_NOTE_TIMED_OUT
+    )
+    if (checked === WORK_NOTE_TIMED_OUT) {
+      return null
+    }
+    if (!checked) {
+      this.lastWorkNoteKey.delete(sessionId)
+      return null
+    }
+    const note = botWorkTurnNote(checked, this.deps.cliCommand?.(sessionId))
+    const key = `${turn.address.source}\0${turn.address.externalId}\0${note}`
+    if (this.lastWorkNoteKey.get(sessionId) === key) {
+      return null
+    }
+    this.lastWorkNoteKey.set(sessionId, key)
+    return note
   }
 
-  private async listRows(botId: string, mode: BotWorkReadMode): Promise<BotWorkerSummary[]> {
-    const rows = await this.deps.store().liveRows(botId)
+  private async listRows(
+    botId: string,
+    mode: BotWorkReadMode,
+    sourceChatIds?: ReadonlySet<string>
+  ): Promise<BotWorkerSummary[]> {
+    const allRows = await this.deps.store().liveRows(botId)
+    const chatRoot = sourceChatIds ? createChatOrcaSessionIdResolver() : null
+    const roots = sourceChatIds ? new Set([...sourceChatIds].map((id) => chatRoot!(id))) : null
+    const rows = roots
+      ? allRows.filter(
+          (row) => row.address.source === 'chat' && roots.has(chatRoot!(row.address.externalId))
+        )
+      : allRows
     if (rows.length === 0) {
       return []
     }
@@ -217,8 +262,8 @@ export class BotWorkRecord {
 
   /** Only the live workers and completed workers with an open/draft PR needed for turn context,
    *  skipping remote workspace RPCs and workspaces of rows active-work never shows. */
-  listActive(botId: string): Promise<BotWorkerSummary[]> {
-    return this.listRows(botId, 'active')
+  listActive(botId: string, sourceChatIds?: ReadonlySet<string>): Promise<BotWorkerSummary[]> {
+    return this.listRows(botId, 'active', sourceChatIds)
   }
 
   /** The pull requests a conversation's live work opened, as its workspaces' rows show them; read
@@ -246,6 +291,7 @@ export class BotWorkRecord {
   /** The owner said to forget this conversation's work, superseded rows too: its next request
    *  starts fresh. */
   async forget(sessionId: string): Promise<boolean> {
+    this.lastWorkNoteKey.delete(sessionId)
     const turn = await this.turnOf(sessionId)
     const store = this.deps.store()
     const rows = turn ? await store.addressRows(turn.botId, turn.address) : []

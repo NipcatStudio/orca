@@ -18,34 +18,15 @@ function chatRoot(sessionId: string): string {
   return isOrcaSessionId(sessionId) ? canonicalOrcaSessionId(sessionId) : sessionId
 }
 
-/** Counts only person-started turns in an owner chat; fires on every fifth once delivered. */
+/** Disabled: periodic every-5-turn unanswered-question nudges add noise; single-shot Needs you notes remain active. */
 export function botUnansweredQuestionNote(
-  counts: Map<string, number>,
-  sessionId: string,
-  personTurn: boolean,
-  recordedCount?: string | null,
-  cliCommand: string = BOT_ORCA_CLI
+  _counts: Map<string, number>,
+  _sessionId: string,
+  _personTurn: boolean,
+  _recordedCount?: string | null,
+  _cliCommand: string = BOT_ORCA_CLI
 ): BotTurnNote | null {
-  if (!personTurn) {
-    return null
-  }
-  const saved = recordedCount ? Number(recordedCount) : 0
-  const base = counts.get(sessionId) ?? (Number.isSafeInteger(saved) && saved > 0 ? saved : 0)
-  const next = base + 1
-  return {
-    text:
-      next % UNANSWERED_QUESTION_NOTE_EVERY_TURNS === 0
-        ? unansweredQuestionNoteText(cliCommand)
-        : '',
-    turns: String(next),
-    given: () => {
-      counts.delete(sessionId)
-      counts.set(sessionId, next)
-      if (counts.size > NEEDS_YOU_MEMO_MAX) {
-        counts.delete(counts.keys().next().value ?? '')
-      }
-    }
-  }
+  return null
 }
 
 const NEEDS_YOU_MEMO_MAX = 500

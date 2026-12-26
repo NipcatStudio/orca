@@ -121,4 +121,15 @@ describe('bot preamble conditional assembly and skill references', () => {
       installBotItemSlackQuestionCardsReader(() => BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED)
     }
   })
+
+  it('omits Windows sandbox escalation rule for antigravity while keeping it for codex on win32', () => {
+    const agyBlock = botRulesBlock('antigravity')
+    const codexBlock = botRulesBlock('codex')
+    expect(agyBlock).not.toContain('escalated permissions')
+    if (process.platform === 'win32') {
+      expect(codexBlock).toContain('escalated permissions')
+    } else {
+      expect(codexBlock).not.toContain('escalated permissions')
+    }
+  })
 })

@@ -81,7 +81,7 @@ const botCoreRules = (
   hasWakeConnection: boolean
 ): string[] => [
   // A bot's home is on this computer, so its agent's shell is native Windows here.
-  ...(process.platform === 'win32'
+  ...(process.platform === 'win32' && agent !== 'antigravity'
     ? [`- ${windowsSandboxCliEscalationRule(BOT_ORCA_CLI, `\`${BOT_ORCA_CLI} bot reply\``)}`]
     : []),
   `- Re-run commands for current state (listings/MEMORY.md go stale). Single-quote flag values even if help shows double quotes (double quotes run \`$(...)\`/\`\\\`...\\\`\`; in single quotes, ${BOT_SHELL_QUOTING}). Use \`--text-file\`/\`--body-file\` for multiline text (never heredocs).`,

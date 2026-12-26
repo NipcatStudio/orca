@@ -89,7 +89,8 @@ export function botStructuredSessionWiring(
     /** The bot's chats as a turn end reads them. */
     chats: BotChatJournal
     /** Which worker a turn's conversation handed its code work to. */
-    work: Pick<BotWorkRecord, 'turnNote' | 'handedOver' | 'turnEnded'>
+    work: Pick<BotWorkRecord, 'turnNote' | 'handedOver' | 'turnEnded'> &
+      Partial<Pick<BotWorkRecord, 'clearTurnNoteMemo'>>
     lookAround: Pick<BotLookAroundStore, 'botOfLook' | 'botOfTidyUp' | 'lookTurnIsQuiet'>
     /** A turn ended: one that worked on another bot's request and left it unanswered tells that bot. */
     requestTurnEnded?: (sessionId: string, turnId: string, ended?: TurnEndedVerdict) => void
@@ -136,9 +137,8 @@ export function botStructuredSessionWiring(
   >
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
-  const botById = (botId: string) => lookup.byId(botId)
-  const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) =>
-    lookup.byHome(r.location.workspaceId)
+  const { byId: botById, byHome } = lookup
+  const botOfRecord = (r: Pick<AgentSessionRecord, 'location'>) => byHome(r.location.workspaceId)
   const readOnlySession = (id: string): 'look-around' | 'reply-only' | null =>
     deps.lookAround.botOfLook(id) !== null
       ? 'look-around'
@@ -153,10 +153,8 @@ export function botStructuredSessionWiring(
     platform: deps.platform ?? process.platform
   })
   const sessionLane = (id: string) => botSessionLane(deps.store().getBotLanes?.(), id)
-  const launchScans = new Map<
-    string,
-    { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
-  >()
+  type LaunchScan = { ids: readonly string[] | null; disabled?: ReadonlySet<string> }
+  const launchScans = new Map<string, LaunchScan>()
   const liveSkills = new Set<string>()
   const disabledOf = (bot: Bot | undefined, store = deps.store()) =>
     bot ? getBotProjectDisabledSkills(bot, store) : undefined
@@ -229,12 +227,18 @@ export function botStructuredSessionWiring(
     deps.imessageBotId,
     sessionLane
   )
+  const clearMemo = (id: string) => deps.work.clearTurnNoteMemo?.(id)
+  const withCleared = <T>(id: string, fn: () => T): T => (clearMemo(id), fn())
+  const contextCleared = createBotContextClearedHook({ ...deps, botOfRecord })
   const sessionContext = isolatedReplyContext(
     turnContext,
     (id) => readOnlySession(id) === 'reply-only'
   )
   return {
     resolveSessionInstructions: async (record, launchDirectory, linkedSkills, eachStart) => {
+      if (!record.providerHandleChain.length || eachStart) {
+        clearMemo(record.sessionId)
+      }
       const bot = ownSkills.noteSession(record)
       const base = await instructions(bot, record, launchDirectory, linkedSkills, eachStart)
       return appendBotBoundProjectInstructions(base, bot, deps.store())
@@ -254,10 +258,11 @@ export function botStructuredSessionWiring(
     ...createBotProviderSwitchWiring({
       ...deps,
       botOfRecord,
-      onSessionObserved: ownSkills.noteSession,
+      onSessionObserved: (r) => withCleared(r.sessionId, () => ownSkills.noteSession(r)),
       getSettings: () => deps.store().getSettings?.() ?? {}
     }),
-    onContextCleared: createBotContextClearedHook({ ...deps, botOfRecord }),
+    onContextCleared: (record, clearedAt) =>
+      withCleared(record.sessionId, () => contextCleared(record, clearedAt)),
     ...mcpWiring,
     resolveSessionOwnSkills: async (record) => {
       const bot = botOfRecord(record)
@@ -280,11 +285,7 @@ export function botStructuredSessionWiring(
       try {
         const { linked, ids, disabled } = await syncLinkedSkills(bot)
         launchScans.set(record.sessionId, { ids: ids.length > 0 ? ids : null, disabled })
-        if (LIVE_SKILLS_PROVIDERS.has(record.provider)) {
-          liveSkills.add(record.sessionId)
-        } else {
-          liveSkills.delete(record.sessionId)
-        }
+        liveSkills[LIVE_SKILLS_PROVIDERS.has(record.provider) ? 'add' : 'delete'](record.sessionId)
         return linked
       } catch (error) {
         // The chat starts without the folder; its turns list the skills instead.
@@ -297,6 +298,10 @@ export function botStructuredSessionWiring(
     turnContext: {
       ...sessionContext,
       mentions,
+      compacted: (id, held) => withCleared(id, () => turnContext.compacted?.(id, held)),
+      unrun: (id, msgId) => withCleared(id, () => sessionContext.unrun?.(id, msgId)),
+      providerDisconnected: (id) =>
+        withCleared(id, () => sessionContext.providerDisconnected?.(id)),
       handedOver: (sessionId, message) => {
         deps.work.handedOver(sessionId, message)
         turnContext.handedOver?.(sessionId, message)
