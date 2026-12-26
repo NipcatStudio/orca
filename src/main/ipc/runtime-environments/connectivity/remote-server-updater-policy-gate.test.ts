@@ -50,6 +50,7 @@ class TestHostUpdater extends UpdaterRemoteStatus {
   constructor(downloadedVersion: string) {
     super()
     this.autoUpdaterInitialized = true
+    this.macChannel.capability = { kind: 'native', reason: 'available' }
     this.updateInstallMode = 'interactive'
     this.availableVersion = downloadedVersion
     this.currentStatus = { state: 'downloaded', version: downloadedVersion }

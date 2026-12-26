@@ -16,6 +16,13 @@ export type RemoteServerUpdateSupport = {
   automatic: boolean
   reason:
     | 'available'
+    | 'mac-probing'
+    | 'mac-keychain'
+    | 'mac-unsafe-path'
+    | 'mac-signature'
+    | 'mac-source'
+    | 'mac-release-key'
+    | 'mac-recovery'
     | 'manual-service-update-required'
     | 'unpackaged-build'
     | 'updater-unavailable'

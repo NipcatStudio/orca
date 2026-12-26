@@ -1,0 +1,173 @@
+import { access, lstat, mkdtemp, open, statfs, unlink } from 'node:fs/promises'
+import { readdirWithFileTypes, rm } from '../../../filesystem/asar-transparent-fs'
+import { constants } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { extractBundle } from './extract-zip'
+import { command, directoryID, inspect, type Destination } from './install-capability'
+import { manifestName, receiveArchive, verifyManifest, type MacManifest } from './release-artifact'
+
+export type Staged = {
+  root: string
+  candidate: string
+  newID: string
+  newHash: string
+  destination: Destination
+  manifest: MacManifest
+}
+
+async function header(path: string): Promise<Buffer> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    const bytes = Buffer.alloc(12)
+    await file.read(bytes, 0, 12, 0)
+    return bytes
+  } finally {
+    await file.close()
+  }
+}
+
+async function validate(app: string, data: MacManifest): Promise<void> {
+  const plist = join(app, 'Contents/Info.plist')
+  if (!(await lstat(plist)).isFile()) {
+    throw new Error('Invalid Info.plist')
+  }
+  const info = JSON.parse(await command('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]))
+  if (
+    info.NipcatUpdateRepository !== data.repo ||
+    info.CFBundleIdentifier !== 'com.stablyai.orca' ||
+    info.CFBundleShortVersionString !== data.version ||
+    info.LSMinimumSystemVersion !== data.minSystemVersion ||
+    info.CFBundleExecutable !== 'Orca'
+  ) {
+    throw new Error('Wrong application or version')
+  }
+  const main = join(app, 'Contents/MacOS/Orca')
+  await access(main, constants.X_OK)
+  const bytes = await header(main)
+  if (bytes.readUInt32LE() !== 0xfeedfacf || bytes.readUInt32LE(4) !== 0x0100000c) {
+    throw new Error('Expected arm64 Mach-O executable')
+  }
+  const system = await command('/usr/bin/sw_vers', ['-productVersion'])
+  if (system.localeCompare(data.minSystemVersion, 'en', { numeric: true }) < 0) {
+    throw new Error('Update requires a newer version of macOS')
+  }
+}
+
+async function resign(app: string, destination: Destination, signal: AbortSignal): Promise<string> {
+  const { helper, signature, keychain, target } = destination
+  const plists = join(target, 'Contents/Resources/update-signing')
+  const sign = async (path: string): Promise<void> => {
+    signal.throwIfAborted()
+    const args = ['--force', '--sign', signature.signer, '--keychain', keychain, '--timestamp=none']
+    const relative = path.slice(app.length)
+    if (relative.includes('/Orca Computer Use.app')) {
+      args.push('--entitlements', join(plists, 'entitlements.computer-use.mac.plist'))
+    } else if (relative.includes('/Orca Agents.app/') || relative.includes('/runtime/bun-aot/')) {
+      args.push('--preserve-metadata=identifier,entitlements,flags')
+    } else if (
+      path === app ||
+      (path.endsWith('.app') && !relative.includes('/Orca Menu Bar.app'))
+    ) {
+      args.push('--entitlements', join(plists, 'entitlements.mac.plist'))
+    }
+    try {
+      await command(helper, ['key', keychain, signature.fingerprint], 10000)
+      await command('/usr/bin/codesign', [...args, path], 60000)
+    } catch {
+      throw new Error(
+        'Could not sign this update. Unlock your login keychain and allow codesign, or download manually.'
+      )
+    }
+  }
+  async function walk(dir: string): Promise<void> {
+    for (const entry of await readdirWithFileTypes(dir)) {
+      signal.throwIfAborted()
+      const path = join(dir, entry.name)
+      if (
+        entry.isSymbolicLink() ||
+        entry.name.endsWith('.asar') ||
+        entry.name === '_CodeSignature'
+      ) {
+        continue
+      }
+      if (entry.isDirectory()) {
+        if (
+          ['orcad-template', 'ripgrep'].includes(entry.name) &&
+          dir === join(app, 'Contents/Resources')
+        ) {
+          continue
+        }
+        await walk(path)
+        if (/\.(app|framework|xpc|appex)$/.test(entry.name)) {
+          await sign(path)
+        }
+      } else if (entry.isFile() && !entry.name.startsWith('agent-browser-darwin-')) {
+        const magic = (await header(path)).readUInt32BE()
+        if (
+          [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf].includes(magic)
+        ) {
+          await sign(path)
+        }
+      }
+    }
+  }
+  await walk(app)
+  await sign(app)
+  await command(
+    '/usr/bin/codesign',
+    ['--verify', '--deep', '--strict', '--all-architectures', app],
+    120000
+  )
+  await command('/usr/bin/codesign', ['--verify', `-R=${signature.requirement}`, app])
+  const signed = await inspect(helper, app)
+  if (signed.native || signature.fingerprint !== signed.fingerprint) {
+    throw new Error('Signing identity changed')
+  }
+  return signed.cdhash
+}
+
+export async function stageBundle(
+  destination: Destination,
+  current: string,
+  version: string,
+  download: (name: string) => Promise<AsyncIterable<Buffer>>,
+  progress: (percent: number) => void,
+  signal: AbortSignal,
+  publicKey?: string
+): Promise<Staged> {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of await download(manifestName)) {
+    length += chunk.length
+    if (length > 16384) {
+      throw new Error('Oversized update manifest')
+    }
+    chunks.push(chunk)
+  }
+  const manifest = verifyManifest(Buffer.concat(chunks), version, current, publicKey)
+  const parent = dirname(destination.target)
+  const fs = await statfs(parent)
+  if (fs.bavail * fs.bsize < manifest.size * 3 + 256 * 1024 ** 2) {
+    throw new Error('Insufficient free space for update')
+  }
+  const root = await mkdtemp(join(parent, '.nipcat-update-'))
+  try {
+    const zip = join(root, 'release.zip')
+    const file = await receiveArchive(zip, manifest, await download(manifest.assetName), progress)
+    let candidate: string
+    try {
+      signal.throwIfAborted()
+      candidate = await extractBundle(file, join(root, 'payload'), signal)
+    } finally {
+      await file.close()
+    }
+    await unlink(zip)
+    await validate(candidate, manifest)
+    const newHash = await resign(candidate, destination, signal)
+    signal.throwIfAborted()
+    return { root, candidate, newID: await directoryID(candidate), newHash, destination, manifest }
+  } catch (error) {
+    await rm(root, { recursive: true, force: true })
+    throw error
+  }
+}

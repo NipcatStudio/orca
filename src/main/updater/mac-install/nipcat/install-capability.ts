@@ -1,0 +1,159 @@
+import { runProcess } from '@orca/process-host'
+import { constants } from 'node:fs'
+import { access, lstat, realpath, statfs } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { isNipcatStableVersion } from '../../../../shared/updater/release-channel'
+import { releaseKeyConfigured } from './release-artifact'
+
+export type Signature = {
+  fingerprint: string
+  signer: string
+  requirement: string
+  cdhash: string
+  native: boolean
+}
+export type Destination = {
+  target: string
+  parentID: string
+  oldID: string
+  helper: string
+  keychain: string
+  signature: Signature
+}
+export type Capability =
+  | { kind: 'native'; reason: 'available' }
+  | { kind: 'local-resign'; reason: 'available'; destination: Destination }
+  | { kind: 'unknown'; reason: 'mac-probing' }
+  | {
+      kind: 'manual'
+      reason:
+        | 'mac-unsafe-path'
+        | 'mac-signature'
+        | 'mac-keychain'
+        | 'mac-release-key'
+        | 'mac-source'
+        | 'mac-recovery'
+    }
+
+export const cleanEnv = {
+  PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+  HOME: homedir(),
+  ...(process.env.ORCA_BACKGROUND_LAUNCH === '1' ? { ORCA_BACKGROUND_LAUNCH: '1' } : {})
+}
+
+export async function command(program: string, args: string[], timeoutMs = 30000): Promise<string> {
+  const result = await runProcess({
+    program,
+    args,
+    env: cleanEnv,
+    cwd: '/',
+    timeoutMs,
+    maxOutputBytes: 256 * 1024,
+    killOnOutputLimit: true
+  })
+  if (result.code !== 0 || result.timedOut || result.outputTruncated) {
+    throw new Error(`macOS update check failed: ${program.split('/').pop()}`)
+  }
+  return result.stdout.trim()
+}
+
+export function appBundle(executable: string): string {
+  const target = dirname(dirname(dirname(executable)))
+  if (!target.endsWith('.app') || dirname(executable) !== join(target, 'Contents/MacOS')) {
+    throw new Error('Invalid application path')
+  }
+  return target
+}
+
+export async function directoryID(path: string): Promise<string> {
+  const stat = await lstat(path, { bigint: true })
+  if (!stat.isDirectory() || (await realpath(path)) !== path) {
+    throw new Error('Unsafe application path')
+  }
+  return `${stat.dev}:${stat.ino}`
+}
+
+export async function inspect(helper: string, path: string): Promise<Signature> {
+  const data: Signature = JSON.parse(await command(helper, ['inspect', path]))
+  if (
+    !/^[a-f0-9]{64}$/.test(data.fingerprint) ||
+    !/^[a-f0-9]{40}$/.test(data.signer) ||
+    !data.cdhash ||
+    !data.requirement ||
+    typeof data.native !== 'boolean'
+  ) {
+    throw new Error('Invalid signature')
+  }
+  return data
+}
+
+export async function probeMac(
+  packaged: boolean,
+  current: string,
+  options: { executable?: string; keychain?: string; keyConfigured?: boolean } = {}
+): Promise<Capability> {
+  if (process.platform !== 'darwin' || !packaged || process.getuid?.() === 0) {
+    return { kind: 'manual', reason: 'mac-source' }
+  }
+  let reason: Extract<Capability, { kind: 'manual' }>['reason'] = 'mac-unsafe-path'
+  try {
+    const executable = options.executable ?? process.execPath
+    const target = appBundle(executable)
+    const parent = dirname(target)
+    const helper = join(target, 'Contents/MacOS/orca-mac-update')
+    if (
+      target.includes('/AppTranslocation/') ||
+      target.startsWith('/Volumes/') ||
+      (await realpath(executable)) !== executable ||
+      (await realpath(helper)) !== helper
+    ) {
+      throw new Error('Unsafe path')
+    }
+    const oldID = await directoryID(target)
+    const parentID = await directoryID(parent)
+    await Promise.all([target, parent].map((path) => access(path, constants.W_OK | constants.X_OK)))
+    if (oldID.split(':')[0] !== parentID.split(':')[0]) {
+      throw new Error('Volume mismatch')
+    }
+    reason = 'mac-signature'
+    await command('/usr/bin/codesign', ['--verify', '--strict', target], 60000)
+    const signature = await inspect(helper, target)
+    if (signature.native) {
+      return { kind: 'native', reason: 'available' }
+    }
+    reason = 'mac-source'
+    if (
+      process.arch !== 'arm64' ||
+      !isNipcatStableVersion(current) ||
+      (await command('/usr/bin/plutil', [
+        '-extract',
+        'NipcatUpdateRepository',
+        'raw',
+        '-o',
+        '-',
+        join(target, 'Contents/Info.plist')
+      ])) !== 'NipcatStudio/orca'
+    ) {
+      return { kind: 'manual', reason }
+    }
+    if (!(options.keyConfigured ?? releaseKeyConfigured)) {
+      return { kind: 'manual', reason: 'mac-release-key' }
+    }
+    reason = 'mac-unsafe-path'
+    const fs = await statfs(parent)
+    if (fs.type >>> 0 !== 0x1a || fs.bavail * fs.bsize < 256 * 1024 ** 2) {
+      throw new Error('Requires writable APFS')
+    }
+    reason = 'mac-keychain'
+    const keychain = options.keychain ?? join(homedir(), 'Library/Keychains/login.keychain-db')
+    await command(helper, ['key', keychain, signature.fingerprint], 10000)
+    return {
+      kind: 'local-resign',
+      reason: 'available',
+      destination: { target, helper, oldID, parentID, keychain, signature }
+    }
+  } catch {
+    return { kind: 'manual', reason }
+  }
+}

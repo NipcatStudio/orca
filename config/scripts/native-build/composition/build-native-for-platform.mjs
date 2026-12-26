@@ -30,6 +30,7 @@ if (process.env.ORCA_REUSE_MACOS_NATIVE_HELPERS === '1') {
     'native/computer-use-macos/.build/release/orca-computer-use-macos',
     'native/computer-use-macos/.build/release/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos',
     'native/keyboard-layout-macos/.build/release/orca-keyboard-layout',
+    'native/orca-mac-update/.build/release/orca-mac-update',
     'native/menu-bar-macos/.build/release/Orca Menu Bar.app/Contents/MacOS/orca-menu-bar',
     'native/notification-status-macos/.build/release/orca-notification-status',
     'native/process-footprint-macos/.build/release/orca-process-footprint',
@@ -68,6 +69,7 @@ const exitCodes = await Promise.all(
   [
     'build:computer-macos',
     'build:keyboard-layout-macos',
+    'build:mac-update',
     'build:notification-status-macos',
     'build:process-footprint-macos',
     'build:menu-bar-macos',

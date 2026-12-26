@@ -1,14 +1,10 @@
-import { app, shell } from 'electron'
+import { app } from 'electron'
 import {
   beginMacUpdateDownload,
   deferMacQuitUntilInstallerReady,
   isMacInstallRequested,
   setMacInstallPreflightInProgress
 } from '../mac-install/updater-mac-install'
-import {
-  hasMacDeveloperIdSignature,
-  resolveUnsignedMacReleaseDownloadUrl
-} from '../mac-install/macos-squirrel-signature'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import { prestageBunAotRuntimeForUpdate } from '../../runtime/bun-aot-runtime-lifecycle'
 import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
@@ -30,7 +26,6 @@ import type { UpdateInstallTrigger } from './updater-state'
 
 export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   private macStagingTimer: ReturnType<typeof setTimeout> | null = null
-  protected macDeveloperIdSigned: boolean | null = null
 
   protected quitAndInstall(
     trigger: UpdateInstallTrigger,
@@ -60,6 +55,7 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     this.checkAttempts.finish()
     this.clearBackgroundCheckLaunchPending()
     if (
+      !this.macChannel.ready &&
       !this.isMacStagingDeferredToInstall() &&
       deferMacQuitUntilInstallerReady(
         this.currentStatus,
@@ -108,7 +104,7 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
           : status
     )
     if (required && status.state === 'available' && !status.externallyManaged) {
-      this.downloadUpdate()
+      this.downloadUpdate(false, true)
     } else if (autoDownload) {
       this.downloadAvailableUpdateAutomatically()
     }
@@ -184,7 +180,7 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   }
 
   private canDownloadAutomatically(version: string): boolean {
-    const signed = process.platform !== 'darwin' || this.macDeveloperIdSigned === true
+    const signed = process.platform !== 'darwin' || this.macUpdateReason() === 'available'
     return (
       signed &&
       app.isPackaged &&
@@ -196,7 +192,11 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     )
   }
 
-  protected downloadUpdate(automatic = false): void {
+  protected downloadUpdate(automatic = false, remote = false): void {
+    this.startDownloadAttempt(automatic, remote, false)
+  }
+
+  private startDownloadAttempt(automatic: boolean, remote: boolean, probed: boolean): void {
     if (
       this.localBuildSelectionInProgress ||
       this.pinnedBuildSelectionInProgress ||
@@ -239,39 +239,19 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     if (this.deferHeadlessServeInstall('download', version)) {
       return
     }
-    if (process.platform === 'darwin' && this.activeUpdateSource !== 'local') {
-      if (this.macDeveloperIdSigned === null) {
-        this.downloadInFlight = true
-        void hasMacDeveloperIdSignature()
-          .catch(() => false)
-          .then((signed) => {
-            this.macDeveloperIdSigned = signed
-            this.downloadInFlight = false
-            this.downloadUpdate(automatic)
-          })
-        return
-      }
-      if (!this.macDeveloperIdSigned) {
-        if (automatic) {
-          return
-        }
-        // Ad-hoc/unsigned macOS builds cannot use ShipIt; open the matching .dmg asset or release page instead.
-        this.downloadInFlight = true
-        void resolveUnsignedMacReleaseDownloadUrl(version)
-          .then((url) => shell.openExternal(url))
-          .finally(() => {
-            this.downloadInFlight = false
-            if (this.currentStatus.state === 'available') {
-              this.sendStatus({ ...this.currentStatus }, { force: true })
-            }
-          })
-        return
-      }
+    const retry = (): void => this.startDownloadAttempt(automatic, remote, true)
+    if (!this.admitMacDownload(version, automatic, remote, probed, retry)) {
+      return
     }
     this.finishMacStaging()
     this.automaticDownloadVersion = automatic ? version : null
     this.downloadInFlight = true
     const localBuildDownload = this.activeUpdateSource === 'local'
+    const localResign =
+      process.platform === 'darwin' && this.macChannel.capability.kind === 'local-resign'
+    if (localResign) {
+      this.getAutoUpdater().autoInstallOnAppQuit = false
+    }
     beginMacUpdateDownload()
     // Acknowledge acceptance before setup delays progress events so the card responds immediately.
     const required = this.isRequiredTeamUpdate(version)
@@ -286,8 +266,21 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
         this.downloadInFlight = false
         return
       }
-      void prestageBunAotRuntimeForUpdate(version)
       try {
+        if (localResign) {
+          const ready = await this.macChannel.download(app.getVersion(), version, (percent) =>
+            this.publishDownloadStatus({ state: 'downloading', version, percent })
+          )
+          if (ready && this.availableVersion === version && this.activeUpdateSource === 'release') {
+            this.publishDownloadStatus({
+              state: 'downloaded',
+              version,
+              releaseUrl: this.getKnownReleaseUrl()
+            })
+          }
+          return
+        }
+        void prestageBunAotRuntimeForUpdate(version)
         prepareElectronUpdaterProxySession()
         await this.getAutoUpdater().downloadUpdate()
       } catch (err) {
@@ -304,9 +297,8 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
       }
     }
     // Prepare before download because Squirrel stages on completion unless staging is deferred to install.
-    const preparingStaging = this.isMacStagingDeferredToInstall()
-      ? null
-      : prepareThisProcessShipItStaging()
+    const preparingStaging =
+      localResign || this.isMacStagingDeferredToInstall() ? null : prepareThisProcessShipItStaging()
     if (preparingStaging) {
       void preparingStaging.then(startDownload)
     } else {

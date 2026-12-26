@@ -118,6 +118,7 @@ jobs:
         if: steps.ready.outputs.already_ready != 'true'
         with:
           MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          NIPCAT_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY }}
           MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
