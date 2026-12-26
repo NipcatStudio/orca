@@ -74,7 +74,7 @@ export class UpdateDownloads {
           : offer
     )
     if (required && offer.state === 'available' && !offer.externallyManaged) {
-      this.download(false, true)
+      this.startDownloadAttempt(false, true, false)
     } else if (autoDownload) {
       this.downloadOfferAutomatically()
     }
@@ -142,7 +142,13 @@ export class UpdateDownloads {
 
   macUpdateReason() {
     const { feed, settings, available, macChannel } = this.updater
-    return macChannel.reason(feed.source, settings.installMode, app.getVersion(), available.version)
+    return macChannel.reason(
+      feed.source,
+      settings.installMode,
+      app.getVersion(),
+      available.version,
+      feed.isPinnedBuild
+    )
   }
 
   private canDownloadAutomatically(version: string): boolean {
@@ -160,8 +166,7 @@ export class UpdateDownloads {
 
   private admitMacDownload(
     version: string,
-    automatic: boolean,
-    remote: boolean,
+    silent: boolean,
     probed: boolean,
     retry: () => void
   ): boolean {
@@ -169,8 +174,8 @@ export class UpdateDownloads {
       return true
     }
     const { feed, available, status, macChannel } = this.updater
-    if (!probed && !remote && macChannel.capability.kind !== 'native') {
-      available.beginDownload(version, automatic)
+    if (!probed && macChannel.capability.kind !== 'native') {
+      available.beginDownload(version, false)
       const offer = status.current
       void this.refreshMacCapability().then(() => {
         available.endDownload()
@@ -184,16 +189,33 @@ export class UpdateDownloads {
     if (reason === 'available') {
       return true
     }
-    if (automatic || remote) {
+    if (silent) {
       return false
     }
-    if (reason === 'mac-keychain' || reason === 'mac-recovery' || feed.source !== 'release') {
-      status.sendError(
-        reason === 'mac-keychain'
-          ? 'Unlock your login keychain and allow codesign to use the current signing key, or download manually.'
-          : 'Automatic installation is unavailable for this build. Download manually.',
+    if (feed.source === 'local') {
+      status.sendLocalBuildError(
+        'Automatic installation of local builds is unavailable for this macOS build.',
         true
       )
+      return false
+    }
+    if (
+      reason === 'mac-keychain' ||
+      reason === 'mac-recovery' ||
+      feed.source !== 'release' ||
+      feed.isPinnedBuild
+    ) {
+      const message =
+        reason === 'mac-keychain'
+          ? 'Unlock your login keychain and allow codesign (including apple-tool: partition access via security set-key-partition-list) to use the current signing key, or download manually.'
+          : reason === 'mac-recovery'
+            ? 'A previous macOS update needs recovery before automatic updates can resume. Download manually or check nipcat-transaction.json.'
+            : 'Automatic installation is unavailable for this build. Download manually.'
+      if (feed.isPinnedBuild) {
+        available.clear()
+        feed.restoreRelease()
+      }
+      status.sendError(message, true)
       return false
     }
     available.beginDownload(version, false)
@@ -210,10 +232,10 @@ export class UpdateDownloads {
   }
 
   download(automatic = false, remote = false): void {
-    this.startDownloadAttempt(automatic, remote, false)
+    this.startDownloadAttempt(automatic, automatic || remote, false)
   }
 
-  private startDownloadAttempt(automatic: boolean, remote: boolean, probed: boolean): void {
+  private startDownloadAttempt(automatic: boolean, silent: boolean, probed: boolean): void {
     const {
       feed,
       available,
@@ -265,15 +287,18 @@ export class UpdateDownloads {
     if (preparation.deferUnsupervisedServe('download', version)) {
       return
     }
-    const retry = (): void => this.startDownloadAttempt(automatic, remote, true)
-    if (!this.admitMacDownload(version, automatic, remote, probed, retry)) {
+    const retry = (): void => this.startDownloadAttempt(automatic, silent, true)
+    if (!this.admitMacDownload(version, silent, probed, retry)) {
       return
     }
     macStaging.finish()
     available.beginDownload(version, automatic)
     const localBuildDownload = feed.source === 'local'
     const localResign =
-      process.platform === 'darwin' && macChannel.capability.kind === 'local-resign'
+      process.platform === 'darwin' &&
+      macChannel.capability.kind === 'local-resign' &&
+      feed.source === 'release' &&
+      !feed.isPinnedBuild
     if (localResign) {
       feed.autoUpdater().autoInstallOnAppQuit = false
     }

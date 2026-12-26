@@ -1,8 +1,8 @@
 import { rm } from '../../../filesystem/asar-transparent-fs'
-import { isNipcatStableVersion } from '../../../../shared/updater/release-channel'
-import { compareAppVersions } from '../../../../shared/app-lifecycle/identity/app-version'
+import { isNipcatStableVersion } from '#shared/updater/release-channel'
+import { compareAppVersions } from '#shared/app-lifecycle/identity/app-version'
 import { probeMac, type Capability } from './install-capability'
-import { handoff, recoveryRequired } from './install-handoff'
+import { handoff, MacCommitUncertainError, recoveryRequired } from './install-handoff'
 import { stageBundle, type Staged } from './stage-bundle'
 
 export class MacUpdateChannel {
@@ -16,6 +16,10 @@ export class MacUpdateChannel {
     if (!this.pending) {
       this.pending = probeMac(packaged, current)
         .then(async (capability) => {
+          if (this.handedOff) {
+            this.capability = { kind: 'manual', reason: 'mac-recovery' }
+            return
+          }
           this.capability =
             capability.kind === 'local-resign' &&
             (await recoveryRequired(capability.destination.target, version ?? '').catch(() => true))
@@ -33,11 +37,16 @@ export class MacUpdateChannel {
     source: string,
     mode: string,
     current: string,
-    version: string | null
+    version: string | null,
+    pinned = false
   ): Capability['reason'] {
+    if (this.handedOff) {
+      return 'mac-recovery'
+    }
     if (
       this.capability.kind === 'local-resign' &&
       (source !== 'release' ||
+        pinned ||
         mode !== 'interactive' ||
         (version && (!isNipcatStableVersion(version) || compareAppVersions(version, current) <= 0)))
     ) {
@@ -64,6 +73,9 @@ export class MacUpdateChannel {
   }
   get ready(): boolean {
     return this.staged !== null
+  }
+  get isHandedOff(): boolean {
+    return this.handedOff
   }
 
   async download(
@@ -104,6 +116,10 @@ export class MacUpdateChannel {
       }
       this.invalidate()
       throw error
+    } finally {
+      if (this.attempt === attempt) {
+        this.attempt = null
+      }
     }
   }
 
@@ -113,16 +129,26 @@ export class MacUpdateChannel {
     profile: string,
     canCommit: () => boolean
   ): Promise<void> {
+    if (this.handedOff) {
+      throw new MacCommitUncertainError()
+    }
     const staged = this.staged
     if (!staged || staged.manifest.version !== version) {
       throw new Error('Update is no longer staged')
     }
-    await handoff(staged, current, profile, () => {
-      if (this.staged !== staged || !canCommit()) {
-        return false
+    let committed = false
+    try {
+      await handoff(staged, current, profile, () => this.staged === staged && canCommit(), {
+        onCommitSent: () => {
+          committed = true
+          this.handedOff = true
+        }
+      })
+    } catch (error) {
+      if (!committed) {
+        this.handedOff = false
       }
-      this.handedOff = true
-      return true
-    })
+      throw error
+    }
   }
 }

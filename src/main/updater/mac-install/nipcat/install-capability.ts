@@ -4,7 +4,7 @@ import { access, lstat, realpath, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isNipcatStableVersion } from '../../../../shared/updater/release-channel'
-import { releaseKeyConfigured } from './release-artifact'
+import { isValidEd25519PublicKey, releaseKeyConfigured } from './release-artifact'
 
 export type Signature = {
   fingerprint: string
@@ -74,8 +74,9 @@ export async function directoryID(path: string): Promise<string> {
   return `${stat.dev}:${stat.ino}`
 }
 
-export async function inspect(helper: string, path: string): Promise<Signature> {
-  const data: Signature = JSON.parse(await command(helper, ['inspect', path]))
+export async function inspect(helper: string, path: string, deep = false): Promise<Signature> {
+  const args = deep ? ['inspect', '--deep', path] : ['inspect', path]
+  const data: Signature = JSON.parse(await command(helper, args, deep ? 120000 : 30000))
   if (
     !/^[a-f0-9]{64}$/.test(data.fingerprint) ||
     !/^[a-f0-9]{40}$/.test(data.signer) ||
@@ -91,7 +92,12 @@ export async function inspect(helper: string, path: string): Promise<Signature> 
 export async function probeMac(
   packaged: boolean,
   current: string,
-  options: { executable?: string; keychain?: string; keyConfigured?: boolean } = {}
+  options: {
+    executable?: string
+    keychain?: string
+    keyConfigured?: boolean
+    publicKey?: string
+  } = {}
 ): Promise<Capability> {
   if (process.platform !== 'darwin' || !packaged || process.getuid?.() === 0) {
     return { kind: 'manual', reason: 'mac-source' }
@@ -118,7 +124,17 @@ export async function probeMac(
     }
     reason = 'mac-signature'
     await command('/usr/bin/codesign', ['--verify', '--strict', target], 60000)
-    const signature = await inspect(helper, target)
+    const shallowSignature = await inspect(helper, target)
+    if (shallowSignature.native) {
+      return { kind: 'native', reason: 'available' }
+    }
+    // Match main.swift deep nested-code validation before downloading ~300MB.
+    await command(
+      '/usr/bin/codesign',
+      ['--verify', '--deep', '--strict', '--all-architectures', target],
+      120000
+    )
+    const signature = await inspect(helper, target, true)
     if (signature.native) {
       return { kind: 'native', reason: 'available' }
     }
@@ -137,7 +153,11 @@ export async function probeMac(
     ) {
       return { kind: 'manual', reason }
     }
-    if (!(options.keyConfigured ?? releaseKeyConfigured)) {
+    const hasValidKey =
+      options.publicKey !== undefined
+        ? isValidEd25519PublicKey(options.publicKey)
+        : (options.keyConfigured ?? releaseKeyConfigured)
+    if (!hasValidKey) {
       return { kind: 'manual', reason: 'mac-release-key' }
     }
     reason = 'mac-unsafe-path'
