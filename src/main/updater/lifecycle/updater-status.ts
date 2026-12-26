@@ -24,7 +24,8 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
       this.activeUpdateSource,
       this.updateInstallMode,
       app.getVersion(),
-      this.availableVersion
+      this.availableVersion,
+      this.isPinnedBuildActive
     )
   }
   protected readonly checkAttempts = new UpdateCheckAttempts(() => this.handleStalledUpdateCheck())

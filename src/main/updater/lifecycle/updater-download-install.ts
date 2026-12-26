@@ -104,7 +104,7 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
           : status
     )
     if (required && status.state === 'available' && !status.externallyManaged) {
-      this.downloadUpdate(false, true)
+      this.startDownloadAttempt(false, true, false)
     } else if (autoDownload) {
       this.downloadAvailableUpdateAutomatically()
     }
@@ -193,10 +193,10 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
   }
 
   protected downloadUpdate(automatic = false, remote = false): void {
-    this.startDownloadAttempt(automatic, remote, false)
+    this.startDownloadAttempt(automatic, automatic || remote, remote)
   }
 
-  private startDownloadAttempt(automatic: boolean, remote: boolean, probed: boolean): void {
+  private startDownloadAttempt(automatic: boolean, silent: boolean, probed: boolean): void {
     if (
       this.localBuildSelectionInProgress ||
       this.pinnedBuildSelectionInProgress ||
@@ -239,8 +239,8 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     if (this.deferHeadlessServeInstall('download', version)) {
       return
     }
-    const retry = (): void => this.startDownloadAttempt(automatic, remote, true)
-    if (!this.admitMacDownload(version, automatic, remote, probed, retry)) {
+    const retry = (): void => this.startDownloadAttempt(automatic, silent, true)
+    if (!this.admitMacDownload(version, silent, probed, retry)) {
       return
     }
     this.finishMacStaging()
@@ -248,7 +248,10 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     this.downloadInFlight = true
     const localBuildDownload = this.activeUpdateSource === 'local'
     const localResign =
-      process.platform === 'darwin' && this.macChannel.capability.kind === 'local-resign'
+      process.platform === 'darwin' &&
+      this.macChannel.capability.kind === 'local-resign' &&
+      this.activeUpdateSource === 'release' &&
+      !this.isPinnedBuildActive
     if (localResign) {
       this.getAutoUpdater().autoInstallOnAppQuit = false
     }

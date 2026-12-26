@@ -266,7 +266,7 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       // Explicit pinned jumps may target versions older than the running build.
       isPinnedBuildCheck: () => this.isPinnedBuildActive,
       shouldHandleUpdaterErrorEvent: () =>
-        !this.macChannel.active && this.shouldHandleUpdaterErrorEvent(),
+        !(this.macChannel.active || this.macChannel.ready) && this.shouldHandleUpdaterErrorEvent(),
       clearUpdateAvailableEventPending: (attemptId) =>
         this.checkAttempts.clearAvailableEventPending(attemptId),
       isActiveUpdateCheckAttempt: (attemptId) => this.checkAttempts.isActive(attemptId),
@@ -284,7 +284,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       isAwaitingMacStaging: () => this.isAwaitingMacStaging(),
       isMacStagingDeferredToInstall: () => this.isMacStagingDeferredToInstall(),
       shouldAcceptDownloadedUpdate: (version, obsolete) =>
-        !this.macChannel.active && this.shouldAcceptDownloadedUpdate(version, obsolete),
+        !(this.macChannel.active || this.macChannel.ready) &&
+        this.shouldAcceptDownloadedUpdate(version, obsolete),
       watchMacStaging: (version) => this.watchMacStaging(version),
       shouldDeferMacQuitForInstall: () => this.updateInstallMode === 'interactive',
       recordCompletedUpdateCheck: () => this.recordCompletedUpdateCheck(),
@@ -293,7 +294,10 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         this.sendCheckFailureStatus(message, userInitiated, source, sourceError),
       sendErrorStatus: (message, userInitiated) => this.sendErrorStatus(message, userInitiated),
       sendStatus: (status) => {
-        if (!this.macChannel.active || !['downloading', 'downloaded'].includes(status.state)) {
+        if (
+          !(this.macChannel.active || this.macChannel.ready) ||
+          !['downloading', 'downloaded'].includes(status.state)
+        ) {
           this.publishDownloadStatus(status)
         }
       },

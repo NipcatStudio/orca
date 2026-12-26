@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, type FileHandle } from 'node:fs/promises'
+import { open, unlink, type FileHandle } from 'node:fs/promises'
 import { compareAppVersions } from '../../../../shared/app-lifecycle/identity/app-version'
 import { LOCAL_BUILD_COMPATIBILITY_CONTRACT } from '../../../../shared/remote-runtime/orcad-distribution/local-build-compatibility-contract'
 import { MAIN_RELEASE_REPO } from '../../../../shared/updater/release-channel'
@@ -8,7 +8,18 @@ import releaseKey from './release-key.json'
 
 export const manifestName = 'nipcat-mac-update-manifest.json'
 export const maxZipSize = 2 ** 31
-export const releaseKeyConfigured = Boolean(releaseKey.publicKey)
+export function isValidEd25519PublicKey(publicKey: unknown): boolean {
+  if (typeof publicKey !== 'string' || !publicKey.trim()) {
+    return false
+  }
+  try {
+    return createPublicKey(publicKey).asymmetricKeyType === 'ed25519'
+  } catch {
+    return false
+  }
+}
+
+export const releaseKeyConfigured = isValidEd25519PublicKey(releaseKey.publicKey)
 
 export type MacManifest = {
   repo: string
@@ -113,6 +124,7 @@ export async function receiveArchive(
     return file
   } catch (error) {
     await file.close()
+    await unlink(path).catch(() => undefined)
     throw error
   }
 }

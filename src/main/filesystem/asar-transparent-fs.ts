@@ -56,6 +56,12 @@ export const lstat = (path: string): Promise<nodeFs.Stats> => nativeFs().lstat(p
 export const realpath = (path: string): Promise<string> => nativeFs().realpath(path)
 export const open: typeof nodeFs.promises.open = (path, flags, mode) =>
   nativeFs().promises.open(path, flags, mode)
+export const mkdir: typeof nodeFs.promises.mkdir = ((
+  path: nodeFs.PathLike,
+  options?: nodeFs.MakeDirectoryOptions | nodeFs.Mode | null
+) => nativeFs().promises.mkdir(path, options)) as typeof nodeFs.promises.mkdir
+export const symlink: typeof nodeFs.promises.symlink = (target, path, type) =>
+  nativeFs().promises.symlink(target, path, type)
 export const lstatBigInt = (path: string) => nativeFs().promises.lstat(path, { bigint: true })
 export const readUtf8File = (path: string): Promise<string> =>
   nativeFs().promises.readFile(path, 'utf8')
