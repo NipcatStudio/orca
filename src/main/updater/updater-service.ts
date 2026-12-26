@@ -41,25 +41,33 @@ export function getRemoteServerUpdateSupport(): RemoteServerUpdateSupport {
   return updater.getRemoteServerUpdateSupport()
 }
 
-export function getRemoteServerUpdaterSnapshot(runtimeId: string): RemoteServerUpdaterSnapshot {
+export async function getRemoteServerUpdaterSnapshot(
+  runtimeId: string
+): Promise<RemoteServerUpdaterSnapshot> {
+  await updater.refreshMacCapability()
   return updater.getRemoteServerUpdaterSnapshot(runtimeId)
 }
 
-export function checkForRemoteServerUpdate(
+export async function checkForRemoteServerUpdate(
   runtimeId: string,
   options?: UpdateCheckOptions
-): RemoteServerUpdaterSnapshot {
+): Promise<RemoteServerUpdaterSnapshot> {
+  await updater.refreshMacCapability()
   return updater.checkForRemoteServerUpdate(runtimeId, options)
 }
 
-export function downloadRemoteServerUpdate(runtimeId: string): RemoteServerUpdaterSnapshot {
+export async function downloadRemoteServerUpdate(
+  runtimeId: string
+): Promise<RemoteServerUpdaterSnapshot> {
+  await updater.refreshMacCapability()
   return updater.downloadRemoteServerUpdate(runtimeId)
 }
 
-export function installRemoteServerUpdate(
+export async function installRemoteServerUpdate(
   runtimeId: string,
   options?: RemoteServerUpdateInstallOptions
-): RemoteServerUpdateInstallResult {
+): Promise<RemoteServerUpdateInstallResult> {
+  await updater.refreshMacCapability()
   return updater.installRemoteServerUpdate(runtimeId, options)
 }
 

@@ -2,6 +2,7 @@ import type { TeamUpdateRules } from '../lifecycle/team-update-rules'
 import type { UpdateStatusPublisher } from '../lifecycle/update-status-publisher'
 import type { UpdaterSettings } from '../lifecycle/updater-settings'
 import type { UpdateFeed } from '../releases/update-feed'
+import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 
 /** Whether a download installs when Orca quits normally, or waits for a restart someone asked for. */
 export class QuitTimeInstall {
@@ -15,6 +16,7 @@ export class QuitTimeInstall {
       feed: UpdateFeed
       status: UpdateStatusPublisher
       teamRules: TeamUpdateRules
+      macChannel?: Pick<MacUpdateChannel, 'ready'>
     }
   ) {}
 
@@ -29,6 +31,7 @@ export class QuitTimeInstall {
   // These downloads reach Squirrel inside quitAndInstall, after the final policy check.
   isMacStagingDeferred(): boolean {
     return (
+      !this.updater.macChannel?.ready &&
       process.platform === 'darwin' &&
       (this.isMacStagingHeldForTeam ||
         this.updater.settings.installMode === 'supervised-headless-serve')

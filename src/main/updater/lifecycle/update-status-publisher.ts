@@ -6,6 +6,7 @@ import type { UpdaterCodedMessage } from '../../../shared/updater/updater-failur
 import type { UpdateCheckRun } from '../checks/update-check-run'
 import { getRetainedLinuxPackageManualInstallStatus } from '../linux-package/linux-package-downloaded-status'
 import { isMacInstallerReady } from '../mac-install/updater-mac-install'
+import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 import type { UpdateNudgeCampaign } from '../nudges/update-nudge-campaign'
 import type { UpdateFeed } from '../releases/update-feed'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
@@ -24,6 +25,7 @@ export class UpdateStatusPublisher {
       available: AvailableUpdate
       check: UpdateCheckRun
       nudges: UpdateNudgeCampaign
+      macChannel?: Pick<MacUpdateChannel, 'invalidate'>
       checkFromMenu: (options: UpdateCheckOptions) => void
     }
   ) {}
@@ -55,6 +57,9 @@ export class UpdateStatusPublisher {
 
   /** `force` re-delivers a status the renderer must not miss even when it repeats the current one. */
   send(status: UpdateStatus, options?: { force?: boolean }): void {
+    if (status.state === 'checking') {
+      this.updater.macChannel?.invalidate()
+    }
     const { available, check, nudges } = this.updater
     const queuedUserCheck = check.queuedUserCheck
     const shouldLaunchQueuedUserCheck =
