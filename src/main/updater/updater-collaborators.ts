@@ -132,7 +132,8 @@ export function createUpdaterCollaborators() {
     preparation,
     quitTimeInstall,
     requiredRestart,
-    macChannel
+    macChannel,
+    refreshMacCapability: () => void downloads.refreshMacCapability()
   })
   const installs: InstallRequests = new InstallRequests({
     settings,
