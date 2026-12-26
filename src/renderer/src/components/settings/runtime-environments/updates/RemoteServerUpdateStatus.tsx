@@ -174,6 +174,48 @@ export function getRemoteServerManualUpdateHelp(
       'This server runs a development build. Update it from its source checkout.'
     )
   }
+  if (support?.reason === 'mac-probing') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macProbingHelp',
+      'Checking whether this Mac can install updates automatically. Try again in a moment.'
+    )
+  }
+  if (support?.reason === 'mac-keychain') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macKeychainHelp',
+      'Unlock the login keychain on this Mac and allow codesign (including apple-tool: partition access via security set-key-partition-list) to use the signing key, or update Orca manually on the Mac.'
+    )
+  }
+  if (support?.reason === 'mac-recovery') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macRecoveryHelp',
+      'A previous macOS update on this Mac did not finish cleanly. Recover or reinstall Orca on the Mac (see nipcat-transaction.json) before resuming automatic updates.'
+    )
+  }
+  if (support?.reason === 'mac-unsafe-path') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macUnsafePathHelp',
+      'Move Orca to a writable APFS location such as /Applications (not a disk image or translocated path), or update Orca manually on the Mac.'
+    )
+  }
+  if (support?.reason === 'mac-signature') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macSignatureHelp',
+      'This Mac build’s code signature cannot be verified for automatic updates. Reinstall or re-sign Orca on the Mac, or update it manually.'
+    )
+  }
+  if (support?.reason === 'mac-release-key') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macReleaseKeyHelp',
+      'This Mac build does not include a release verification key for automatic updates. Download and install the update manually on the Mac.'
+    )
+  }
+  if (support?.reason === 'mac-source') {
+    return t(
+      'auto.components.settings.RemoteServerUpdateStatus.macSourceHelp',
+      'Automatic updates on this Mac only apply to interactive Apple Silicon release builds. Update Orca manually on the Mac.'
+    )
+  }
   return t(
     'auto.components.settings.RemoteServerUpdateStatus.legacyHelp',
     'Update Orca on the server host.'
