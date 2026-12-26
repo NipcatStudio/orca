@@ -76,7 +76,8 @@ export function createUpdaterHandlerContext(
     quitTimeInstall,
     installer,
     installs,
-    downloads
+    downloads,
+    macChannel
   } = updater
   const { attempts, prereleaseFallback } = check
   return {
@@ -97,7 +98,7 @@ export function createUpdaterHandlerContext(
     isLocalBuildCheck: () => feed.source === 'local',
     // Explicit pinned jumps may target versions older than the running build.
     isPinnedBuildCheck: () => feed.isPinnedBuild,
-    shouldHandleUpdaterErrorEvent: () => results.ownsUpdaterError(),
+    shouldHandleUpdaterErrorEvent: () => !macChannel.active && results.ownsUpdaterError(),
     clearUpdateAvailableEventPending: (attemptId) => attempts.clearAvailableEventPending(attemptId),
     isActiveUpdateCheckAttempt: (attemptId) => attempts.isActive(attemptId),
     markUpdateCheckEventAttempt: () => attempts.markEvent(),
@@ -114,7 +115,7 @@ export function createUpdaterHandlerContext(
     isAwaitingMacStaging: () => installer.isAwaitingMacStaging(),
     isMacStagingDeferredToInstall: () => quitTimeInstall.isMacStagingDeferred(),
     shouldAcceptDownloadedUpdate: (version, obsolete) =>
-      quitTimeInstall.acceptsDownload(version, obsolete),
+      !macChannel.active && quitTimeInstall.acceptsDownload(version, obsolete),
     watchMacStaging: (version) => macStaging.start(version),
     shouldDeferMacQuitForInstall: () => settings.installMode === 'interactive',
     recordCompletedUpdateCheck: () => schedule.recordCompletedCheck(),
@@ -122,7 +123,11 @@ export function createUpdaterHandlerContext(
     sendCheckFailureStatus: (message, userInitiated, source, sourceError) =>
       failures.report(message, userInitiated, source, sourceError),
     sendErrorStatus: (failure, userInitiated) => status.sendError(failure, userInitiated),
-    sendStatus: (next) => downloads.publishProgress(next),
+    sendStatus: (next) => {
+      if (!macChannel.active || !['downloading', 'downloaded'].includes(next.state)) {
+        downloads.publishProgress(next)
+      }
+    },
     publishUpdateOffer: (offer, options) => downloads.publishOffer(offer, options),
     scheduleAutomaticUpdateCheck: (delayMs) => schedule.scheduleIn(delayMs),
     shouldSuppressMissingManifestPrereleaseFallbackEvent: (message, error) =>

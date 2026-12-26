@@ -10,7 +10,10 @@ export class AvailableUpdate {
   private automaticDownloadVersion: string | null = null
   private downloadInFlight = false
 
-  constructor(private readonly feed: UpdateFeed) {}
+  constructor(
+    private readonly feed: UpdateFeed,
+    private readonly onClear?: () => void
+  ) {}
 
   get version(): string | null {
     return this.offeredVersion
@@ -57,6 +60,7 @@ export class AvailableUpdate {
   }
 
   clear(): void {
+    this.onClear?.()
     this.offeredVersion = null
     this.offeredReleaseUrl = null
     this.automaticOfferVersion = null

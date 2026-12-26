@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { withUpdaterSpan } from '../../observability/instrumentation'
 import { runWithLaunchPath } from '../../shell-environment/hydrate-shell-path'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
@@ -30,6 +31,7 @@ import type { InstallPreparation } from './install-preparation'
 import { preflightMacInstall } from './mac-install-preflight'
 import type { QuitTimeInstall } from './quit-time-install'
 import type { RequiredTeamRestart } from './required-team-restart'
+import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 
 /** Runs one admitted restart into the native installer, and rolls it back if that fails. */
 export class UpdateInstaller {
@@ -43,6 +45,7 @@ export class UpdateInstaller {
       preparation: InstallPreparation
       quitTimeInstall: QuitTimeInstall
       requiredRestart: RequiredTeamRestart
+      macChannel: MacUpdateChannel
     }
   ) {}
 
@@ -172,6 +175,24 @@ export class UpdateInstaller {
           return
         }
 
+        if (this.updater.macChannel.ready) {
+          installerSessionRelease.freezeWindowListForInstaller()
+          await this.updater.macChannel.install(
+            app.getVersion(),
+            pendingVersion,
+            app.getPath('userData'),
+            () => handoff.isInProgress && feed.source === 'release' && canProceed()
+          )
+          handoff.markNativeInvoked()
+          setMacInstallPreflightInProgress(false)
+          handoff.commit()
+          try {
+            installerSessionRelease.releaseSessionsForInstaller()
+          } finally {
+            app.quit()
+          }
+          return
+        }
         // Mark before native invoke so synchronous errors can recover; pre-native errors cannot.
         setMacInstallPreflightInProgress(false)
         handoff.markNativeInvoked()
@@ -230,6 +251,9 @@ export class UpdateInstaller {
         return
       }
       const quitAndInstallNativeInvokedBeforeReset = handoff.isNativeInvoked
+      if (this.updater.macChannel.ready) {
+        status.notifyWindow('updater:quitAndInstallAborted')
+      }
       failServeUpdateHandoff('Could not invoke the native updater.')
       handoff.reset()
       recordUpdaterLifecycle(
@@ -240,7 +264,7 @@ export class UpdateInstaller {
           message: 'Could not start update install'
         }
       )
-      if (preparingProfile && pendingVersion) {
+      if ((preparingProfile || this.updater.macChannel.ready) && pendingVersion) {
         requiredRestart.sendInstallFailure({
           state: 'error',
           version: pendingVersion,

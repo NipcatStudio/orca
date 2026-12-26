@@ -18,6 +18,7 @@ import { TeamUpdateRules } from './lifecycle/team-update-rules'
 import { UpdateDownloads } from './lifecycle/update-downloads'
 import { UpdateStatusPublisher } from './lifecycle/update-status-publisher'
 import { UpdaterSettings } from './lifecycle/updater-settings'
+import { MacUpdateChannel } from './mac-install/nipcat/channel'
 import { UpdateNudgeCampaign } from './nudges/update-nudge-campaign'
 import { ReleaseFeedPin } from './releases/release-feed-pin'
 import { UpdateFeed } from './releases/update-feed'
@@ -30,7 +31,8 @@ export function createUpdaterCollaborators() {
   const settings = new UpdaterSettings()
   const feed = new UpdateFeed()
   const nudges = new UpdateNudgeCampaign()
-  const available = new AvailableUpdate(feed)
+  const macChannel = new MacUpdateChannel()
+  const available = new AvailableUpdate(feed, () => macChannel.invalidate())
   const check = new UpdateCheckRun({ feed, onStall: () => results.settleStalled() })
   const status = new UpdateStatusPublisher({
     settings,
@@ -38,6 +40,7 @@ export function createUpdaterCollaborators() {
     available,
     check,
     nudges,
+    macChannel,
     checkFromMenu: (options: UpdateCheckOptions) => checks.checkFromMenu(options)
   })
   const schedule = new UpdateCheckSchedule({
@@ -96,7 +99,7 @@ export function createUpdaterCollaborators() {
   })
 
   // Installing.
-  const quitTimeInstall = new QuitTimeInstall({ settings, feed, status, teamRules })
+  const quitTimeInstall = new QuitTimeInstall({ settings, feed, status, teamRules, macChannel })
   const requiredRestart: RequiredTeamRestart = new RequiredTeamRestart({
     settings,
     status,
@@ -119,7 +122,8 @@ export function createUpdaterCollaborators() {
     handoff,
     preparation,
     quitTimeInstall,
-    requiredRestart
+    requiredRestart,
+    macChannel
   })
   const installs: InstallRequests = new InstallRequests({
     settings,
@@ -132,7 +136,8 @@ export function createUpdaterCollaborators() {
     preparation,
     quitTimeInstall,
     requiredRestart,
-    installer
+    installer,
+    macChannel
   })
   const downloads = new UpdateDownloads({
     settings,
@@ -147,13 +152,15 @@ export function createUpdaterCollaborators() {
     macStaging,
     handoff,
     preparation,
-    installs
+    installs,
+    macChannel
   })
 
   return {
     settings,
     feed,
     nudges,
+    macChannel,
     available,
     check,
     status,
