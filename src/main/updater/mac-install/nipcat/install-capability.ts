@@ -4,6 +4,7 @@ import { access, lstat, realpath, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isNipcatStableVersion } from '../../../../shared/updater/release-channel'
+import { recordUpdaterLifecycle } from '../../updater-lifecycle-diagnostics'
 import { isValidEd25519PublicKey, releaseKeyConfigured } from './release-artifact'
 
 export type Signature = {
@@ -42,6 +43,52 @@ export const cleanEnv = {
   ...(process.env.ORCA_BACKGROUND_LAUNCH === '1' ? { ORCA_BACKGROUND_LAUNCH: '1' } : {})
 }
 
+const SAFE_PROBE_ERROR_MESSAGES = new Set([
+  'Unsafe path',
+  'Volume mismatch',
+  'Requires writable APFS',
+  'Invalid application path',
+  'Unsafe application path',
+  'Invalid signature'
+])
+
+function sanitizeCommandFailureDetail(
+  tool: string,
+  result: { code: number | null; timedOut: boolean; outputTruncated?: boolean; stderr: string }
+): string {
+  if (result.timedOut) {
+    return `${tool}:timeout`
+  }
+  if (result.outputTruncated) {
+    return `${tool}:output-truncated`
+  }
+  const firstLine = result.stderr.trim().split(/\r?\n/, 1)[0]?.trim() ?? ''
+  if (/^[a-z0-9-]+$/i.test(firstLine) && firstLine.length <= 40) {
+    return `${tool}:${firstLine}`
+  }
+  return `${tool}:exit-${result.code ?? 'signal'}`
+}
+
+function extractProbeFailureDetail(error: unknown): string {
+  if (
+    error instanceof Error &&
+    'probeDetail' in error &&
+    typeof error.probeDetail === 'string' &&
+    error.probeDetail.length > 0
+  ) {
+    return error.probeDetail
+  }
+  if (error instanceof Error) {
+    if ('code' in error && typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code)) {
+      return `errno:${error.code}`
+    }
+    if (SAFE_PROBE_ERROR_MESSAGES.has(error.message)) {
+      return error.message.toLowerCase().replaceAll(' ', '-')
+    }
+  }
+  return 'unknown'
+}
+
 export async function command(program: string, args: string[], timeoutMs = 30000): Promise<string> {
   const result = await runProcess({
     program,
@@ -53,7 +100,11 @@ export async function command(program: string, args: string[], timeoutMs = 30000
     killOnOutputLimit: true
   })
   if (result.code !== 0 || result.timedOut || result.outputTruncated) {
-    throw new Error(`macOS update check failed: ${program.split('/').pop()}`)
+    const tool = program.split('/').pop() ?? 'command'
+    const error = Object.assign(new Error(`macOS update check failed: ${tool}`), {
+      probeDetail: sanitizeCommandFailureDetail(tool, result)
+    })
+    throw error
   }
   return result.stdout.trim()
 }
@@ -173,7 +224,12 @@ export async function probeMac(
       reason: 'available',
       destination: { target, helper, oldID, parentID, keychain, signature }
     }
-  } catch {
+  } catch (error) {
+    recordUpdaterLifecycle(
+      'macos_local_resign_probe_failed',
+      { reason, detail: extractProbeFailureDetail(error) },
+      { level: 'warn', message: 'macOS local-resign capability probe fell back to manual' }
+    )
     return { kind: 'manual', reason }
   }
 }
