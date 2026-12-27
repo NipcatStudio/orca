@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { access, lstat, realpath, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { isNipcatStableVersion } from '../../../../shared/updater/release-channel'
+import { isNipcatStableVersion } from '#shared/updater/release-channel'
 import { recordUpdaterLifecycle } from '../../updater-lifecycle-diagnostics'
 import { isValidEd25519PublicKey, releaseKeyConfigured } from './release-artifact'
 
@@ -52,6 +52,13 @@ const SAFE_PROBE_ERROR_MESSAGES = new Set([
   'Invalid signature'
 ])
 
+const KNOWN_HELPER_ERROR_CODES = new Set([
+  'invalid-signature',
+  'keychain-locked',
+  'key-unavailable',
+  'partition-denied'
+])
+
 function sanitizeCommandFailureDetail(
   tool: string,
   result: { code: number | null; timedOut: boolean; outputTruncated?: boolean; stderr: string }
@@ -63,7 +70,7 @@ function sanitizeCommandFailureDetail(
     return `${tool}:output-truncated`
   }
   const firstLine = result.stderr.trim().split(/\r?\n/, 1)[0]?.trim() ?? ''
-  if (/^[a-z0-9-]+$/i.test(firstLine) && firstLine.length <= 40) {
+  if (KNOWN_HELPER_ERROR_CODES.has(firstLine)) {
     return `${tool}:${firstLine}`
   }
   return `${tool}:exit-${result.code ?? 'signal'}`
@@ -225,11 +232,15 @@ export async function probeMac(
       destination: { target, helper, oldID, parentID, keychain, signature }
     }
   } catch (error) {
-    recordUpdaterLifecycle(
-      'macos_local_resign_probe_failed',
-      { reason, detail: extractProbeFailureDetail(error) },
-      { level: 'warn', message: 'macOS local-resign capability probe fell back to manual' }
-    )
+    try {
+      recordUpdaterLifecycle(
+        'macos_local_resign_probe_failed',
+        { reason, detail: extractProbeFailureDetail(error) },
+        { level: 'warn', message: 'macOS local-resign capability probe fell back to manual' }
+      )
+    } catch {
+      // Ignore diagnostics failure so capability fallback contract is never broken.
+    }
     return { kind: 'manual', reason }
   }
 }
