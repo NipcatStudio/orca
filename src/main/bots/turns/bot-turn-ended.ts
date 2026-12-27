@@ -27,6 +27,10 @@ import { settleRefusedGroupSwitch } from '../groups/bot-group-stopped-turn'
 import { noteBotGroupMemberReply } from '../groups/bot-group-latest'
 import { markGroupUnread } from '../groups/bot-group-unread'
 import { botSessionLane } from '../chats/bot-session-instructions'
+import {
+  currentNipcatBotFocusSnapshot,
+  getRuntimeNipcatBotFocusPolicy
+} from '../nipcat-bot-focus-policy'
 
 /** A bot session's turn ended, its work too: settle the request it answered. */
 export function botTurnEnded(
@@ -135,7 +139,25 @@ export type BotSessionHooks = {
 export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
   const bots = createBotLookupIndex(() => runtime.parts.bots.records.list())
   const routeIdleItem = createBotIdleItemChatRouter()
+  const focusPolicy = getRuntimeNipcatBotFocusPolicy(
+    runtime,
+    () => {
+      try {
+        return runtime.requireStore?.()?.getSettings?.()
+      } catch {
+        return undefined
+      }
+    },
+    (listener) => {
+      try {
+        return runtime.requireStore?.()?.onSettingsChanged?.(listener)
+      } catch {
+        return undefined
+      }
+    }
+  )
   const notes = createBotTurnNotes({
+    focusPolicy,
     audience: createBotTurnAudience({
       parts: {
         orchestration: {
@@ -160,9 +182,16 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
       import('../chats/bot-recent-chats').then(({ readBotRecentChats }) =>
         readBotRecentChats(runtime, botId, sessionId, agent)
       ),
-    activeWork: (botId, scope, turn) =>
-      import('../work/bot-active-work-read').then(({ readBotActiveWork }) =>
-        readBotActiveWork(runtime, botId, scope, turn)
+    activeWork: (botId, scope, turn, sessionId) =>
+      import('../nipcat-bot-active-work').then(({ readNipcatActiveWork }) =>
+        readNipcatActiveWork(
+          runtime,
+          botId,
+          scope,
+          turn,
+          sessionId,
+          currentNipcatBotFocusSnapshot() ?? focusPolicy.snapshot()
+        )
       ),
     bot: (botId) => runtime.parts.bots.records.list().find((bot) => bot.id === botId) ?? null,
     choices: (botId) => runtime.parts.bots.records.workChoices(bots.byId(botId) ?? null),
