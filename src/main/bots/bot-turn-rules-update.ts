@@ -7,8 +7,11 @@ import type { BotAgent } from '../../shared/bot-types'
 import { formatBotRulesText, formatBotRulesUpdate } from '../../shared/bots/bot-rules-update-text'
 import { botConnectedChatApps, type ChatAppSource } from '../../shared/connectors/chat-app-registry'
 import type { StructuredAgentSessionTurnContextPlan } from '../native-chat/agent-session-wire/structured-agent-session-turn-context'
+import { BOT_ITEMS_UI_READY } from '../../shared/bot-items-ui'
 import { botTurnFingerprint as fingerprint } from './bot-turn-memory-update'
 import { botRulesBlock, type BotRulesOwner, type BotPreambleConnectors } from './bot-preamble'
+import { currentNipcatBotFocusEnabled } from './nipcat-bot-focus-policy'
+import { reconcileNipcatFallbackRulesBlock } from './nipcat-bot-focus-rules'
 
 // Bumped when stored keys stop vouching for contexts; v2: resumed Claude kept its first prompt.
 const KEY_VERSION = 'v2'
@@ -103,6 +106,7 @@ export function resolvedBotTurnRules(
   lane?: BotLane
 ): BotTurnRules {
   const { agent, block, name, cliCommand } = orcaRules
+  const focusEnabled = currentNipcatBotFocusEnabled()
   const nextChatApps = currentBotChatApps && agent ? currentBotChatApps(botId, agent) : null
   const nextBlock =
     agent && (nextChatApps !== null || bot !== null)
@@ -110,9 +114,13 @@ export function resolvedBotTurnRules(
           agent,
           bot,
           nextChatApps ?? (bot ? botConnectedChatApps(bot) : undefined),
-          cliCommand
+          cliCommand,
+          focusEnabled
         )
-      : block
+      : reconcileNipcatFallbackRulesBlock(block, {
+          enabled: focusEnabled,
+          itemsUiReady: BOT_ITEMS_UI_READY
+        })
   return { ...orcaRules, lane, block: nextBlock, name: bot?.name ?? name }
 }
 
