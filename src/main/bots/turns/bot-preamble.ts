@@ -7,7 +7,7 @@ import {
   type Bot,
   type BotAgent
 } from '../../../shared/bot-types'
-import { botLaneCharter, type BotLane } from '../../../shared/bots/bot-lanes'
+import { botLaneCharter, type BotLane } from '#shared/bots/bot-lanes'
 import {
   botConnectedChatApps,
   type BotChatAppLinks,
@@ -45,11 +45,18 @@ import { teamSharingOn } from '../team-share/team-sharing-switch'
 import { windowsSandboxCliEscalationRule } from '../../../shared/cli/windows-sandbox-cli-escalation'
 import { BOT_ORCA_CLI, botOrcaCliCommand, type BotSessionPlace } from './bot-orca-cli-command'
 import {
+  BOT_WORKERS_PULL_REQUEST_RULE,
   botGuides,
   botPreambleConnectors,
+  botWorkersDelegation,
   type BotPreambleConnectors,
   whoYouActAs
 } from '../bot-preamble-sections'
+import {
+  applyNipcatBotFocusRulesBlock,
+  currentNipcatBotFocusEnabled,
+  shouldIncludeWindowsSandboxCliRule
+} from '../nipcat-bot-focus-rules'
 
 export { BOT_ORCA_CLI, botPreambleConnectors, type BotPreambleConnectors }
 
@@ -62,7 +69,6 @@ const BOT_MEMORY_SEARCH =
 
 const botCliAlias = (cli: string): string =>
   cli === 'orca' ? '' : `Run Orca CLI commands as \`${cli}\` (written \`orca\` below).`
-
 
 // Only where the agent is known to start that later turn; Orca promises others nothing about it.
 const laterTurnRule = (agent: BotAgent): string =>
@@ -80,10 +86,12 @@ const botCoreRules = (
   connectors: Required<BotPreambleConnectors>,
   slackQuestionCards: boolean,
   hasWakeConnection: boolean,
-  { codeWork, questions }: BotWorkChoiceTexts
+  choices: BotWorkChoices,
+  { codeWork, questions }: BotWorkChoiceTexts,
+  focusEnabled: boolean
 ): string[] => [
   // A bot's home is on this computer, so its agent's shell is native Windows here.
-  ...(process.platform === 'win32'
+  ...(shouldIncludeWindowsSandboxCliRule(process.platform, agent, focusEnabled)
     ? [`- ${windowsSandboxCliEscalationRule(BOT_ORCA_CLI, `\`${BOT_ORCA_CLI} bot reply\``)}`]
     : []),
   `- Re-run commands for current state (listings/MEMORY.md go stale). Single-quote flag values even if help shows double quotes (double quotes run \`$(...)\`/\`\\\`...\\\`\`; in single quotes, ${BOT_SHELL_QUOTING}). Use \`--text-file\`/\`--body-file\` for multiline text (never heredocs).`,
@@ -103,7 +111,9 @@ const botCoreRules = (
   ...(BOT_ITEMS_UI_READY ? [questions.rule(slackQuestionCards)] : []),
   ...(BOT_ITEMS_UI_READY && agent === 'antigravity' ? [questions.antigravityRule] : []),
   `- Automations & waits: use Orca automations (never native schedulers/polling); run \`orca automations trigger-options --bot <name>\` before every \`create\`; 1 request = 1 automation; confirm its trigger (offer closest event/schedule if none fits). "Tell me when X" / "remind me at Y" is a wait (\`--once\`, narrowest event, optional \`--by <ISO>\`; no \`--on\` for plain reminders) here (${sharing ? "requester's Home Chat if elsewhere" : 'your Chat if elsewhere'})${connectors.slack ? '; Slack-thread waits post back there' : ''}. Promise a later update only if a worker or wait will wake you.`,
-  ...(connectors.github ? [codeWork.pullRequests] : []),
+  ...(connectors.github
+    ? [choices.codeWork === 'workers' ? BOT_WORKERS_PULL_REQUEST_RULE : codeWork.pullRequests]
+    : []),
   `- Cross-bot: check \`orca bot list\` for work outside your purpose (before asking which project) or \`@\`-mentions (\`orca orchestration send --to bot:<name> --type question|handoff\`, or \`reply --id <msg>\`). Status never wakes: ${questions.status} (send a handoff if the other bot must act). Answer agent mail with only what it asks (no thanks/acks).`,
   SAVE_WORK_CHOICE_RULE,
   '- "[Orca rules update]" replaces your name and everything before SOUL.md here; never SOUL.md, MEMORY.md or the current request.'
@@ -203,7 +213,8 @@ export function botRulesSections(
   connectors?: BotPreambleConnectors,
   hasChatApps = false,
   cli = BOT_ORCA_CLI,
-  choices: BotWorkChoices = BOT_WORK_CHOICE_DEFAULTS
+  choices: BotWorkChoices = BOT_WORK_CHOICE_DEFAULTS,
+  focusEnabled = currentNipcatBotFocusEnabled()
 ): BotRulesSections {
   const sharing = teamSharingOn()
   const resolved: Required<BotPreambleConnectors> = {
@@ -223,19 +234,28 @@ export function botRulesSections(
     hasWakeConnection,
     choices.codeWork,
     choices.questions,
-    cli
+    cli,
+    focusEnabled
   ].join(':')
   const cached = botRulesByKey.get(key)
   if (cached) {
     return cached
   }
   const texts = botWorkChoiceTexts(choices)
-  const delegation = texts.codeWork.rule(agent)
+  const delegation =
+    choices.codeWork === 'workers'
+      ? botWorkersDelegation(agent, resolved)
+      : texts.codeWork.rule(agent)
   const identity = `## Who you act as\n\n${whoYouActAs(resolved, hasWakeConnection).join('\n')}`
-  const rules = `## Core rules\n\n${botCoreRules(agent, sharing, resolved, slackQuestionCards, hasWakeConnection, texts).join('\n')}`
-  const guides = `## On-demand guides\n\n${botGuides(resolved).join('\n')}`
+  const rules = `## Core rules\n\n${botCoreRules(agent, sharing, resolved, slackQuestionCards, hasWakeConnection, choices, texts, focusEnabled).join('\n')}`
+  const guides = `## On-demand guides\n\n${botGuides(resolved, texts).join('\n')}`
   const alias = botCliAlias(cli)
-  const block = [...(alias ? [alias] : []), delegation, identity, rules, guides].join('\n\n')
+  const baseBlock = [...(alias ? [alias] : []), delegation, identity, rules, guides].join('\n\n')
+  const block = applyNipcatBotFocusRulesBlock(baseBlock, {
+    enabled: focusEnabled,
+    itemsUiReady: BOT_ITEMS_UI_READY,
+    questions: choices.questions
+  })
   const sections = Object.freeze({ delegation, identity, rules, guides, block })
   botRulesByKey.set(key, sections)
   return sections
@@ -246,7 +266,8 @@ export function botRulesBlock(
   agent: BotAgent,
   owner?: BotPreambleConnectors | BotRulesOwner | null,
   chatApps?: readonly ChatAppSource[],
-  cliCommand = BOT_ORCA_CLI
+  cliCommand = BOT_ORCA_CLI,
+  focusEnabled = currentNipcatBotFocusEnabled()
 ): string {
   const connectors = owner && 'name' in owner ? botPreambleConnectors(owner) : owner
   const apps = chatApps ?? (owner && 'name' in owner ? botConnectedChatApps(owner) : undefined)
@@ -256,7 +277,8 @@ export function botRulesBlock(
     { ...connectors, slack: apps?.includes('slack') ?? connectors?.slack },
     Boolean(apps?.length) || Boolean(owner && 'name' in owner && botHasWakeConnection(owner)),
     cliCommand,
-    choices
+    choices,
+    focusEnabled
   )
   return renderBotBlockWithChatApps(sections, apps, cliCommand)
 }
