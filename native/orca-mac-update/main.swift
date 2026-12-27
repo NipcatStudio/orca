@@ -105,7 +105,9 @@ func partitionLabelAllowsCodesign(_ label: String) -> Bool {
     // SecACLCopyContents returns kSecACLAuthorizationPartitionID labels as hex-encoded XML plists on macOS login keychains.
     let candidates = [hexDecode(label), label.data(using: .utf8)].compactMap { $0 }
     for data in candidates {
-        if let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        if let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: &format) as? [String: Any],
+           format == .xml,
            let partitions = plist["Partitions"] as? [String] {
             return partitions.contains("apple-tool:")
         }
