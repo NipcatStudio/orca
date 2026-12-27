@@ -1,29 +1,16 @@
 import { spawnProcess } from '@orca/process-host'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  statfs,
-  unlink,
-  writeFile
-} from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, statfs, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import {
-  isProcessAlive,
-  macCoordinationRoot
-} from '../../../../shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import {
-  isShipItRunningForBundleId,
-  listProcessCommands
-} from '../../../../shared/desktop-distribution/macos/shipit-process-listing'
-import { appBundle, cleanEnv, command, directoryID, probeMac } from './install-capability'
+import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
+import { appBundle, cleanEnv, directoryID, probeMac } from './install-capability'
+import { assertShipItIdle, coordinationDir } from './shipit-idle'
 import type { Staged } from './stage-bundle'
+
+export { assertShipItIdle }
 
 export class MacCommitUncertainError extends Error {
   constructor(
@@ -34,9 +21,7 @@ export class MacCommitUncertainError extends Error {
   }
 }
 
-const coordination = (home: string): string =>
-  join(macCoordinationRoot(home), 'bundle-coordination')
-const journal = (home: string): string => join(coordination(home), 'nipcat-transaction.json')
+const journal = (home: string): string => join(coordinationDir(home), 'nipcat-transaction.json')
 
 async function readJournal(home: string): Promise<Record<string, unknown> | null> {
   try {
@@ -120,82 +105,6 @@ export async function acknowledgeStartup(
   )
 }
 
-async function isLockHolderAlive(lockPath: string): Promise<boolean> {
-  let holder: unknown = null
-  try {
-    holder = JSON.parse(await readFile(lockPath, 'utf8'))
-  } catch {
-    // Unreadable or half-written: cannot prove holder is alive, treat as stale.
-    return false
-  }
-  if (typeof holder !== 'object' || holder === null || !('pid' in holder)) {
-    return false
-  }
-  const holderPid = Number((holder as { pid: unknown }).pid)
-  if (!Number.isSafeInteger(holderPid) || holderPid <= 0 || !isProcessAlive(holderPid)) {
-    return false
-  }
-  const startedAt =
-    'startedAt' in holder ? Number((holder as { startedAt: unknown }).startedAt) : Number.NaN
-  if (process.platform === 'darwin' && Number.isFinite(startedAt) && startedAt > 0) {
-    try {
-      const lstart = await command('/bin/ps', ['-p', String(holderPid), '-o', 'lstart='], 5000)
-      const parsedMs = Date.parse(lstart)
-      if (Number.isFinite(parsedMs)) {
-        const expectedSec = Math.floor(startedAt / 1_000_000)
-        const actualSec = Math.floor(parsedMs / 1000)
-        if (Math.abs(expectedSec - actualSec) > 5) {
-          return false
-        }
-      }
-    } catch {
-      return isProcessAlive(holderPid)
-    }
-  }
-  return true
-}
-
-export async function assertShipItIdle(home: string): Promise<string> {
-  const dir = coordination(home)
-  const lockPath = join(dir, 'install.lock')
-  const shipIt = join(home, 'Library/Caches/com.stablyai.orca.ShipIt/ShipItState.plist')
-  const missing = (error: NodeJS.ErrnoException): null => {
-    if (error.code !== 'ENOENT') {
-      throw error
-    }
-    return null
-  }
-  const lockStat = await lstat(lockPath).catch(missing)
-  if (lockStat) {
-    if (await isLockHolderAlive(lockPath)) {
-      throw new Error('Another macOS update is staged or active')
-    }
-    const recheck = await lstat(lockPath).catch(missing)
-    if (
-      recheck &&
-      recheck.dev === lockStat.dev &&
-      recheck.ino === lockStat.ino &&
-      !(await isLockHolderAlive(lockPath))
-    ) {
-      await unlink(lockPath).catch(() => undefined)
-    } else if (recheck) {
-      throw new Error('Another macOS update is staged or active')
-    }
-  }
-  const owners = await readdir(join(dir, 'shipit-staging-owners')).catch(missing)
-  if (
-    (await lstat(shipIt).catch(missing)) ||
-    owners?.some((pid) => /^[1-9]\d*$/.test(pid) && isProcessAlive(Number(pid)))
-  ) {
-    throw new Error('Another macOS update is staged or active')
-  }
-  const processes = await listProcessCommands()
-  if (processes === null || isShipItRunningForBundleId(processes, 'com.stablyai.orca')) {
-    throw new Error('ShipIt may be active')
-  }
-  return shipIt
-}
-
 export async function handoff(
   staged: Staged,
   current: string,
@@ -225,7 +134,7 @@ export async function handoff(
   if (await recoveryRequired(target, manifest.version, home)) {
     throw new Error('Previous macOS update needs manual recovery')
   }
-  const dir = coordination(home)
+  const dir = coordinationDir(home)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   await directoryID(dir)
   const shipIt = await assertShipItIdle(home)
