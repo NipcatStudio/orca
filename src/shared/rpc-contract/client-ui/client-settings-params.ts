@@ -172,6 +172,7 @@ export const SettingsUpdate = lazyZodSchema(() =>
       botCodeWork: BotCodeWorkSchema.optional(),
       botQuestions: BotQuestionsSchema.optional(),
       botWorkIntro: BotWorkIntroSchema.optional(),
+      nipcatBotFocusEnabled: z.boolean().optional(),
       nativeChatQueueFollowUps: z.boolean().optional(),
       nativeChatCiResultLines: z.boolean().optional(),
       chatNaming: HostChatNamingUpdateSchema.optional(),
