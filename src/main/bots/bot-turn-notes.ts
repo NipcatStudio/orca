@@ -32,7 +32,8 @@ export type BotTurnNoteSources = {
   activeWork: (
     botId: string,
     scope: BotActiveWorkScope,
-    turn: BotActiveWorkTurn
+    turn: BotActiveWorkTurn,
+    sessionId?: string
   ) => Promise<BotActiveWorkSection>
   /** The agent, for who typed a turn's message (`botMessageTypist`). */
   bot: (botId: string) => Pick<Bot, 'shares'> | null
@@ -65,13 +66,15 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
   const activeWorkSlot = (
     botId: string,
     audience: BotTurnAudience,
-    turn: BotActiveWorkTurn
+    turn: BotActiveWorkTurn,
+    sessionId?: string
   ): Promise<BotActiveWorkSection | undefined> =>
     withTimeout<BotActiveWorkSection | undefined>(
       sources.activeWork(
         botId,
         { items: turnItems(audience), workers: botTurnScope(audience).ownerWork },
-        turn
+        turn,
+        sessionId
       ),
       BOT_WORK_NOTE_TIMEOUT_MS,
       undefined
@@ -96,7 +99,12 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
               undefined
             )
           : undefined,
-        activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })
+        activeWorkSlot(
+          botId,
+          audience,
+          { agent, cliCommand: botSessionCliCommand(sessionId) },
+          sessionId
+        )
       ])
       return {
         chats,
@@ -126,7 +134,7 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
             focusEnabled
           )
         : null
-      const work = await activeWorkSlot(botId, audience, { agent, cliCommand })
+      const work = await activeWorkSlot(botId, audience, { agent, cliCommand }, sessionId)
       const needsYou =
         !automationRun && work?.needsYou && scope.ownerAsks
           ? botNeedsYouInChatNote(needsYouSaid, sessionId, work.needsYou, cliCommand)

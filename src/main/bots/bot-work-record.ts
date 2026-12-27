@@ -15,6 +15,8 @@ import {
   type BotWorkReadMode
 } from './bot-work-row-read'
 import type { BotTurnAddress, BotWorkCheck, BotWorkRecordDeps } from './bot-work-types'
+import { filterNipcatWorkRows } from './nipcat-bot-work-scope'
+import { botWorkTurnNoteFingerprint, type BotWorkTurnNoteDetail } from './nipcat-bot-work-note'
 
 export type {
   BotTurnAddress,
@@ -123,24 +125,51 @@ export class BotWorkRecord {
     }
   }
 
+  /** Structured turn-note read preserving timeout vs explicit empty for delivery-gated dedupe. */
+  async readTurnNoteDetail(
+    sessionId: string,
+    message: Pick<AgentJournalMessageItem, 'origin'>
+  ): Promise<BotWorkTurnNoteDetail> {
+    this.handedOver(sessionId, message)
+    const turn = await this.turnOf(sessionId)
+    if (!turn) {
+      return { kind: 'empty' }
+    }
+    const timedOut = Symbol('work-note-timed-out')
+    const read = async () => {
+      const live = await this.deps.store().live(turn.botId, turn.address)
+      return live ? this.check(live) : null
+    }
+    const checked = await withTimeout<BotWorkCheck | null | typeof timedOut>(
+      read(),
+      BOT_WORK_NOTE_TIMEOUT_MS,
+      timedOut
+    )
+    if (checked === timedOut) {
+      return { kind: 'timed-out' }
+    }
+    if (!checked) {
+      return { kind: 'empty' }
+    }
+    const text = botWorkTurnNote(checked, this.deps.cliCommand?.(sessionId))
+    return { kind: 'note', text, fingerprint: botWorkTurnNoteFingerprint(checked, text) }
+  }
+
   /** What a turn from a conversation with live work is told: which worker to send follow-ups to. */
   async turnNote(
     sessionId: string,
     message: Pick<AgentJournalMessageItem, 'origin'>
   ): Promise<string | null> {
-    this.handedOver(sessionId, message)
-    const turn = await this.turnOf(sessionId)
-    const read = async () => {
-      const live = turn && (await this.deps.store().live(turn.botId, turn.address))
-      return live ? this.check(live) : null
-    }
-    // The store's read is within the wait too: a stalled worker never holds the turn back.
-    const checked = turn && (await withTimeout(read(), BOT_WORK_NOTE_TIMEOUT_MS, null))
-    return checked ? botWorkTurnNote(checked, this.deps.cliCommand?.(sessionId)) : null
+    const detail = await this.readTurnNoteDetail(sessionId, message)
+    return detail.kind === 'note' ? detail.text : null
   }
 
-  private async listRows(botId: string, mode: BotWorkReadMode): Promise<BotWorkerSummary[]> {
-    const rows = await this.deps.store().liveRows(botId)
+  private async listRows(
+    botId: string,
+    mode: BotWorkReadMode,
+    sourceChatIds?: ReadonlySet<string>
+  ): Promise<BotWorkerSummary[]> {
+    const rows = filterNipcatWorkRows(await this.deps.store().liveRows(botId), sourceChatIds)
     if (rows.length === 0) {
       return []
     }
@@ -217,8 +246,8 @@ export class BotWorkRecord {
 
   /** Only the live workers and completed workers with an open/draft PR needed for turn context,
    *  skipping remote workspace RPCs and workspaces of rows active-work never shows. */
-  listActive(botId: string): Promise<BotWorkerSummary[]> {
-    return this.listRows(botId, 'active')
+  listActive(botId: string, sourceChatIds?: ReadonlySet<string>): Promise<BotWorkerSummary[]> {
+    return this.listRows(botId, 'active', sourceChatIds)
   }
 
   /** The pull requests a conversation's live work opened, as its workspaces' rows show them; read

@@ -23,6 +23,10 @@ import { createBotIdleItemChatRouter } from './bot-idle-item-chat'
 import { botSessionAgent } from './bot-preamble'
 import { botSessionLane } from './bot-session-instructions'
 import { noteBotGroupMemberReply } from './bot-group-latest'
+import {
+  currentNipcatBotFocusSnapshot,
+  getRuntimeNipcatBotFocusPolicy
+} from './nipcat-bot-focus-policy'
 
 /** A bot session's turn ended, its work too: settle the request it answered. */
 export function botTurnEnded(
@@ -134,7 +138,25 @@ export type BotSessionHooks = {
 export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
   const bots = createBotLookupIndex(() => runtime.bots.list())
   const routeIdleItem = createBotIdleItemChatRouter()
+  const focusPolicy = getRuntimeNipcatBotFocusPolicy(
+    runtime,
+    () => {
+      try {
+        return runtime.requireStore?.()?.getSettings?.()
+      } catch {
+        return undefined
+      }
+    },
+    (listener) => {
+      try {
+        return runtime.requireStore?.()?.onSettingsChanged?.(listener)
+      } catch {
+        return undefined
+      }
+    }
+  )
   const notes = createBotTurnNotes({
+    focusPolicy,
     audience: createBotTurnAudience({
       getOrchestrationDb: () => runtime.getOrchestrationDb(),
       getExistingOrchestrationDb: () => runtime.getExistingOrchestrationDb(),
@@ -155,9 +177,16 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
       import('./bot-recent-chats').then(({ readBotRecentChats }) =>
         readBotRecentChats(runtime, botId, sessionId, agent)
       ),
-    activeWork: (botId, scope, turn) =>
-      import('./bot-active-work-read').then(({ readBotActiveWork }) =>
-        readBotActiveWork(runtime, botId, scope, turn)
+    activeWork: (botId, scope, turn, sessionId) =>
+      import('./nipcat-bot-active-work').then(({ readNipcatActiveWork }) =>
+        readNipcatActiveWork(
+          runtime,
+          botId,
+          scope,
+          turn,
+          sessionId,
+          currentNipcatBotFocusSnapshot() ?? focusPolicy.snapshot()
+        )
       ),
     bot: (botId) => runtime.bots.list().find((bot) => bot.id === botId) ?? null,
     routeIdleItems: (botId, sessionId, candidates) => {
