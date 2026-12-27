@@ -215,6 +215,12 @@
   "nipcat": {
     "pluginConsent": {
       "bundledMcpWarning": "Agents can use its MCP servers. Local servers can run bundled code, access files and start programs with your account’s permissions."
+    },
+    "settings": {
+      "bots": {
+        "focus": "Bot focus mode",
+        "focusDescription": "Suppress every-5-turn unanswered reminders, isolate Topic Lane active work, deduplicate unchanged worker notes, and narrow Needs you to hard blockers. Turning this off restores native behavior for these rules."
+      }
     }
   }
 }

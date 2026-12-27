@@ -160,6 +160,12 @@
   "nipcat": {
     "pluginConsent": {
       "bundledMcpWarning": "智能体可使用插件的 MCP 服务器。本地服务器可以用你的账户权限运行随包代码、访问文件和启动程序。"
+    },
+    "settings": {
+      "bots": {
+        "focus": "Bot 专注模式",
+        "focusDescription": "关闭每 5 轮未答提醒、隔离专线活跃任务、对未变化的 Worker 状态去重，并将 Needs you 收紧到 4 类硬阻塞。关闭后恢复这几项的原生策略。"
+      }
     }
   }
 }
