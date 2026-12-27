@@ -165,6 +165,7 @@ describe('bot preamble size, placement and safety budget', () => {
             lines.splice(index, 1)
           }
           if (field === 'discordServers') {
+            removeExact((line) => line.startsWith('- Discord: `orca discord read`'))
             removeExact((line) => line.startsWith('- On Discord, writing `<@id>`'))
             removeExact((line) =>
               line.startsWith('- Leave a Discord thread (`orca bot reply --leave-thread`)')

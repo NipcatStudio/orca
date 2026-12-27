@@ -22,9 +22,12 @@ import { botWorkChoiceTexts } from '#shared/bots/settings/bot-work-choice-texts'
 import { BOT_WORK_NOTE_TIMEOUT_MS } from '../work/bot-work-record'
 import { botSessionCliCommand } from '../chats/bot-session-cli-command'
 import { botNeedsYouInChatNote, botUnansweredQuestionNote } from './bot-unanswered-question-note'
+import { currentNipcatBotFocusSnapshot, type NipcatBotFocusPolicy } from './nipcat-bot-focus-policy'
+import { focusUnansweredQuestionNote } from './nipcat-bot-focus-rules'
 
 export type BotTurnNoteSources = {
   isTopicLane?: (sessionId: string) => boolean
+  focusPolicy?: Pick<NipcatBotFocusPolicy, 'isEnabled' | 'onChange'>
   audience: (sessionId: string) => BotTurnAudience
   /** The agent the chat runs on, which quotes others' words its own way; undefined when unknown. */
   agent: (botId: string, sessionId: string) => BotAgent | undefined
@@ -87,6 +90,9 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
   const personTurns = new Map<string, number>()
   const idleSaid = new Map<string, Map<number, string>>()
   const needsYouSaid = new Map<string, string>()
+  sources.focusPolicy?.onChange(() => {
+    needsYouSaid.clear()
+  })
   return {
     // A stalled read never holds a message back: past the bound, this turn goes without it.
     recentChats: async (botId, sessionId) => {
@@ -118,13 +124,18 @@ export function createBotTurnNotes(sources: BotTurnNoteSources): BotTurnNotes {
       const { questions } = botWorkChoiceTexts(sources.choices(botId))
       const automationRun = Boolean(message?.automationRun)
       const personTurn = Boolean(message && !message.from && !automationRun && !message.command)
+      const focusEnabled =
+        sources.focusPolicy?.isEnabled() ?? currentNipcatBotFocusSnapshot()?.enabled ?? false
       const unanswered = scope.ownerAsks
-        ? botUnansweredQuestionNote(
-            personTurns,
-            sessionId,
-            personTurn,
-            recorded?.personTurns,
-            questions.unanswered(cliCommand)
+        ? focusUnansweredQuestionNote(
+            botUnansweredQuestionNote(
+              personTurns,
+              sessionId,
+              personTurn,
+              recorded?.personTurns,
+              questions.unanswered(cliCommand)
+            ),
+            focusEnabled
           )
         : null
       const work = await activeWorkSlot(botId, audience, { agent, cliCommand })
