@@ -42,6 +42,57 @@ export const BOT_FOCUS_MECHANICAL_SEAMS = Object.freeze({
       insertion: "\n    nipcatBotFocusEnabled?: GlobalSettings['nipcatBotFocusEnabled']"
     }),
 
+  'src/shared/rpc-contract/client-ui/client-settings-params.ts': (ours) =>
+    insertOnceAfterAnchor(ours, {
+      alreadyPresent: /\bnipcatBotFocusEnabled\s*:/u,
+      anchor: /^[ \t]*botFollowUps:\s*z\.enum\(\['queue',\s*'steer'\]\)\.optional\(\),[ \t]*$/mu,
+      insertion: '\n      nipcatBotFocusEnabled: z.boolean().optional(),'
+    }),
+
+  'src/main/runtime/client/settings/runtime-client-settings-shape.ts': (ours) => {
+    if (ours.includes("'nipcatBotFocusEnabled'")) {
+      return { ok: false, reason: 'already-mounted-or-duplicate' }
+    }
+    const anchor = /^[ \t]*\|[ \t]*'botFollowUps'[ \t]*$/gmu
+    if (countMatches(ours, anchor) !== 2) {
+      return {
+        ok: false,
+        reason: `expected 2 botFollowUps shape anchors, found ${countMatches(ours, anchor)}`
+      }
+    }
+    const next = ours.replace(anchor, (match) => `${match}\n  | 'nipcatBotFocusEnabled'`)
+    return { ok: true, content: next }
+  },
+
+  'src/main/runtime/agent-session/launch/runtime-native-chat-preference-events.ts': (ours) => {
+    if (ours.includes('isNipcatBotFocusEnabled') || ours.includes('nipcatBotFocusEnabled')) {
+      return { ok: false, reason: 'already-mounted-or-duplicate' }
+    }
+    const importStep = insertOnceAfterAnchor(ours, {
+      alreadyPresent: /isNipcatBotFocusEnabled/u,
+      anchor:
+        /^import \{ botQueueFollowUps \} from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/bots\/bot-follow-up-behavior'[ \t]*$/mu,
+      insertion: "\nimport { isNipcatBotFocusEnabled } from '../../../../shared/nipcat-bot-focus'"
+    })
+    if (!importStep.ok) {
+      return importStep
+    }
+    const typeStep = insertOnceAfterAnchor(importStep.content, {
+      alreadyPresent: /readonly nipcatBotFocusEnabled\?: boolean/u,
+      anchor: /^[ \t]*readonly botFollowUps\?: 'queue' \| 'steer'[ \t]*$/mu,
+      insertion: '\n  readonly nipcatBotFocusEnabled?: boolean'
+    })
+    if (!typeStep.ok) {
+      return typeStep
+    }
+    return insertOnceAfterAnchor(typeStep.content, {
+      alreadyPresent: /\bnipcatBotFocusEnabled:\s*isNipcatBotFocusEnabled\(settings\),/u,
+      anchor:
+        /^[ \t]*botFollowUps: botQueueFollowUps\(settings\) \? \('queue' as const\) : \('steer' as const\),[ \t]*$/mu,
+      insertion: '\n    nipcatBotFocusEnabled: isNipcatBotFocusEnabled(settings),'
+    })
+  },
+
   'src/renderer/src/components/settings/bots/BotsSettingsPane.tsx': (ours) => {
     if (ours.includes('NipcatBotFocusRow')) {
       return { ok: false, reason: 'already-mounted-or-duplicate' }
