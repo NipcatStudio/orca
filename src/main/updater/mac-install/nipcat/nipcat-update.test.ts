@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, type Zippable, type ZippableFile } from 'fflate'
@@ -14,7 +24,7 @@ import {
   MacCommitUncertainError,
   recoveryRequired
 } from './install-handoff'
-import { directoryID, probeMac } from './install-capability'
+import { command, directoryID, probeMac } from './install-capability'
 import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
@@ -343,12 +353,62 @@ it('reclaims stale ShipItState.plist and dead staging owners while blocking live
     ).rejects.toThrow(/active/)
     expect(await readFile(join(victimDir, 'ShipItState.plist'), 'utf8')).toBe('keep-dir-target')
     await rm(shipItDir)
+
+    // Symlink install.lock is refused via O_NOFOLLOW without reading or deleting its target.
+    const lockVictim = join(root, 'lock-victim')
+    await writeFile(lockVictim, JSON.stringify({ pid: 99999999 }))
+    await symlink(lockVictim, lock)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    expect(await readFile(lockVictim, 'utf8')).toContain('99999999')
+    await rm(lock)
+
+    // Concurrent ticket+link acquisition serializes cleanly and leaves no ticket or lock behind.
+    await mkdir(shipItDir, { recursive: true })
+    await writeFile(shipItPlist, 'stale-race')
+    let releaseFirstCheck: () => void = () => {}
+    const waitFirstCheck = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve
+    })
+    let calls = 0
+    const first = assertShipItIdle(root, {
+      isProcessAlive: (pid) => pid === process.pid,
+      listProcesses: async () => {
+        calls++
+        if (calls === 2) {
+          await waitFirstCheck
+        }
+        return ''
+      }
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    const second = assertShipItIdle(root, {
+      isProcessAlive: (pid) => pid === process.pid,
+      listProcesses: async () => ''
+    })
+    await expect(second).rejects.toThrow(/active/)
+    releaseFirstCheck()
+    await expect(first).resolves.toBe(shipItPlist)
+    const dirEntries = await readdir(dir)
+    expect(dirEntries.some((name) => name.startsWith('.install-ticket-'))).toBe(false)
+    expect(dirEntries).not.toContain('install.lock')
+
+    // Symlink bundle-coordination directory is refused at entry.
+    const fakeCoord = join(root, 'fake-coord')
+    await mkdir(fakeCoord, { recursive: true })
+    await rm(dir, { recursive: true, force: true })
+    await symlink(fakeCoord, dir)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    await rm(dir)
   }
 })
 
 it.runIf(process.platform === 'darwin')(
   'validates hex-encoded and raw XML ACLAuthorizationPartitionID labels strictly in orca-mac-update',
-  () => {
+  async () => {
     const bin = join(root, 'orca-mac-update-test')
     execFileSync(
       '/usr/bin/swiftc',
@@ -366,6 +426,12 @@ it.runIf(process.platform === 'darwin')(
       '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>apple-tool:</string><string>apple:</string></array></dict></plist>'
     const denyXml =
       '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>teamid:1234567890</string></array></dict></plist>'
+    const xmlFile = join(root, 'allow.plist')
+    const binFile = join(root, 'allow-bin.plist')
+    await writeFile(xmlFile, allowXml)
+    execFileSync('/usr/bin/plutil', ['-convert', 'binary1', '-o', binFile, xmlFile])
+    const binaryHex = (await readFile(binFile)).toString('hex')
+    const openStep = '{ Partitions = ("apple-tool:"); }'
     const check = (label: string): boolean => {
       try {
         execFileSync(bin, ['partition-check', label], { stdio: 'pipe' })
@@ -380,6 +446,9 @@ it.runIf(process.platform === 'darwin')(
     expect(check(allowXml)).toBe(true)
     expect(check(Buffer.from(denyXml, 'utf8').toString('hex'))).toBe(false)
     expect(check(denyXml)).toBe(false)
+    expect(check(binaryHex)).toBe(false)
+    expect(check(openStep)).toBe(false)
+    expect(check(Buffer.from(openStep, 'utf8').toString('hex'))).toBe(false)
     expect(check(`${Buffer.from(allowXml, 'utf8').toString('hex')}0`)).toBe(false)
     expect(check('not-hex-apple-tool:')).toBe(false)
     expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
@@ -389,7 +458,7 @@ it.runIf(process.platform === 'darwin')(
 )
 
 it.runIf(process.platform === 'darwin')(
-  'records sanitized probe failure diagnostics without leaking paths',
+  'records sanitized probe failure diagnostics without leaking paths and tolerates diagnostics errors',
   async () => {
     const spy = vi.spyOn(updaterDiagnostics, 'recordUpdaterLifecycle')
     try {
@@ -407,6 +476,24 @@ it.runIf(process.platform === 'darwin')(
       )
       const recordedDetail = String(spy.mock.calls.at(-1)?.[1]?.detail ?? '')
       expect(recordedDetail).not.toContain(root)
+
+      // Diagnostics failure must never break probeMac fallback contract.
+      spy.mockImplementationOnce(() => {
+        throw new Error('diagnostics disk full')
+      })
+      await expect(
+        probeMac(true, current, {
+          executable: join(root, 'Missing.app/Contents/MacOS/Orca')
+        })
+      ).resolves.toEqual({ kind: 'manual', reason: 'mac-unsafe-path' })
+
+      // Non-whitelisted stderr tokens are never echoed verbatim; only whitelisted helper codes pass through.
+      await expect(
+        command('/bin/sh', ['-c', 'echo unknown-secret-token >&2; exit 7'])
+      ).rejects.toMatchObject({ probeDetail: 'sh:exit-7' })
+      await expect(
+        command('/bin/sh', ['-c', 'echo keychain-locked >&2; exit 1'])
+      ).rejects.toMatchObject({ probeDetail: 'sh:keychain-locked' })
     } finally {
       spy.mockRestore()
     }
