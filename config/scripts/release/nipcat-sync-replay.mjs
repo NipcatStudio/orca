@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { tryAutoResolveCherryPick } from './nipcat-sync-resolve.mjs'
 
 export const stableTag = /^v(\d+)\.(\d+)\.(\d+)$/
 const cleanup = 'chore(ci): enforce Nipcat workflow allowlist'
@@ -167,6 +168,16 @@ export function replay(target, { upstreamMain } = {}) {
           if (!files) {
             throw cause
           }
+          const conflicted = files.split('\n').filter(Boolean)
+          const resolution = tryAutoResolveCherryPick(git, conflicted)
+          if (resolution.resolved) {
+            console.log(
+              `Auto-resolved mechanical seam conflict at ${commit} (${subject}): ${resolution.files.join(', ')}`
+            )
+            git('-c', 'core.editor=true', 'cherry-pick', '--continue')
+            continue
+          }
+          console.warn(`Auto-resolve skipped at ${commit} (${subject}): ${resolution.reason}`)
           throw Object.assign(new Error(`Conflict at ${commit} ${subject}\n${files}`), {
             exitCode: 2
           })

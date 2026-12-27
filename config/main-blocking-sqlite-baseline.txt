@@ -6,8 +6,12 @@
 14 src/main/ai-vault/parse-cache/session-resume-points-table.ts # scanner child only: resume_points side table created at database open, read on a restart restore, written per grown >=8 MB Codex rollout, deleted with its row; not Electron main
 13 src/main/ai-vault/parse-cache/session-scope-cwds-table.ts
 1 src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-open.ts
+2 src/main/bots/bot-item-lane-admission.ts # synchronous atomic lane-move fence before inbox insert (no await across fence to avoid TOCTOU)
+2 src/main/bots/bot-items-external-sync.ts # Bots DB Worker write helper called only from BotItemsEdits SQLite transaction
+4 src/main/bots/bot-lane-idle-guard.ts # synchronous atomic lane-reset orchestration debt check before session teardown
 2 src/main/bots/chats/bot-launch-sync.ts
-8 src/main/bots/items/bot-items-edits.ts
+2 src/main/bots/items/bot-item-dispatch-facts.ts # synchronous origin_ref lookup used by atomic laneMoveAdmission fence
+10 src/main/bots/items/bot-items-edits.ts # Bots DB Worker write (+2 for atomic moveLane UPDATE inside existing SQLite transaction)
 2 src/main/bots/items/bot-items-linked-worker-print-reads.ts
 2 src/main/bots/items/bot-items-linked-worker-prints.ts
 17 src/main/bots/requests/bot-replaced-home-requests.ts
@@ -323,6 +327,7 @@
 9 src/main/runtime/orchestration/workers/reports/unread-worker-mail-bounce.ts
 4 src/main/runtime/orchestration/workers/turn-stops/chat-request-error-read.ts
 4 src/main/runtime/orchestration/workers/turn-stops/restart-worker-stop-report.ts
+4 src/main/runtime/orchestration/workers/turn-stops/worker-done-settled-guard.ts # synchronous worker_done settlement guard inside lifecycle write transaction to prevent false escalation
 2 src/main/runtime/rpc/methods/orchestration/access/peer-run-access.ts
 2 src/main/runtime/rpc/methods/orchestration/federation/peer-run-methods.ts
 2 src/main/runtime/rpc/methods/orchestration/messaging/agent-question-notices.ts
