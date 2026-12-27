@@ -1,4 +1,4 @@
-import { botLaneCharter, type BotLane } from '../../../shared/bots/bot-lanes'
+import { botLaneCharter, type BotLane } from '#shared/bots/bot-lanes'
 // Orca's Tools and Rules a running bot chat should have, with the bot's name, against what its
 // provider context holds. The block is the host's own: a newer build's reaches a chat on its first
 // turn under that build, and a rename on the next turn of each chat.
@@ -13,8 +13,11 @@ import {
   type ChatAppSource
 } from '../../../shared/connectors/chat-app-registry'
 import type { StructuredAgentSessionTurnContextPlan } from '../../native-chat/agent-session-wire/structured-agent-session-turn-context'
+import { BOT_ITEMS_UI_READY } from '#shared/bot-items-ui'
 import { botTurnFingerprint as fingerprint } from '../soul-memory/bot-turn-memory-update'
 import { botRulesBlock, type BotPreambleConnectors, type BotRulesOwner } from './bot-preamble'
+import { currentNipcatBotFocusEnabled } from '../nipcat-bot-focus-policy'
+import { reconcileNipcatFallbackRulesBlock } from '../nipcat-bot-focus-rules'
 
 // Bumped when stored keys stop vouching for contexts; v2: resumed Claude kept its first prompt.
 const KEY_VERSION = 'v2'
@@ -109,6 +112,7 @@ export function resolvedBotTurnRules(
   lane?: BotLane
 ): BotTurnRules {
   const { agent, block, name, cliCommand } = orcaRules
+  const focusEnabled = currentNipcatBotFocusEnabled()
   const nextChatApps = currentBotChatApps && agent ? currentBotChatApps(botId, agent) : null
   const nextBlock =
     agent && (nextChatApps !== null || bot !== null)
@@ -116,9 +120,13 @@ export function resolvedBotTurnRules(
           agent,
           bot,
           nextChatApps ?? (bot ? botConnectedChatApps(bot) : undefined),
-          cliCommand
+          cliCommand,
+          focusEnabled
         )
-      : block
+      : reconcileNipcatFallbackRulesBlock(block, {
+          enabled: focusEnabled,
+          itemsUiReady: BOT_ITEMS_UI_READY
+        })
   return { ...orcaRules, lane, block: nextBlock, name: bot?.name ?? name }
 }
 
