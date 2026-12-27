@@ -1,7 +1,15 @@
 // A launch whose Tools and Rules the session already holds, for tests about everything else.
 import { botRulesKey, type BotLaunchedRules } from './bot-turn-rules-update'
+import { currentNipcatBotFocusEnabled } from '../nipcat-bot-focus-policy'
+import { applyNipcatBotFocusRulesBlock } from '../nipcat-bot-focus-rules'
 
-const HELD = { block: '## Tools\n\n- one\n\n## Rules\n\n- one', name: 'Scout' }
+const HELD = {
+  block: applyNipcatBotFocusRulesBlock(
+    '## Tools\n\n- one\n\n## Rules\n\n- one',
+    currentNipcatBotFocusEnabled()
+  ),
+  name: 'Scout'
+}
 
 export const HELD_BOT_RULES: BotLaunchedRules = {
   ...HELD,
