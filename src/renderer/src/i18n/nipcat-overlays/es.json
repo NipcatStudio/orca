@@ -23,5 +23,13 @@
         "undone": "Traslado deshecho"
       }
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Modo de enfoque del bot",
+        "focusDescription": "Suprime recordatorios cada 5 turnos, aísla el trabajo activo por carril temático, deduplica notas sin cambios del worker y limita Needs you a bloqueos duros. Al desactivarlo se restaura el comportamiento nativo de estas reglas."
+      }
+    }
   }
 }

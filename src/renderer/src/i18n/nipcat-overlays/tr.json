@@ -23,5 +23,13 @@
         "undone": "Taşıma geri alındı"
       }
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Bot odak modu",
+        "focusDescription": "Her 5 turda bir hatırlatmaları bastırır, Konu Hattı aktif işlerini izole eder, değişmeyen worker notlarını tekilleştirir ve Needs you durumunu kritik engellerle sınırlar. Kapatmak bu kurallar için yerel davranışı geri yükler."
+      }
+    }
   }
 }

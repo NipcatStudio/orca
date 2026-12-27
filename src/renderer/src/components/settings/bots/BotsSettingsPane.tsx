@@ -19,6 +19,7 @@ import { getWorkspaceCleanupSettingsSearchParts } from '../workspace-cleanup/wor
 import { useBotSettingsAccounts, useBotSettingsComputers } from './bot-settings-computers'
 import { BotAccountGroup, BotComputerGroups } from './BotSettingsGroups'
 import { BotWorkChoiceDefaultRows } from './BotWorkChoiceRows'
+import { NipcatBotFocusRow } from './NipcatBotFocusRow'
 
 /** The bots switch and this computer's bot settings, then each Orca account and each computer with bots. */
 export function BotsSettingsPane({
@@ -106,6 +107,7 @@ export function BotsSettingsPane({
             }}
           />
         ) : null}
+        {enabled ? <NipcatBotFocusRow settings={settings} updateSettings={updateSettings} /> : null}
         {enabled && sharingOffered ? (
           <SettingsSwitchRow
             label={t('settings.bots.askRemoveAccess', 'Ask before removing access')}
