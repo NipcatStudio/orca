@@ -85,6 +85,65 @@
       "check": "snapshotAgent",
       "paths": ["src/main/external-conversations/external-conversation-events-snapshot.ts"],
       "expect": "conversationSnapshot sets agent via liveLinkAgent(deps.agentOf, link)."
+    },
+    "D13": {
+      "check": "botFocusSetting",
+      "paths": ["src/shared/bots-global-settings.ts", "src/shared/nipcat-bot-focus.ts"],
+      "expect": "BotsGlobalSettings declares nipcatBotFocusEnabled and isNipcatBotFocusEnabled defaults ON via !== false."
+    },
+    "D14": {
+      "check": "botFocusSettingsRow",
+      "paths": [
+        "src/renderer/src/components/settings/bots/BotsSettingsPane.tsx",
+        "src/renderer/src/components/settings/bots/NipcatBotFocusRow.tsx"
+      ],
+      "expect": "BotsSettingsPane mounts NipcatBotFocusRow which reads isNipcatBotFocusEnabled and updates nipcatBotFocusEnabled."
+    },
+    "D15": {
+      "check": "focusRulesAssembly",
+      "paths": ["src/main/bots/bot-preamble.ts", "src/main/bots/bot-turn-rules-update.ts"],
+      "expect": "botRulesSections keys cache by focusEnabled and applies applyNipcatBotFocusRulesBlock; resolvedBotTurnRules reconciles fallback blocks."
+    },
+    "D16": {
+      "check": "focusPlatformGate",
+      "paths": ["src/main/bots/bot-preamble.ts", "src/main/bots/nipcat-bot-focus-rules.ts"],
+      "expect": "bot-preamble delegates Win32 sandbox escalation check to shouldIncludeWindowsSandboxCliRule gated by focusEnabled."
+    },
+    "D17": {
+      "check": "focusUnanswered",
+      "paths": ["src/main/bots/bot-unanswered-question-note.ts", "src/main/bots/bot-turn-notes.ts"],
+      "expect": "Native 5-turn counter remains intact in bot-unanswered-question-note.ts and bot-turn-notes wraps it with focusUnansweredQuestionNote."
+    },
+    "D18": {
+      "check": "focusActiveWorkDispatch",
+      "paths": ["src/main/bots/bot-turn-ended.ts", "src/main/bots/nipcat-bot-active-work.ts"],
+      "expect": "botSessionHooks dispatches activeWork to readNipcatActiveWork which delegates OFF/Home to native readBotActiveWork."
+    },
+    "D19": {
+      "check": "focusLaneReads",
+      "paths": ["src/main/bots/nipcat-bot-active-work.ts"],
+      "expect": "Topic Lane reads reuse createBotActiveWorkReader with laneId, people scope, chatRoots, and policy epoch in cacheKey."
+    },
+    "D20": {
+      "check": "focusWorkerScope",
+      "paths": ["src/main/bots/bot-work-record.ts", "src/main/bots/nipcat-bot-work-scope.ts"],
+      "expect": "BotWorkRecord filters liveRows via filterNipcatWorkRows before groupBotWorkRowsByHost using canonical chat roots."
+    },
+    "D21": {
+      "check": "focusWorkReceipt",
+      "paths": [
+        "src/main/bots/nipcat-bot-work-note.ts",
+        "src/main/bots/nipcat-bot-focus-session.ts"
+      ],
+      "expect": "Work-note dedupe commits only on plan.given delivery receipt and clears on uncertain."
+    },
+    "D22": {
+      "check": "focusSessionLifecycle",
+      "paths": [
+        "src/main/runtime/orca-runtime-bot-session-host.ts",
+        "src/main/bots/nipcat-bot-focus-session.ts"
+      ],
+      "expect": "botStructuredSessionHostDeps decorates wire() and botWork with focus lifecycle invalidation and turn-pinned snapshots."
     }
   }
 }

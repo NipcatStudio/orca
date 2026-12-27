@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import ts from 'typescript-api'
 import { git, upstreamBaseline } from './nipcat-sync-replay.mjs'
+import { botFocusChecks } from './nipcat-upstream-preflight-bot-focus.mjs'
 import manifest from './nipcat-upstream-preflight-manifest.json' with { type: 'json' }
 
 const kind = ts.SyntaxKind
@@ -412,7 +413,9 @@ const checks = {
       member(agent.arguments[0], 'deps', 'agentOf') &&
       id(agent.arguments[1], 'link')
     )
-  }
+  },
+
+  ...botFocusChecks
 }
 
 export function checkAnchors(read) {

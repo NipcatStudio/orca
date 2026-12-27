@@ -168,10 +168,31 @@ jobs:
             src/main/updater/releases/updater-release-feed-fetch.ts \
             src/main/updater/releases/updater-prerelease-feed.ts \
             src/preload/history-swipe/history-swipe-wheel.ts \
-            src/main/browser/guest-lifecycle/input/history-swipe-tracking.ts
+            src/main/browser/guest-lifecycle/input/history-swipe-tracking.ts \
+            src/shared/nipcat-bot-focus.ts \
+            src/shared/nipcat-bot-focus.test.ts \
+            src/renderer/src/components/settings/bots/NipcatBotFocusRow.tsx \
+            src/main/bots/nipcat-bot-focus-policy.ts \
+            src/main/bots/nipcat-bot-focus-rules.ts \
+            src/main/bots/nipcat-bot-work-scope.ts \
+            src/main/bots/nipcat-bot-active-work.ts \
+            src/main/bots/nipcat-bot-work-note.ts \
+            src/main/bots/nipcat-bot-focus-session.ts \
+            src/main/bots/nipcat-bot-focus.test.ts \
+            src/main/bots/nipcat-bot-focus-integration.test.ts
+          node config/scripts/release/nipcat-upstream-preflight.mjs --base "refs/tags/${{ steps.discover.outputs.target_tag }}"
+          pnpm run check:max-lines-ratchet
           pnpm run check:process-host-imports
           pnpm exec vitest run --config config/vitest.config.ts --maxWorkers=2 \
             config/scripts/release/nipcat-*.test.mjs \
+            src/shared/nipcat-bot-focus.test.ts \
+            src/main/bots/nipcat-bot-focus.test.ts \
+            src/main/bots/nipcat-bot-focus-integration.test.ts \
+            src/main/bots/bot-preamble.test.ts \
+            src/main/bots/bot-turn-rules-update.test.ts \
+            src/main/bots/bot-turn-notes.test.ts \
+            src/main/bots/bot-turn-notes-repeats.test.ts \
+            src/main/bots/bot-work-turn-note.test.ts \
             src/main/external-conversations/local-channel-plugin-channel.test.ts \
             src/main/external-conversations/local-channel-reply-outbox.test.ts \
             src/shared/plugins/manifest/plugin-manifest-local-channels.test.ts \
