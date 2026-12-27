@@ -20,19 +20,6 @@ export type AutomationQueuedCard = {
   runId?: string
 }
 
-/** Chats whose current history holds a message by this id, sent or queued. No index leads with it:
- *  callers read this once per run Orca lost track of, never per message. */
-export function readMessageChats(db: Database.Database, messageId: string): string[] {
-  const current = 'JOIN journal_chat_state c ON c.session_id=r.session_id AND c.epoch=r.epoch'
-  return db
-    .prepare(
-      `SELECT r.session_id FROM journal_submission_attempts r ${current} WHERE r.message_id=?1 AND r.current=1
-      UNION SELECT r.session_id FROM journal_queue_cards r ${current} WHERE r.message_id=?1`
-    )
-    .all(messageId)
-    .map((row) => String(row.session_id))
-}
-
 /** An edit in place keeps a card's id, but its words are then the person's, not what was sent. */
 function holdsWhatWasSent(db: Database.Database, card: QueuedMessageRow): boolean {
   const read = readCommandReceipt(db, { kind: 'global' }, card.messageId)

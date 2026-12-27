@@ -72,7 +72,6 @@ dispatch-brief.ts DispatchBriefRowFields
 dispatch-context-store.ts DISPATCHES_CREATED_BY_ANY_SQL
 electron-fixture-window.ts letFixtureGuestPaint
 electron-fixture-window.ts letFixtureWindowPaint
-external-conversation-runtime-host.ts countClaudeBackgroundTasks
 filesystem-file-watch-entry.ts getFileWatchCount
 github-cache-persistence.ts _internals
 host-app-version-store.ts loadHostAppVersion
