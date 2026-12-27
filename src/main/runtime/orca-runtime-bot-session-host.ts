@@ -36,6 +36,12 @@ import {
 import type { BotWorkspacePlace } from '../../shared/bots/bot-spawned-agent-mute'
 import { listeningClients } from './orchestration/federation/client-asks/client-ask-listeners'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
+import { getRuntimeNipcatBotFocusPolicy } from '../bots/nipcat-bot-focus-policy'
+import { createNipcatWorkNoteGate } from '../bots/nipcat-bot-work-note'
+import {
+  decorateBotSessionHostDeps,
+  decorateBotWorkForFocus
+} from '../bots/nipcat-bot-focus-session'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
@@ -92,27 +98,36 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
     store: () => RuntimeStore,
     wire: typeof botStructuredSessionWiring
   ) {
-    const botDeps = wire({
-      store,
-      botsAtInstall: this.store?.getBots?.() ?? [],
-      bots: this.bots,
-      rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
-      chats: botChatJournal(),
-      work: this.botWork,
-      lookAround: this.lookAround,
-      requestTurnEnded: (sessionId, turnId, ended) =>
-        this.botSessions.turnEnded(sessionId, turnId, ended),
-      turnReplied: (sessionId, turnId, placed) =>
-        this.botSessions.turnReplied(sessionId, turnId, placed),
-      recentChats: (botId, sessionId) => this.botSessions.recentChats(botId, sessionId),
-      unansweredQuestionNote: (...args) => this.botSessions.unansweredQuestionNote(...args),
-      botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
-      pairedBotRosters: this.pairedBotRosters.read,
-      clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
-      scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
-      imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
-      givenStore: this.botTurnGivenStore
-    })
+    const focusPolicy = getRuntimeNipcatBotFocusPolicy(
+      this,
+      () => store().getSettings?.(),
+      (listener) => store().onSettingsChanged?.(listener)
+    )
+    const workGate = createNipcatWorkNoteGate(focusPolicy)
+    const botDeps = decorateBotSessionHostDeps(
+      wire({
+        store,
+        botsAtInstall: this.store?.getBots?.() ?? [],
+        bots: this.bots,
+        rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
+        chats: botChatJournal(),
+        work: decorateBotWorkForFocus(this.botWork, workGate, focusPolicy),
+        lookAround: this.lookAround,
+        requestTurnEnded: (sessionId, turnId, ended) =>
+          this.botSessions.turnEnded(sessionId, turnId, ended),
+        turnReplied: (sessionId, turnId, placed) =>
+          this.botSessions.turnReplied(sessionId, turnId, placed),
+        recentChats: (botId, sessionId) => this.botSessions.recentChats(botId, sessionId),
+        unansweredQuestionNote: (...args) => this.botSessions.unansweredQuestionNote(...args),
+        botChats: (bot, sessionId) => this.botSessions.chatsOf(bot, sessionId),
+        pairedBotRosters: this.pairedBotRosters.read,
+        clientName: (installationId) => listeningClients(this, installationId)[0]?.name ?? null,
+        scrubToolSecrets: (bot, agent) => this.scrubBotToolSecrets(bot, agent),
+        imessageBotId: () => this.imessageHost?.connectedBotId() ?? null,
+        givenStore: this.botTurnGivenStore
+      }),
+      { policy: focusPolicy, workGate }
+    )
     return {
       owedItemAttachmentUploads: (stateDirectory: string, root: string) =>
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
