@@ -110,5 +110,13 @@
       "panelUnresponsive": "該頻道的設定面板已停止回應。",
       "panelFailed": "無法載入該頻道的設定面板。"
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Bot 專注模式",
+        "focusDescription": "關閉每 5 輪未答提醒、隔離專線活躍任務、對未變化的 Worker 狀態去重，並將 Needs you 收緊到 4 類硬阻塞。關閉後恢復這幾項的原生策略。"
+      }
+    }
   }
 }
