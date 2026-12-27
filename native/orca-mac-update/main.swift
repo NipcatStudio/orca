@@ -79,6 +79,40 @@ func inspect(_ path: String, deep: Bool = false) throws -> Signature {
                      requirement: text as String, cdhash: hex(hash), native: native)
 }
 
+func hexDecode(_ string: String) -> Data? {
+    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+    let bytes = Array(trimmed.utf8)
+    guard bytes.count >= 2 && bytes.count % 2 == 0 else { return nil }
+    func nibble(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case 48...57: return byte - 48
+        case 65...70: return byte - 55
+        case 97...102: return byte - 87
+        default: return nil
+        }
+    }
+    var data = Data(capacity: bytes.count / 2)
+    var index = 0
+    while index < bytes.count {
+        guard let high = nibble(bytes[index]), let low = nibble(bytes[index + 1]) else { return nil }
+        data.append((high << 4) | low)
+        index += 2
+    }
+    return data
+}
+
+func partitionLabelAllowsCodesign(_ label: String) -> Bool {
+    // SecACLCopyContents returns kSecACLAuthorizationPartitionID labels as hex-encoded XML plists on macOS login keychains.
+    let candidates = [hexDecode(label), label.data(using: .utf8)].compactMap { $0 }
+    for data in candidates {
+        if let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+           let partitions = plist["Partitions"] as? [String] {
+            return partitions.contains("apple-tool:")
+        }
+    }
+    return false
+}
+
 // Verify partition list (set via `security set-key-partition-list -S apple-tool:,apple:,codesign:`) allows non-interactive codesign.
 func partitionAllowsCodesign(_ access: SecAccess) -> Bool {
     var partitionACLs = (SecAccessCopyMatchingACLList(access, kSecACLAuthorizationPartitionID) as? [SecACL]) ?? []
@@ -97,10 +131,8 @@ func partitionAllowsCodesign(_ access: SecAccess) -> Bool {
         var label: CFString?
         var prompt = SecKeychainPromptSelector()
         guard SecACLCopyContents(acl, &apps, &label, &prompt) == 0, prompt.rawValue & 1 == 0,
-              let xml = label as String?, let data = xml.data(using: .utf8),
-              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-              let partitions = plist["Partitions"] as? [String] else { continue }
-        if partitions.contains("apple-tool:") { return true }
+              let text = label as String? else { continue }
+        if partitionLabelAllowsCodesign(text) { return true }
     }
     return false
 }
@@ -487,7 +519,15 @@ do {
         try checkKey(args[2], args[3])
     } else if args.count == 2 && args[1] == "install", let line = readLine() {
         try JSONDecoder().decode(Plan.self, from: Data(line.utf8)).install()
-    } else { throw Failure("Invalid command") }
+    } else {
+        #if UPDATE_TEST
+        if args.count == 3 && args[1] == "partition-check" {
+            guard partitionLabelAllowsCodesign(args[2]) else { throw Failure("partition-denied") }
+            exit(0)
+        }
+        #endif
+        throw Failure("Invalid command")
+    }
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))
     exit(1)

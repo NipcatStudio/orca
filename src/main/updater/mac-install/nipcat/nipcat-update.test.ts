@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,8 @@ import {
   MacCommitUncertainError,
   recoveryRequired
 } from './install-handoff'
-import { directoryID } from './install-capability'
+import { directoryID, probeMac } from './install-capability'
+import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
   receiveArchive,
@@ -262,7 +264,7 @@ it.each<[string, Zippable]>([
   await expect(unpack(files)).rejects.toThrow(/Unsafe/)
 })
 
-it('blocks live competing locks and ShipIt state, but reclaims stale dead-PID locks', async () => {
+it('reclaims stale ShipItState.plist and dead staging owners while blocking live ShipIt, live owners, and symlinks', async () => {
   const lock = join(dir, 'install.lock')
   await writeFile(lock, JSON.stringify({ pid: process.pid }))
   await expect(assertShipItIdle(root)).rejects.toThrow(/active/)
@@ -281,11 +283,135 @@ it('blocks live competing locks and ShipIt state, but reclaims stale dead-PID lo
     await expect(assertShipItIdle(root)).resolves.toContain('ShipItState.plist')
   }
 
-  const shipIt = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
-  await mkdir(shipIt, { recursive: true })
-  await writeFile(join(shipIt, 'ShipItState.plist'), '')
-  await expect(assertShipItIdle(root)).rejects.toThrow(/active/)
+  const shipItDir = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
+  const shipItPlist = join(shipItDir, 'ShipItState.plist')
+  const ownersDir = join(dir, 'shipit-staging-owners')
+  await mkdir(shipItDir, { recursive: true })
+  await mkdir(ownersDir, { recursive: true })
+
+  // Stale ShipItState.plist + dead staging owner with no running ShipIt is safely cleaned up.
+  await writeFile(shipItPlist, 'stale-plist')
+  await writeFile(join(ownersDir, '99999999'), '')
+  await expect(
+    assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+  ).resolves.toBe(shipItPlist)
+  await expect(readFile(shipItPlist)).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(readFile(join(ownersDir, '99999999'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(readFile(lock)).rejects.toMatchObject({ code: 'ENOENT' })
+
+  // Live staging owner blocks cleanup and preserves ShipItState.plist.
+  await writeFile(shipItPlist, 'live-owner-plist')
+  await writeFile(join(ownersDir, String(process.pid)), '')
+  await expect(
+    assertShipItIdle(root, {
+      isProcessAlive: (pid) => pid === process.pid,
+      listProcesses: async () => ''
+    })
+  ).rejects.toThrow(/active/)
+  expect(await readFile(shipItPlist, 'utf8')).toBe('live-owner-plist')
+  await rm(join(ownersDir, String(process.pid)))
+
+  // Running com.stablyai.orca ShipIt blocks cleanup and preserves ShipItState.plist.
+  await expect(
+    assertShipItIdle(root, {
+      isProcessAlive: () => false,
+      listProcesses: async () =>
+        `${join(root, 'Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt')} com.stablyai.orca.ShipIt ${shipItPlist}`
+    })
+  ).rejects.toThrow(/ShipIt may be active/)
+  expect(await readFile(shipItPlist, 'utf8')).toBe('live-owner-plist')
+  await rm(shipItPlist)
+
+  // Symlink ShipItState.plist or ShipIt cache dir is refused without touching its target.
+  if (process.platform !== 'win32') {
+    const victim = join(root, 'victim-file')
+    await writeFile(victim, 'keep-me')
+    await symlink(victim, shipItPlist)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    expect(await readFile(victim, 'utf8')).toBe('keep-me')
+    await rm(shipItPlist)
+
+    const victimDir = join(root, 'victim-dir')
+    await mkdir(victimDir, { recursive: true })
+    await writeFile(join(victimDir, 'ShipItState.plist'), 'keep-dir-target')
+    await rm(shipItDir, { recursive: true, force: true })
+    await symlink(victimDir, shipItDir)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    expect(await readFile(join(victimDir, 'ShipItState.plist'), 'utf8')).toBe('keep-dir-target')
+    await rm(shipItDir)
+  }
 })
+
+it.runIf(process.platform === 'darwin')(
+  'validates hex-encoded and raw XML ACLAuthorizationPartitionID labels strictly in orca-mac-update',
+  () => {
+    const bin = join(root, 'orca-mac-update-test')
+    execFileSync(
+      '/usr/bin/swiftc',
+      [
+        '-D',
+        'UPDATE_TEST',
+        '-O',
+        join(process.cwd(), 'native/orca-mac-update/main.swift'),
+        '-o',
+        bin
+      ],
+      { stdio: 'pipe' }
+    )
+    const allowXml =
+      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>apple-tool:</string><string>apple:</string></array></dict></plist>'
+    const denyXml =
+      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>teamid:1234567890</string></array></dict></plist>'
+    const check = (label: string): boolean => {
+      try {
+        execFileSync(bin, ['partition-check', label], { stdio: 'pipe' })
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    expect(check(Buffer.from(allowXml, 'utf8').toString('hex'))).toBe(true)
+    expect(check(`  ${Buffer.from(allowXml, 'utf8').toString('hex').toUpperCase()}\n`)).toBe(true)
+    expect(check(allowXml)).toBe(true)
+    expect(check(Buffer.from(denyXml, 'utf8').toString('hex'))).toBe(false)
+    expect(check(denyXml)).toBe(false)
+    expect(check(`${Buffer.from(allowXml, 'utf8').toString('hex')}0`)).toBe(false)
+    expect(check('not-hex-apple-tool:')).toBe(false)
+    expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
+    expect(check('')).toBe(false)
+  },
+  30000
+)
+
+it.runIf(process.platform === 'darwin')(
+  'records sanitized probe failure diagnostics without leaking paths',
+  async () => {
+    const spy = vi.spyOn(updaterDiagnostics, 'recordUpdaterLifecycle')
+    try {
+      const result = await probeMac(true, current, {
+        executable: join(root, 'Missing.app/Contents/MacOS/Orca')
+      })
+      expect(result).toEqual({ kind: 'manual', reason: 'mac-unsafe-path' })
+      expect(spy).toHaveBeenCalledWith(
+        'macos_local_resign_probe_failed',
+        expect.objectContaining({
+          reason: 'mac-unsafe-path',
+          detail: expect.stringMatching(/^errno:ENOENT$/)
+        }),
+        expect.objectContaining({ level: 'warn' })
+      )
+      const recordedDetail = String(spy.mock.calls.at(-1)?.[1]?.detail ?? '')
+      expect(recordedDetail).not.toContain(root)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+)
 
 it('blocks unresolved swaps and repeated rollback attempts, permits failed_before_swap and newer fixed versions', async () => {
   const journal = join(dir, 'nipcat-transaction.json')
