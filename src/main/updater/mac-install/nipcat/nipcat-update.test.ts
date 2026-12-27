@@ -1,12 +1,21 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, type Zippable, type ZippableFile } from 'fflate'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { macCoordinationRoot } from '../../../../shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import type { UpdateStatus } from '../../../../shared/updater/update-status-types'
+import { macCoordinationRoot } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import { extractBundle } from './extract-zip'
 import {
   acknowledgeStartup,
@@ -14,7 +23,7 @@ import {
   MacCommitUncertainError,
   recoveryRequired
 } from './install-handoff'
-import { directoryID, probeMac } from './install-capability'
+import { command, directoryID, probeMac } from './install-capability'
 import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
@@ -270,17 +279,18 @@ it('reclaims stale ShipItState.plist and dead staging owners while blocking live
   await expect(assertShipItIdle(root)).rejects.toThrow(/active/)
 
   // Dead PID or corrupted lock left by a pre-commit crash is reclaimed automatically.
+  const idleDeps = { listProcesses: async () => '' }
   await writeFile(lock, JSON.stringify({ pid: 99999999 }))
-  await expect(assertShipItIdle(root)).resolves.toContain('ShipItState.plist')
+  await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
   await expect(readFile(lock)).rejects.toMatchObject({ code: 'ENOENT' })
 
   await writeFile(lock, '{')
-  await expect(assertShipItIdle(root)).resolves.toContain('ShipItState.plist')
+  await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
 
   if (process.platform === 'darwin') {
     // Reused PID with stale startedAt is reclaimed too.
     await writeFile(lock, JSON.stringify({ pid: process.pid, startedAt: 1 }))
-    await expect(assertShipItIdle(root)).resolves.toContain('ShipItState.plist')
+    await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
   }
 
   const shipItDir = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
@@ -316,7 +326,7 @@ it('reclaims stale ShipItState.plist and dead staging owners while blocking live
     assertShipItIdle(root, {
       isProcessAlive: () => false,
       listProcesses: async () =>
-        `${join(root, 'Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt')} com.stablyai.orca.ShipIt ${shipItPlist}`
+        `${join(root, 'Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt').replaceAll('\\', '/')} com.stablyai.orca.ShipIt ${shipItPlist}`
     })
   ).rejects.toThrow(/ShipIt may be active/)
   expect(await readFile(shipItPlist, 'utf8')).toBe('live-owner-plist')
@@ -343,12 +353,67 @@ it('reclaims stale ShipItState.plist and dead staging owners while blocking live
     ).rejects.toThrow(/active/)
     expect(await readFile(join(victimDir, 'ShipItState.plist'), 'utf8')).toBe('keep-dir-target')
     await rm(shipItDir)
+
+    // Symlink install.lock is refused via O_NOFOLLOW without reading or deleting its target.
+    const lockVictim = join(root, 'lock-victim')
+    await writeFile(lockVictim, JSON.stringify({ pid: 99999999 }))
+    await symlink(lockVictim, lock)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    expect(await readFile(lockVictim, 'utf8')).toContain('99999999')
+    await rm(lock)
+
+    // Concurrent ticket+link acquisition serializes cleanly and leaves no ticket or lock behind.
+    await mkdir(shipItDir, { recursive: true })
+    await writeFile(shipItPlist, 'stale-race')
+    let releaseFirstCheck: () => void = () => {}
+    const waitFirstCheck = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve
+    })
+    let calls = 0
+    let markLocked!: () => void
+    const locked = new Promise<void>((r) => {
+      markLocked = r
+    })
+    const first = assertShipItIdle(root, {
+      isProcessAlive: (pid) => pid === process.pid,
+      listProcesses: async () => {
+        calls++
+        if (calls === 2) {
+          markLocked()
+          await waitFirstCheck
+        }
+        return ''
+      }
+    })
+    await locked
+    const second = assertShipItIdle(root, {
+      isProcessAlive: (pid) => pid === process.pid,
+      listProcesses: async () => ''
+    })
+    await expect(second).rejects.toThrow(/active/)
+    releaseFirstCheck()
+    await expect(first).resolves.toBe(shipItPlist)
+    const dirEntries = await readdir(dir)
+    expect(dirEntries.some((name) => name.startsWith('.install-ticket-'))).toBe(false)
+    expect(dirEntries).not.toContain('install.lock')
+
+    // Symlink bundle-coordination directory is refused at entry.
+    const fakeCoord = join(root, 'fake-coord')
+    await mkdir(fakeCoord, { recursive: true })
+    await rm(dir, { recursive: true, force: true })
+    await symlink(fakeCoord, dir)
+    await expect(
+      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
+    ).rejects.toThrow(/active/)
+    await rm(dir)
   }
 })
 
 it.runIf(process.platform === 'darwin')(
   'validates hex-encoded and raw XML ACLAuthorizationPartitionID labels strictly in orca-mac-update',
-  () => {
+  async () => {
     const bin = join(root, 'orca-mac-update-test')
     execFileSync(
       '/usr/bin/swiftc',
@@ -366,6 +431,12 @@ it.runIf(process.platform === 'darwin')(
       '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>apple-tool:</string><string>apple:</string></array></dict></plist>'
     const denyXml =
       '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>teamid:1234567890</string></array></dict></plist>'
+    const xmlFile = join(root, 'allow.plist')
+    const binFile = join(root, 'allow-bin.plist')
+    await writeFile(xmlFile, allowXml)
+    execFileSync('/usr/bin/plutil', ['-convert', 'binary1', '-o', binFile, xmlFile])
+    const binaryHex = (await readFile(binFile)).toString('hex')
+    const openStep = '{ Partitions = ("apple-tool:"); }'
     const check = (label: string): boolean => {
       try {
         execFileSync(bin, ['partition-check', label], { stdio: 'pipe' })
@@ -380,6 +451,9 @@ it.runIf(process.platform === 'darwin')(
     expect(check(allowXml)).toBe(true)
     expect(check(Buffer.from(denyXml, 'utf8').toString('hex'))).toBe(false)
     expect(check(denyXml)).toBe(false)
+    expect(check(binaryHex)).toBe(false)
+    expect(check(openStep)).toBe(false)
+    expect(check(Buffer.from(openStep, 'utf8').toString('hex'))).toBe(false)
     expect(check(`${Buffer.from(allowXml, 'utf8').toString('hex')}0`)).toBe(false)
     expect(check('not-hex-apple-tool:')).toBe(false)
     expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
@@ -389,7 +463,7 @@ it.runIf(process.platform === 'darwin')(
 )
 
 it.runIf(process.platform === 'darwin')(
-  'records sanitized probe failure diagnostics without leaking paths',
+  'records sanitized probe failure diagnostics without leaking paths and tolerates diagnostics errors',
   async () => {
     const spy = vi.spyOn(updaterDiagnostics, 'recordUpdaterLifecycle')
     try {
@@ -407,6 +481,24 @@ it.runIf(process.platform === 'darwin')(
       )
       const recordedDetail = String(spy.mock.calls.at(-1)?.[1]?.detail ?? '')
       expect(recordedDetail).not.toContain(root)
+
+      // Diagnostics failure must never break probeMac fallback contract.
+      spy.mockImplementationOnce(() => {
+        throw new Error('diagnostics disk full')
+      })
+      await expect(
+        probeMac(true, current, {
+          executable: join(root, 'Missing.app/Contents/MacOS/Orca')
+        })
+      ).resolves.toEqual({ kind: 'manual', reason: 'mac-unsafe-path' })
+
+      // Non-whitelisted stderr tokens are never echoed verbatim; only whitelisted helper codes pass through.
+      await expect(
+        command('/bin/sh', ['-c', 'echo unknown-secret-token >&2; exit 7'])
+      ).rejects.toMatchObject({ probeDetail: 'sh:exit-7' })
+      await expect(
+        command('/bin/sh', ['-c', 'echo keychain-locked >&2; exit 1'])
+      ).rejects.toMatchObject({ probeDetail: 'sh:keychain-locked' })
     } finally {
       spy.mockRestore()
     }
@@ -489,109 +581,102 @@ it('never advertises an unprobed, pinned, or blocked signing identity as availab
 it.runIf(process.platform === 'darwin')(
   'refuses remote downloads before manual browser fallback on a locked keychain',
   async () => {
-    const { UpdaterSetup } = await import('../../lifecycle/updater-setup')
-    class LockedHost extends UpdaterSetup {
-      constructor() {
-        super()
-        this.autoUpdaterInitialized = true
-        this.currentStatus = { state: 'available', version, changelog: null }
-        this.availableVersion = version
-        this.macChannel.capability = { kind: 'manual', reason: 'mac-keychain' }
-      }
-    }
-    const host = new LockedHost()
-    expect(host.getRemoteServerUpdaterSnapshot('host').support).toEqual({
+    const { createUpdaterCollaborators } = await import('../../updater-collaborators')
+    const { RemoteServerUpdates } = await import('../../lifecycle/remote-server-updates')
+    const updater = createUpdaterCollaborators()
+    updater.available.offer(version)
+    updater.status.send({ state: 'available', version, changelog: null })
+    updater.macChannel.capability = { kind: 'manual', reason: 'mac-keychain' }
+    const remote = new RemoteServerUpdates({ ...updater, isUpdaterReady: () => true })
+    expect(remote.snapshot('host').support).toEqual({
       installMode: 'interactive',
       automatic: false,
       reason: 'mac-keychain'
     })
-    expect(() => host.downloadRemoteServerUpdate('host')).toThrow('remote_update_manual_required')
+    expect(() => remote.download('host')).toThrow('remote_update_manual_required')
   }
 )
 
 it.runIf(process.platform === 'darwin')(
   'handles macOS local and pinned build regressions without opening .dmg on non-native builds',
   async () => {
-    const { UpdaterSetup } = await import('../../lifecycle/updater-setup')
-    class DownloadHost extends UpdaterSetup {
-      readonly autoDownloadMock = vi.fn(async () => [])
-      constructor(kind: 'native' | 'local-resign' | 'manual') {
-        super()
-        this.autoUpdaterInitialized = true
-        this.autoUpdater = {
+    const { createUpdaterCollaborators } = await import('../../updater-collaborators')
+    const makeHost = (kind: 'native' | 'local-resign' | 'manual') => {
+      const updater = createUpdaterCollaborators()
+      const autoDownloadMock = vi.fn(async () => [])
+      updater.feed.autoUpdater = () =>
+        ({
           autoInstallOnAppQuit: false,
           allowDowngrade: false,
           disableDifferentialDownload: false,
           allowPrerelease: false,
-          downloadUpdate: this.autoDownloadMock
-        } as never
-        this.currentStatus = { state: 'available', version, changelog: null }
-        this.availableVersion = version
-        this.macChannel.capability =
-          kind === 'native'
-            ? { kind: 'native', reason: 'available' }
-            : kind === 'local-resign'
-              ? {
-                  kind: 'local-resign',
-                  reason: 'available',
-                  destination: {
-                    target: join(root, 'Orca.app'),
-                    parentID: '1:1',
-                    oldID: '1:2',
-                    helper: join(root, 'helper'),
-                    keychain: join(root, 'kc'),
-                    signature: {
-                      fingerprint: 'a'.repeat(64),
-                      signer: 'b'.repeat(40),
-                      requirement: 'identifier "com.stablyai.orca"',
-                      cdhash: 'c'.repeat(40),
-                      native: false
-                    }
+          downloadUpdate: autoDownloadMock
+        }) as never
+      updater.available.offer(version)
+      updater.status.send({ state: 'available', version, changelog: null })
+      updater.macChannel.capability =
+        kind === 'native'
+          ? { kind: 'native', reason: 'available' }
+          : kind === 'local-resign'
+            ? {
+                kind: 'local-resign',
+                reason: 'available',
+                destination: {
+                  target: join(root, 'Orca.app'),
+                  parentID: '1:1',
+                  oldID: '1:2',
+                  helper: join(root, 'helper'),
+                  keychain: join(root, 'kc'),
+                  signature: {
+                    fingerprint: 'a'.repeat(64),
+                    signer: 'b'.repeat(40),
+                    requirement: 'identifier "com.stablyai.orca"',
+                    cdhash: 'c'.repeat(40),
+                    native: false
                   }
                 }
-              : { kind: 'manual', reason: 'mac-signature' }
-      }
-      override async refreshMacCapability(): Promise<void> {}
-      setLocal(): void {
-        this.activeUpdateSource = 'local'
-      }
-      setPinned(): void {
-        this.isPinnedBuildActive = true
-      }
+              }
+            : { kind: 'manual', reason: 'mac-signature' }
+      vi.spyOn(updater.downloads, 'refreshMacCapability').mockResolvedValue(undefined)
+      return { updater, autoDownloadMock }
     }
 
     // Native + local build keeps existing exemption and proceeds to autoUpdater.downloadUpdate.
-    const nativeLocal = new DownloadHost('native')
-    nativeLocal.setLocal()
-    nativeLocal.downloadUpdate()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(nativeLocal.autoDownloadMock).toHaveBeenCalledTimes(1)
+    const nativeLocal = makeHost('native')
+    Object.defineProperty(nativeLocal.updater.feed, 'source', { get: () => 'local' })
+    nativeLocal.updater.downloads.download()
+    await vi.waitFor(() => {
+      expect(nativeLocal.autoDownloadMock).toHaveBeenCalledTimes(1)
+    })
     expect(openExternalMock).not.toHaveBeenCalled()
 
     // local-resign + local build errors cleanly and never opens browser .dmg.
-    const resignLocal = new DownloadHost('local-resign')
-    resignLocal.setLocal()
-    resignLocal.downloadUpdate()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(resignLocal.getUpdateStatus().state).toBe('error')
+    const resignLocal = makeHost('local-resign')
+    Object.defineProperty(resignLocal.updater.feed, 'source', { get: () => 'local' })
+    resignLocal.updater.downloads.download()
+    await vi.waitFor(() => {
+      expect(resignLocal.updater.status.current.state).toBe('error')
+    })
     expect(resignLocal.autoDownloadMock).not.toHaveBeenCalled()
     expect(openExternalMock).not.toHaveBeenCalled()
 
     // manual + pinned build errors cleanly and never triggers shell.openExternal(.dmg).
-    const manualPinned = new DownloadHost('manual')
-    manualPinned.setPinned()
-    manualPinned.downloadUpdate()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(manualPinned.getUpdateStatus().state).toBe('error')
+    const manualPinned = makeHost('manual')
+    Object.defineProperty(manualPinned.updater.feed, 'isPinnedBuild', { get: () => true })
+    manualPinned.updater.downloads.download()
+    await vi.waitFor(() => {
+      expect(manualPinned.updater.status.current.state).toBe('error')
+    })
     expect(manualPinned.autoDownloadMock).not.toHaveBeenCalled()
     expect(openExternalMock).not.toHaveBeenCalled()
 
     // local-resign + pinned build also refuses cleanly without opening browser .dmg.
-    const resignPinned = new DownloadHost('local-resign')
-    resignPinned.setPinned()
-    resignPinned.downloadUpdate()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(resignPinned.getUpdateStatus().state).toBe('error')
+    const resignPinned = makeHost('local-resign')
+    Object.defineProperty(resignPinned.updater.feed, 'isPinnedBuild', { get: () => true })
+    resignPinned.updater.downloads.download()
+    await vi.waitFor(() => {
+      expect(resignPinned.updater.status.current.state).toBe('error')
+    })
     expect(openExternalMock).not.toHaveBeenCalled()
   }
 )
@@ -599,7 +684,7 @@ it.runIf(process.platform === 'darwin')(
 it.runIf(process.platform === 'darwin')(
   'drives local-resign 99% -> downloaded -> install/abort lifecycle and guards uncertain COMMIT without retryAction: install',
   async () => {
-    const { UpdaterSetup } = await import('../../lifecycle/updater-setup')
+    const { createUpdaterCollaborators } = await import('../../updater-collaborators')
     const stagedStub: Staged = {
       root: join(root, '.nipcat-update-stub'),
       candidate: join(root, '.nipcat-update-stub/payload/Orca.app'),
@@ -621,41 +706,26 @@ it.runIf(process.platform === 'darwin')(
         }
       }
     }
-    class ResignFlowHost extends UpdaterSetup {
-      readonly emitted: unknown[] = []
-      refreshCount = 0
-      constructor() {
-        super()
-        this.autoUpdaterInitialized = true
-        this.autoUpdater = { autoInstallOnAppQuit: true } as never
-        this.currentStatus = { state: 'available', version, changelog: null }
-        this.availableVersion = version
-        this.macChannel.capability = {
-          kind: 'local-resign',
-          reason: 'available',
-          destination: stagedStub.destination
-        }
-      }
-      override async refreshMacCapability(): Promise<void> {
-        this.refreshCount++
-      }
-      protected override sendStatus(status: UpdateStatus, opts?: { force?: boolean }): void {
-        this.emitted.push(status)
-        super.sendStatus(status, opts)
-      }
-      protected override async preflightMacInstall(): Promise<boolean> {
-        return true
-      }
-      getChannel(): MacUpdateChannel {
-        return this.macChannel
-      }
-      async runInstall(): Promise<void> {
-        await this.performQuitAndInstall('manual')
-      }
+    const updater = createUpdaterCollaborators()
+    const emitted: unknown[] = []
+    let refreshCount = 0
+    updater.feed.autoUpdater = () => ({ autoInstallOnAppQuit: true }) as never
+    updater.available.offer(version)
+    updater.status.send({ state: 'available', version, changelog: null })
+    updater.macChannel.capability = {
+      kind: 'local-resign',
+      reason: 'available',
+      destination: stagedStub.destination
     }
-
-    const host = new ResignFlowHost()
-    const channel = host.getChannel()
+    vi.spyOn(updater.downloads, 'refreshMacCapability').mockImplementation(async () => {
+      refreshCount++
+    })
+    const origSend = updater.status.send.bind(updater.status)
+    vi.spyOn(updater.status, 'send').mockImplementation((status, opts) => {
+      emitted.push(status)
+      origSend(status, opts)
+    })
+    const channel = updater.macChannel
     vi.spyOn(channel, 'download').mockImplementation(async (_cur, _ver, progress) => {
       progress(50)
       progress(99)
@@ -663,18 +733,19 @@ it.runIf(process.platform === 'darwin')(
       return true
     })
 
-    host.downloadUpdate()
-    await new Promise((r) => setTimeout(r, 30))
-    expect(host.emitted).toContainEqual({ state: 'downloading', version, percent: 99 })
-    expect(host.getUpdateStatus()).toMatchObject({ state: 'downloaded', version })
+    updater.downloads.download()
+    await vi.waitFor(() => {
+      expect(updater.status.current).toMatchObject({ state: 'downloaded', version })
+    })
+    expect(emitted).toContainEqual({ state: 'downloading', version, percent: 99 })
     expect(channel.ready).toBe(true)
 
     // Pre-COMMIT failure keeps retryAction: 'install' with accurate non-session-prep copy.
     vi.spyOn(channel, 'install').mockRejectedValueOnce(
       new Error('Application or signing key changed.')
     )
-    await host.runInstall()
-    const preCommitError = host.getUpdateStatus()
+    await updater.installs.install('manual')
+    const preCommitError = updater.status.current
     expect(preCommitError).toMatchObject({
       state: 'error',
       version,
@@ -690,16 +761,16 @@ it.runIf(process.platform === 'darwin')(
       ;(channel as unknown as { handedOff: boolean }).handedOff = true
       throw new MacCommitUncertainError()
     })
-    const refreshesBefore = host.refreshCount
-    await host.runInstall()
-    const uncertainError = host.getUpdateStatus()
+    const refreshesBefore = refreshCount
+    await updater.installs.install('manual')
+    const uncertainError = updater.status.current
     expect(uncertainError).toMatchObject({
       state: 'error',
       version,
       retryable: false
     })
     expect('retryAction' in uncertainError ? uncertainError.retryAction : undefined).toBeUndefined()
-    expect(host.refreshCount).toBeGreaterThan(refreshesBefore)
+    expect(refreshCount).toBeGreaterThan(refreshesBefore)
     expect(channel.reason('release', 'interactive', current, version)).toBe('mac-recovery')
   }
 )
@@ -707,57 +778,51 @@ it.runIf(process.platform === 'darwin')(
 it.runIf(process.platform === 'darwin')(
   'refreshes mac capability on required team update offers so rolled_back versions do not re-download',
   async () => {
-    const { UpdaterSetup } = await import('../../lifecycle/updater-setup')
-    class RequiredRollbackHost extends UpdaterSetup {
-      refreshCalls = 0
-      readonly channelDownload = vi.fn(async () => false)
-      constructor() {
-        super()
-        this.autoUpdaterInitialized = true
-        this.getTeamUpdatePolicy = () => ({ orgIds: ['org'], minimumVersion: version })
-        this.teamUpdateApproval = {
-          policy: { orgIds: ['org'], minimumVersion: version },
-          tags: [`v${version}`]
+    const { createUpdaterCollaborators } = await import('../../updater-collaborators')
+    const updater = createUpdaterCollaborators()
+    let refreshCalls = 0
+    const channelDownload = vi.fn(async () => false)
+    updater.settings.connect({
+      getTeamUpdatePolicy: () => ({ orgIds: ['org'], minimumVersion: version })
+    })
+    updater.teamRules.pinApprovedFeed(
+      'https://github.com/NipcatStudio/orca/releases/latest/download',
+      { orgIds: ['org'], minimumVersion: version },
+      [`v${version}`]
+    )
+    updater.available.offer(version)
+    updater.macChannel.capability = {
+      kind: 'local-resign',
+      reason: 'available',
+      destination: {
+        target: join(root, 'Orca.app'),
+        parentID: '1:1',
+        oldID: '1:2',
+        helper: join(root, 'helper'),
+        keychain: join(root, 'kc'),
+        signature: {
+          fingerprint: 'a'.repeat(64),
+          signer: 'b'.repeat(40),
+          requirement: 'identifier "com.stablyai.orca"',
+          cdhash: 'c'.repeat(40),
+          native: false
         }
-        this.availableVersion = version
-        this.macChannel.capability = {
-          kind: 'local-resign',
-          reason: 'available',
-          destination: {
-            target: join(root, 'Orca.app'),
-            parentID: '1:1',
-            oldID: '1:2',
-            helper: join(root, 'helper'),
-            keychain: join(root, 'kc'),
-            signature: {
-              fingerprint: 'a'.repeat(64),
-              signer: 'b'.repeat(40),
-              requirement: 'identifier "com.stablyai.orca"',
-              cdhash: 'c'.repeat(40),
-              native: false
-            }
-          }
-        }
-        vi.spyOn(this.macChannel, 'download').mockImplementation(this.channelDownload)
-      }
-      override async refreshMacCapability(): Promise<void> {
-        this.refreshCalls++
-        // Simulate recoveryRequired(target, availableVersion) finding a rolled_back journal for this version.
-        this.macChannel.capability = { kind: 'manual', reason: 'mac-recovery' }
-      }
-      offer(): void {
-        this.publishUpdateOffer(
-          { state: 'available', version, changelog: null },
-          { eligible: true, backgroundCheck: true }
-        )
       }
     }
+    vi.spyOn(updater.macChannel, 'download').mockImplementation(channelDownload)
+    vi.spyOn(updater.downloads, 'refreshMacCapability').mockImplementation(async () => {
+      refreshCalls++
+      updater.macChannel.capability = { kind: 'manual', reason: 'mac-recovery' }
+    })
 
-    const host = new RequiredRollbackHost()
-    host.offer()
-    await new Promise((r) => setTimeout(r, 30))
-    expect(host.refreshCalls).toBe(1)
-    expect(host.channelDownload).not.toHaveBeenCalled()
+    updater.downloads.publishOffer(
+      { state: 'available', version, changelog: null },
+      { eligible: true, backgroundCheck: true }
+    )
+    await vi.waitFor(() => {
+      expect(refreshCalls).toBe(1)
+    })
+    expect(channelDownload).not.toHaveBeenCalled()
     expect(openExternalMock).not.toHaveBeenCalled()
   }
 )
