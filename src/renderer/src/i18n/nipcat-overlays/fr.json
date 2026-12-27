@@ -23,5 +23,13 @@
         "undone": "Déplacement annulé"
       }
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Mode concentration du bot",
+        "focusDescription": "Supprime les rappels tous les 5 tours, isole le travail actif par voie thématique, déduplique les notes worker inchangées et restreint Needs you aux blocages stricts. Désactiver restaure le comportement natif pour ces règles."
+      }
+    }
   }
 }

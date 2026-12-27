@@ -23,5 +23,13 @@
         "undone": "Verschiebung rückgängig gemacht"
       }
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Bot-Fokusmodus",
+        "focusDescription": "Unterdrückt periodische Erinnerungen alle 5 Runden, isoliert aktive Arbeit pro Themen-Spur, dedupliziert unveränderte Worker-Hinweise und beschränkt Needs you auf harte Blocker. Aus schaltet das native Verhalten für diese Regeln wieder ein."
+      }
+    }
   }
 }

@@ -23,5 +23,13 @@
         "undone": "Mudança desfeita"
       }
     }
+  },
+  "nipcat": {
+    "settings": {
+      "bots": {
+        "focus": "Modo de foco do bot",
+        "focusDescription": "Suprime lembretes a cada 5 turnos, isola o trabalho ativo por faixa temática, remove duplicatas de notas inalteradas do worker e limita Needs you a bloqueios rígidos. Desativar restaura o comportamento nativo dessas regras."
+      }
+    }
   }
 }
