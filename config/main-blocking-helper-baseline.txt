@@ -64,6 +64,7 @@
 1 src/main/artifacts/artifact-guarded-secure-write.ts # per artifact write: writeSecureFileAsync keeps only its renameSync in the fence-check turn so a sign-out clear cannot land between; replaces sync reads, stage and fsync
 1 src/main/artifacts/artifact-publisher.ts
 8 src/main/artifacts/artifact-share-record-store.ts
+3 src/main/automations/bot-automation-lane-rollover.ts # calls atomic lane-reset safety fence (resetBotLane / verifyBotLaneSafeToReplace)
 1 src/main/automations/external-managers/external-manager-discovery.ts
 1 src/main/automations/external-managers/scoped-external-automations.ts
 1 src/main/avatar-generation/avatar-generation-ipc.ts # per Generate click: the agent env prep commit-message generation shares; its sync read is a shell rc lookup for GROK_HOME only when it is unset
@@ -78,6 +79,15 @@
 2 src/main/backend/core-runtime.ts
 1 src/main/backend/runtime-metadata-cleanup.ts # one-shot: clears this runtime's metadata file at the end of shutdown (the desktop does the same on quit)
 1 src/main/bots/access/bot-access-request-watch.ts
+2 src/main/bots/bot-item-lane-admission.ts # calls itemDispatchIds inside synchronous atomic lane-move fence
+1 src/main/bots/bot-lane-automation-delivery.ts # calls atomic resetBotLane fence
+1 src/main/bots/bot-lane-automation-target.ts # calls atomic resetBotLane fence
+1 src/main/bots/bot-lane-candidate-cleanup.ts # calls synchronous hasActiveLaneOrchestrationDebtSync fence before cleanup
+4 src/main/bots/bot-lane-idle-guard.ts # atomic lane-reset safety fence checking active runs and debt synchronously
+1 src/main/bots/bot-lane-mail.ts # calls atomic resetBotLane fence
+5 src/main/bots/bot-lane-replacement.ts # atomic lane session handover and active-run check
+3 src/main/bots/bot-lane-reset.ts # atomic lane replacement commit and guard
+1 src/main/bots/bot-lanes.ts # calls atomic resetBotLane fence
 2 src/main/bots/chat-tree/bot-chat-tree-host.ts
 1 src/main/bots/chats/bot-chat-close-request.ts
 4 src/main/bots/chats/bot-chat-replacement.ts
@@ -92,11 +102,13 @@
 1 src/main/bots/core/bot-subsystems.ts # one-shot installConnectorHost, moved from orcad-connector.ts and main-process-connector-startup.ts (1 each); net -1
 1 src/main/bots/groups/bot-group-mail-root.ts
 2 src/main/bots/groups/bot-group-peer-requests.ts
+1 src/main/bots/items/bot-items-edits.ts # Bots DB Worker writeExternalSyncChange inside SQLite transaction
 1 src/main/bots/items/bot-items-linked-worker-print-reads.ts
 1 src/main/bots/items/bot-items-linked-worker-prints.ts # single-row WITHOUT ROWID revision read replacing PRAGMA data_version to skip unrelated external commits
 5 src/main/bots/items/bot-items-linked-worker-states.ts # single-row WITHOUT ROWID revision read replacing PRAGMA data_version to skip unrelated external commits
 1 src/main/bots/look-around/bot-look-around-store.ts
 13 src/main/bots/requests/bot-replaced-home-requests.ts
+1 src/main/bots/runs/bot-automation-sessions.ts # calls atomic lane rollover fence
 2 src/main/bots/runs/bot-side-chat-active-runs.ts
 13 src/main/bots/runs/bot-side-chat-handover.ts
 1 src/main/bots/shared-with-me/shared-bot-host-store.ts # per pairing or held-message change writeSecureFileAsync keeps only its renameSync, as bot-share-device-store does
@@ -473,6 +485,8 @@
 1 src/main/ephemeral-vm/workspace-resume-wake.ts # split from workspace-resume.ts (8 -> 7 + 1) to decouple wake check from VM resume graph
 7 src/main/ephemeral-vm/workspace-resume.ts
 3 src/main/ephemeral-vm/workspace-suspend.ts
+2 src/main/external-conversations/external-conversation-reply-handoff.ts # synchronous dispatch/sender lookup during reply handoff
+1 src/main/external-conversations/external-conversations-reply-outbox.ts # synchronous replyHandoff check during outbox drain
 8 src/main/external-editors/external-editor-launch.ts
 1 src/main/external-editors/remote-ssh-editor-launch.ts
 23 src/main/filesystem/atomic-file-publication.ts
@@ -1074,6 +1088,7 @@
 3 src/main/runtime/orchestration/db/dispatch-context/worker-follow-up-lineage.ts
 13 src/main/runtime/orchestration/db/dispatch-context/worker-report-settlement.ts
 6 src/main/runtime/orchestration/db/dispatch-depth.ts
+3 src/main/runtime/orchestration/db/federation/federation-relay-ack.ts # synchronous worker presence/rest check during relay ack transaction
 1 src/main/runtime/orchestration/db/federation/paired-server-access-migration.ts # one-shot transaction carrying over paired_server_allowances to paired_server_access at orchestration DB open
 2 src/main/runtime/orchestration/db/legacy/legacy-question-lookup.ts
 1 src/main/runtime/orchestration/db/lifecycle-transition.ts
@@ -1228,7 +1243,7 @@
 3 src/main/runtime/orchestration/legacy-remote/federated-worker-stop-host.ts
 7 src/main/runtime/orchestration/legacy-remote/federation-control.ts
 1 src/main/runtime/orchestration/legacy-remote/federation-relay-enqueue.ts # its own transaction became savepoint-aware so a worker report and its record commit together; no new statements
-3 src/main/runtime/orchestration/legacy-remote/federation-relay.ts
+4 src/main/runtime/orchestration/legacy-remote/federation-relay.ts # calls reconsiderWorkerRest synchronously inside relay settlement
 2 src/main/runtime/orchestration/legacy-remote/federation.ts
 4 src/main/runtime/orchestration/legacy-remote/remote-attachment-proven-exit-release.ts
 2 src/main/runtime/orchestration/legacy-remote/remote-dispatch-attachment-create.ts
@@ -1269,7 +1284,7 @@
 2 src/main/runtime/orchestration/terminal-authority/structured-sessions/structured-worker-custody.ts
 1 src/main/runtime/orchestration/workers/approvals/chat-worker-approval-watch.ts
 2 src/main/runtime/orchestration/workers/approvals/terminal-approval-orphans.ts
-1 src/main/runtime/orchestration/workers/approvals/terminal-helper-approval-hold.ts
+2 src/main/runtime/orchestration/workers/approvals/terminal-helper-approval-hold.ts # calls sendWorkerReport guarded by worker_done settlement check
 3 src/main/runtime/orchestration/workers/identity/worker-identity.ts
 1 src/main/runtime/orchestration/workers/launch/worker-runtime.ts
 1 src/main/runtime/orchestration/workers/launch/worker-start-card.ts
@@ -1277,7 +1292,7 @@
 1 src/main/runtime/orchestration/workers/lifecycle/external-worker-terminal-exit.ts
 2 src/main/runtime/orchestration/workers/lifecycle/lifecycle-reconciliation.ts
 2 src/main/runtime/orchestration/workers/lifecycle/worker-created-terminal-owner.ts
-10 src/main/runtime/orchestration/workers/lifecycle/worker-exit-observation.ts
+12 src/main/runtime/orchestration/workers/lifecycle/worker-exit-observation.ts # calls synchronous worker_done settlement guard during exit observation
 4 src/main/runtime/orchestration/workers/lifecycle/worker-exit-settlement.ts
 2 src/main/runtime/orchestration/workers/reports/report-follow-up-action.ts
 7 src/main/runtime/orchestration/workers/reports/unread-worker-mail-bounce.ts
@@ -1287,12 +1302,13 @@
 3 src/main/runtime/orchestration/workers/turn-stops/awaiting-worker-start-report.ts
 1 src/main/runtime/orchestration/workers/turn-stops/chat-request-error-read.ts
 8 src/main/runtime/orchestration/workers/turn-stops/chat-worker-background-fallback.ts
-11 src/main/runtime/orchestration/workers/turn-stops/chat-worker-error-escalation.ts
+12 src/main/runtime/orchestration/workers/turn-stops/chat-worker-error-escalation.ts # calls synchronous worker_done settlement guard before error escalation
 1 src/main/runtime/orchestration/workers/turn-stops/chat-worker-model-wait-report.ts
 3 src/main/runtime/orchestration/workers/turn-stops/chat-worker-provider-death.ts
 1 src/main/runtime/orchestration/workers/turn-stops/chat-worker-runtime-events.ts
 6 src/main/runtime/orchestration/workers/turn-stops/chat-worker-turn-stops.ts
 1 src/main/runtime/orchestration/workers/turn-stops/chat-worker-usage-limit-stall-read.ts
+1 src/main/runtime/orchestration/workers/turn-stops/chat-worker-usage-limit-stall-report.ts # calls sendWorkerReport guarded by worker_done settlement check
 5 src/main/runtime/orchestration/workers/turn-stops/chat-worker-usage-limit-stall.ts
 2 src/main/runtime/orchestration/workers/turn-stops/failed-worker-start-report.ts
 3 src/main/runtime/orchestration/workers/turn-stops/held-mail-notice-report.ts
@@ -1304,9 +1320,9 @@
 5 src/main/runtime/orchestration/workers/turn-stops/unconfirmed-worker-start.ts
 5 src/main/runtime/orchestration/workers/turn-stops/worker-background-waits.ts
 1 src/main/runtime/orchestration/workers/turn-stops/worker-model-wait-report.ts
-19 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
+21 src/main/runtime/orchestration/workers/turn-stops/worker-presence-report.ts # synchronous worker_done settlement guard inside lifecycle write transaction
 6 src/main/runtime/orchestration/workers/turn-stops/worker-turn-failure-settlement.ts # one savepoint per worker turn that ended on an unrecoverable provider failure, around orchestration DB writes that were already synchronous, so the settlement and its mail commit together
-3 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # one savepoint per real worker presence change, around orchestration DB writes that were already synchronous, so the report and its record commit together
+5 src/main/runtime/orchestration/workers/turn-stops/worker-turn-stop-report.ts # synchronous worker_done settlement guard inside lifecycle write transaction
 4 src/main/runtime/orchestration/workers/turn-stops/worker-working-observation.ts
 1 src/main/runtime/orchestration/workers/worker-recovery-controls.ts
 1 src/main/runtime/parts/runtime-subscriptions.ts
@@ -1319,8 +1335,10 @@
 2 src/main/runtime/rpc/dispatcher.ts
 2 src/main/runtime/rpc/methods/accounts/accounts.ts
 3 src/main/runtime/rpc/methods/accounts/usage-credentials.ts
+2 src/main/runtime/rpc/methods/bot-lanes.ts # calls atomic resetBotLane fence from RPC handler
+1 src/main/runtime/rpc/methods/bots-items-owner-move-lane.ts # calls atomic laneMoveAdmission fence before item lane move
 2 src/main/runtime/rpc/methods/bots-update.ts
-3 src/main/runtime/rpc/methods/bots.ts
+4 src/main/runtime/rpc/methods/bots.ts # calls atomic resetBotLane fence
 1 src/main/runtime/rpc/methods/bots/access/write-turn.ts
 2 src/main/runtime/rpc/methods/bots/chats/chat-tree.ts
 1 src/main/runtime/rpc/methods/bots/items/items-add.ts

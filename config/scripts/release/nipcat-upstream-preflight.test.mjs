@@ -9,6 +9,7 @@ import manifest from './nipcat-upstream-preflight-manifest.json' with { type: 'j
 
 const cli = join(import.meta.dirname, 'nipcat-upstream-preflight.mjs')
 const options = { encoding: 'utf8', windowsHide: true }
+const TOTAL_CHECKS = 3 + Object.keys(manifest.anchors).length
 
 function run(cwd, ...args) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [cli, '--json', ...args], {
@@ -19,12 +20,14 @@ function run(cwd, ...args) {
   return { status, ...JSON.parse(stdout) }
 }
 
-it('passes all fifteen checks against the real checkout and its stable upstream tag', () => {
-  expect(run(process.cwd())).toEqual({
+it('passes all manifest checks against the real checkout and its stable upstream tag', () => {
+  const base = process.env.NIPCAT_UPSTREAM_BASE?.trim()
+  const args = base ? ['--base', base] : []
+  expect(run(process.cwd(), ...args)).toEqual({
     status: 0,
     baseline: expect.stringMatching(/^[a-f0-9]{40}$/u),
-    passed: 15,
-    total: 15,
+    passed: TOTAL_CHECKS,
+    total: TOTAL_CHECKS,
     failures: []
   })
 })
@@ -53,7 +56,7 @@ function fails(cwd, id) {
   const result = run(cwd, '--base', 'HEAD')
   expect(result.status).toBe(1)
   expect(result.failures.map((failure) => failure.id)).toEqual([id])
-  expect(result.passed).toBe(14)
+  expect(result.passed).toBe(TOTAL_CHECKS - 1)
 }
 
 it('A rejects missing tags, changed bytes, deleted files and untracked additions', () => {
@@ -97,7 +100,7 @@ it('A detects committed pollution even if the index and working copy hide it', (
   git('add', '--', path)
   expect(run(cwd, '--base', 'HEAD^')).toMatchObject({
     status: 1,
-    passed: 14,
+    passed: TOTAL_CHECKS - 1,
     failures: [{ id: 'A' }]
   })
 })
@@ -120,7 +123,7 @@ it('C names all retired paths, even untracked shells and an empty connector dire
   const connector = 'connectors/orca-discord-connector'
   mkdirSync(join(cwd, connector), { recursive: true })
   const result = run(cwd, '--base', 'HEAD')
-  expect(result).toMatchObject({ status: 1, passed: 14, failures: [{ id: 'C' }] })
+  expect(result).toMatchObject({ status: 1, passed: TOTAL_CHECKS - 1, failures: [{ id: 'C' }] })
   for (const path of [...retired, connector]) {
     expect(result.failures[0].message).toContain(path)
   }
@@ -204,7 +207,7 @@ it.each([
   ['D07', markdown, 'function withFileDestinations(', 'function movedDestinations('],
   ['D07', markdown, 'isBoldOnlyParagraph(node)', 'false'],
   ['D07', markdown, 'return appendNipcatReviewLinks(', 'return ('],
-  ['D08', 'BotActivityPanel.tsx', 'hostId: bot.hostId, page: null', 'page: null'],
+  ['D08', 'BotActivityPanel.tsx', 'botKey: botSettingsKey(bot), page: null', 'page: null'],
   ['D09', 'bot-types.ts', 'Object.values(bot.localChannels', 'Object.values(bot.connections'],
   ['D09', 'bot-types.ts', 'config.enabled !== false', 'config.enabled'],
   ['D10', connector, 'if (localChannel)', 'if (source)'],
@@ -219,11 +222,31 @@ it.each([
   [
     'D11',
     notes,
-    'activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })',
-    'skipSiblingChats ? undefined : activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) })'
+    /activeWorkSlot\(\s*botId,\s*audience,\s*\{ agent, cliCommand: botSessionCliCommand\(sessionId\) \},\s*sessionId\s*\)/u,
+    'skipSiblingChats ? undefined : activeWorkSlot(botId, audience, { agent, cliCommand: botSessionCliCommand(sessionId) }, sessionId)'
   ],
   ['D12', snapshot, 'liveLinkAgent(deps.agentOf, link)', 'link.agent'],
-  ['D12', snapshot, 'liveLinkAgent(deps.agentOf, link)', 'liveLinkAgent(link, deps.agentOf)']
+  ['D12', snapshot, 'liveLinkAgent(deps.agentOf, link)', 'liveLinkAgent(link, deps.agentOf)'],
+  [
+    'D13',
+    'nipcat-bot-focus.ts',
+    'nipcatBotFocusEnabled !== false',
+    'nipcatBotFocusEnabled === true'
+  ],
+  [
+    'D14',
+    'BotsSettingsPane.tsx',
+    '<NipcatBotFocusRow settings={settings} updateSettings={updateSettings} />',
+    'null'
+  ],
+  ['D15', 'bot-preamble.ts', 'applyNipcatBotFocusRulesBlock(', 'identityBlock('],
+  ['D16', 'nipcat-bot-focus-rules.ts', "agent !== 'antigravity'", "agent !== 'codex'"],
+  ['D17', notes, 'focusUnansweredQuestionNote(', 'identityNote('],
+  ['D18', 'bot-turn-ended.ts', '../nipcat-bot-active-work', '../work/bot-active-work-read'],
+  ['D19', 'nipcat-bot-active-work.ts', 'laneId: lane.laneId,', ''],
+  ['D20', 'bot-work-record.ts', 'filterNipcatWorkRows(', 'identityRows('],
+  ['D21', 'nipcat-bot-focus-session.ts', 'workGate.commit(delivery)', ''],
+  ['D22', 'bot-chat-host-deps.ts', 'decorateBotSessionHostDeps(', 'identityHostDeps(']
 ])('%s rejects %s mutation of %s to %s', (id, name, before, after) => {
   const target = manifest.anchors[id].paths.find((path) => path.endsWith(`/${name}`))
   const original = readFileSync(target, 'utf8')
