@@ -1,15 +1,15 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, readFile, readdir, realpath, unlink } from 'node:fs/promises'
+import { link, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   isProcessAlive,
   macCoordinationRoot
-} from '../../../../shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
+} from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import {
   isShipItRunningForBundleId,
   listProcessCommands
-} from '../../../../shared/desktop-distribution/macos/shipit-process-listing'
+} from '#shared/desktop-distribution/macos/shipit-process-listing'
 import { command } from './install-capability'
 
 export const coordinationDir = (home: string): string =>
@@ -22,13 +22,33 @@ const ignoreMissing = (error: unknown): null => {
   throw error
 }
 
+async function readRegularLockFile(lockPath: string): Promise<string | null> {
+  let handle: Awaited<ReturnType<typeof open>> | null = null
+  try {
+    handle = await open(lockPath, constants.O_RDONLY | constants.O_NOFOLLOW)
+    const stat = await handle.stat()
+    if (!stat.isFile()) {
+      return null
+    }
+    return await handle.readFile({ encoding: 'utf8' })
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
+}
+
 async function isLockHolderAlive(
   lockPath: string,
   alive: (pid: number) => boolean = isProcessAlive
 ): Promise<boolean> {
+  const raw = await readRegularLockFile(lockPath)
+  if (raw === null) {
+    return false
+  }
   let holder: unknown = null
   try {
-    holder = JSON.parse(await readFile(lockPath, 'utf8'))
+    holder = JSON.parse(raw)
   } catch {
     // Unreadable or half-written: cannot prove holder is alive, treat as stale.
     return false
@@ -120,45 +140,57 @@ async function acquireShortInstallLock(
 ): Promise<() => Promise<void>> {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const nonce = randomUUID()
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Match main.swift atomic ticket + hard-link locking so no 0-byte or partial lock is ever published.
+  const ticketPath = join(dir, `.install-ticket-${randomBytes(16).toString('hex')}`)
+  const handle = await open(
+    ticketPath,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600
+  )
+  try {
     try {
-      const handle = await open(
-        lockPath,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600
-      )
+      await handle.writeFile(JSON.stringify({ pid: process.pid, nonce }))
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        await handle.writeFile(JSON.stringify({ pid: process.pid, nonce }))
-      } finally {
-        await handle.close()
-      }
-      return async () => {
-        try {
-          const parsed: unknown = JSON.parse(await readFile(lockPath, 'utf8'))
-          if (
-            typeof parsed === 'object' &&
-            parsed !== null &&
-            'pid' in parsed &&
-            'nonce' in parsed &&
-            parsed.pid === process.pid &&
-            parsed.nonce === nonce
-          ) {
-            await unlink(lockPath).catch(() => undefined)
+        await link(ticketPath, lockPath)
+        return async () => {
+          const raw = await readRegularLockFile(lockPath)
+          if (raw === null) {
+            return
           }
-        } catch {
-          // Lock already removed or unreadable.
+          try {
+            const parsed: unknown = JSON.parse(raw)
+            if (
+              typeof parsed === 'object' &&
+              parsed !== null &&
+              'pid' in parsed &&
+              'nonce' in parsed &&
+              parsed.pid === process.pid &&
+              parsed.nonce === nonce
+            ) {
+              await unlink(lockPath).catch(() => undefined)
+            }
+          } catch {
+            // Lock already removed or unreadable.
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+          throw error
+        }
+        if (!(await reclaimStaleLockIfDead(lockPath, alive))) {
+          throw new Error('Another macOS update is staged or active')
         }
       }
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
-        throw error
-      }
-      if (!(await reclaimStaleLockIfDead(lockPath, alive))) {
-        throw new Error('Another macOS update is staged or active')
-      }
     }
+    throw new Error('Another macOS update is staged or active')
+  } finally {
+    await unlink(ticketPath).catch(() => undefined)
   }
-  throw new Error('Another macOS update is staged or active')
 }
 
 async function verifyExpectedRealDir(
@@ -199,7 +231,11 @@ export async function assertShipItIdle(
 ): Promise<string> {
   const alive = deps.isProcessAlive ?? isProcessAlive
   const listProcesses = deps.listProcesses ?? listProcessCommands
+  const realHome = await realpath(home)
+  await verifyExpectedRealDir(macCoordinationRoot(home), macCoordinationRoot(realHome))
   const dir = coordinationDir(home)
+  await verifyExpectedRealDir(dir, coordinationDir(realHome))
+
   const lockPath = join(dir, 'install.lock')
   const ownersDir = join(dir, 'shipit-staging-owners')
   const shipItCacheDir = join(home, 'Library/Caches/com.stablyai.orca.ShipIt')
@@ -229,9 +265,9 @@ export async function assertShipItIdle(
 
   // Reclaim stale ShipItState.plist and dead staging-owner markers under install.lock only when idle.
   if (shipItStat || deadNames.length > 0) {
-    const realHome = await realpath(home)
     const releaseLock = await acquireShortInstallLock(dir, lockPath, alive)
     try {
+      await verifyExpectedRealDir(dir, coordinationDir(realHome))
       const rechecked = await inspectStagingOwners(ownersDir, alive)
       await assertNoRunningShipIt()
       if (shipItStat) {
