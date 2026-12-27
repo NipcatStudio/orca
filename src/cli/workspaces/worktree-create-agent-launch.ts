@@ -96,6 +96,10 @@ export async function createWorktreeWithAgent(args: {
         }
       )
     )
+    if ('dryRun' in response.result) {
+      printResult(response, json, () => JSON.stringify(response.result, null, 2))
+      return
+    }
     const created = {
       ...response,
       result: await withFolderSetupSupportWarning(client, response.result, create)

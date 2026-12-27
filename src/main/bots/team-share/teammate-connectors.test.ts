@@ -557,7 +557,8 @@ const LINKS: { [Field in BotWakeConnectionField]-?: Bot[Field] } = {
   ],
   telegramBots: [{ telegramBotId: '7001', botUsername: 'scout_bot', ownerUserId: 'SECRET' }],
   larkApps: [{ appId: 'cli_shared', region: 'lark', ownerUserId: 'SECRET' }],
-  pluginAccounts: [{ id: 'acme.my-app/my-app//7', pluginKey: 'acme.my-app', appName: 'My App' }]
+  pluginAccounts: [{ id: 'acme.my-app/my-app//7', pluginKey: 'acme.my-app', appName: 'My App' }],
+  localChannels: {}
 }
 const OTHER: Bot = makeTestBot({
   id: 'owners-other-agent',
