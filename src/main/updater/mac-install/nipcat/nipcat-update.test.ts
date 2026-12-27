@@ -14,7 +14,13 @@ import {
   recoveryRequired
 } from './install-handoff'
 import { directoryID } from './install-capability'
-import { isValidEd25519PublicKey, receiveArchive, verifyManifest } from './release-artifact'
+import {
+  isValidEd25519PublicKey,
+  receiveArchive,
+  releaseKeyConfigured,
+  verifyManifest
+} from './release-artifact'
+import releaseKey from './release-key.json'
 import {
   compareDottedVersions,
   isMachOHeader,
@@ -110,11 +116,14 @@ it('requires an Ed25519 signature over an exact newer Nipcat asset', () => {
   }
 })
 
-it('rejects missing, corrupt, and non-Ed25519 release public keys during capability probe', () => {
+it('validates the bundled Ed25519 release key and rejects missing, corrupt, and non-Ed25519 keys', () => {
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({
     type: 'spki',
     format: 'pem'
   })
+  expect(isValidEd25519PublicKey(releaseKey.publicKey)).toBe(true)
+  expect(releaseKeyConfigured).toBe(true)
+  expect(() => verifyManifest(envelope(), version, current)).toThrow(/signature/)
   expect(isValidEd25519PublicKey(pin)).toBe(true)
   expect(isValidEd25519PublicKey('')).toBe(false)
   expect(isValidEd25519PublicKey('not-a-pem')).toBe(false)
