@@ -88,9 +88,9 @@ const CODE_WORK: Readonly<Record<BotWorkChoices['codeWork'], CodeWorkTexts>> = {
       }
     )}`,
     unreadableWorker: (send) =>
-      `Unless \`SOUL.md\` has you do code work yourself, send code follow-ups on its work to it with ${send} rather than starting a second worker; handle quick questions or small, clear local file edits/renames yourself; a new, unrelated code task may start a new worker.`,
+      `Unless \`SOUL.md\` has you do code work yourself, send code follow-ups on its work to it with ${send} rather than starting a second worker; handle quick questions yourself; a new, unrelated code task may start a new worker.`,
     knownWorker: (send) =>
-      `Unless \`SOUL.md\` has you do code work yourself, send code follow-ups on its work to it with ${send} rather than starting a second worker; handle quick questions or small, clear local file edits/renames yourself without messaging it (unless it is actively editing those exact files or you are asked to tell it); a new, unrelated code task may start a new worker.`,
+      `Unless \`SOUL.md\` has you do code work yourself, send code follow-ups on its work to it with ${send} rather than starting a second worker; handle quick questions yourself without messaging it (unless you are asked to tell it); a new, unrelated code task may start a new worker.`,
     finishedPairedWorker: (start) =>
       `Unless \`SOUL.md\` has you do code work yourself, start a new worker in its workspace for code follow-ups: ${start}.`,
     filesOutsideHome: "a worker's files",

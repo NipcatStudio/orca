@@ -158,7 +158,9 @@ describe('worktree create CLI timeout budget and idempotent retry', () => {
     expect(serverCreateCount).toBe(1)
     resolveServerCreate({ worktree: { id: 'repo-1::/w/feature-wsl', displayName: 'feature-wsl' } })
     const joinedResult = await joinedRetry
-    expect(joinedResult.result.worktree.id).toBe('repo-1::/w/feature-wsl')
+    expect('worktree' in joinedResult.result && joinedResult.result.worktree.id).toBe(
+      'repo-1::/w/feature-wsl'
+    )
     expect(serverCreateCount).toBe(1)
 
     // Retry again after server completion -> replays recorded result without creating a second worktree.
@@ -172,7 +174,9 @@ describe('worktree create CLI timeout budget and idempotent retry', () => {
       ]),
       retryRequestId: requestId
     })
-    expect(postSuccessRetry.result.worktree.id).toBe('repo-1::/w/feature-wsl')
+    expect('worktree' in postSuccessRetry.result && postSuccessRetry.result.worktree.id).toBe(
+      'repo-1::/w/feature-wsl'
+    )
     expect(serverCreateCount).toBe(1)
 
     // After host restart/expiry (ledger cleared), explicit --retry-request refuses instead of creating a duplicate.
