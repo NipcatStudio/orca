@@ -42,6 +42,57 @@ export const BOT_FOCUS_MECHANICAL_SEAMS = Object.freeze({
       insertion: "\n    nipcatBotFocusEnabled?: GlobalSettings['nipcatBotFocusEnabled']"
     }),
 
+  'src/shared/rpc-contract/client-ui/client-settings-params.ts': (ours) =>
+    insertOnceAfterAnchor(ours, {
+      alreadyPresent: /\bnipcatBotFocusEnabled\s*:/u,
+      anchor: /^[ \t]*botFollowUps:\s*z\.enum\(\['queue',\s*'steer'\]\)\.optional\(\),[ \t]*$/mu,
+      insertion: '\n      nipcatBotFocusEnabled: z.boolean().optional(),'
+    }),
+
+  'src/main/runtime/client/settings/runtime-client-settings-shape.ts': (ours) => {
+    if (ours.includes("'nipcatBotFocusEnabled'")) {
+      return { ok: false, reason: 'already-mounted-or-duplicate' }
+    }
+    const anchor = /^[ \t]*\|[ \t]*'botFollowUps'[ \t]*$/gmu
+    if (countMatches(ours, anchor) !== 2) {
+      return {
+        ok: false,
+        reason: `expected 2 botFollowUps shape anchors, found ${countMatches(ours, anchor)}`
+      }
+    }
+    const next = ours.replace(anchor, (match) => `${match}\n  | 'nipcatBotFocusEnabled'`)
+    return { ok: true, content: next }
+  },
+
+  'src/main/runtime/agent-session/launch/runtime-native-chat-preference-events.ts': (ours) => {
+    if (ours.includes('isNipcatBotFocusEnabled') || ours.includes('nipcatBotFocusEnabled')) {
+      return { ok: false, reason: 'already-mounted-or-duplicate' }
+    }
+    const importStep = insertOnceAfterAnchor(ours, {
+      alreadyPresent: /isNipcatBotFocusEnabled/u,
+      anchor:
+        /^import \{ botQueueFollowUps \} from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/bots\/bot-follow-up-behavior'[ \t]*$/mu,
+      insertion: "\nimport { isNipcatBotFocusEnabled } from '../../../../shared/nipcat-bot-focus'"
+    })
+    if (!importStep.ok) {
+      return importStep
+    }
+    const typeStep = insertOnceAfterAnchor(importStep.content, {
+      alreadyPresent: /readonly nipcatBotFocusEnabled\?: boolean/u,
+      anchor: /^[ \t]*readonly botFollowUps\?: 'queue' \| 'steer'[ \t]*$/mu,
+      insertion: '\n  readonly nipcatBotFocusEnabled?: boolean'
+    })
+    if (!typeStep.ok) {
+      return typeStep
+    }
+    return insertOnceAfterAnchor(typeStep.content, {
+      alreadyPresent: /\bnipcatBotFocusEnabled:\s*isNipcatBotFocusEnabled\(settings\),/u,
+      anchor:
+        /^[ \t]*botFollowUps: botQueueFollowUps\(settings\) \? \('queue' as const\) : \('steer' as const\),[ \t]*$/mu,
+      insertion: '\n    nipcatBotFocusEnabled: isNipcatBotFocusEnabled(settings),'
+    })
+  },
+
   'src/renderer/src/components/settings/bots/BotsSettingsPane.tsx': (ours) => {
     if (ours.includes('NipcatBotFocusRow')) {
       return { ok: false, reason: 'already-mounted-or-duplicate' }
@@ -64,16 +115,16 @@ export const BOT_FOCUS_MECHANICAL_SEAMS = Object.freeze({
     })
   },
 
-  'src/main/bots/bot-turn-ended.ts': (ours) => {
-    if (ours.includes('./nipcat-bot-active-work') || ours.includes('readNipcatActiveWork')) {
+  'src/main/bots/turns/bot-turn-ended.ts': (ours) => {
+    if (ours.includes('../nipcat-bot-active-work') || ours.includes('readNipcatActiveWork')) {
       return { ok: false, reason: 'already-mounted-or-duplicate' }
     }
     const importAnchor =
-      /^import \{ noteBotGroupMemberReply \} from '\.\/bot-group-latest'[ \t]*$/mu
+      /^import \{ noteBotGroupMemberReply \} from '\.\.\/groups\/bot-group-latest'[ \t]*$/mu
     const hooksAnchor =
       /^export function botSessionHooks\(runtime: OrcaRuntimeService\): BotSessionHooks \{\r?\n[ \t]*const bots = createBotLookupIndex\(\(\) => runtime\.bots\.list\(\)\)\r?\n[ \t]*const routeIdleItem = createBotIdleItemChatRouter\(\)\r?\n[ \t]*const notes = createBotTurnNotes\(\{/mu
     const activeWorkAnchor =
-      /[ \t]*activeWork:\s*\(botId,\s*scope,\s*turn\)\s*=>\s*\r?\n[ \t]*import\('\.\/bot-active-work-read'\)\.then\(\(\{\s*readBotActiveWork\s*\}\)\s*=>\s*\r?\n[ \t]*readBotActiveWork\(runtime,\s*botId,\s*scope,\s*turn\)\s*\r?\n[ \t]*\),/u
+      /[ \t]*activeWork:\s*\(botId,\s*scope,\s*turn\)\s*=>\s*\r?\n[ \t]*import\('\.\.\/work\/bot-active-work-read'\)\.then\(\(\{\s*readBotActiveWork\s*\}\)\s*=>\s*\r?\n[ \t]*readBotActiveWork\(runtime,\s*botId,\s*scope,\s*turn\)\s*\r?\n[ \t]*\),/u
 
     if (
       countMatches(ours, importAnchor) !== 1 ||
@@ -86,7 +137,7 @@ export const BOT_FOCUS_MECHANICAL_SEAMS = Object.freeze({
     let next = ours.replace(
       importAnchor,
       (match) =>
-        `${match}\nimport {\n  currentNipcatBotFocusSnapshot,\n  getRuntimeNipcatBotFocusPolicy\n} from './nipcat-bot-focus-policy'`
+        `${match}\nimport {\n  currentNipcatBotFocusSnapshot,\n  getRuntimeNipcatBotFocusPolicy\n} from '../nipcat-bot-focus-policy'`
     )
     next = next.replace(hooksAnchor, (match) =>
       match.replace(
@@ -118,7 +169,7 @@ export const BOT_FOCUS_MECHANICAL_SEAMS = Object.freeze({
       activeWorkAnchor,
       [
         '    activeWork: (botId, scope, turn, sessionId) =>',
-        "      import('./nipcat-bot-active-work').then(({ readNipcatActiveWork }) =>",
+        "      import('../nipcat-bot-active-work').then(({ readNipcatActiveWork }) =>",
         '        readNipcatActiveWork(',
         '          runtime,',
         '          botId,',

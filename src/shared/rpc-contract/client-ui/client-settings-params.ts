@@ -167,6 +167,7 @@ export const SettingsUpdate = lazyZodSchema(() =>
       botFollowUps: z.enum(['queue', 'steer']).optional(),
       botCodeWork: BotCodeWorkSchema.optional(),
       botQuestions: BotQuestionsSchema.optional(),
+      nipcatBotFocusEnabled: z.boolean().optional(),
       nativeChatQueueFollowUps: z.boolean().optional(),
       nativeChatCiResultLines: z.boolean().optional(),
       chatNaming: HostChatNamingUpdateSchema.optional(),
