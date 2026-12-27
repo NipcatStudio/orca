@@ -136,7 +136,8 @@ const ZOD_ISOLATED_CLOSURE_BUDGETS: Readonly<
 > = {
   'runtime-environment-store-worker-entry': 1650 * 1024,
   'bots-db-worker-entry': 1700 * 1024,
-  'foreign-sqlite-reader-entry': 1900 * 1024,
+  // Shared zod-isolated closure grew ~10 KB across v1.4.324 + custom schemas (mirrors journal-sql-reader bump).
+  'foreign-sqlite-reader-entry': 1920 * 1024,
   'journal-sql-worker-entry': 2850 * 1024,
   'journal-sql-reader-entry': 2700 * 1024,
   // Own node-cli-profile-startup chunk keeps unrelated CLI startup code out (~2,170 KiB closure).
