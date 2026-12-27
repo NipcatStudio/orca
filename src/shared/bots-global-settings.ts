@@ -17,6 +17,8 @@ export type BotsGlobalSettings = BotWorkChoiceDefaults & {
   skipRemoveAccessConfirm?: boolean
   /** A person's message to a busy bot in Orca: `steer` joins its running turn, `queue` waits for it to end. Absent means steer. */
   botFollowUps?: 'steer' | 'queue'
+  /** Nipcat Bot focus mode: on unless explicitly set to `false`. */
+  nipcatBotFocusEnabled?: boolean
   /** The agent the avatar Generate tab used last; it opens on that agent while it can still run. */
   avatarGenerationAgent?: AvatarImageAgent
   /** The description that made a bot's saved picture, by `host|bot|avatar`; shown as its caption. */
