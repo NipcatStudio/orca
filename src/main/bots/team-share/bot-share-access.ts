@@ -211,6 +211,7 @@ function botShareConnectorFields(bot: Bot): Pick<Bot, 'members' | 'google' | 'go
       appName,
       ...(name !== undefined ? { name } : {})
     })),
+    localChannels: bot.localChannels,
     ...(bot.google !== undefined ? { google: bot.google } : {}),
     ...(bot.googleAccounts ? { googleAccounts: [...bot.googleAccounts] } : {})
   }
