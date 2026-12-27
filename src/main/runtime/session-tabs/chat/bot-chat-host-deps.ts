@@ -19,12 +19,18 @@ const botTurnGivenStore = createBotTurnGivenStore(
   createBotTurnGivenFileIo(() => botTurnGivenStoreFile(getProfileUserDataPath()))
 )
 
-import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import { getProfileUserDataPath } from '../../../orca-profiles/profile-storage-paths'
 import {
   botTurnGivenStoreFile,
   createBotTurnGivenFileIo,
   createBotTurnGivenStore
 } from '../../../bots/bot-turn-given-store'
+import { getRuntimeNipcatBotFocusPolicy } from '../../../bots/nipcat-bot-focus-policy'
+import { createNipcatWorkNoteGate } from '../../../bots/nipcat-bot-work-note'
+import {
+  decorateBotSessionHostDeps,
+  decorateBotWorkForFocus
+} from '../../../bots/nipcat-bot-focus-session'
 
 /** The chat host's bot side: their sessions' tools and memory, Look around, and the queued-message gate.
  *  The lazily loaded host bootstrap passes `wire`, keeping the bot wiring off the boot bundle. */
@@ -73,28 +79,37 @@ function wireBotSessions(
   store: () => RuntimeStore,
   wire: BotWiring
 ): ReturnType<BotWiring> {
-  return wire({
-    store,
-    botsAtInstall: host.store?.getBots() ?? [],
-    bots: bots.records,
-    rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
-    groupMemberBotId: (id) => loadedBotGroupMemberBotId(host.key, id),
-    chats: botChatJournal(),
-    work: bots.botWork,
-    lookAround: bots.lookAround,
-    requestTurnEnded: (sessionId, turnId, ended) =>
-      bots.botSessions.turnEnded(sessionId, turnId, ended),
-    turnReplied: (sessionId, turnId, placed) =>
-      bots.botSessions.turnReplied(sessionId, turnId, placed),
-    recentChats: (botId, sessionId) => bots.botSessions.recentChats(botId, sessionId),
-    unansweredQuestionNote: (...args) => bots.botSessions.unansweredQuestionNote(...args),
-    botChats: (bot, sessionId) => bots.botSessions.chatsOf(bot, sessionId),
-    pairedBotRosters: bots.pairedBotRosters.read,
-    clientName: (installationId) => listeningClients(host.key, installationId)[0]?.name ?? null,
-    scrubToolSecrets: (bot, agent) => bots.scrubBotToolSecrets(bot, agent),
-    imessageBotId: () => bots.imessageHost?.connectedBotId() ?? null,
-    cloudHasTeams: () => listsTeams(bots.getConnectorCloud()?.cloudFeatures()),
-    givenStore: botTurnGivenStore,
-    orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts()
-  })
+  const focusPolicy = getRuntimeNipcatBotFocusPolicy(
+    host.service,
+    () => store().getSettings?.(),
+    (listener) => store().onSettingsChanged?.(listener)
+  )
+  const workGate = createNipcatWorkNoteGate(focusPolicy)
+  return decorateBotSessionHostDeps(
+    wire({
+      store,
+      botsAtInstall: host.store?.getBots() ?? [],
+      bots: bots.records,
+      rootOfSession: (sessionId) => createChatOrcaSessionIdResolver()(sessionId),
+      groupMemberBotId: (id) => loadedBotGroupMemberBotId(host.key, id),
+      chats: botChatJournal(),
+      work: decorateBotWorkForFocus(bots.botWork, workGate, focusPolicy),
+      lookAround: bots.lookAround,
+      requestTurnEnded: (sessionId, turnId, ended) =>
+        bots.botSessions.turnEnded(sessionId, turnId, ended),
+      turnReplied: (sessionId, turnId, placed) =>
+        bots.botSessions.turnReplied(sessionId, turnId, placed),
+      recentChats: (botId, sessionId) => bots.botSessions.recentChats(botId, sessionId),
+      unansweredQuestionNote: (...args) => bots.botSessions.unansweredQuestionNote(...args),
+      botChats: (bot, sessionId) => bots.botSessions.chatsOf(bot, sessionId),
+      pairedBotRosters: bots.pairedBotRosters.read,
+      clientName: (installationId) => listeningClients(host.key, installationId)[0]?.name ?? null,
+      scrubToolSecrets: (bot, agent) => bots.scrubBotToolSecrets(bot, agent),
+      imessageBotId: () => bots.imessageHost?.connectedBotId() ?? null,
+      cloudHasTeams: () => listsTeams(bots.getConnectorCloud()?.cloudFeatures()),
+      givenStore: botTurnGivenStore,
+      orchestrationDb: () => orchestration.getExistingOrchestrationDbForReceipts()
+    }),
+    { policy: focusPolicy, workGate }
+  )
 }
