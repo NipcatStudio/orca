@@ -1,4 +1,5 @@
 import type { CommandSpec } from '../discovery/command-spec'
+import { NIPCAT_SPECS } from '../nipcat/commands'
 import { ACCOUNT_COMMAND_SPECS } from './account'
 import { AUTH_COMMAND_SPECS } from './auth'
 import { BROWSER_ADVANCED_COMMAND_SPECS } from './browser-advanced'
@@ -59,6 +60,7 @@ import { MCP_COMMAND_SPECS } from './mcp'
 import { WINDOW_COMMAND_SPECS } from './window'
 
 export const COMMAND_SPECS: CommandSpec[] = [
+  ...NIPCAT_SPECS,
   ...CORE_COMMAND_SPECS,
   ...REFERENCE_COMMAND_SPECS,
   ...ARTIFACT_COMMAND_SPECS,
