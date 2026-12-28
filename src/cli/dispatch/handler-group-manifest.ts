@@ -1,4 +1,5 @@
 import type { CommandHandler } from './dispatch'
+import { NIPCAT_HANDLERS } from '../nipcat/commands'
 import { AGENT_HANDLER_GROUPS } from '../agents/agent-handler-groups'
 import { AUTH_HANDLER_GROUP } from '../accounts/auth-handler-group'
 import { BOT_HANDLER_GROUPS } from '../bots/bot-handler-groups'
@@ -19,6 +20,7 @@ export type HandlerGroup = {
 }
 
 export const HANDLER_GROUPS: readonly HandlerGroup[] = [
+  NIPCAT_HANDLERS,
   JIRA_HANDLER_GROUP,
   LINEAR_HANDLER_GROUP,
   REFERENCE_HANDLER_GROUP,
