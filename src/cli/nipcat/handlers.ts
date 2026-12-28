@@ -10,7 +10,9 @@ export const handlers: Record<string, CommandHandler> = {
   'nipcat dispatch ensure': async (ctx) => {
     const result = await ensure(ctx)
     process.stdout.write(`${JSON.stringify(result)}\n`)
-    if (!['dispatched', 'continued', 'accepted_not_ready'].includes(result.outcome)) {
+    if (
+      !['dispatched', 'continued', 'started_fresh', 'accepted_not_ready'].includes(result.outcome)
+    ) {
       process.exitCode = 1
     }
   },

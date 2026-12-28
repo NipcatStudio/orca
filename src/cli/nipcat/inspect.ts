@@ -12,7 +12,7 @@ import type { WorkerShowResult } from '../orchestration/workers/worker-view-resu
 import { RuntimeClientError } from '../runtime/connection/types'
 import { invalid, option, positive } from './inputs'
 
-type Read = <T>(method: string, params: object) => Promise<T>
+export type Read = <T>(method: string, params: object) => Promise<T>
 type Link = Extract<BotItemLinkView, { kind: 'dispatch' }>
 
 export function reader({ client }: HandlerContext) {
@@ -67,6 +67,22 @@ export async function readLane(item: BotItem, read: Read) {
   return { id, slug, name, state, defaults: defaults ?? {} }
 }
 
+export function workerSettings(view: WorkerShowResult) {
+  const options = view.worker.startOptions as
+    | {
+        agent?: string
+        launch?: { effective?: { agent?: string; model?: string; effort?: string } }
+      }
+    | undefined
+  const effective = options?.launch?.effective
+  return {
+    agent: effective?.agent ?? options?.agent,
+    model: view.projection?.provider?.model ?? effective?.model,
+    effort: effective?.effort,
+    worktreeId: view.worker.worktreeId
+  }
+}
+
 async function worker(link: Link, read: Read) {
   const dispatchId = link.latest ?? link.ref
   const basic = { dispatchId, state: link.state, agent: link.agent }
@@ -105,14 +121,16 @@ async function worker(link: Link, read: Read) {
   const uncertain = Boolean(
     stale || (!hot && (active || (liveness !== 'exited' && terminalState !== 'released')))
   )
+  const settings = workerSettings(view)
   return {
     ...basic,
+    ...settings,
+    agent: settings.agent ?? link.agent,
     hot,
     uncertain,
     workerState: view.worker.state,
     terminalState,
-    liveness,
-    worktreeId: view.worker.worktreeId
+    liveness
   }
 }
 

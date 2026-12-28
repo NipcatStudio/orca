@@ -7,8 +7,8 @@ import { openGit, status, committedFile, revision, diff } from './evidence-git'
 const ceiling = 32768
 
 // Scan forward for source and backward for logs, retaining only the publishable end.
-async function lines(source: FileHandle | Buffer, first: number, last: number, tail = false) {
-  const size = Buffer.isBuffer(source) ? source.length : (await source.stat()).size
+async function lines(source: FileHandle, first: number, last: number, tail = false) {
+  const size = (await source.stat()).size
   let cursor = tail ? size : 0
   let line = 1
   let bytes = 0
@@ -17,13 +17,8 @@ async function lines(source: FileHandle | Buffer, first: number, last: number, t
   while ((tail ? cursor > 0 : cursor < size) && line <= last) {
     const length = Math.min(65536, tail ? cursor : size - cursor)
     const position = tail ? cursor - length : cursor
-    const chunk = Buffer.isBuffer(source)
-      ? source.subarray(position, position + length)
-      : Buffer.allocUnsafe(length)
-    if (
-      !Buffer.isBuffer(source) &&
-      (await source.read(chunk, 0, length, position)).bytesRead !== length
-    ) {
+    const chunk = Buffer.allocUnsafe(length)
+    if ((await source.read(chunk, 0, length, position)).bytesRead !== length) {
       invalid('Evidence changed while reading')
     }
     let begin = line >= first ? 0 : length
@@ -73,7 +68,11 @@ type Evidence = {
 }
 
 function bounded(data: Evidence, totalBytes: number, limit: number) {
-  const output = { totalBytes, truncated: false, ...data }
+  const output = {
+    totalBytes,
+    truncated: Boolean(data.status?.gitmodulesTruncated || data.status?.submodulesTruncated),
+    ...data
+  }
   const encode = () => `${JSON.stringify(output)}\n`
   const fits = () => Buffer.byteLength(encode()) <= limit
   if (fits() && totalBytes <= limit) {
@@ -83,7 +82,7 @@ function bounded(data: Evidence, totalBytes: number, limit: number) {
   // Include JSON quoting, metadata and the trailing newline in the wire budget.
   for (const key of ['diff', 'file', 'log'] as const) {
     const text = output[key]
-    if (!text) {
+    if (text === undefined) {
       continue
     }
     const chars = Array.from(key === 'log' ? text.slice(-limit) : text.slice(0, limit))
@@ -156,18 +155,13 @@ export async function peek(ctx: HandlerContext) {
     if (last < first) {
       invalid('Expected --end >= --start')
     }
-    const source = data.rev
-      ? Buffer.from(await committedFile(git, data.rev, path))
-      : await localFile(root, path)
-    try {
-      const part = await lines(source, first, last)
-      total += part.bytes
-      data.file = part.text
-    } finally {
-      if (!Buffer.isBuffer(source)) {
-        await source.close()
-      }
-    }
+    const part = data.rev
+      ? await committedFile(git, data.rev, path, limit, first, last)
+      : await localFile(root, path).then((file) =>
+          lines(file, first, last).finally(() => file.close())
+        )
+    total += part.bytes
+    data.file = part.text
   }
   if (log) {
     const tail = positive(flags, 'tail')
@@ -181,8 +175,13 @@ export async function peek(ctx: HandlerContext) {
     }
   }
   if (range) {
-    data.diff = await diff(git, range)
-    total += Buffer.byteLength(data.diff)
+    const part = await diff(git, range, limit)
+    data.diff = part.text
+    total += part.bytes
   }
-  return bounded(data, total, limit)
+  const encoded = bounded(data, total, limit)
+  if (Buffer.byteLength(encoded) > limit) {
+    invalid('Evidence exceeds the wire budget')
+  }
+  return encoded
 }

@@ -1,6 +1,7 @@
-import type { OrchestrationMutationRequestShowResult } from '../../shared/orchestration/orchestration-mutation-request'
-import { ORCHESTRATION_WORKER_LAUNCH_PREFERENCES_RUNTIME_CAPABILITY } from '../../shared/orchestration/orchestration-runtime-capabilities'
-import { isOpenBotItemStatus } from '../../shared/bots/items/bot-items'
+import { readInjectedAgentSessionId } from '#shared/agent-session/lifecycle/launch/agent-session-caller-env'
+import { readCallerPaneKey } from '#shared/agent-hook-listener/transport/agent-hook-scrub-safe-env'
+import { ORCHESTRATION_WORKER_LAUNCH_PREFERENCES_RUNTIME_CAPABILITY } from '#shared/orchestration/orchestration-runtime-capabilities'
+import { isOpenBotItemStatus } from '#shared/bots/items/bot-items'
 import type { HandlerContext } from '../dispatch/dispatch'
 import { readTextOrFileFlag } from '../arguments/command-body-input'
 import {
@@ -19,64 +20,93 @@ import {
   repoSelector
 } from './inspect'
 import { invalid, option, positive } from './inputs'
-import { errorResult, mutate, send, start } from './receipts'
+import { errorResult, mutate } from './receipts'
+import { compatible, conflict, originalTarget, plausible, send, type Prior } from './replay'
 
 export async function ensure(ctx: HandlerContext) {
+  const versionCheckMode = 'pre_dispatch_best_effort'
   try {
     const requestId = option(ctx.flags, 'request-id')
     if (!requestId || requestId !== ctx.flags.get('request-id')) {
       invalid('Supply --request-id without surrounding whitespace')
     }
-    return { requestId, ...(await run(ctx, requestId)) }
+    return { requestId, versionCheckMode, ...(await run(ctx, requestId)) }
   } catch (error) {
-    return { requestId: ctx.flags.get('request-id'), ...errorResult(error) }
+    return { versionCheckMode, requestId: ctx.flags.get('request-id'), ...errorResult(error) }
   }
 }
 
 async function run(ctx: HandlerContext, requestId: string) {
   const { flags, client, cwd } = ctx
   const requested = option(flags, 'worktree')
-  const selection = option(flags, 'mode') ?? 'auto'
-  const mode = selection === 'auto' && createsWorktree(requested) ? 'new' : selection
+  const mode = option(flags, 'mode') ?? 'auto'
   if (!['auto', 'continue', 'new'].includes(mode)) {
     invalid('Expected --mode auto, continue or new')
-  }
-  if (mode === 'continue' && createsWorktree(requested)) {
-    invalid('Cannot continue a worker in a new worktree')
   }
   const body = await readTextOrFileFlag(flags, cwd, 'body', true)
   if (!body?.trim()) {
     invalid('Expected a nonblank body')
   }
   const { read } = reader(ctx)
+  const expected = flags.has('expected-version') ? positive(flags, 'expected-version') : undefined
+  const record = await read<Prior>('orchestration.requestShow', { request: requestId })
+  if (
+    record.requestId !== requestId ||
+    (record.state === 'absent' && (record.method || record.receipt))
+  ) {
+    return conflict(record)
+  }
+  const prior = record.state === 'absent' ? undefined : record
+  if (prior && !plausible(prior, positive(flags, 'item'), mode)) {
+    return conflict(prior)
+  }
   const item = await readItem(ctx, read)
-  if (!isOpenBotItemStatus(item.status) || item.closedAt != null) {
-    return { outcome: 'blocked', reason: 'item_closed', status: item.status }
-  }
-  if (flags.has('expected-version') && positive(flags, 'expected-version') !== item.version) {
-    return { outcome: 'blocked', reason: 'version_conflict', version: item.version }
-  }
-  if (item.lane?.state === 'archived') {
-    return { outcome: 'blocked', reason: 'archived_lane' }
+  if (!prior) {
+    if (!isOpenBotItemStatus(item.status) || item.closedAt != null) {
+      return { outcome: 'blocked', reason: 'item_closed', status: item.status }
+    }
+    if (expected !== undefined && expected !== item.version) {
+      return { outcome: 'blocked', reason: 'version_conflict', version: item.version }
+    }
+    if (item.lane?.state === 'archived') {
+      return { outcome: 'blocked', reason: 'archived_lane' }
+    }
   }
   const subject = option(flags, 'subject') ?? item.title
   const devMode = isDevCliInvocation()
   const number = String(item.number)
-  // A start can add a hot link before its reply arrives. Pin retries to the recorded method,
-  // then let the host verify the payload and caller instead of trusting a cached success.
-  const prior = await read<OrchestrationMutationRequestShowResult>('orchestration.requestShow', {
-    request: requestId
-  })
-  const replay = prior.state !== 'absent'
-  if (
-    prior.requestId !== requestId ||
-    (replay && prior.method !== start && prior.method !== send) ||
-    (mode === 'new' && prior.method === send) ||
-    (mode === 'continue' && prior.method === start)
-  ) {
-    return { outcome: 'blocked', reason: 'request_mismatch' }
+  const deliver = async (target: string) => {
+    await refuseAgentServerRoute('send', ctx)
+    const from = await resolveOrchestrationTerminalHandle(flags, client, 'from')
+    const senderPaneKey =
+      from === undefined || readInjectedAgentSessionId()
+        ? undefined
+        : readCallerPaneKey(process.env)
+    return mutate(
+      ctx,
+      requestId,
+      {
+        from,
+        senderPaneKey,
+        to: `dispatch:${target}`,
+        type: 'dispatch',
+        subject,
+        body,
+        item: number,
+        devMode
+      },
+      prior,
+      target
+    )
   }
-  if (mode !== 'new' && prior.method !== start) {
+  if (prior?.method === send) {
+    const target = await originalTarget(prior, read).catch(() => undefined)
+    if (!target || !(await compatible(ctx, read, target).catch(() => false))) {
+      return conflict(prior)
+    }
+    return deliver(target)
+  }
+  if (!prior && mode !== 'new') {
     const workers = await readWorkers(item, read)
     const candidates = workers.filter((w) => w.hot || w.uncertain)
     if (candidates.length > 1 || candidates.some((w) => w.uncertain)) {
@@ -84,40 +114,18 @@ async function run(ctx: HandlerContext, requestId: string) {
     }
     const worker = candidates[0]
     if (worker) {
-      const receipt = prior.receipt
-      let target = worker.dispatchId
-      if (
-        prior.method === send &&
-        receipt &&
-        typeof receipt === 'object' &&
-        'followUpOf' in receipt
-      ) {
-        if (
-          !('dispatchId' in receipt) ||
-          receipt.dispatchId !== worker.dispatchId ||
-          typeof receipt.followUpOf !== 'string' ||
-          !receipt.followUpOf
-        ) {
-          return { outcome: 'blocked', reason: 'request_mismatch' }
-        }
-        target = receipt.followUpOf
+      if (!(await compatible(ctx, read, worker.dispatchId, worker))) {
+        return { outcome: 'blocked', reason: 'worker_constraint_mismatch', candidates }
       }
-      await refuseAgentServerRoute('send', ctx)
-      const from = await resolveOrchestrationTerminalHandle(flags, client, 'from')
-      return mutate(
-        ctx,
-        requestId,
-        { from, to: `dispatch:${target}`, type: 'dispatch', subject, body, item: number, devMode },
-        target
-      )
+      return deliver(worker.dispatchId)
     }
-    if (mode === 'continue' || prior.method === send) {
+    if (mode === 'continue') {
       return { outcome: 'blocked', reason: 'no_hot_worker', candidates }
     }
   }
   await refuseAgentServerRoute('worker-start', ctx)
   const lane = await readLane(item, read)
-  if (lane && lane.state !== 'active') {
+  if (!prior && lane && lane.state !== 'active') {
     return { outcome: 'blocked', reason: 'archived_lane' }
   }
   const defaults = lane?.defaults
@@ -147,16 +155,21 @@ async function run(ctx: HandlerContext, requestId: string) {
     }
   }
   const from = await resolveCoordinatorTerminalHandle(flags, client)
-  return mutate(ctx, requestId, {
-    from,
-    origin: `bot-item:${number}`,
-    spec: body,
-    taskTitle: subject,
-    worktree,
-    repo: createsWorktree(worktree) ? repo : undefined,
-    agent,
-    model,
-    effort,
-    devMode
-  })
+  return mutate(
+    ctx,
+    requestId,
+    {
+      from,
+      origin: `bot-item:${number}`,
+      spec: body,
+      taskTitle: subject,
+      worktree,
+      repo: createsWorktree(worktree) ? repo : undefined,
+      agent,
+      model,
+      effort,
+      devMode
+    },
+    prior
+  )
 }
