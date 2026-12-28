@@ -1,3 +1,4 @@
+import { constants, type BigIntStats } from 'node:fs'
 import { lstat, realpath, open } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep, win32 } from 'node:path'
 import type { HandlerContext } from '../dispatch/dispatch'
@@ -59,6 +60,7 @@ export async function rootPath(ctx: HandlerContext) {
     invalid('Evidence requires a local checkout')
   }
   const selector = option(ctx.flags, 'worktree') ?? invalid('Missing --worktree')
+  rejectShare(selector)
   let path: string
   if (!isAbsolute(selector) && selector.split(/[\\/]/).includes('..')) {
     invalid('Relative worktree paths cannot leave the caller directory')
@@ -80,40 +82,80 @@ export async function rootPath(ctx: HandlerContext) {
     }
     path = result.worktree.path
   }
-  if (!isAbsolute(path) || (process.platform === 'win32' && path.startsWith('\\\\'))) {
+  return localRoot(path)
+}
+
+function rejectShare(path: string) {
+  if (/^[\\/]{2}/.test(path)) {
     invalid('Expected a local path')
   }
-  return realpath(path)
+}
+
+export async function localRoot(path: string) {
+  if (!isAbsolute(path)) {
+    invalid('Expected an absolute path')
+  }
+  rejectShare(path)
+  const canonical = await realpath(path)
+  rejectShare(canonical)
+  return canonical
+}
+
+function sameFile(a: BigIntStats, b: BigIntStats) {
+  return a.ino !== 0n && a.ino === b.ino && a.dev === b.dev
+}
+
+async function snapshot(root: string, rel: string) {
+  const parents: BigIntStats[] = []
+  let path = root
+  for (const part of rel.split('/')) {
+    const directory = await lstat(path, { bigint: true })
+    if (!directory.isDirectory() || directory.isSymbolicLink()) {
+      invalid('Evidence cannot follow links')
+    }
+    parents.push(directory)
+    path = resolve(path, part)
+  }
+  const stat = await lstat(path, { bigint: true })
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n || stat.ino === 0n) {
+    invalid('Expected a regular file without hard links')
+  }
+  const canonical = await localRoot(path)
+  const resolved = relative(root, canonical)
+  if (
+    isAbsolute(resolved) ||
+    resolved === '..' ||
+    resolved.startsWith(`..${sep}`) ||
+    relative(path, canonical)
+  ) {
+    invalid('Outside worktree or redirected path')
+  }
+  checkedRelative(resolved)
+  return { canonical, stat, parents }
 }
 
 export async function localFile(root: string, name: string, allowAbsolute = false) {
+  rejectShare(name)
   const rel = checkedRelative(allowAbsolute && isAbsolute(name) ? relative(root, name) : name)
-  let path = root
-  for (const part of rel.split('/')) {
-    path = resolve(path, part)
-    const info = await lstat(path)
-    if (info.isSymbolicLink()) {
-      invalid('Evidence cannot follow links')
-    }
-  }
-  const canonical = await realpath(path)
-  const resolved = relative(root, canonical)
-  if (isAbsolute(resolved) || resolved === '..' || resolved.startsWith(`..${sep}`)) {
-    invalid('Outside worktree')
-  }
-  checkedRelative(resolved)
-  const stat = await lstat(canonical)
-  if (!stat.isFile() || stat.nlink !== 1) {
-    invalid('Expected a regular file without hard links')
-  }
-  const file = await open(canonical, 'r')
+  const before = await snapshot(root, rel)
+  const flags =
+    process.platform === 'win32'
+      ? constants.O_RDONLY
+      : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const file = await open(before.canonical, flags)
   try {
-    const actual = await file.stat()
+    // Bind the opened handle's file ID to the re-resolved path and every original parent.
+    const actual = await file.stat({ bigint: true })
+    const after = await snapshot(root, rel)
     if (
-      stat.dev !== actual.dev ||
-      stat.ino !== actual.ino ||
-      actual.nlink !== 1 ||
-      !actual.isFile()
+      !actual.isFile() ||
+      actual.nlink !== 1n ||
+      !sameFile(actual, before.stat) ||
+      !sameFile(actual, after.stat) ||
+      before.canonical !== after.canonical ||
+      before.parents.some((dir, i) => !sameFile(dir, after.parents[i])) ||
+      (process.platform === 'linux' &&
+        (await realpath(`/proc/self/fd/${file.fd}`)) !== after.canonical)
     ) {
       invalid('File changed during open')
     }
