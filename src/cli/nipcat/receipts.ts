@@ -4,13 +4,12 @@ import {
   isRequestUnsent,
   hasNoEffects
 } from '../runtime/connection/client-error-recovery'
-import { RuntimeClientError } from '../runtime/connection/types'
+import { RuntimeClientError, type RuntimeCallOptions } from '../runtime/connection/types'
 import { reconcileWorkerStartTimeout } from '../orchestration/workers/worker-start-timeout'
 import type { WorkerStartAgentReceipt } from '../orchestration/workers/worker-start-agent-view'
-import type { OrchestrationSendResult } from '../orchestration/messages/send-interrupt-options'
+import type { OrchestrationSendResult } from '#shared/orchestration/mailbox/orchestration-send-result'
 
-export const start = 'orchestration.workerStart'
-export const send = 'orchestration.send'
+import { conflict, describe, send, start, verifiedReplay, type Prior } from './replay'
 type Receipt = WorkerStartAgentReceipt | OrchestrationSendResult
 
 function interpret(result: Receipt, target?: string) {
@@ -19,7 +18,9 @@ function interpret(result: Receipt, target?: string) {
     const outcome =
       state === 'ready'
         ? target
-          ? 'continued'
+          ? 'delivery' in result && result.delivery === 'started_fresh'
+            ? 'started_fresh'
+            : 'continued'
           : 'dispatched'
         : state === 'starting'
           ? 'accepted_not_ready'
@@ -109,29 +110,97 @@ export function errorResult(error: unknown, writing = false) {
   return { outcome, reason: error.code, dispatchId, message: error.message }
 }
 
+async function lostReply(
+  ctx: HandlerContext,
+  requestId: string,
+  error: RuntimeClientError,
+  target?: string
+) {
+  // requestShow cannot attest to the caller or payload. Never promote its result to success.
+  if (
+    !target &&
+    error.data &&
+    typeof error.data === 'object' &&
+    'orchestrationRequestId' in error.data &&
+    error.data.orchestrationRequestId === requestId
+  ) {
+    let seen: Prior | undefined
+    const { client } = ctx
+    await reconcileWorkerStartTimeout(
+      {
+        isRemote: client.isRemote,
+        environmentSelector: client.environmentSelector,
+        call: async <T>(method: string, params?: unknown, options?: RuntimeCallOptions) => {
+          const response = await client.call<T>(method, params, options)
+          seen = response.result as Prior
+          return response
+        }
+      },
+      ctx.flags,
+      error
+    ).catch(() => undefined)
+    if (seen) {
+      return conflict(seen)
+    }
+  }
+  const result = await ctx.client
+    .call('orchestration.requestShow', { request: requestId }, { timeoutMs: 5000 })
+    .catch(() => undefined)
+  return result ? conflict(result.result) : { outcome: 'outcome_unknown', reason: error.code }
+}
+
 export async function mutate(
   ctx: HandlerContext,
   requestId: string,
   params: object,
+  prior?: Prior,
   target?: string
 ) {
-  const { client, flags } = ctx
   try {
-    const response = await client
-      .call<Receipt>(target ? send : start, params, {
-        orchestrationRequestId: requestId
+    const { result } = await ctx.client.call<Receipt>(target ? send : start, params, {
+      orchestrationRequestId: requestId
+    })
+    if (prior && !verifiedReplay(prior, result)) {
+      return conflict(prior)
+    }
+    if (
+      'state' in result &&
+      ((result.linkedItem && result.linkedItem.number !== Number(ctx.flags.get('item'))) ||
+        ('followUpOf' in result && result.followUpOf !== target))
+    ) {
+      return conflict({
+        requestId,
+        method: target ? send : start,
+        state: 'completed',
+        receipt: result,
+        interpretation: ''
       })
-      .catch(async (error: unknown) => {
-        if (!target) {
-          const recovered = await reconcileWorkerStartTimeout(client, flags, error)
-          if (recovered) {
-            return recovered
-          }
-        }
-        throw error
-      })
-    return interpret(response.result, target)
+    }
+    return interpret(result, target)
   } catch (error) {
+    if (prior) {
+      const { dispatchId, taskId } = describe(prior)
+      if (
+        prior.state === 'pending' &&
+        error instanceof RuntimeClientError &&
+        error.code === 'operation_unknown' &&
+        error.data &&
+        typeof error.data === 'object' &&
+        'requestId' in error.data &&
+        error.data.requestId === requestId &&
+        'dispatchId' in error.data &&
+        error.data.dispatchId === dispatchId
+      ) {
+        return { outcome: 'accepted_not_ready', dispatchId, taskId }
+      }
+      return conflict(prior)
+    }
+    if (
+      isReplyLost(error) ||
+      (error instanceof RuntimeClientError && error.code === 'remote_runtime_unavailable')
+    ) {
+      return lostReply(ctx, requestId, error, target)
+    }
     return errorResult(error, true)
   }
 }

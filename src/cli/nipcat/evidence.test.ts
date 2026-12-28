@@ -1,8 +1,10 @@
+import type * as FsPromises from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -10,9 +12,24 @@ import {
 } from 'node:fs'
 import { tmpdir, devNull } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import type { HandlerContext } from '../dispatch/dispatch'
 import { peek } from './evidence'
+import { localFile, localRoot } from './evidence-paths'
+import { rows, sample, type Git } from './git-stream'
+
+const race = vi.hoisted(() => ({ onOpen: undefined as (() => void) | undefined, unc: false }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof FsPromises>()
+  return {
+    ...fs,
+    realpath: (path: string) => (race.unc ? Promise.resolve('//share/remote') : fs.realpath(path)),
+    open: (path: string, flags: number) => {
+      race.onOpen?.()
+      return fs.open(path, flags)
+    }
+  }
+})
 
 let parent: string, root: string, base: string, head: string
 function git(...args: string[]) {
@@ -43,7 +60,11 @@ beforeAll(() => {
   mkdirSync(root)
   git('init', '-q', '-b', 'topic')
   writeFileSync(join(root, 'code.txt'), 'old\n')
-  git('add', 'code.txt')
+  writeFileSync(
+    join(root, 'large.txt'),
+    `first\n${'a'.repeat(900000)}\nthird\n${'b'.repeat(900000)}`
+  )
+  git('add', 'code.txt', 'large.txt')
   git('commit', '-qm', 'base')
   base = git('rev-parse', 'HEAD')
   writeFileSync(join(root, 'code.txt'), 'new\nsecond\n')
@@ -183,4 +204,113 @@ it('caps oversized budgets and defaults while preserving the first source lines'
       file: expect.stringMatching(/^old\n界+$/)
     })
   }
+})
+
+it('rejects shares both before and after resolving a local root', async () => {
+  await expect(localRoot('//share/remote')).rejects.toThrow('local path')
+  race.unc = true
+  try {
+    await expect(localRoot(root)).rejects.toThrow('local path')
+  } finally {
+    race.unc = false
+  }
+})
+
+it('rejects a replaced parent even when the same file id survives the swap', async () => {
+  const dir = join(root, 'before')
+  const moved = join(root, 'moved')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'file'), 'sample')
+  race.onOpen = () => {
+    renameSync(dir, moved)
+    mkdirSync(dir)
+    renameSync(join(moved, 'file'), join(dir, 'file'))
+  }
+  try {
+    await expect(localFile(root, 'before/file')).rejects.toThrow('File changed during open')
+  } finally {
+    race.onOpen = undefined
+  }
+})
+
+it('rejects a different file swapped in at open', async () => {
+  const name = join(root, 'swap')
+  writeFileSync(name, 'sample')
+  race.onOpen = () => {
+    renameSync(name, join(root, 'saved'))
+    writeFileSync(name, 'unexpected')
+  }
+  try {
+    await expect(localFile(root, 'swap')).rejects.toThrow('File changed during open')
+  } finally {
+    race.onOpen = undefined
+  }
+})
+
+it('bounds historical reads and stops after the requested lines', async () => {
+  const raw = await run({
+    rev: 'HEAD',
+    file: 'large.txt',
+    start: '2',
+    end: '2',
+    'max-bytes': '160'
+  })
+  expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(160)
+  expect(JSON.parse(raw)).toMatchObject({
+    truncated: true,
+    totalBytes: 900041,
+    file: expect.stringMatching(/^a+$/)
+  })
+  expect(JSON.parse(await run({ rev: 'HEAD', file: 'large.txt', start: '3', end: '3' })).file).toBe(
+    'third\n'
+  )
+})
+
+it('parses split zero-terminated records and counts discarded diff bytes', async () => {
+  const records: string[] = []
+  const bytes = Buffer.from('one\0界\0')
+  const git: Git = async (_args, options) => {
+    for (const b of bytes) {
+      options?.consume?.(Buffer.from([b]))
+    }
+    return ''
+  }
+  await rows(git, [], (row) => records.push(row))
+  expect(records).toEqual(['one', '界'])
+  expect(await sample(git, [], 3)).toEqual({ text: 'one', bytes: 8 })
+})
+
+it('keeps the head and index union when .gitmodules exceeds its cap', async () => {
+  const path = join(root, '.gitmodules')
+  const old = readFileSync(path)
+  writeFileSync(path, `#${'x'.repeat(256 * 1024)}`)
+  try {
+    const data = JSON.parse(await run({ status: true }))
+    expect(data).toMatchObject({
+      truncated: true,
+      status: {
+        gitmodulesTruncated: true,
+        submodules: [{ path: 'old-module' }, { path: 'new-module' }]
+      }
+    })
+  } finally {
+    writeFileSync(path, old)
+  }
+})
+
+it('fits empty selections and all metadata inside a 48-byte JSON wire limit', async () => {
+  writeFileSync(join(root, 'empty.log'), '')
+  const raw = await run({
+    'max-bytes': '48',
+    rev: 'HEAD',
+    status: true,
+    file: 'code.txt',
+    start: '30',
+    end: '31',
+    'log-file': 'empty.log',
+    tail: '1',
+    diff: 'HEAD..HEAD'
+  })
+  expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(48)
+  expect(JSON.parse(raw)).toEqual({ truncated: true, totalBytes: expect.any(Number) })
 })
