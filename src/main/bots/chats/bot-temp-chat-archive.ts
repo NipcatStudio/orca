@@ -1,24 +1,17 @@
 // Public temp-chat archive entry points: reconcile, restore and scheduled reconciliation.
-import type { Bot } from '../../../shared/bot-types'
-import { botChatArchiveActive } from '../../../shared/bots/bot-temp-chat-archive'
+import type { Bot } from '#shared/bot-types'
+import { botChatArchiveActive } from '#shared/bots/bot-temp-chat-archive'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { createChatOrcaSessionIdResolver } from '../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { readAgentSessionRecordStore } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 
-export {
-  reconcileBotTempChatArchives,
-  type BotTempChatArchiveCursor,
-  type BotTempChatArchiveOptions,
-  type BotTempChatArchiveResult
-} from './bot-temp-chat-archive-reconcile'
+export { reconcileBotTempChatArchives } from './bot-temp-chat-archive-reconcile'
 export {
   createBotTempChatArchiveScheduler,
   scheduleBotTempChatArchiveReconcile,
-  whenBotTempChatArchiveSchedulerIdle,
-  type BotTempChatArchiveScheduleOptions,
-  type BotTempChatArchiveScheduler,
-  type BotTempChatArchiveSchedulerOptions
+  whenBotTempChatArchiveSchedulerIdle
 } from './bot-temp-chat-archive-scheduler'
+export { scheduleBotTempChatArchiveForItems } from './bot-temp-chat-archive-triggers'
 
 /** Restores one archived temp chat; history stays, and only a newer closed item archives it again. */
 export async function restoreBotTempChat(
@@ -26,7 +19,7 @@ export async function restoreBotTempChat(
   bot: Bot,
   rawChatId: string
 ): Promise<{ chatId: string; restored: boolean }> {
-  const profileStore = runtime.requireStore?.()
+  const profileStore = runtime.parts.host.requireStore?.()
   if (
     typeof profileStore?.applyBotChatArchives !== 'function' ||
     typeof profileStore?.getBotLanes !== 'function'
@@ -36,7 +29,7 @@ export async function restoreBotTempChat(
   const records = readAgentSessionRecordStore()
   const conversationRoot = records
     ? createChatOrcaSessionIdResolver(records)
-    : (id: string) => runtime.botItems?.chatRootOf?.(id) ?? id
+    : (id: string) => runtime.parts.bots.botItems?.chatRootOf?.(id) ?? id
   const chatId = conversationRoot(rawChatId)
   const archive = (profileStore.getBotLanes().archivedChats ?? []).find(
     (entry) =>
@@ -56,6 +49,6 @@ export async function restoreBotTempChat(
       archive: { ...archive, restoredAt: Math.max(now, archive.archivedAt) }
     }
   ])
-  runtime.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['chats'] })
+  runtime.parts.bots.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['chats'] })
   return { chatId: archive.chatId, restored: true }
 }

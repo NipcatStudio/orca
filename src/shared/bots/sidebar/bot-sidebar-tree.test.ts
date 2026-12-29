@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BotChatFold, BotChatTreeChat, BotChatTreeWorker } from '../chat-tree/bot-chat-tree'
 import { botSidebarListedChats, type BotSidebarWorkspaceLike } from './bot-sidebar-chat-groups'
 import { buildBotSidebarTree } from './bot-sidebar-tree'
+import { botSidebarChatFoldTimes } from './bot-sidebar-older-chats'
 import { chatPaneKey } from '../../agent-session/view/chat-pane-address'
 
 const running = (worktreeId: string): BotChatTreeWorker => ({
@@ -84,6 +85,29 @@ describe('buildBotSidebarTree with the viewer’s live lines', () => {
       expect(tree.notes.size).toBe(0)
     }
   )
+
+  it('lists a restored idle tabless side chat and holds it recent in the sidebar', () => {
+    const restored: BotChatTreeChat = {
+      ...chat('restored', false, []),
+      closed: true,
+      restoredAt: 2_000
+    }
+    const hidden = chat('hidden', false, [])
+    expect(botSidebarListedChats([restored, hidden]).map((entry) => entry.chatId)).toEqual([
+      'restored'
+    ])
+    const folds = botSidebarChatFoldTimes<BotSidebarWorkspaceLike>([restored], {
+      focusedAt: new Map(),
+      heldSessionIds: new Set(),
+      heldLineIds: new Set(),
+      readChats: [],
+      workspaces: [],
+      workspaceChats: {},
+      childrenOf: () => [],
+      identityOf: (line) => line.id
+    })
+    expect(folds.get('restored')).toBeGreaterThan(2_000 + 24 * 60 * 60 * 1000 - 1)
+  })
 
   it.each<Partial<BotChatTreeWorker>>([{ idle: true }, { state: 'unreachable' }])(
     'leaves a side chat without a tab unlisted when its worker is not active: %o',

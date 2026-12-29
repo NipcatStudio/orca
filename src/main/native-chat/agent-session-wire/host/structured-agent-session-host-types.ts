@@ -284,6 +284,8 @@ export type StructuredAgentSessionHostDeps = {
   onMessageAdmitted?: (message: AdmittedMessage) => void
   /** Advisory tab-hidden notice; failures are logged. */
   onSessionTabHidden?: (sessionId: string, tabId?: string) => void
+  /** The session's last chat viewer left; failures are logged. */
+  onSessionLastViewerLeft?: (sessionId: string) => void
   /** A permission pick committed, by `callerKey`; must not throw. */
   onPermissionPicked?: (sessionId: string, callerKey: string) => void
   /** Throws while a terminal may still write the record's head conversation; run before a spawn. */

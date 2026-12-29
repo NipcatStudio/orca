@@ -23,6 +23,18 @@ export function activeBotChatArchives(
   )
 }
 
+/** The bot's chats manually restored from an archive, kept visible in its sidebar. */
+export function restoredBotChatArchives(
+  store: Pick<BotLaneStore, 'archivedChats'> | null | undefined,
+  botId: string
+): { chatId: string; restoredAt: number }[] {
+  return (store?.archivedChats ?? []).flatMap((entry) =>
+    entry.botId === botId && !botChatArchiveActive(entry) && entry.restoredAt !== undefined
+      ? [{ chatId: entry.chatId, restoredAt: entry.restoredAt }]
+      : []
+  )
+}
+
 export type BotTempChatArchiveItem = {
   status: BotItemStatus
   closedAt: number | null
@@ -40,12 +52,24 @@ export function parseBotTempChatItemReference(
 ): { itemNumber: number; urlToken: string } | null {
   const item = /\(Item\s*#?(\d+)\)/i.exec(title)
   const ref = /(?:Swarm\s*#|Review\s*#|reviews?\/)\s*(\d+)/i.exec(title)
-  if (!item || !ref) {
+  if (!item || !ref || !/\brun\s+\d+\b/i.test(title)) {
     return null
   }
   const itemNumber = Number(item[1])
   const urlToken = ref[1]!
   return Number.isSafeInteger(itemNumber) && itemNumber > 0 ? { itemNumber, urlToken } : null
+}
+
+function reviewPathHasToken(raw: string, urlToken: string): boolean {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  const segments = url.pathname.split('/').filter(Boolean)
+  const review = segments.findIndex((segment) => /^reviews?$/i.test(segment))
+  return review !== -1 && segments[review + 1] === urlToken
 }
 
 /** Matches a parsed run reference to an item by its number and URL-linked review ref. */
@@ -56,8 +80,7 @@ export function botTempChatReferenceMatches(
   if (item.number !== reference.itemNumber) {
     return false
   }
-  const token = new RegExp(`(?:^|\\D)${reference.urlToken}(?:\\D|$)`)
-  return item.urls.some((url) => token.test(url))
+  return item.urls.some((url) => reviewPathHasToken(url, reference.urlToken))
 }
 
 /** The newest terminal item time; null when no item has a recorded time. */

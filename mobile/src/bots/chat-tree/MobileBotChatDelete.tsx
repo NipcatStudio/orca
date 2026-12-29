@@ -17,6 +17,8 @@ import { useRouteCapability } from '../../worktree/execution-hosts/use-route-cap
 import {
   mobileBotChatMenuActions,
   mobileBotChatMenuOffered,
+  mobileBotRestoreAllowed,
+  mobileBotRestoreSucceeded,
   restoreMobileBotChat
 } from './mobile-bot-chat-archive-menu'
 
@@ -82,6 +84,7 @@ export function useMobileBotChatRestore(
     client: RpcClient | null
     online: boolean
     botId: string
+    shareViewer?: boolean
     /** Re-reads the bot's chats once one changes. */
     routeBot: { refresh: () => void }
   },
@@ -89,7 +92,7 @@ export function useMobileBotChatRestore(
 ): ((chat: BotChatTreeChat) => void) | null {
   const t = useMobileTranslation()
   const { client } = panel
-  if (!client || !panel.online) {
+  if (!client || !mobileBotRestoreAllowed(panel)) {
     return null
   }
   return (chat) => {
@@ -105,8 +108,16 @@ export function useMobileBotChatRestore(
       panel.botId,
       chat.chatId
     )
-      .then(() => panel.routeBot.refresh())
-      .catch(() => showToast(t('bots.chats.restoreFailed', "Couldn't restore the chat")))
+      .then((result) => {
+        panel.routeBot.refresh()
+        if (!mobileBotRestoreSucceeded(result)) {
+          showToast(t('bots.chats.restoreFailed', "Couldn't restore the chat"))
+        }
+      })
+      .catch(() => {
+        panel.routeBot.refresh()
+        showToast(t('bots.chats.restoreFailed', "Couldn't restore the chat"))
+      })
   }
 }
 
