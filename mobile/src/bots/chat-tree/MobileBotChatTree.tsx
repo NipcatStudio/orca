@@ -59,6 +59,8 @@ export type BotChatTreeActions = {
   waits?: (chat: BotChatTreeChat) => boolean
   /** Asks, then deletes the chat; absent where the host can't. */
   deleteChat?: (chat: BotChatTreeChat) => void
+  /** Restores an archived chat; absent where the host can't. */
+  restoreChat?: (chat: BotChatTreeChat) => void
 }
 
 function useChatLine(bot: TreeBot, chat: BotChatTreeChat, folded: boolean): string {
@@ -164,7 +166,12 @@ const ChatGroup = memo(function ChatGroup({
   const openRow = () => openChat(chat, actions)
   return (
     <>
-      <MobileBotChatMenu chat={chat} onOpen={openRow} onDelete={actions.deleteChat}>
+      <MobileBotChatMenu
+        chat={chat}
+        onOpen={openRow}
+        onDelete={actions.deleteChat}
+        onRestore={actions.restoreChat ? () => actions.restoreChat!(chat) : undefined}
+      >
         {(onLongPress) => (
           <ListRow
             title={title}
@@ -190,6 +197,9 @@ const ChatGroup = memo(function ChatGroup({
                   <LoadingSpinner size={14} color={colors.textMuted} />
                 ) : !note && chat.lastActiveAt > 0 ? (
                   <MobileBotChatAge at={chat.lastActiveAt} />
+                ) : null}
+                {chat.archived ? (
+                  <Text style={styles.archivedTag}>{t('bots.chats.archivedTag', 'Archived')}</Text>
                 ) : null}
                 {chat.unseen ? (
                   <Text style={styles.newTag}>{t('bots.chats.newTag', 'New')}</Text>
@@ -338,7 +348,13 @@ export function MobileBotChatTree({
   const searchState = useBotChatSearch(search, chats, query)
   const view = useMemo(() => {
     const held = (chat: BotChatTreeChat) => Boolean(note?.(chat))
-    return botChatListView(chats, { steps, query, search: searchState, held })
+    return botChatListView(chats, {
+      steps,
+      query,
+      search: searchState,
+      held,
+      showArchived: true
+    })
   }, [chats, steps, query, searchState, note])
   const row = ({ chat, matches }: BotChatSearchHit, underNewerRun: boolean) => (
     <ChatGroup
@@ -437,6 +453,16 @@ const stylesSheet = themedStyleSheet((colors) => ({
     fontSize: 11,
     fontWeight: '600',
     color: colors.textPrimary,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    marginLeft: 6
+  },
+  archivedTag: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 4,

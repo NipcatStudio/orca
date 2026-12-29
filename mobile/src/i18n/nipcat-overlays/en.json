@@ -1,5 +1,10 @@
 {
   "bots": {
+    "chats": {
+      "archivedTag": "Archived",
+      "restore": "Restore chat",
+      "restoreFailed": "Couldn't restore the chat"
+    },
     "items": {
       "sync": {
         "on": "On",

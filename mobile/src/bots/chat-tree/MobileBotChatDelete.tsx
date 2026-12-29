@@ -2,15 +2,12 @@
 // Delete chat, a confirm beside the drawer asks, then the chat's host deletes it and closes its tabs.
 import { useRef, useState, type ReactNode } from 'react'
 import { View, type HostInstance } from 'react-native'
-import { ArrowUpRight, Trash2 } from 'lucide-react-native'
+import { ArrowUpRight, RotateCcw, Trash2 } from 'lucide-react-native'
 import {
   AGENT_SESSION_PHONE_DELETE_RUNTIME_CAPABILITY,
   orcaChatDeleteRefusalText
 } from '../../../../src/shared/agent-session/chat-deletion/orca-chat-delete'
-import {
-  botChatOffersDelete,
-  type BotChatTreeChat
-} from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
+import type { BotChatTreeChat } from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
 import type { PresentAutomationSheet } from '../../automations/AutomationSheets'
 import { PullDownMenu } from '../../components/nav-bar/PullDownMenu'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -19,6 +16,11 @@ import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { useRouteCapability } from '../../worktree/execution-hosts/use-route-capability'
 import { failToast } from '../../components/feedback/fail-toast'
 import type { BotChatTreeActions } from './MobileBotChatTree'
+import {
+  mobileBotChatMenuActions,
+  mobileBotChatMenuOffered,
+  restoreMobileBotChat
+} from './mobile-bot-chat-archive-menu'
 
 // The desktop's wait: the host stops a running chat before it deletes it.
 const DELETE_TIMEOUT_MS = 120_000
@@ -82,22 +84,65 @@ export function useMobileBotChatDelete(
   return { deleteChat, waits: (chat) => deleting.has(chat.chatId) }
 }
 
-/** A chat row with the desktop's row menu on long-press, where the chat can be deleted. */
+/** Restores an archived chat on its host and re-reads the list; null where the host can't. */
+export function useMobileBotChatRestore(
+  panel: {
+    client: RpcClient | null
+    online: boolean
+    botId: string
+    /** Re-reads the bot's chats once one changes. */
+    routeBot: { refresh: () => void }
+  },
+  showToast: (message: string) => void
+): ((chat: BotChatTreeChat) => void) | null {
+  const t = useMobileTranslation()
+  const { client } = panel
+  if (!client || !panel.online) {
+    return null
+  }
+  return (chat) => {
+    void restoreMobileBotChat(
+      (method, params, timeoutMs, options) =>
+        callAgentSession<{ bot: string; chatId: string; restored: boolean }>(
+          client,
+          method,
+          params,
+          timeoutMs,
+          options
+        ),
+      panel.botId,
+      chat.chatId
+    )
+      .then(() => panel.routeBot.refresh())
+      .catch(() => showToast(t('bots.chats.restoreFailed', "Couldn't restore the chat")))
+  }
+}
+
+/** A chat row with the desktop's row menu on long-press, where the chat can be restored or deleted. */
 export function MobileBotChatMenu({
   chat,
   onOpen,
   onDelete,
+  onRestore,
   children
 }: {
   chat: BotChatTreeChat
   onOpen: () => void
   onDelete: ((chat: BotChatTreeChat) => void) | undefined
+  onRestore?: () => void
   children: (onLongPress: (() => void) | undefined) => ReactNode
 }) {
   const t = useMobileTranslation()
   const anchor = useRef<HostInstance>(null)
   const [open, setOpen] = useState(false)
-  if (!onDelete || !botChatOffersDelete(chat)) {
+  const actions = mobileBotChatMenuActions({
+    chat,
+    onOpen,
+    ...(onDelete ? { onDelete } : {}),
+    ...(onRestore ? { onRestore } : {}),
+    translate: (key, fallback) => t(key, fallback)
+  })
+  if (!mobileBotChatMenuOffered(actions)) {
     return children(undefined)
   }
   return (
@@ -107,25 +152,20 @@ export function MobileBotChatMenu({
       <PullDownMenu
         visible={open}
         anchorRef={anchor}
-        groups={[
-          [
-            {
-              label: t('bots.chats.open', 'Open'),
-              icon: ArrowUpRight,
-              closeBeforePress: true,
-              onPress: onOpen
-            }
-          ],
-          [
-            {
-              label: t('bots.chats.delete', 'Delete chat'),
-              icon: Trash2,
-              destructive: true,
-              closeBeforePress: true,
-              onPress: () => onDelete(chat)
-            }
-          ]
-        ]}
+        groups={actions.map((action) => [
+          {
+            label: action.label,
+            icon:
+              action.kind === 'open'
+                ? ArrowUpRight
+                : action.kind === 'restore'
+                  ? RotateCcw
+                  : Trash2,
+            ...(action.destructive ? { destructive: true } : {}),
+            closeBeforePress: true,
+            onPress: action.onPress
+          }
+        ])}
         onClose={() => setOpen(false)}
       />
     </View>

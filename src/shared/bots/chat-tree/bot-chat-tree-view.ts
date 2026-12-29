@@ -243,7 +243,8 @@ export function botChatListView(
     search,
     first = CHAT_TREE_CAPS.step,
     pick = { kind: 'everyone' },
-    held = () => false
+    held = () => false,
+    showArchived = false
   }: {
     steps: number
     query: string
@@ -254,6 +255,8 @@ export function botChatListView(
     pick?: BotChatPersonPick
     /** Chats this device still holds a message of, or couldn't send one to: they never fold. */
     held?: (chat: BotChatTreeChat) => boolean
+    /** Keep archived chats in the main list for surfaces without a separate archived section. */
+    showArchived?: boolean
   }
 ): BotChatListView {
   const searching = query.trim() !== ''
@@ -261,8 +264,8 @@ export function botChatListView(
   if (picked) {
     chats = chats.flatMap((chat) => botChatOfPick(pick, chat) ?? [])
   }
-  // Archived temp chats stay out of the main list; search hits still include them so history stays findable.
-  const listed = searching ? chats : chats.filter((chat) => !chat.archived)
+  // Archived temp chats stay out of lists with a separate archived section; search still finds them.
+  const listed = searching || showArchived ? chats : chats.filter((chat) => !chat.archived)
   const rows = searching ? [] : foldBotChatRuns(listed, held)
   const shown = shownRowCount(rows.length, first + CHAT_TREE_CAPS.step * steps)
   const found = searching

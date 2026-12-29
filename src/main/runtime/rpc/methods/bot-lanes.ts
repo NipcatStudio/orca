@@ -4,6 +4,7 @@ import { ownerActor } from './bots/items/owner-person'
 import { isAgentRpcCaller } from '../callers/rpc-caller-identity'
 import { botHomeOpenable, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
 import { botLaneView, createBotLane, editBotLane, resetBotLane } from '../../../bots/bot-lanes'
+import { requireBotLane } from '../../../bots/bot-lane-reads'
 import { isBotLaneReplaceDeferredError } from '../../../bots/bot-lane-idle-guard'
 import type { botHomeOfChat } from '../../../bots/access/bot-conversation-acts-for'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
@@ -13,6 +14,17 @@ import { itemsAccess } from './bots/items/items-caller'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
 import { namedOrCallerBot } from './bots/access/caller-bot'
 import { scheduleBotTempChatArchiveReconcile } from '../../../bots/chats/bot-temp-chat-archive'
+
+function scheduleLaneArchiveReconcile(
+  context: RpcContext,
+  chatIds: readonly (string | null | undefined)[]
+): void {
+  const ids = [...new Set(chatIds.filter((id): id is string => Boolean(id)))]
+  scheduleBotTempChatArchiveReconcile(
+    context.runtime,
+    ids.length > 0 ? { chatIds: ids } : undefined
+  )
+}
 
 export function botLaneCallerHome(
   context: RpcContext,
@@ -94,7 +106,7 @@ export const BOT_LANE_METHODS = [
           purpose: params.purpose
         }
       )
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleLaneArchiveReconcile(context, [params.fromChat, created.currentChatId])
       return created
     }
   }),
@@ -126,18 +138,18 @@ export const BOT_LANE_METHODS = [
               expectedChatId: updated.currentChatId,
               expectedSessionId: view.currentSessionId
             })
-            scheduleBotTempChatArchiveReconcile(context.runtime)
+            scheduleLaneArchiveReconcile(context, [updated.currentChatId, reset.currentChatId])
             return reset
           } catch (error) {
             if (isBotLaneReplaceDeferredError(error)) {
-              scheduleBotTempChatArchiveReconcile(context.runtime)
+              scheduleLaneArchiveReconcile(context, [updated.currentChatId])
               return { ...updated, resetDeferredBusy: true }
             }
             throw error
           }
         }
       }
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleLaneArchiveReconcile(context, [updated.currentChatId])
       return updated
     }
   }),
@@ -157,7 +169,7 @@ export const BOT_LANE_METHODS = [
         {},
         true
       )
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleLaneArchiveReconcile(context, [archived.currentChatId])
       return archived
     }
   }),
@@ -169,17 +181,13 @@ export const BOT_LANE_METHODS = [
     params: BotLaneParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
-      const reset = await resetBotLane(
-        context.runtime,
-        bot,
-        botLaneCallerHome(context, bot, params.callerSessionId),
-        params.slug,
-        {
-          handover: params.handover,
-          onlyIfGone: params.onlyIfGone
-        }
-      )
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      const homeOf = botLaneCallerHome(context, bot, params.callerSessionId)
+      const previous = requireBotLane(context.runtime, bot.id, homeOf, params.slug)
+      const reset = await resetBotLane(context.runtime, bot, homeOf, params.slug, {
+        handover: params.handover,
+        onlyIfGone: params.onlyIfGone
+      })
+      scheduleLaneArchiveReconcile(context, [previous.currentChatId, reset.currentChatId])
       return botLaneView(context.runtime, bot, reset)
     }
   })
