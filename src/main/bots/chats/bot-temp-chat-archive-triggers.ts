@@ -7,7 +7,7 @@ import type { BotItemsRemote } from '../items/bot-items-ops'
 import { automationIdsByChat } from './bot-temp-chat-archive-scan'
 import { scheduleBotTempChatArchiveReconcile } from './bot-temp-chat-archive-scheduler'
 
-export type BotTempChatArchiveItemTrigger = {
+type BotTempChatArchiveItemTrigger = {
   uid: string
   chatId?: string | null
   ownerBotId?: string | null
@@ -43,10 +43,11 @@ export async function scheduleBotTempChatArchiveForItems(
     return
   }
   let incomplete = false
+  let hasUrlLinks = false
   const automationIds = new Set<string>()
   let store: BotItemsRemote | null = null
   try {
-    store = (await runtime.botItems?.existingStore?.(false)) ?? null
+    store = (await runtime.parts.bots.botItems?.existingStore?.(false)) ?? null
   } catch {
     store = null
   }
@@ -66,6 +67,8 @@ export async function scheduleBotTempChatArchiveForItems(
       for (const link of links) {
         if (link.kind === 'automation') {
           automationIds.add(link.ref)
+        } else if (link.kind === 'url' || /^https?:\/\//i.test(link.ref)) {
+          hasUrlLinks = true
         }
       }
     }
@@ -85,9 +88,11 @@ export async function scheduleBotTempChatArchiveForItems(
       }
       rootsByAutomation.set(automationId, roots)
     }
-    let db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']> | null = null
+    let db: ReturnType<
+      OrcaRuntimeService['parts']['orchestration']['getExistingOrchestrationDb']
+    > | null = null
     try {
-      db = runtime.getExistingOrchestrationDb()
+      db = runtime.parts.orchestration.getExistingOrchestrationDb()
     } catch {
       db = null
     }
@@ -111,7 +116,7 @@ export async function scheduleBotTempChatArchiveForItems(
     }
     const records = readAgentSessionRecordStore()
     const rootResolver = records ? createChatOrcaSessionIdResolver(records) : null
-    const bots = runtime.bots.list()
+    const bots = runtime.parts.bots.records.list()
     const relevantBots = botIds.size > 0 ? bots.filter((bot) => botIds.has(bot.id)) : bots
     for (const bot of relevantBots) {
       let byChat: Map<string, Set<string>>
@@ -138,12 +143,13 @@ export async function scheduleBotTempChatArchiveForItems(
       }
     }
   }
-  if (incomplete && botIds.size === 0) {
-    for (const bot of runtime.bots.list()) {
+  const fallbackSweep = incomplete || hasUrlLinks
+  if (fallbackSweep && botIds.size === 0) {
+    for (const bot of runtime.parts.bots.records.list()) {
       botIds.add(bot.id)
     }
   }
-  schedule(runtime, chatIds, botIds, incomplete)
+  schedule(runtime, chatIds, botIds, fallbackSweep)
 }
 
 function conversationRoot(runtime: OrcaRuntimeService): (id: string) => string {
@@ -151,7 +157,7 @@ function conversationRoot(runtime: OrcaRuntimeService): (id: string) => string {
   if (records) {
     return createChatOrcaSessionIdResolver(records)
   }
-  return (id) => runtime.botItems?.chatRootOf?.(id) ?? id
+  return (id) => runtime.parts.bots.botItems?.chatRootOf?.(id) ?? id
 }
 
 function schedule(

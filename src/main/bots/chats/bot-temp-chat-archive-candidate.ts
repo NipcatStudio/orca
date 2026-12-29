@@ -1,4 +1,4 @@
-// Applies the archive decision for one temp-chat candidate and records its update.
+// Evaluates one temp-chat candidate and proposes the archive decision it implies.
 import type { Bot } from '../../../shared/bot-types'
 import type {
   BotChatArchive,
@@ -12,18 +12,22 @@ import {
 } from '../../../shared/bots/bot-temp-chat-archive'
 import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
-import type { AgentSessionRecordReader } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
+import {
+  clearedInto,
+  resolveLineageRunningSession,
+  type AgentSessionRecordReader
+} from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
-import { hostChatIsIdle } from '../bot-lane-idle-guard'
 import type { BotItemsRevision } from '../items/bot-item-write-revisions'
 import type { BotItemsRemote } from '../items/bot-items-ops'
+import { isThreadLinkedChat, sideChatOwesNothingSync } from './bot-finished-chat-close'
 import {
   chatUsedSince,
+  hostChatArchiveWorkBlocked,
   tempChatArchiveBlocked,
   type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
-import { isThreadLinkedChat, sideChatOwesNothingSync } from './bot-finished-chat-close'
 
 export type BotTempChatArchiveResult = {
   archived: string[]
@@ -48,11 +52,6 @@ export type TempChatArchivePassState = {
   itemsStore: BotItemsRemote
   laneState: BotLaneStore
   archiveByKey: Map<string, BotChatArchive>
-  updates: BotChatArchiveUpdate[]
-  /** Synchronous rechecks run inside the durable archive write for selected updates. */
-  updateGuards: Map<BotChatArchiveUpdate, () => boolean>
-  updateOutcomes: Map<BotChatArchiveUpdate, { kind: 'archived' | 'restored'; rootId: string }>
-  result: BotTempChatArchiveResult
   now: number
   rootOf: (id: string) => string
 }
@@ -73,19 +72,41 @@ export function createTempChatArchivePassState(input: {
         `${entry.botId}\0${entry.chatId}`,
         entry
       ])
-    ),
-    updates: [],
-    updateGuards: new Map(),
-    updateOutcomes: new Map(),
-    result: { archived: [], restored: [] }
+    )
   }
 }
+
+export type BotTempChatArchiveReadSnapshot = {
+  itemWritesValue: number | undefined
+  laneWorkRevision: number | null
+}
+
+export type TempChatArchiveCandidateProposal = {
+  bot: Bot
+  candidate: TempChatCandidate
+  update: BotChatArchiveUpdate
+  guard: () => boolean
+  outcome: { kind: 'archived' | 'restored'; rootId: string }
+  matchedFacts: readonly ArchiveItemFact[]
+  closedAt: number | null
+}
+
+export type ArchiveItemFact = Awaited<ReturnType<BotItemsRemote['archiveItems']>>[number]
 
 function laneWorkRevisionOf(runtime: OrcaRuntimeService): number | null {
   try {
     return runtime.getExistingOrchestrationDb()?.laneWorkRevision ?? null
   } catch {
     return null
+  }
+}
+
+export function captureBotTempChatArchiveReadSnapshot(
+  runtime: OrcaRuntimeService
+): BotTempChatArchiveReadSnapshot {
+  return {
+    itemWritesValue: runtime.botItems?.itemWrites?.value,
+    laneWorkRevision: laneWorkRevisionOf(runtime)
   }
 }
 
@@ -116,21 +137,68 @@ function itemRevisionsUnchanged(
   }
 }
 
-type ArchiveItemFact = Awaited<ReturnType<BotItemsRemote['archiveItems']>>[number]
-
-export async function reconcileTempChatCandidate(
-  state: TempChatArchivePassState,
-  bot: Bot,
+export function tempChatCandidateFacts(
   candidate: TempChatCandidate,
   facts: readonly ArchiveItemFact[]
-): Promise<void> {
-  const { runtime, host, storeReader, archiveByKey, updates, result, now, rootOf } = state
-  const items = facts.filter(
+): ArchiveItemFact[] {
+  return facts.filter(
     (fact) =>
       candidate.chatIds.includes(fact.chatId) ||
       fact.automationIds.some((id) => candidate.automationIds.includes(id)) ||
       (candidate.reference !== null && botTempChatReferenceMatches(fact, candidate.reference))
   )
+}
+
+export function archiveFactFingerprint(facts: readonly ArchiveItemFact[]): string {
+  return JSON.stringify(
+    facts
+      .map((fact) => ({
+        uid: fact.uid,
+        number: fact.number,
+        chatId: fact.chatId,
+        status: fact.status,
+        closedAt: fact.closedAt,
+        updatedAt: fact.updatedAt,
+        automationIds: [...fact.automationIds].sort(),
+        urls: [...fact.urls].sort()
+      }))
+      .sort((a, b) => a.uid.localeCompare(b.uid))
+  )
+}
+
+export function refreshTempChatCandidate(
+  candidate: TempChatCandidate,
+  storeReader: AgentSessionRecordReader
+): TempChatCandidate | null {
+  const live = resolveLineageRunningSession(storeReader, candidate.rootId)
+  if (
+    live.kind !== 'here' ||
+    !isOrcaSessionId(live.sessionId) ||
+    live.sessionId !== candidate.sessionId ||
+    clearedInto(live.record) !== null
+  ) {
+    return null
+  }
+  return { ...candidate, record: live.record }
+}
+
+export async function evaluateTempChatCandidate(
+  state: TempChatArchivePassState,
+  bot: Bot,
+  candidate: TempChatCandidate,
+  facts: readonly ArchiveItemFact[],
+  readSnapshot: BotTempChatArchiveReadSnapshot
+): Promise<TempChatArchiveCandidateProposal | null> {
+  const { runtime, host, storeReader, archiveByKey, now, rootOf } = state
+  const items = tempChatCandidateFacts(candidate, facts)
+  const itemRevisions = captureItemRevisions(
+    runtime,
+    items.map((fact) => fact.uid)
+  )
+  const revisionsUnchanged = (): boolean =>
+    runtime.botItems?.itemWrites?.value === readSnapshot.itemWritesValue &&
+    laneWorkRevisionOf(runtime) === readSnapshot.laneWorkRevision &&
+    itemRevisionsUnchanged(runtime, itemRevisions)
   let archive: BotChatArchive | undefined
   let archiveKey = candidate.rootId
   for (const id of [candidate.rootId, candidate.sessionId, ...candidate.chatIds]) {
@@ -169,15 +237,11 @@ export async function reconcileTempChatCandidate(
         candidate.rootId,
         candidate.sessionId
       ])
-      const status = host.readStatusSummary(candidate.sessionId)
       liveWork =
-        !hostChatIsIdle(host, candidate.sessionId) ||
-        status?.status === 'attention' ||
-        status?.awaitsAnswer === true ||
-        Boolean(status?.usageLimitContinue) ||
+        hostChatArchiveWorkBlocked(host, candidate.sessionId) ||
         !sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)
     } catch {
-      liveWork = false
+      liveWork = true
     }
   }
   const reopened = usedSince === true || liveWork
@@ -193,39 +257,30 @@ export async function reconcileTempChatCandidate(
     reopened
   })
   if (decision.kind === 'keep') {
-    return
+    return null
   }
   if (decision.kind === 'restore') {
     if (!archive || !botChatArchiveActive(archive)) {
-      return
+      return null
     }
     const restored = {
       ...archive,
       restoredAt: Math.max(now, archive.archivedAt)
     }
-    const itemsRev = runtime.botItems?.itemWrites?.value
-    const itemRevisions = captureItemRevisions(
-      runtime,
-      items.map((fact) => fact.uid)
-    )
-    const laneWorkRev = laneWorkRevisionOf(runtime)
     const update: BotChatArchiveUpdate = {
       botId: bot.id,
       chatId: archiveKey,
       archive: restored
     }
-    state.updateGuards.set(
+    return {
+      bot,
+      candidate,
       update,
-      () =>
-        runtime.botItems?.itemWrites?.value === itemsRev &&
-        itemRevisionsUnchanged(runtime, itemRevisions) &&
-        laneWorkRevisionOf(runtime) === laneWorkRev
-    )
-    state.updateOutcomes.set(update, { kind: 'restored', rootId: candidate.rootId })
-    updates.push(update)
-    archiveByKey.set(`${bot.id}\0${archiveKey}`, restored)
-    result.restored.push(candidate.rootId)
-    return
+      guard: revisionsUnchanged,
+      outcome: { kind: 'restored', rootId: candidate.rootId },
+      matchedFacts: items,
+      closedAt: null
+    }
   }
   let blocked = true
   try {
@@ -242,7 +297,7 @@ export async function reconcileTempChatCandidate(
     blocked = true
   }
   if (blocked) {
-    return
+    return null
   }
   const archivedAt = Math.max(now, archive?.restoredAt !== undefined ? archive.restoredAt + 1 : 0)
   const next = {
@@ -250,12 +305,6 @@ export async function reconcileTempChatCandidate(
     chatId: archiveKey,
     archivedAt
   }
-  const itemsRev = runtime.botItems?.itemWrites?.value
-  const itemRevisions = captureItemRevisions(
-    runtime,
-    items.map((fact) => fact.uid)
-  )
-  const laneWorkRev = laneWorkRevisionOf(runtime)
   const fromIds = [
     ...new Set(
       [candidate.rootId, candidate.sessionId, ...candidate.chatIds].filter(isOrcaSessionId)
@@ -267,19 +316,19 @@ export async function reconcileTempChatCandidate(
     chatId: archiveKey,
     archive: next
   }
-  state.updateGuards.set(
+  return {
+    bot,
+    candidate,
     update,
-    () =>
-      runtime.botItems?.itemWrites?.value === itemsRev &&
-      itemRevisionsUnchanged(runtime, itemRevisions) &&
-      laneWorkRevisionOf(runtime) === laneWorkRev &&
+    guard: () =>
+      revisionsUnchanged() &&
+      !hostChatArchiveWorkBlocked(host, candidate.sessionId) &&
       sessionTabPlaceCheck(storeReader)(candidate.sessionId) !== 'tab' &&
       host.reads.subscriberCount(candidate.sessionId) === 0 &&
       !isThreadLinkedChat(runtime, candidate.chatIds) &&
-      sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)
-  )
-  state.updateOutcomes.set(update, { kind: 'archived', rootId: candidate.rootId })
-  updates.push(update)
-  archiveByKey.set(`${bot.id}\0${archiveKey}`, next)
-  result.archived.push(candidate.rootId)
+      sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds),
+    outcome: { kind: 'archived', rootId: candidate.rootId },
+    matchedFacts: items,
+    closedAt: decision.closedAt
+  }
 }
