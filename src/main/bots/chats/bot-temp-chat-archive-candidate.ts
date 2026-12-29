@@ -1,30 +1,23 @@
 // Evaluates one temp-chat candidate and proposes the archive decision it implies.
-import type { Bot } from '../../../shared/bot-types'
-import type {
-  BotChatArchive,
-  BotChatArchiveUpdate,
-  BotLaneStore
-} from '../../../shared/bots/bot-lanes'
+import type { Bot } from '#shared/bot-types'
+import type { BotChatArchive, BotChatArchiveUpdate, BotLaneStore } from '#shared/bots/bot-lanes'
 import {
   botChatArchiveActive,
   botTempChatReferenceMatches,
-  decideBotTempChatArchive,
-  parseBotTempChatItemReference
-} from '../../../shared/bots/bot-temp-chat-archive'
-import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
+  decideBotTempChatArchive
+} from '#shared/bots/bot-temp-chat-archive'
+import { isOrcaSessionId } from '#shared/agent-session/identity/orca-session-address'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { createChatOrcaSessionIdResolver } from '../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import {
-  clearedInto,
   resolveLineageRunningSession,
-  type AgentSessionRecordReader,
   type IndexedAgentSessionRecordReader
 } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
 import type { BotItemsRevision } from '../items/bot-item-write-revisions'
 import type { BotItemsRemote } from '../items/bot-items-ops'
-import { isThreadLinkedChat, sideChatOwesNothingSync } from './bot-finished-chat-close'
+import { isThreadLinkedChat } from './bot-finished-chat-close'
 import {
   automationIdsByChat,
   chatUsedSince,
@@ -32,6 +25,7 @@ import {
   createTempChatScanContext,
   hostChatArchiveWorkBlocked,
   tempChatArchiveBlocked,
+  tempChatHasEnabledAutomation,
   type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
 
@@ -84,6 +78,7 @@ export function createTempChatArchivePassState(input: {
 
 export type BotTempChatArchiveReadSnapshot = {
   itemWritesValue: number | undefined
+  db: ReturnType<typeof archiveDbOf>
   laneWorkRevision: number | null
 }
 
@@ -100,9 +95,9 @@ export type TempChatArchiveCandidateProposal = {
 
 export type ArchiveItemFact = Awaited<ReturnType<BotItemsRemote['archiveItems']>>[number]
 
-function laneWorkRevisionOf(runtime: OrcaRuntimeService): number | null {
+function archiveDbOf(runtime: OrcaRuntimeService) {
   try {
-    return runtime.getExistingOrchestrationDb()?.laneWorkRevision ?? null
+    return runtime.parts.orchestration.getExistingOrchestrationDb() ?? null
   } catch {
     return null
   }
@@ -111,9 +106,11 @@ function laneWorkRevisionOf(runtime: OrcaRuntimeService): number | null {
 export function captureBotTempChatArchiveReadSnapshot(
   runtime: OrcaRuntimeService
 ): BotTempChatArchiveReadSnapshot {
+  const db = archiveDbOf(runtime)
   return {
-    itemWritesValue: runtime.botItems?.itemWrites?.value,
-    laneWorkRevision: laneWorkRevisionOf(runtime)
+    itemWritesValue: runtime.parts.bots.botItems?.itemWrites?.value,
+    db,
+    laneWorkRevision: db?.db.isTransaction ? null : (db?.laneWorkRevision ?? null)
   }
 }
 
@@ -121,9 +118,12 @@ export function botTempChatArchiveReadSnapshotCurrent(
   runtime: OrcaRuntimeService,
   snapshot: BotTempChatArchiveReadSnapshot
 ): boolean {
+  const db = archiveDbOf(runtime)
   return (
-    runtime.botItems?.itemWrites?.value === snapshot.itemWritesValue &&
-    laneWorkRevisionOf(runtime) === snapshot.laneWorkRevision
+    runtime.parts.bots.botItems?.itemWrites?.value === snapshot.itemWritesValue &&
+    db === snapshot.db &&
+    !db?.db.isTransaction &&
+    (db?.laneWorkRevision ?? null) === snapshot.laneWorkRevision
   )
 }
 
@@ -132,7 +132,7 @@ function captureItemRevisions(
   uids: readonly string[]
 ): BotItemsRevision | null {
   try {
-    const writes = runtime.botItems?.itemWrites
+    const writes = runtime.parts.bots.botItems?.itemWrites
     return typeof writes?.itemsRevision === 'function' ? writes.itemsRevision(uids) : null
   } catch {
     return null
@@ -147,7 +147,7 @@ function itemRevisionsUnchanged(
     return true
   }
   try {
-    const writes = runtime.botItems?.itemWrites
+    const writes = runtime.parts.bots.botItems?.itemWrites
     return typeof writes?.itemsUnchanged === 'function' ? writes.itemsUnchanged(revision) : true
   } catch {
     return false
@@ -183,32 +183,12 @@ export function archiveFactFingerprint(facts: readonly ArchiveItemFact[]): strin
   )
 }
 
-export function refreshTempChatCandidate(
-  candidate: TempChatCandidate,
-  storeReader: AgentSessionRecordReader
-): TempChatCandidate | null {
-  const live = resolveLineageRunningSession(storeReader, candidate.rootId)
-  if (
-    live.kind !== 'here' ||
-    !isOrcaSessionId(live.sessionId) ||
-    live.sessionId !== candidate.sessionId ||
-    clearedInto(live.record) !== null
-  ) {
-    return null
-  }
-  return {
-    ...candidate,
-    record: live.record,
-    reference: parseBotTempChatItemReference(live.record.conversationName ?? '')
-  }
-}
-
-/** Rebuilds a candidate's live record, title reference, lineage and automation links. */
-export function rebuildTempChatCandidate(
+/** Rebuild title references, lineage and automation links once per batch. */
+export function rebuildTempChatCandidates(
   state: TempChatArchivePassState,
   bot: Bot,
-  previous: TempChatCandidate
-): TempChatCandidate | null {
+  previous: readonly TempChatCandidate[]
+): Map<string, TempChatCandidate> {
   const conversationRoot = createChatOrcaSessionIdResolver(state.storeReader)
   const context = createTempChatScanContext(
     state.runtime,
@@ -217,11 +197,9 @@ export function rebuildTempChatCandidate(
     state.laneState,
     automationIdsByChat(state.runtime, bot, conversationRoot)
   )
-  return (
-    collectTempChatCandidatesForChat(context, previous.chatIds).find(
-      (candidate) => candidate.rootId === previous.rootId
-    ) ?? null
-  )
+  const chatIds = previous.flatMap((candidate) => candidate.chatIds)
+  const rebuilt = collectTempChatCandidatesForChat(context, chatIds)
+  return new Map(rebuilt.map((candidate) => [candidate.rootId, candidate]))
 }
 
 export type BotTempChatArchiveFactsRead = {
@@ -236,7 +214,7 @@ export async function readBotTempChatArchiveFacts(
   itemsStore: BotItemsRemote,
   bot: Bot,
   candidates: readonly TempChatCandidate[]
-): Promise<BotTempChatArchiveFactsRead | null> {
+): Promise<BotTempChatArchiveFactsRead | 'invalidated' | null> {
   const allChatIds = [...new Set(candidates.flatMap((candidate) => candidate.chatIds))]
   const allAutomationIds = [...new Set(candidates.flatMap((candidate) => candidate.automationIds))]
   const references = [
@@ -265,7 +243,7 @@ export async function readBotTempChatArchiveFacts(
       return null
     }
   }
-  return null
+  return 'invalidated'
 }
 
 export function tempChatCandidateChanged(
@@ -301,6 +279,7 @@ export async function evaluateTempChatCandidate(
     items.map((fact) => fact.uid)
   )
   const recordStamp = storeReader.recordStamp?.(candidate.sessionId)
+  const lineageRevision = storeReader.lineageRevision?.()
   const hasRecordStamp = typeof storeReader.recordStamp === 'function'
   const liveSessionCurrent = (): boolean => {
     const live = resolveLineageRunningSession(storeReader, candidate.rootId)
@@ -311,6 +290,7 @@ export async function evaluateTempChatCandidate(
     )
   }
   const revisionsUnchanged = (): boolean =>
+    storeReader.lineageRevision?.() === lineageRevision &&
     botTempChatArchiveReadSnapshotCurrent(runtime, readSnapshot) &&
     itemRevisionsUnchanged(runtime, itemRevisions)
   let archive: BotChatArchive | undefined
@@ -338,22 +318,16 @@ export async function evaluateTempChatCandidate(
       usedSince = null
     }
   }
+  const matchIds = new Set<string>([...candidate.chatIds, candidate.rootId, candidate.sessionId])
   let liveWork = false
   if (active && archive) {
     try {
-      const fromIds = [
-        ...new Set(
-          [candidate.rootId, candidate.sessionId, ...candidate.chatIds].filter(isOrcaSessionId)
-        )
-      ]
-      const matchIds = new Set<string>([
-        ...candidate.chatIds,
-        candidate.rootId,
-        candidate.sessionId
-      ])
+      const db = runtime.parts.orchestration.getExistingOrchestrationDb()
+      const fromIds = [...matchIds].filter(isOrcaSessionId)
       liveWork =
         hostChatArchiveWorkBlocked(host, candidate.sessionId) ||
-        !sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)
+        tempChatHasEnabledAutomation(runtime, bot.id, matchIds) ||
+        (db !== null && (await state.itemsStore.archiveHasDebt(db.dbPath, fromIds, [])))
     } catch {
       liveWork = true
     }
@@ -390,17 +364,21 @@ export async function evaluateTempChatCandidate(
       bot,
       candidate,
       update,
-      guard: revisionsUnchanged,
+      guard: () => revisionsUnchanged() && liveSessionCurrent(),
       sessionCurrent: liveSessionCurrent,
       outcome: { kind: 'restored', rootId: candidate.rootId },
       matchedFacts: items,
       closedAt: null
     }
   }
+  if (!readSnapshot.db || readSnapshot.laneWorkRevision === null) {
+    return null
+  }
   let blocked = true
   try {
     blocked = await tempChatArchiveBlocked({
       runtime,
+      itemsStore: state.itemsStore,
       host,
       bot,
       store: storeReader,
@@ -420,12 +398,6 @@ export async function evaluateTempChatCandidate(
     chatId: archiveKey,
     archivedAt
   }
-  const fromIds = [
-    ...new Set(
-      [candidate.rootId, candidate.sessionId, ...candidate.chatIds].filter(isOrcaSessionId)
-    )
-  ]
-  const matchIds = new Set<string>([...candidate.chatIds, candidate.rootId, candidate.sessionId])
   const update: BotChatArchiveUpdate = {
     botId: bot.id,
     chatId: archiveKey,
@@ -436,13 +408,13 @@ export async function evaluateTempChatCandidate(
     candidate,
     update,
     guard: () =>
-      revisionsUnchanged() &&
       liveSessionCurrent() &&
       !hostChatArchiveWorkBlocked(host, candidate.sessionId) &&
       sessionTabPlaceCheck(storeReader)(candidate.sessionId) !== 'tab' &&
       host.reads.subscriberCount(candidate.sessionId) === 0 &&
-      !isThreadLinkedChat(runtime, candidate.chatIds) &&
-      sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds),
+      !isThreadLinkedChat(runtime, [...matchIds]) &&
+      !tempChatHasEnabledAutomation(runtime, bot.id, matchIds) &&
+      revisionsUnchanged(),
     sessionCurrent: liveSessionCurrent,
     outcome: { kind: 'archived', rootId: candidate.rootId },
     matchedFacts: items,
