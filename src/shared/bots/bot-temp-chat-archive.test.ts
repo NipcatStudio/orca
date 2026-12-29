@@ -244,6 +244,17 @@ describe('bot-temp-chat-archive decisions', () => {
     const listed = botChatListView(chats, { steps: 0, query: '', search: null })
     expect(listed.found.map((hit) => hit.chat.chatId)).toEqual(['temp-active'])
     expect(listed.older).toBe(0)
+    const allArchivedShown = botChatListView(chats, {
+      steps: 0,
+      query: '',
+      search: null,
+      showArchived: true
+    })
+    expect(allArchivedShown.found.map((hit) => hit.chat.chatId)).toEqual([
+      'temp-active',
+      'temp-archived'
+    ])
+    expect(allArchivedShown.older).toBe(0)
     const searched = botChatListView(chats, {
       steps: 0,
       query: 'temp',

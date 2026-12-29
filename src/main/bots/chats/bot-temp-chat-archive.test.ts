@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Automation } from '../../../shared/automations/automation-definition'
+import { agentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import {
   formatOrcaSessionAddress,
   type OrcaSessionId
 } from '../../../shared/agent-session/identity/orca-session-address'
+import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address-test-fixture'
 import { BOT_WORK_CHOICE_DEFAULTS } from '../../../shared/bots/settings/bot-work-choices'
 import type { BotChatArchive } from '../../../shared/bots/bot-lanes'
 import {
@@ -14,6 +16,8 @@ import {
   botChatArchiveActive
 } from '../../../shared/bots/bot-temp-chat-archive'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
+import { agentSessionRecordFixture } from '../../native-chat/testing/agent-session-record-test-fixture'
 import {
   createQueuedMessageTestRig,
   type QueuedMessageTestRig
@@ -27,7 +31,12 @@ import { withCatalogReads } from '../../runtime/construction/test-context/catalo
 import { BotItemWriteRevisions } from '../items/bot-item-write-revisions'
 import { BotItemsStore } from '../items/bot-items-store'
 import { closeFinishedBotChat } from './bot-finished-chat-close'
-import { reconcileBotTempChatArchives, restoreBotTempChat } from './bot-temp-chat-archive'
+import {
+  createBotTempChatArchiveScheduler,
+  reconcileBotTempChatArchives,
+  restoreBotTempChat,
+  whenBotTempChatArchiveSchedulerIdle
+} from './bot-temp-chat-archive'
 import {
   addDoneItem,
   addOpenItem,
@@ -41,8 +50,10 @@ import {
   HOME_FOLDER_ID,
   makeAuto,
   makeBot,
-  TASK_CHAT
+  TASK_CHAT,
+  testChatId
 } from './bot-finished-chat-close.test-fixture'
+import { botTurnEnded } from '../turns/bot-turn-ended'
 
 describe('reconcileBotTempChatArchives', () => {
   let rig: QueuedMessageTestRig | undefined
@@ -465,6 +476,240 @@ describe('reconcileBotTempChatArchives', () => {
       }).items
     ).toHaveLength(1)
   })
+  it('continues past a capped scan without changes and reads only indexed ids, not the full record list', async () => {
+    const ids = Array.from({ length: 105 }, (_, index) =>
+      testOrcaSessionId(`10000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, '0')}`)
+    )
+    const workspaceKey = botLoc().workspaceId
+    const records = new Map<string, ReturnType<typeof agentSessionConversationView>>(
+      ids.map((sessionId) => [
+        sessionId,
+        agentSessionConversationView(agentSessionRecordFixture({ sessionId, location: botLoc() }))
+      ])
+    )
+    const batches: string[][] = []
+    const bot = makeBot(HOME)
+    const profile = asStub({
+      getBotLanes: () => ({ lanes: [], memberships: [] }),
+      applyBotChatArchives: async () => {}
+    })
+    const runtime = asRuntime({
+      bots: { list: () => [bot], assertEnabled: () => {} },
+      requireStore: () => profile,
+      getExistingOrchestrationDb: () => {
+        throw new Error('no orchestration db')
+      },
+      listAutomations: () => [],
+      listAutomationRunsByAutomation: () => new Map(),
+      lookAround: {
+        botOfLook: () => null,
+        botOfTidyUp: () => null,
+        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+      },
+      botItems: {
+        existingStore: async () => ({
+          archiveItems: async (
+            _botId: string,
+            chatIds: readonly string[],
+            _automationIds: readonly string[]
+          ) => {
+            batches.push([...chatIds])
+            return []
+          }
+        })
+      },
+      notifyBotsChanged: vi.fn()
+    })
+    const fakeStore = {
+      readOnly: false,
+      getConversation: (id: string) => records.get(id) ?? null,
+      listConversations: () => {
+        throw new Error('full record list must not be read')
+      },
+      conversationIdsKeyedBy: (_keys: unknown, key: string) =>
+        key === workspaceKey ? [...ids] : [],
+      getVisibleSessionTabIndex: () => ({ present: false, sessionIds: [] }),
+      isSessionInBackground: () => false,
+      isSessionTabRetired: () => true,
+      latestClearedFrom: () => null,
+      lineageRevision: () => ({}),
+      conversationCount: () => records.size
+    }
+    setStructuredAgentSessionHost(
+      asStub<StructuredAgentSessionHost>({
+        deps: { store: fakeStore },
+        reads: { subscriberCount: () => 0 },
+        readStatusSummary: () => ({ status: 'idle' })
+      })
+    )
+
+    const first = await reconcileBotTempChatArchives(runtime, {
+      botIds: [bot.id],
+      maxCandidates: 100
+    })
+    expect(first).toEqual({
+      archived: [],
+      restored: [],
+      nextCursor: { botId: bot.id, recordOffset: 100 }
+    })
+    expect(batches).toEqual([ids.slice(0, 100)])
+    const next = await reconcileBotTempChatArchives(runtime, {
+      botIds: [bot.id],
+      maxCandidates: 100,
+      cursor: first.nextCursor
+    })
+    expect(next).toEqual({ archived: [], restored: [] })
+    expect(batches).toEqual([ids.slice(0, 100), ids.slice(100)])
+  })
+
+  it('coalesces scheduled full passes and throttles the queued pass', async () => {
+    const { store, bot, runtime, getArchives } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Scheduled work', HOST_TEST_NOW)
+    const existingStore = runtime.botItems.existingStore
+    const starts: number[] = []
+    vi.spyOn(runtime.botItems, 'existingStore').mockImplementation(async (open?: boolean) => {
+      starts.push(performance.now())
+      return existingStore(open)
+    })
+    const scheduler = createBotTempChatArchiveScheduler(runtime, { minIntervalMs: 40 })
+    scheduler.schedule()
+    scheduler.schedule()
+    scheduler.schedule()
+    await scheduler.whenIdle()
+    expect(starts).toHaveLength(2)
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(30)
+    expect(getArchives().map((entry) => entry.chatId)).toEqual([TASK_CHAT])
+  })
+
+  it('chains capped scheduled full scans until every chat is covered', async () => {
+    const { rig: r, store, bot, runtime, profile } = await setup()
+    const second = testChatId(5)
+    expect(await attachChat(r.host, second, 'thread-scheduled-second')).toMatchObject({ ok: true })
+    await eventually(() =>
+      expect(r.host.collaboratorsForTests().sessions.get(second)?.child?.phase).toBe('ready')
+    )
+    await r.host.tabs.setSessionTabVisibility(second, false, undefined, { background: true })
+    addDoneItem(store, bot.id, TASK_CHAT, 'Scheduled first', HOST_TEST_NOW)
+    addDoneItem(store, bot.id, second, 'Scheduled second', HOST_TEST_NOW)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: expect.arrayContaining([TASK_CHAT, second]),
+      restored: []
+    })
+    addOpenItem(store, bot.id, TASK_CHAT, 'Reopened scheduled first')
+    addOpenItem(store, bot.id, second, 'Reopened scheduled second')
+    const scheduler = createBotTempChatArchiveScheduler(runtime, {
+      maxCandidates: 1,
+      minIntervalMs: 5_000
+    })
+    scheduler.schedule()
+    await scheduler.whenIdle()
+    expect(activeBotChatArchives(profile.getBotLanes(), bot.id)).toEqual([])
+  })
+
+  it('restores a targeted chat past the cap and continues a capped full scan over no-change passes', async () => {
+    const { rig: r, store, bot, runtime, profile } = await setup()
+    const second = testChatId(4)
+    expect(await attachChat(r.host, second, 'thread-second')).toMatchObject({ ok: true })
+    await eventually(() =>
+      expect(r.host.collaboratorsForTests().sessions.get(second)?.child?.phase).toBe('ready')
+    )
+    await r.host.tabs.setSessionTabVisibility(second, false, undefined, { background: true })
+    addDoneItem(store, bot.id, TASK_CHAT, 'First work', HOST_TEST_NOW)
+    addDoneItem(store, bot.id, second, 'Second work', HOST_TEST_NOW)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: expect.arrayContaining([TASK_CHAT, second]),
+      restored: []
+    })
+    const openFirst = addOpenItem(store, bot.id, TASK_CHAT, 'Reopened first')
+    const openSecond = addOpenItem(store, bot.id, second, 'Reopened second')
+
+    const first = await reconcileBotTempChatArchives(runtime, {
+      botIds: [bot.id],
+      maxCandidates: 1
+    })
+    expect(first.restored).toEqual([TASK_CHAT])
+    expect(first.nextCursor).toEqual({ botId: bot.id, recordOffset: 1 })
+    const noChange = await reconcileBotTempChatArchives(runtime, {
+      botIds: [bot.id],
+      maxCandidates: 1,
+      cursor: first.nextCursor
+    })
+    expect(noChange).toEqual({
+      archived: [],
+      restored: [],
+      nextCursor: { botId: bot.id, recordOffset: 2 }
+    })
+    const last = await reconcileBotTempChatArchives(runtime, {
+      botIds: [bot.id],
+      maxCandidates: 1,
+      cursor: noChange.nextCursor
+    })
+    expect(last).toEqual({ archived: [], restored: [second] })
+    expect(activeBotChatArchives(profile.getBotLanes(), bot.id)).toEqual([])
+
+    // A trigger names a chat past the cap, independent of cursor slicing.
+    for (const [uid, chatId] of [
+      [openFirst, TASK_CHAT],
+      [openSecond, second]
+    ] as const) {
+      store.close(
+        uid,
+        'done',
+        'Closed again',
+        { kind: 'bot', botId: bot.id, chatId },
+        undefined,
+        HOST_TEST_NOW + 9_000
+      )
+    }
+    addDoneItem(store, bot.id, TASK_CHAT, 'Newer first', HOST_TEST_NOW + 10_000)
+    addDoneItem(store, bot.id, second, 'Newer second', HOST_TEST_NOW + 10_000)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: expect.arrayContaining([TASK_CHAT, second]),
+      restored: []
+    })
+    addOpenItem(store, bot.id, TASK_CHAT, 'Reopened again')
+    addOpenItem(store, bot.id, second, 'Reopened again')
+    expect(
+      await reconcileBotTempChatArchives(runtime, {
+        botIds: [bot.id],
+        chatIds: [second],
+        maxCandidates: 1
+      })
+    ).toEqual({ archived: [], restored: [second] })
+    expect(
+      activeBotChatArchives(profile.getBotLanes(), bot.id).map((entry) => entry.chatId)
+    ).toEqual([TASK_CHAT])
+    expect(
+      await reconcileBotTempChatArchives(runtime, {
+        botIds: [bot.id],
+        chatIds: [TASK_CHAT],
+        maxCandidates: 1
+      })
+    ).toEqual({ archived: [], restored: [TASK_CHAT] })
+  })
+
+  it('removes stale archives for conversations no longer in the record store', async () => {
+    const { store, bot, runtime, getArchives } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Still exists', HOST_TEST_NOW)
+    getArchives().push({ botId: bot.id, chatId: testChatId(9), archivedAt: HOST_TEST_NOW })
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [TASK_CHAT],
+      restored: []
+    })
+    expect(info).toHaveBeenCalledWith('[bots] cleaned up stale temp chat archives', { count: 1 })
+    expect(getArchives().map((entry) => entry.chatId)).toEqual([TASK_CHAT])
+  })
+
+  it('archives through the turn-ended trigger using its chat id', async () => {
+    const { store, bot, runtime, getArchives } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Turn work', HOST_TEST_NOW)
+    botTurnEnded(runtime, TASK_CHAT, 'turn-1')
+    await eventually(() => expect(getArchives().map((entry) => entry.chatId)).toEqual([TASK_CHAT]))
+    await whenBotTempChatArchiveSchedulerIdle(runtime)
+    expect(readAgentSessionRecordStore()!.getRecord(TASK_CHAT)).not.toBeNull()
+  })
+
   it('links a removed automation run chat to the item named by its title and review URL', async () => {
     const { rig: r, store, bot, runtime, profile } = await setup()
     await r.host.deps.store.setConversationName(

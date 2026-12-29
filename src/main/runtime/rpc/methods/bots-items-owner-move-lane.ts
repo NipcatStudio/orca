@@ -203,7 +203,7 @@ export const BOT_ITEM_OWNER_MOVE_LANE_METHOD = defineMethod({
         actor
       )
       runtime.parts.bots.botItems.changed([saved.item])
-      scheduleBotTempChatArchiveReconcile(runtime)
+      scheduleBotTempChatArchiveReconcile(runtime, { chatIds: [saved.item.chatId] })
       return { itemVersion: saved.item.version, lastEventId: botItemEventId(saved.eventId) }
     })
   }

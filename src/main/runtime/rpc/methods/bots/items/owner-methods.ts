@@ -23,7 +23,6 @@ import {
   mergeBotItemActivityMarks
 } from '../../../../../../shared/bots/items/bot-item-activity-marks'
 import { defineMethod } from '../../../core'
-import { itemsViewerOf } from './owner-person'
 import {
   currentBotItemMarkFacts,
   prunedBotItemActivityMarks,
@@ -35,6 +34,7 @@ import { BOT_ITEM_OWNER_COMMENT_METHOD } from './owner-comment'
 import { SHARE_BY_BOT } from '../../../../../../shared/bots/sharing/bot-share-rpc-methods'
 import {
   assertItemsOfBot,
+  itemsViewerOf,
   itemsSeenOf,
   itemMarksOf,
   itemMarksChange,
@@ -172,7 +172,9 @@ const STATUS = defineMethod({
       params.status !== 'canceled' &&
       result.items.some((entry) => entry.eventId !== null)
     ) {
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleBotTempChatArchiveReconcile(context.runtime, {
+        chatIds: [...new Set(items.map((item) => item.chatId))]
+      })
     }
     if (params.status === 'done' || params.status === 'canceled') {
       const targets = new Map<string, { botId: string; chatId: string }>()
@@ -189,7 +191,9 @@ const STATUS = defineMethod({
           console.warn('[bots] could not close finished task chat', error)
         )
       }
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleBotTempChatArchiveReconcile(context.runtime, {
+        chatIds: [...new Set([...targets.values()].map((target) => target.chatId))]
+      })
     }
     return {
       items: result.items.map((entry) => ({

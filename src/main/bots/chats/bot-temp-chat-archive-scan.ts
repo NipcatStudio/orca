@@ -21,7 +21,8 @@ import { createChatOrcaSessionIdResolver } from '../../runtime/orchestration/add
 import {
   clearedInto,
   resolveLineageRunningSession,
-  type AgentSessionRecordReader
+  type AgentSessionRecordReader,
+  type IndexedAgentSessionRecordReader
 } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
 import { resolveStructuredWorkerIdentityForSession } from '../../runtime/orchestration/terminal-authority/structured-sessions/structured-worker-authority'
@@ -213,106 +214,191 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
   return hasActiveLaneOrchestrationDebtSync(db, matchIds, fromIds, rootOf)
 }
 
-export function collectTempChatCandidates(
+export type TempChatScanContext = {
+  runtime: OrcaRuntimeService
+  bot: Bot
+  records: IndexedAgentSessionRecordReader
+  workspaceKey: string
+  conversationRoot: (sessionId: string) => string
+  laneRoots: Set<string>
+  bots: readonly Bot[]
+  db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']> | null
+  automationIds: Map<string, Set<string>>
+}
+
+export type TempChatCandidateScan = {
+  candidates: TempChatCandidate[]
+  /** Record offset after the last examined record; equals the workspace record count when exhausted. */
+  nextRecordOffset: number
+  exhausted: boolean
+  recordsScanned: number
+}
+
+export function createTempChatScanContext(
   runtime: OrcaRuntimeService,
   bot: Bot,
-  records: AgentSessionRecordReader,
+  records: IndexedAgentSessionRecordReader,
   laneState: BotLaneStore | undefined,
-  automationIds: Map<string, Set<string>>,
-  cachedRecordRows?: readonly AgentSessionConversationView[]
-): TempChatCandidate[] {
-  const workspaceKey = folderWorkspaceKey(bot.folderWorkspaceId)
+  automationIds: Map<string, Set<string>>
+): TempChatScanContext {
   const conversationRoot = createChatOrcaSessionIdResolver(records)
-  const laneRoots = botLaneChatRoots(laneState, bot.id, conversationRoot)
-  const grouped = new Map<string, string[]>()
-  const recordRows = cachedRecordRows ?? records.listRecords()
-  for (const record of recordRows) {
-    if (record.location.workspaceId !== workspaceKey || !isOrcaSessionId(record.sessionId)) {
-      continue
-    }
-    const root = conversationRoot(record.sessionId)
-    if (!isOrcaSessionId(root)) {
-      continue
-    }
-    const ids = grouped.get(root) ?? []
-    ids.push(record.sessionId)
-    grouped.set(root, ids)
-  }
-  let db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']>
+  let db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']> | null
   try {
     db = runtime.getExistingOrchestrationDb()
   } catch {
     db = null
   }
-  const bots = runtime.bots.list()
-  const candidates: TempChatCandidate[] = []
-  for (const [rootId, groupIds] of grouped) {
-    const running = resolveLineageRunningSession(records, rootId)
-    if (running.kind !== 'here' || !isOrcaSessionId(running.sessionId)) {
-      continue
-    }
-    const record = running.record
-    if (clearedInto(record) !== null || record.location.workspaceId !== workspaceKey) {
-      continue
-    }
-    const sessionId = running.sessionId
-    if (
-      !isOrcaSessionId(sessionId) ||
-      botChatRecordRow(record, (id) => id, new Map()) === null ||
-      (db && !isBotOwnChat(record, db, records))
-    ) {
-      continue
-    }
-    if (
-      isBotGroupMemberSession(sessionId) ||
-      isBotGroupMemberSession(rootId) ||
-      isBotBackgroundRun(runtime.lookAround, record)
-    ) {
-      continue
-    }
-    let worker = false
-    try {
-      worker = Boolean(resolveStructuredWorkerIdentityForSession(sessionId, db))
-    } catch {
-      worker = true
-    }
-    if (worker) {
-      continue
-    }
-    const chatIds = [...new Set([...groupIds, ...running.lineage, rootId, sessionId])]
-    const ids = [...new Set([...chatIds, rootId, sessionId])]
-    const laneOwned = ids.some((id) => laneRoots.has(id) || laneRoots.has(conversationRoot(id)))
-    const home = botHomeOfSession(bot, rootId, conversationRoot) !== null
-    let nonOwner = false
-    try {
-      const person = chatPersonOf(runtime, bots, sessionId)
-      nonOwner = person.starter !== 'owner' || person.tab !== 'owner'
-    } catch {
-      nonOwner = true
-    }
-    const linkedAutomations = new Set<string>()
-    for (const id of ids) {
-      for (const automationId of automationIds.get(id) ?? []) {
-        linkedAutomations.add(automationId)
-      }
-      for (const automationId of automationIds.get(conversationRoot(id)) ?? []) {
-        linkedAutomations.add(automationId)
-      }
-    }
-    const automationList = [...linkedAutomations]
-    candidates.push({
-      bot,
-      rootId,
-      sessionId,
-      chatIds: ids,
-      record,
-      automationIds: automationList,
-      reference:
-        automationList.length === 0
-          ? parseBotTempChatItemReference(record.conversationName ?? '')
-          : null,
-      excluded: home || laneOwned || nonOwner || isThreadLinkedChat(runtime, ids)
-    })
+  return {
+    runtime,
+    bot,
+    records,
+    workspaceKey: folderWorkspaceKey(bot.folderWorkspaceId),
+    conversationRoot,
+    laneRoots: botLaneChatRoots(laneState, bot.id, conversationRoot),
+    bots: runtime.bots.list(),
+    db,
+    automationIds
   }
-  return candidates
+}
+
+function tempChatCandidateForRoot(
+  context: TempChatScanContext,
+  rootId: string,
+  extraIds: readonly string[]
+): TempChatCandidate | null {
+  const { runtime, bot, records, workspaceKey, conversationRoot, laneRoots, bots, db } = context
+  const running = resolveLineageRunningSession(records, rootId)
+  if (running.kind !== 'here' || !isOrcaSessionId(running.sessionId)) {
+    return null
+  }
+  const record = running.record
+  if (clearedInto(record) !== null || record.location.workspaceId !== workspaceKey) {
+    return null
+  }
+  const sessionId = running.sessionId
+  if (
+    !isOrcaSessionId(sessionId) ||
+    botChatRecordRow(record, (id) => id, new Map()) === null ||
+    (db && !isBotOwnChat(record, db, records))
+  ) {
+    return null
+  }
+  if (
+    isBotGroupMemberSession(sessionId) ||
+    isBotGroupMemberSession(rootId) ||
+    isBotBackgroundRun(runtime.lookAround, record)
+  ) {
+    return null
+  }
+  let worker = false
+  try {
+    worker = Boolean(resolveStructuredWorkerIdentityForSession(sessionId, db))
+  } catch {
+    worker = true
+  }
+  if (worker) {
+    return null
+  }
+  const chatIds = [...new Set([...extraIds, ...running.lineage, rootId, sessionId])]
+  const ids = [...new Set([...chatIds, rootId, sessionId])]
+  const laneOwned = ids.some((id) => laneRoots.has(id) || laneRoots.has(conversationRoot(id)))
+  const home = botHomeOfSession(bot, rootId, conversationRoot) !== null
+  let nonOwner = false
+  try {
+    const person = chatPersonOf(runtime, bots, sessionId)
+    nonOwner = person.starter !== 'owner' || person.tab !== 'owner'
+  } catch {
+    nonOwner = true
+  }
+  const linkedAutomations = new Set<string>()
+  for (const id of ids) {
+    for (const automationId of context.automationIds.get(id) ?? []) {
+      linkedAutomations.add(automationId)
+    }
+    for (const automationId of context.automationIds.get(conversationRoot(id)) ?? []) {
+      linkedAutomations.add(automationId)
+    }
+  }
+  const automationList = [...linkedAutomations]
+  return {
+    bot,
+    rootId,
+    sessionId,
+    chatIds: ids,
+    record,
+    automationIds: automationList,
+    reference:
+      automationList.length === 0
+        ? parseBotTempChatItemReference(record.conversationName ?? '')
+        : null,
+    excluded: home || laneOwned || nonOwner || isThreadLinkedChat(runtime, ids)
+  }
+}
+
+/** Resolves only the chats a trigger names, without listing or scanning any other conversation. */
+export function collectTempChatCandidatesForChat(
+  context: TempChatScanContext,
+  chatIds: readonly string[]
+): TempChatCandidate[] {
+  const roots = new Map<string, string[]>()
+  for (const raw of chatIds) {
+    const root = context.conversationRoot(raw)
+    if (!isOrcaSessionId(root)) {
+      continue
+    }
+    const ids = roots.get(root) ?? []
+    ids.push(raw)
+    roots.set(root, ids)
+  }
+  return [...roots].flatMap(([root, ids]) => {
+    const candidate = tempChatCandidateForRoot(context, root, ids)
+    return candidate ? [candidate] : []
+  })
+}
+
+/** Streams one workspace's records from an offset, stopping at the candidate or record budget. */
+export function scanTempChatCandidates(
+  context: TempChatScanContext,
+  options: {
+    startRecordOffset?: number
+    maxCandidates?: number
+    maxRecords?: number
+  } = {}
+): TempChatCandidateScan {
+  const ids = context.records.listRecordIdsInWorkspace(context.workspaceKey)
+  const start = Math.min(ids.length, Math.max(0, Math.floor(options.startRecordOffset ?? 0)))
+  const maxCandidates = Math.max(0, Math.floor(options.maxCandidates ?? Infinity))
+  const maxRecords = Math.max(0, Math.floor(options.maxRecords ?? Infinity))
+  const seenRoots = new Set<string>()
+  const candidates: TempChatCandidate[] = []
+  let index = start
+  let recordsScanned = 0
+  while (index < ids.length && candidates.length < maxCandidates && recordsScanned < maxRecords) {
+    const record = context.records.getRecord(ids[index]!)
+    index += 1
+    recordsScanned += 1
+    if (
+      !record ||
+      record.location.workspaceId !== context.workspaceKey ||
+      !isOrcaSessionId(record.sessionId) ||
+      clearedInto(record) !== null
+    ) {
+      continue
+    }
+    const root = context.conversationRoot(record.sessionId)
+    if (!isOrcaSessionId(root) || seenRoots.has(root)) {
+      continue
+    }
+    seenRoots.add(root)
+    const candidate = tempChatCandidateForRoot(context, root, [record.sessionId])
+    if (candidate) {
+      candidates.push(candidate)
+    }
+  }
+  return {
+    candidates,
+    nextRecordOffset: index,
+    exhausted: index >= ids.length,
+    recordsScanned
+  }
 }

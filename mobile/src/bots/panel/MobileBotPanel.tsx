@@ -58,7 +58,7 @@ import { useOptionalRpcClientContext } from '../../transport/connection/rpc-clie
 import type { MobileSessionRouteParams } from '../../session/mobile-session-route'
 import { useBotAccessDecisionPage } from '../access/MobileBotAccessDecision'
 import { useBotPanelAutomations } from '../automations/use-bot-panel-automations'
-import { useMobileBotChatDelete } from '../chat-tree/MobileBotChatDelete'
+import { useMobileBotChatDelete, useMobileBotChatRestore } from '../chat-tree/MobileBotChatDelete'
 
 export type { BotPanelOpen } from '../items/use-bot-items-page-landing'
 
@@ -169,6 +169,15 @@ export function MobileBotPanel(props: {
     showToast
   )
   const deleteChat = useMobileBotChatDelete(props, automations.present, showToast)
+  const restoreChat = useMobileBotChatRestore(
+    {
+      client: props.client,
+      online: props.online,
+      botId: bot.id,
+      routeBot: props.routeBot
+    },
+    showToast
+  )
   const { asks, count: needsYou } = usePhonePanelNeedsYouAsks({
     client: listShown && pager.page !== 'settings' ? props.client : null,
     panel: { ...props, accessRequests },
@@ -296,7 +305,11 @@ export function MobileBotPanel(props: {
         client={props.client}
         tree={tree}
         // Its worker opens through the page, whose toast says when it can't be found.
-        treeActions={{ ...treeActions, ...(deleteChat ? { deleteChat } : {}) }}
+        treeActions={{
+          ...treeActions,
+          ...(deleteChat ? { deleteChat } : {}),
+          ...(restoreChat ? { restoreChat } : {})
+        }}
         online={props.online}
         hostName={props.hostName}
         scrollProps={scrollDivider.scrollProps}
