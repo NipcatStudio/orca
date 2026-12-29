@@ -97,7 +97,27 @@ export class BotConversationActsForStore {
     return new Map(rows.map((row) => [row.session_id, parseActsForRow(row)]))
   }
 
-  /** Removes acts-for rows for a deleted bot's sessions and teammate tab lists. */
+  /** Roots by the automation recorded at their start, including runs evicted from history. */
+  listBotConversationRootsByAutomation(automationIds: readonly string[]): Map<string, string[]> {
+    if (automationIds.length === 0) {
+      return new Map()
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT session_id, automation_id FROM bot_conversation_acts_for
+         WHERE automation_id IN (SELECT value FROM json_each(?1))`
+      )
+      .all(JSON.stringify(automationIds)) as { session_id: string; automation_id: string }[]
+    const byAutomation = new Map<string, string[]>()
+    for (const row of rows) {
+      const roots = byAutomation.get(row.automation_id) ?? []
+      roots.push(row.session_id)
+      byAutomation.set(row.automation_id, roots)
+    }
+    return byAutomation
+  }
+
+  /** Removes acts-for rows for a deleted bot's conversation roots and teammate tab lists. */
   deleteBotConversationActsFor(input: {
     sessionIds?: readonly string[]
     listHolderPrefix?: string

@@ -17,7 +17,7 @@ import { itemRecipientChatId } from '../../../../../bots/bot-lane-mail'
 import { admitBotItemFiles } from './bot-files'
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { closeFinishedBotChat } from '../../../../../bots/chats/bot-finished-chat-close'
-import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
+import { scheduleBotTempChatArchiveForItems } from '../../../../../bots/chats/bot-temp-chat-archive'
 import { assertBotItemSetInput } from '../../../../../bots/items/bot-items-edits'
 import { assertBotItemVersion } from '../../../../../bots/items/bot-item-version'
 import {
@@ -164,10 +164,14 @@ const SET = defineMethod({
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
         (error: unknown) => console.warn('[bots] could not close finished task chat', error)
       )
-      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
+      await scheduleBotTempChatArchiveForItems(context.runtime, {
+        items: [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+      })
     }
     if ((status !== undefined || params.lane !== undefined) && !closing && !outcome.unchanged) {
-      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
+      await scheduleBotTempChatArchiveForItems(context.runtime, {
+        items: [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+      })
     }
     // A tip back to the bot when its ask may be hard to read; the ask is already posted as written.
     const wrote = outcome.asked || Boolean(comment?.trim()) || ask !== undefined
@@ -254,7 +258,9 @@ async function closeBotItem(
     void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
       (error: unknown) => console.warn('[bots] could not close finished task chat', error)
     )
-    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
+    await scheduleBotTempChatArchiveForItems(context.runtime, {
+      items: [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+    })
   }
   return result
 }
@@ -314,7 +320,9 @@ const LINK = defineMethod({
     )
     const result = await writeResult(context, outcome, writer)
     if (!outcome.unchanged) {
-      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
+      await scheduleBotTempChatArchiveForItems(context.runtime, {
+        items: [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+      })
     }
     return result
   }

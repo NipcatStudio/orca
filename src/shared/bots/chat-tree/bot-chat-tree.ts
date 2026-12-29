@@ -78,6 +78,8 @@ export type BotChatTreeChat = {
   /** Soft-archived after its items closed; it stays searchable, restorable history. */
   archived?: true
   archivedAt?: number
+  /** Restored from an archive; listed in the sidebar even when idle and tabless. */
+  restoredAt?: number
   /** Its tab is open where it is viewed: the host's own tabs for the owner; a teammate's client fills
    *  it from its own tabs (`withViewerChatTabs`), since the host never sends its tabs to them. Absent
    *  from an older host. */

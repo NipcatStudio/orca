@@ -307,10 +307,18 @@ export class AgentSessionSubscribers {
     const session = this.bySession.get(subscriber.sessionId)
     session?.delete(subscriber.id)
     liveText.noteLiveTextReadersChanged(session)
+    const lastViewerLeft = session?.size === 0
     if (session?.size === 0) {
       this.bySession.delete(subscriber.sessionId)
       this.forkMarkers.delete(subscriber)
     }
     this.promptSuggestions.reconcile(subscriber.sessionId)
+    if (lastViewerLeft) {
+      try {
+        this.hooks.onLastSubscriberClosed?.(subscriber.sessionId)
+      } catch {
+        // A viewer-left listener must not break teardown.
+      }
+    }
   }
 }

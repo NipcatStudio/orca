@@ -9,6 +9,7 @@ import {
   botTempChatReferenceMatches,
   decideBotTempChatArchive,
   parseBotTempChatItemReference,
+  restoredBotChatArchives,
   type BotTempChatArchiveItem
 } from './bot-temp-chat-archive'
 
@@ -30,6 +31,12 @@ describe('bot-temp-chat-archive references', () => {
     expect(reference).toEqual({ itemNumber: 134, urlToken: '757262' })
     expect(parseBotTempChatItemReference('Swarm #757262 run 140')).toBeNull()
     expect(parseBotTempChatItemReference('(Item 134) follow-up')).toBeNull()
+    expect(parseBotTempChatItemReference('Review #42 (Item 5)')).toBeNull()
+    expect(parseBotTempChatItemReference('Swarm #757262 (Item 134)')).toBeNull()
+    expect(parseBotTempChatItemReference('Swarm #757262 (Item 134) run 140')).toEqual({
+      itemNumber: 134,
+      urlToken: '757262'
+    })
     expect(
       botTempChatReferenceMatches(
         { number: 134, urls: ['http://review.sun.kuro.com/reviews/757262'] },
@@ -48,6 +55,24 @@ describe('bot-temp-chat-archive references', () => {
         reference!
       )
     ).toBe(false)
+    expect(
+      botTempChatReferenceMatches(
+        { number: 134, urls: ['http://review.sun.kuro.com/build/757262'] },
+        reference!
+      )
+    ).toBe(false)
+    expect(
+      botTempChatReferenceMatches(
+        { number: 5, urls: ['http://review.sun.kuro.com/build/42'] },
+        { itemNumber: 5, urlToken: '42' }
+      )
+    ).toBe(false)
+    expect(
+      botTempChatReferenceMatches(
+        { number: 5, urls: ['http://review.sun.kuro.com/reviews/42'] },
+        { itemNumber: 5, urlToken: '42' }
+      )
+    ).toBe(true)
   })
 })
 
@@ -174,6 +199,7 @@ describe('bot-temp-chat-archive decisions', () => {
     expect(botChatArchiveActive(archiveAt(400))).toBe(true)
     expect(botChatArchiveActive(archiveAt(400, 400))).toBe(false)
     expect(activeBotChatArchives(store, 'bot-1')).toEqual([{ chatId: 'chat-1', archivedAt: 400 }])
+    expect(restoredBotChatArchives(store, 'bot-1')).toEqual([{ chatId: 'chat-1', restoredAt: 400 }])
   })
 
   it('puts archived ephemeral chats in their own group, never in active temp or lanes', () => {

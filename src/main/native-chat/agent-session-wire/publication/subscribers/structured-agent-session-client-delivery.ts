@@ -126,7 +126,14 @@ export class StructuredAgentSessionClientDelivery {
       readCurrentWork: (sessionId, journal) => this.currentWork(sessionId, journal),
       readWorkFrame: (sessionId, journal, rows) =>
         this.statusFeed.journalProjection.workFrame(sessionId, journal, rows),
-      onPromptSuggestionInterest: (id, wanted) => onSuggestionInterest(this.deps(), id, wanted)
+      onPromptSuggestionInterest: (id, wanted) => onSuggestionInterest(this.deps(), id, wanted),
+      onLastSubscriberClosed: (id) => {
+        try {
+          this.deps().onSessionLastViewerLeft?.(id)
+        } catch {
+          // An observer of last-viewer teardown must not break the close.
+        }
+      }
     })
   }
 

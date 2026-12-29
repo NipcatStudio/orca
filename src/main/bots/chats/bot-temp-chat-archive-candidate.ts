@@ -14,14 +14,16 @@ import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-ses
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import type { AgentSessionRecordReader } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
 import { hostChatIsIdle } from '../bot-lane-idle-guard'
+import type { BotItemsRevision } from '../items/bot-item-write-revisions'
 import type { BotItemsRemote } from '../items/bot-items-ops'
 import {
   chatUsedSince,
   tempChatArchiveBlocked,
   type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
-import { sideChatOwesNothingSync } from './bot-finished-chat-close'
+import { isThreadLinkedChat, sideChatOwesNothingSync } from './bot-finished-chat-close'
 
 export type BotTempChatArchiveResult = {
   archived: string[]
@@ -33,6 +35,10 @@ export type BotTempChatArchiveResult = {
 export type BotTempChatArchiveCursor = {
   botId: string
   recordOffset: number
+  /** Full scan covered its bots; only batched stale-archive cleanup remains. */
+  scanComplete?: boolean
+  /** Next selected archive entry for batched stale cleanup. */
+  archiveOffset?: number
 }
 
 export type TempChatArchivePassState = {
@@ -43,6 +49,9 @@ export type TempChatArchivePassState = {
   laneState: BotLaneStore
   archiveByKey: Map<string, BotChatArchive>
   updates: BotChatArchiveUpdate[]
+  /** Synchronous rechecks run inside the durable archive write for selected updates. */
+  updateGuards: Map<BotChatArchiveUpdate, () => boolean>
+  updateOutcomes: Map<BotChatArchiveUpdate, { kind: 'archived' | 'restored'; rootId: string }>
   result: BotTempChatArchiveResult
   now: number
   rootOf: (id: string) => string
@@ -66,7 +75,44 @@ export function createTempChatArchivePassState(input: {
       ])
     ),
     updates: [],
+    updateGuards: new Map(),
+    updateOutcomes: new Map(),
     result: { archived: [], restored: [] }
+  }
+}
+
+function laneWorkRevisionOf(runtime: OrcaRuntimeService): number | null {
+  try {
+    return runtime.getExistingOrchestrationDb()?.laneWorkRevision ?? null
+  } catch {
+    return null
+  }
+}
+
+function captureItemRevisions(
+  runtime: OrcaRuntimeService,
+  uids: readonly string[]
+): BotItemsRevision | null {
+  try {
+    const writes = runtime.botItems?.itemWrites
+    return typeof writes?.itemsRevision === 'function' ? writes.itemsRevision(uids) : null
+  } catch {
+    return null
+  }
+}
+
+function itemRevisionsUnchanged(
+  runtime: OrcaRuntimeService,
+  revision: BotItemsRevision | null
+): boolean {
+  if (!revision) {
+    return true
+  }
+  try {
+    const writes = runtime.botItems?.itemWrites
+    return typeof writes?.itemsUnchanged === 'function' ? writes.itemsUnchanged(revision) : true
+  } catch {
+    return false
   }
 }
 
@@ -157,7 +203,26 @@ export async function reconcileTempChatCandidate(
       ...archive,
       restoredAt: Math.max(now, archive.archivedAt)
     }
-    updates.push({ botId: bot.id, chatId: archiveKey, archive: restored })
+    const itemsRev = runtime.botItems?.itemWrites?.value
+    const itemRevisions = captureItemRevisions(
+      runtime,
+      items.map((fact) => fact.uid)
+    )
+    const laneWorkRev = laneWorkRevisionOf(runtime)
+    const update: BotChatArchiveUpdate = {
+      botId: bot.id,
+      chatId: archiveKey,
+      archive: restored
+    }
+    state.updateGuards.set(
+      update,
+      () =>
+        runtime.botItems?.itemWrites?.value === itemsRev &&
+        itemRevisionsUnchanged(runtime, itemRevisions) &&
+        laneWorkRevisionOf(runtime) === laneWorkRev
+    )
+    state.updateOutcomes.set(update, { kind: 'restored', rootId: candidate.rootId })
+    updates.push(update)
     archiveByKey.set(`${bot.id}\0${archiveKey}`, restored)
     result.restored.push(candidate.rootId)
     return
@@ -185,7 +250,36 @@ export async function reconcileTempChatCandidate(
     chatId: archiveKey,
     archivedAt
   }
-  updates.push({ botId: bot.id, chatId: archiveKey, archive: next })
+  const itemsRev = runtime.botItems?.itemWrites?.value
+  const itemRevisions = captureItemRevisions(
+    runtime,
+    items.map((fact) => fact.uid)
+  )
+  const laneWorkRev = laneWorkRevisionOf(runtime)
+  const fromIds = [
+    ...new Set(
+      [candidate.rootId, candidate.sessionId, ...candidate.chatIds].filter(isOrcaSessionId)
+    )
+  ]
+  const matchIds = new Set<string>([...candidate.chatIds, candidate.rootId, candidate.sessionId])
+  const update: BotChatArchiveUpdate = {
+    botId: bot.id,
+    chatId: archiveKey,
+    archive: next
+  }
+  state.updateGuards.set(
+    update,
+    () =>
+      runtime.botItems?.itemWrites?.value === itemsRev &&
+      itemRevisionsUnchanged(runtime, itemRevisions) &&
+      laneWorkRevisionOf(runtime) === laneWorkRev &&
+      sessionTabPlaceCheck(storeReader)(candidate.sessionId) !== 'tab' &&
+      host.reads.subscriberCount(candidate.sessionId) === 0 &&
+      !isThreadLinkedChat(runtime, candidate.chatIds) &&
+      sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)
+  )
+  state.updateOutcomes.set(update, { kind: 'archived', rootId: candidate.rootId })
+  updates.push(update)
   archiveByKey.set(`${bot.id}\0${archiveKey}`, next)
   result.archived.push(candidate.rootId)
 }

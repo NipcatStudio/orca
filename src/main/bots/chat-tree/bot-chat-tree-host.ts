@@ -41,7 +41,10 @@ import {
 } from '../workspaces/bot-workspace-origin-chats'
 import type { BotChatTreeParams } from '../../../shared/rpc-contract/bots-params'
 import type { Bot } from '../../../shared/bot-types'
-import { activeBotChatArchives } from '../../../shared/bots/bot-temp-chat-archive'
+import {
+  activeBotChatArchives,
+  restoredBotChatArchives
+} from '../../../shared/bots/bot-temp-chat-archive'
 import { chatPaneKey } from '../../../shared/agent-session/view/structured-agent-session-projection'
 import { hasPairedServerCards } from '../../runtime/orchestration/db/federation/paired-server-asks-store'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -67,6 +70,8 @@ export type BotChatTreeHost = BotActivityHost & {
   chatDeleted?: (sessionId: string) => boolean
   /** Temp chats currently soft-archived, with the archive time shown in the archived list. */
   botChatArchives?: (botId: string) => readonly { chatId: string; archivedAt: number }[]
+  /** Temp chats restored from an archive, shown back in the sidebar even while idle and tabless. */
+  botChatRestores?: (botId: string) => readonly { chatId: string; restoredAt: number }[]
 }
 
 function handedWorker(row: ReturnType<typeof handedAgentRows>[number]): BotChatTreeWorker {
@@ -259,18 +264,25 @@ export async function readBotChatTreeParts(
   const folded = page ? undefined : await withFoldableRuns(tree.chats, inputs, build, store)
   const archived = host.botChatArchives?.(bot.id) ?? []
   const archiveByRoot = new Map(archived.map((entry) => [rootOf(entry.chatId), entry.archivedAt]))
+  const restored = host.botChatRestores?.(bot.id) ?? []
+  const restoreByRoot = new Map(restored.map((entry) => [rootOf(entry.chatId), entry.restoredAt]))
   const withArchives = (candidate: BotChatHostTree): BotChatHostTree => {
-    if (archiveByRoot.size === 0) {
+    if (archiveByRoot.size === 0 && restoreByRoot.size === 0) {
       return candidate
     }
     let changed = false
     const chatsWithArchives = candidate.chats.map((chat) => {
       const archivedAt = archiveByRoot.get(rootOf(chat.chatId)) ?? archiveByRoot.get(chat.chatId)
-      if (archivedAt === undefined) {
+      if (archivedAt !== undefined) {
+        changed = true
+        return { ...chat, archived: true as const, archivedAt }
+      }
+      const restoredAt = restoreByRoot.get(rootOf(chat.chatId)) ?? restoreByRoot.get(chat.chatId)
+      if (restoredAt === undefined) {
         return chat
       }
       changed = true
-      return { ...chat, archived: true as const, archivedAt }
+      return { ...chat, restoredAt }
     })
     return changed ? { ...candidate, chats: chatsWithArchives } : candidate
   }
@@ -330,6 +342,8 @@ export function runtimeBotChatTreeHost(
     homeOfChat: (bot, chatId) => botHomeOfChat(runtime, bot, chatId),
     botChatArchives: (botId) =>
       activeBotChatArchives(runtime.requireStore?.()?.getBotLanes?.(), botId),
+    botChatRestores: (botId) =>
+      restoredBotChatArchives(runtime.requireStore?.()?.getBotLanes?.(), botId),
     chatDeleted: (sessionId) =>
       getStructuredAgentSessionHost()?.deps.store.deletedChats.hasSession(sessionId) ?? false,
     ...botNewChatOptions(() => runtime.requireStore().getSettings()),

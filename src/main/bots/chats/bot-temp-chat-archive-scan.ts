@@ -335,6 +335,26 @@ function tempChatCandidateForRoot(
   }
 }
 
+/** Merges the automation recorded when each root started, which outlives its run in history. */
+function mergeRecordedAutomationIds(context: TempChatScanContext, roots: readonly string[]): void {
+  if (!context.db || roots.length === 0) {
+    return
+  }
+  try {
+    const recorded = context.db.botConversationActsFor.listBotConversationActsFor(roots)
+    for (const [root, record] of recorded) {
+      if (!record.automationId) {
+        continue
+      }
+      const ids = context.automationIds.get(root) ?? new Set<string>()
+      ids.add(record.automationId)
+      context.automationIds.set(root, ids)
+    }
+  } catch {
+    // A missing acts-for read leaves run/link history as the only automation evidence.
+  }
+}
+
 /** Resolves only the chats a trigger names, without listing or scanning any other conversation. */
 export function collectTempChatCandidatesForChat(
   context: TempChatScanContext,
@@ -350,6 +370,7 @@ export function collectTempChatCandidatesForChat(
     ids.push(raw)
     roots.set(root, ids)
   }
+  mergeRecordedAutomationIds(context, [...roots.keys()])
   return [...roots].flatMap(([root, ids]) => {
     const candidate = tempChatCandidateForRoot(context, root, ids)
     return candidate ? [candidate] : []
@@ -374,25 +395,46 @@ export function scanTempChatCandidates(
   let index = start
   let recordsScanned = 0
   while (index < ids.length && candidates.length < maxCandidates && recordsScanned < maxRecords) {
-    const record = context.records.getRecord(ids[index]!)
-    index += 1
-    recordsScanned += 1
-    if (
-      !record ||
-      record.location.workspaceId !== context.workspaceKey ||
-      !isOrcaSessionId(record.sessionId) ||
-      clearedInto(record) !== null
-    ) {
+    const chunkStart = index
+    const chunkStartScanned = recordsScanned
+    const entries: { rootId: string; extraIds: string[]; endOffset: number }[] = []
+    while (index < ids.length && recordsScanned < maxRecords && entries.length < 100) {
+      const record = context.records.getRecord(ids[index]!)
+      index += 1
+      recordsScanned += 1
+      if (
+        !record ||
+        record.location.workspaceId !== context.workspaceKey ||
+        !isOrcaSessionId(record.sessionId) ||
+        clearedInto(record) !== null
+      ) {
+        continue
+      }
+      const root = context.conversationRoot(record.sessionId)
+      if (!isOrcaSessionId(root) || seenRoots.has(root)) {
+        continue
+      }
+      seenRoots.add(root)
+      entries.push({ rootId: root, extraIds: [record.sessionId], endOffset: index })
+    }
+    if (entries.length === 0) {
       continue
     }
-    const root = context.conversationRoot(record.sessionId)
-    if (!isOrcaSessionId(root) || seenRoots.has(root)) {
-      continue
-    }
-    seenRoots.add(root)
-    const candidate = tempChatCandidateForRoot(context, root, [record.sessionId])
-    if (candidate) {
+    mergeRecordedAutomationIds(
+      context,
+      entries.map((entry) => entry.rootId)
+    )
+    for (const entry of entries) {
+      const candidate = tempChatCandidateForRoot(context, entry.rootId, entry.extraIds)
+      if (!candidate) {
+        continue
+      }
       candidates.push(candidate)
+      if (candidates.length >= maxCandidates) {
+        index = entry.endOffset
+        recordsScanned = chunkStartScanned + (entry.endOffset - chunkStart)
+        break
+      }
     }
   }
   return {

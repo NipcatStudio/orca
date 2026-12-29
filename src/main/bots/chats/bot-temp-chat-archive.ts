@@ -19,6 +19,10 @@ export {
   type BotTempChatArchiveScheduler,
   type BotTempChatArchiveSchedulerOptions
 } from './bot-temp-chat-archive-scheduler'
+export {
+  scheduleBotTempChatArchiveForItems,
+  type BotTempChatArchiveItemTrigger
+} from './bot-temp-chat-archive-triggers'
 
 /** Restores one archived temp chat; history stays, and only a newer closed item archives it again. */
 export async function restoreBotTempChat(
