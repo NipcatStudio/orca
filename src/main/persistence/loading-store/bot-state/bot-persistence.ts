@@ -1,8 +1,8 @@
 import { createChatOrcaSessionIdResolver } from '../../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import type { BotChatArchiveUpdate, BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
 import { persistBotLane } from './bot-lane-persistence'
-import { emptyBotLanes, projectBotHomeLanes } from './bot-lane-state'
+import { applyBotChatArchivesToStore, emptyBotLanes, projectBotHomeLanes } from './bot-lane-state'
 import { splitBotsByOlderBuildSupport } from '../../../../shared/bots/sharing/bot-older-build-support'
 import {
   removeBotShares,
@@ -115,6 +115,33 @@ export class BotPersistence {
         set: (bots) => this.setBots(bots)
       }
     )
+  }
+
+  /** Archives or restores temp chats in memory and on disk, rolling back if the profile write fails. */
+  async applyBotChatArchives(updates: readonly BotChatArchiveUpdate[]): Promise<void> {
+    if (!this.writes) {
+      throw new Error('BotPersistence requires writes to persist bot chat archives')
+    }
+    if (updates.length === 0) {
+      return
+    }
+    await this.writes.runDurableMutation(() => {
+      const previous = this.runtime.state.botLanes ?? emptyBotLanes()
+      const next = applyBotChatArchivesToStore(previous, updates)
+      if (next === previous) {
+        return { value: null, persist: false as const }
+      }
+      this.runtime.state.botLanes = next
+      this.scheduling.scheduleSave(['botLanes'])
+      return {
+        value: null,
+        rollback: () => {
+          if (this.runtime.state.botLanes === next) {
+            this.runtime.state.botLanes = previous
+          }
+        }
+      }
+    })
   }
 
   getBotOfferRow<K extends keyof BotOfferRows>(kind: K, key: string): BotOfferRows[K] | undefined {
@@ -312,10 +339,21 @@ export class BotPersistence {
         const removed = new Set(
           state.botLanes.lanes.filter((lane) => lane.botId === bot.id).map((lane) => lane.id)
         )
-        if (removed.size > 0) {
+        const archivedChats = state.botLanes.archivedChats?.filter(
+          (entry) => entry.botId !== bot.id
+        )
+        if (
+          removed.size > 0 ||
+          (state.botLanes.archivedChats?.length ?? 0) !== (archivedChats?.length ?? 0)
+        ) {
+          const lanes = state.botLanes.lanes.filter((lane) => lane.botId !== bot.id)
+          const memberships = state.botLanes.memberships.filter(
+            (entry) => !removed.has(entry.laneId)
+          )
           state.botLanes = {
-            lanes: state.botLanes.lanes.filter((lane) => lane.botId !== bot.id),
-            memberships: state.botLanes.memberships.filter((entry) => !removed.has(entry.laneId))
+            lanes,
+            memberships,
+            ...(archivedChats && archivedChats.length > 0 ? { archivedChats } : {})
           }
         }
       }

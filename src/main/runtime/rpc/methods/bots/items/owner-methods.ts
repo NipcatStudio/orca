@@ -17,6 +17,7 @@ import {
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { readOwnerStatusCloseInputs } from '../../../../../bots/items/bot-item-passive-wake'
 import { closeFinishedBotChat } from '../../../../../bots/chats/bot-finished-chat-close'
+import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
 import {
   BOT_ITEM_ACTIVITY_MARKS_PER_BOT,
   mergeBotItemActivityMarks
@@ -168,6 +169,13 @@ const STATUS = defineMethod({
     )
     botItems.changed(items)
     await botItems.sendOwedMail()
+    if (
+      params.status !== 'done' &&
+      params.status !== 'canceled' &&
+      result.items.some((entry) => entry.eventId !== null)
+    ) {
+      scheduleBotTempChatArchiveReconcile(context.runtime)
+    }
     if (params.status === 'done' || params.status === 'canceled') {
       const targets = new Map<string, { botId: string; chatId: string }>()
       items.forEach((item, index) => {
@@ -183,6 +191,7 @@ const STATUS = defineMethod({
           console.warn('[bots] could not close finished task chat', error)
         )
       }
+      scheduleBotTempChatArchiveReconcile(context.runtime)
     }
     return {
       items: result.items.map((entry) => ({

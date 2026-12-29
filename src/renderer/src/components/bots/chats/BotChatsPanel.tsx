@@ -46,7 +46,7 @@ import {
 import type { BotItem } from '#shared/bots/items/bot-items'
 import { useBotChatsTabLanes } from '../use-bot-chats-tab-lanes'
 import { BotLaneDialog, type BotLaneDialogMode } from '../BotLaneDialog'
-import { EphemeralChatsSection } from '../EphemeralChatsSection'
+import { ArchivedChatsSection, EphemeralChatsSection } from '../EphemeralChatsSection'
 import { PinnedLanesSection } from '../PinnedLanesSection'
 import { useBotItems } from '../items/list/use-bot-items'
 import { useBotLanes } from '../use-bot-lanes'
@@ -172,6 +172,7 @@ export function BotChatsTab({
     activeLanes,
     hasLanes,
     scopedEphemeral,
+    scopedArchived,
     scopedRetired,
     ephemeralView,
     laneSlugByChat,
@@ -264,14 +265,28 @@ export function BotChatsTab({
                   onFold={fold}
                   loadMore={tree.loadMore}
                   onPromoteToLane={(chat) => setLaneDialog({ kind: 'promote', chat })}
-                  noneFromPick={ephemeralView.noneFromPick && scopedRetired.length === 0}
+                  noneFromPick={
+                    ephemeralView.noneFromPick &&
+                    scopedArchived.length === 0 &&
+                    scopedRetired.length === 0
+                  }
                   pickName={pickName}
                   showEmptyHint={
                     tree.state === 'ready' &&
                     scopedEphemeral.length === 0 &&
+                    scopedArchived.length === 0 &&
                     scopedRetired.length === 0 &&
                     !ephemeralView.noneFromPick
                   }
+                />
+                <ArchivedChatsSection
+                  bot={bot}
+                  workspaceId={workspaceId}
+                  archivedChats={scopedArchived}
+                  hidePerson={!entries || pick.kind !== 'everyone'}
+                  workers={workers}
+                  onFold={fold}
+                  loadMore={tree.loadMore}
                 />
               </>
             ) : (
@@ -307,6 +322,17 @@ export function BotChatsTab({
                     />
                   )}
                 />
+                {!searching ? (
+                  <ArchivedChatsSection
+                    bot={bot}
+                    workspaceId={workspaceId}
+                    archivedChats={scopedArchived}
+                    hidePerson={!entries || pick.kind !== 'everyone'}
+                    workers={workers}
+                    onFold={fold}
+                    loadMore={tree.loadMore}
+                  />
+                ) : null}
               </>
             )}
             {workerHits.length > 0 ? (

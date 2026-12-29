@@ -59,9 +59,27 @@ export type BotLaneUpdateResult = BotLane & {
   readonly resetDeferredBusy?: boolean
 }
 
+/** A temp chat archived by Orca after its items closed; a later restore keeps the time that lifts it. */
+export type BotChatArchive = {
+  botId: string
+  chatId: string
+  archivedAt: number
+  /** Set when restored manually or by new work; auto archive waits for a newer closed item. */
+  restoredAt?: number
+}
+
+export type BotChatArchiveUpdate = {
+  botId: string
+  chatId: string
+  /** Null removes the record. */
+  archive: BotChatArchive | null
+}
+
 export type BotLaneStore = {
   lanes: BotLane[]
   memberships: BotLaneChatMembership[]
+  /** Temp chats currently archived or manually restored (restored records wait for newer closed items). */
+  archivedChats?: BotChatArchive[]
 }
 
 export type BotLaneEdit = Partial<

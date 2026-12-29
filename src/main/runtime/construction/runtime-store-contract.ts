@@ -29,6 +29,7 @@ export type RuntimeStore = {
   parts: RuntimeStoreParts
   getBotLanes?: Store['getBotLanes']
   saveBotLane?: Store['saveBotLane']
+  applyBotChatArchives?: Store['applyBotChatArchives']
   getRepos: Store['getRepos']
   getSshTargets?: Store['getSshTargets']
   getSshTarget?: Store['getSshTarget']

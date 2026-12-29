@@ -47,7 +47,11 @@ import {
 import { normalizeRetiredNameRegistryMap } from '../project-catalog/retired-name-registry-normalization'
 import { hydrateWorktreeMetaAliasProjection } from '../worktree-metadata/worktree-meta-alias-projection'
 import { isPlainRecord } from '../../../../shared/validation/plain-record'
-import { emptyBotLanes, projectBotHomeLanes } from '../bot-state/bot-lane-state'
+import {
+  emptyBotLanes,
+  normalizeBotChatArchives,
+  projectBotHomeLanes
+} from '../bot-state/bot-lane-state'
 
 export function normalizeLoadedProfileState(
   parsed: PersistedState,
@@ -94,9 +98,20 @@ export function normalizeLoadedProfileState(
   }
   const botShares = sharesMove.store
   const botsForLanes = (normalizedBots ?? []).map((bot) => withStoredBotShares(bot, botShares))
+  const beforeBotLanes = parsed.botLanes ?? emptyBotLanes()
+  const normalizedArchives = normalizeBotChatArchives(beforeBotLanes.archivedChats)
+  const archivedChanged = normalizedArchives !== beforeBotLanes.archivedChats
+  const lanesInput = !archivedChanged
+    ? beforeBotLanes
+    : (() => {
+        const { archivedChats: _drop, ...rest } = beforeBotLanes
+        return normalizedArchives && normalizedArchives.length > 0
+          ? { ...rest, archivedChats: normalizedArchives }
+          : rest
+      })()
   const botLanes =
     parsed.botLanes !== undefined || botsForLanes.length > 0
-      ? projectBotHomeLanes(parsed.botLanes ?? emptyBotLanes(), botsForLanes)
+      ? projectBotHomeLanes(lanesInput, botsForLanes)
       : undefined
   if (botLanes !== parsed.botLanes) {
     markNeedsSave()
