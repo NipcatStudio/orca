@@ -21,6 +21,7 @@ import {
 import { HOST_TEST_NOW } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
 import { readAgentSessionRecordStore } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
+import { sessionTabPlaceCheck } from '../../runtime/orchestration/mailbox/routing/structured-session-mail-address'
 import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
 import { withCatalogReads } from '../../runtime/construction/test-context/catalog-reads-fixture'
 import { BotItemWriteRevisions } from '../items/bot-item-write-revisions'
@@ -82,6 +83,7 @@ describe('reconcileBotTempChatArchives', () => {
     const itemWrites = new BotItemWriteRevisions()
     let archives: BotChatArchive[] = []
     let lanes: { currentChatId: string | null }[] = []
+    let linkedSessions = new Set<string>()
     const bg = {
       bots: [bot],
       folders: [{ id: HOME_FOLDER_ID, folderPath: '/tmp/bots/archive-bot' }]
@@ -138,6 +140,9 @@ describe('reconcileBotTempChatArchives', () => {
       requireStore: () => asStub(withCatalogReads(profile)),
       getExistingOrchestrationDb: () => d,
       getOrchestrationDb: () => d,
+      getExternalConversationSeam: () => ({
+        linkForSession: (id: string) => (linkedSessions.has(id) ? { sessionId: id } : undefined)
+      }),
       listAutomations: () => automations,
       listAutomationRunsByAutomation: (ids: readonly string[]) =>
         new Map(ids.map((id) => [id, automationRuns.get(id) ?? []])),
@@ -179,6 +184,9 @@ describe('reconcileBotTempChatArchives', () => {
       automationRuns,
       profile,
       getArchives: () => archives,
+      setLinked: (ids: string[]) => {
+        linkedSessions = new Set(ids)
+      },
       setLanes: (next: { currentChatId: string | null }[]) => {
         lanes = next
       }
@@ -334,6 +342,60 @@ describe('reconcileBotTempChatArchives', () => {
       archived: [TASK_CHAT],
       restored: []
     })
+  })
+
+  it('never archives a thread-linked temp chat when its item closes', async () => {
+    const { rig: r, store, bot, runtime, getArchives, profile, setLinked } = await setup()
+    setLinked([TASK_CHAT])
+    addDoneItem(store, bot.id, TASK_CHAT, 'Thread work', HOST_TEST_NOW)
+
+    expect(await closeFinishedBotChat(runtime, bot.id, TASK_CHAT, 'task')).toBe(false)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: []
+    })
+    expect(getArchives()).toEqual([])
+    expect(activeBotChatArchives(profile.getBotLanes(), bot.id)).toEqual([])
+    expect(r.host.hasSession(TASK_CHAT)).toBe(true)
+
+    setLinked([])
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [TASK_CHAT],
+      restored: []
+    })
+  })
+
+  it('keeps an archived chat and its open tab usable until restored or reused', async () => {
+    const { rig: r, store, bot, runtime, getArchives, profile } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Done work', HOST_TEST_NOW)
+    const reader = readAgentSessionRecordStore()!
+
+    await r.host.tabs.setSessionTabVisibility(TASK_CHAT, true)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: []
+    })
+    expect(getArchives()).toEqual([])
+
+    await r.host.tabs.setSessionTabVisibility(TASK_CHAT, false, undefined, { background: true })
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [TASK_CHAT],
+      restored: []
+    })
+    await r.host.tabs.setSessionTabVisibility(TASK_CHAT, true)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: []
+    })
+    expect(getArchives()).toHaveLength(1)
+    expect(r.host.hasSession(TASK_CHAT)).toBe(true)
+    expect(sessionTabPlaceCheck(reader)(TASK_CHAT)).toBe('tab')
+
+    expect(await restoreBotTempChat(runtime, bot, TASK_CHAT)).toEqual({
+      chatId: TASK_CHAT,
+      restored: true
+    })
+    expect(activeBotChatArchives(profile.getBotLanes(), bot.id)).toEqual([])
   })
 
   it('follows automation-linked item history without touching other chats', async () => {
