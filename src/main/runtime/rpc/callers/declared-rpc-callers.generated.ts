@@ -452,6 +452,7 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
     phone: 'execution-host',
     teammate: { class: 'filtered', hostWindow: 'none' }
   },
+  'bots.chats.restore': { phone: 'refused', teammate: 'refused' },
   'bots.chats.search': {
     phone: 'execution-host',
     teammate: { class: 'scoped', hostWindow: 'none' }

@@ -190,6 +190,7 @@ export class BotItemsStore {
   chatsHoldingItems: BotItemsReads['chatsHoldingItems'] = (...args) =>
     this.reads.chatsHoldingItems(...args)
   openInChats: BotItemsReads['openInChats'] = (...args) => this.reads.openInChats(...args)
+  archiveItems: BotItemsReads['archiveItems'] = (...args) => this.reads.archiveItems(...args)
   markFacts: BotItemsReads['markFacts'] = (...args) => this.reads.markFacts(...args)
   closes: BotItemsReads['closes'] = (...args) => this.reads.closes(...args)
   viewRows: BotItemsReads['viewRows'] = (...args) =>

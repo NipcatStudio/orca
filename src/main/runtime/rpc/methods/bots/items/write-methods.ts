@@ -17,6 +17,7 @@ import { itemRecipientChatId } from '../../../../../bots/bot-lane-mail'
 import { admitBotItemFiles } from './bot-files'
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { closeFinishedBotChat } from '../../../../../bots/chats/bot-finished-chat-close'
+import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
 import { assertBotItemSetInput } from '../../../../../bots/items/bot-items-edits'
 import { assertBotItemVersion } from '../../../../../bots/items/bot-item-version'
 import {
@@ -163,6 +164,10 @@ const SET = defineMethod({
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
         (error: unknown) => console.warn('[bots] could not close finished task chat', error)
       )
+      scheduleBotTempChatArchiveReconcile(context.runtime)
+    }
+    if (status !== undefined && !closing && !outcome.unchanged) {
+      scheduleBotTempChatArchiveReconcile(context.runtime)
     }
     // A tip back to the bot when its ask may be hard to read; the ask is already posted as written.
     const wrote = outcome.asked || Boolean(comment?.trim()) || ask !== undefined
@@ -249,6 +254,7 @@ async function closeBotItem(
     void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
       (error: unknown) => console.warn('[bots] could not close finished task chat', error)
     )
+    scheduleBotTempChatArchiveReconcile(context.runtime)
   }
   return result
 }

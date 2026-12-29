@@ -89,7 +89,8 @@ export function BotSidebarChats({
     editLane,
     promoteChat
   } = useBotSidebarLanes(bot, chats, workspaceChats)
-  const listedChats = activeLanes.length > 0 ? ephemeralChats : chats
+  const listedChats =
+    activeLanes.length > 0 ? ephemeralChats : chats.filter((chat) => !chat.archived)
   // Only this bot's chats' folds, so a fold anywhere else re-renders nothing here.
   // Only the chats it lists, keyed once per chat list, not on every store write the selector runs for.
   const listed = useMemo(

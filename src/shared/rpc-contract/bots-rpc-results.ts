@@ -114,6 +114,7 @@ export type BotRpcResults = {
     focused: boolean
     opensRoom?: boolean
   }
+  'bots.chats.restore': { bot: string; chatId: string; restored: boolean }
   'bots.composio.events': { message: string }
   'bots.composio.key': ComposioKey
   'bots.composio.setup': { card: string | null; message: string }

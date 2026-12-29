@@ -30,6 +30,13 @@ export function useBotChatsTabLanes({
         : partitioned.ephemeralChats.flatMap((chat) => botChatOfPick(pick, chat) ?? []),
     [partitioned.ephemeralChats, pick]
   )
+  const scopedArchived = useMemo(
+    () =>
+      pick.kind === 'everyone'
+        ? partitioned.archivedChats
+        : partitioned.archivedChats.flatMap((chat) => botChatOfPick(pick, chat) ?? []),
+    [partitioned.archivedChats, pick]
+  )
   const scopedRetired = useMemo(
     () =>
       pick.kind === 'everyone'
@@ -63,6 +70,7 @@ export function useBotChatsTabLanes({
     activeLanes: partitioned.activeLanes,
     hasLanes: partitioned.activeLanes.length > 0 && viewingOwn,
     scopedEphemeral,
+    scopedArchived,
     scopedRetired,
     ephemeralView,
     laneSlugByChat,
