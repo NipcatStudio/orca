@@ -20,6 +20,7 @@ import {
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
+import { mergePhoneBotChatFinishedPages } from './mobile-bot-chat-pages'
 import { areStructurallyEqual } from '../../worktree/catalog/structural-equality'
 
 const REPLY_POLL_MS = 3000
@@ -231,7 +232,7 @@ export function usePhoneBotChatTree({
               const runningKeys = new Set(chat.running.map((worker) => worker.key))
               return {
                 ...chat,
-                finished: mergeShownFinished(chat.finished, loaded, runningKeys)
+                finished: mergePhoneBotChatFinishedPages([], loaded, chat.finished, runningKeys)
               }
             })
           )
@@ -244,7 +245,9 @@ export function usePhoneBotChatTree({
       if (!client || !chats || loading.current.has(chatId)) {
         return
       }
-      const shown = chats.find((chat) => chat.chatId === chatId)?.finished ?? []
+      const chat = chats.find((entry) => entry.chatId === chatId)
+      const shown = chat?.finished ?? []
+      const runningKeys = new Set((chat?.running ?? []).map((worker) => worker.key))
       const last = shown.at(-1)
       loading.current.add(chatId)
       void botChatTreeRead
@@ -262,10 +265,13 @@ export function usePhoneBotChatTree({
           setPages((current) => {
             const base = current.botId === botId ? current.byChat : {}
             const loaded = base[chatId] ?? []
-            // Keep only paged rows; the fresh tree read supplies the newest ones without cursor drift.
+            // Keep rows already shown too, so a refresh cannot drop the first page or move the cursor past it.
             return {
               botId,
-              byChat: { ...base, [chatId]: mergeShownFinished(page.finished, loaded) }
+              byChat: {
+                ...base,
+                [chatId]: mergePhoneBotChatFinishedPages(shown, loaded, page.finished, runningKeys)
+              }
             }
           })
         })

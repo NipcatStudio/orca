@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BotChatTreeChat } from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
 import { MOBILE_RPC_METHOD_ROUTES } from '../../../../src/main/runtime/rpc/server/runtime-rpc-mobile-method-routing'
+import { mergePhoneBotChatFinishedPages } from './mobile-bot-chat-pages'
 import {
   mobileBotChatMenuActions,
   mobileBotChatMenuOffered,
@@ -93,5 +94,37 @@ describe('mobile archived chat menu', () => {
       30_000,
       { failWhenDisconnected: true }
     )
+  })
+
+  it('keeps first-page rows across a refresh and drops workers running again', () => {
+    const worker = (key: string, at: number) => ({
+      key,
+      title: key,
+      state: 'done' as const,
+      startedAt: at - 1,
+      settledAt: at
+    })
+    const firstPage = [worker('w2', 400), worker('w1', 300)]
+    const paged = mergePhoneBotChatFinishedPages(
+      firstPage,
+      [],
+      [worker('w3', 200), worker('w4', 100)],
+      new Set()
+    )
+    expect(paged.map((entry) => entry.key)).toEqual(['w2', 'w1', 'w3', 'w4'])
+    // A refresh drops the original first page; the saved rows keep it and filter w3 now running again.
+    expect(
+      mergePhoneBotChatFinishedPages([], paged, [worker('w2', 400)], new Set(['w3'])).map(
+        (entry) => entry.key
+      )
+    ).toEqual(['w2', 'w1', 'w4'])
+    expect(
+      mergePhoneBotChatFinishedPages(
+        paged,
+        [],
+        [worker('w5', 50), worker('w6', 40)],
+        new Set(['w5'])
+      ).map((entry) => entry.key)
+    ).toEqual(['w2', 'w1', 'w3', 'w4', 'w6'])
   })
 })
