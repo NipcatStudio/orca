@@ -30,6 +30,7 @@ import {
   type BotItemWriteResult
 } from './write-support'
 import { botItemPeopleOfChat } from '../../../../../bots/items/bot-item-access'
+import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
 import { laneOfChat, requireBotLane } from '../../../../../bots/bot-lanes'
 import {
   assertLanePeople,
@@ -92,7 +93,9 @@ export async function addItem(
       },
       writer.actor
     )
-    return writeResult(context, outcome, writer)
+    const result = await writeResult(context, outcome, writer)
+    scheduleBotTempChatArchiveReconcile(context.runtime)
+    return result
   }
   const uid = randomUUID()
   const to =
@@ -132,7 +135,9 @@ export async function addItem(
       },
       writer.actor
     )
-    return await writeResult(context, outcome, writer)
+    const result = await writeResult(context, outcome, writer)
+    scheduleBotTempChatArchiveReconcile(context.runtime)
+    return result
   } finally {
     sent.nudge()
   }

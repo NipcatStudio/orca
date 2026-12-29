@@ -20,6 +20,7 @@ import { namedOrCallerBot } from './bots/access/caller-bot'
 import { botItemMailId, sendBotItemMail } from './bots/items/items-mail'
 import { assertItemsOfBot, ownerActor } from './bots/items/owner-person'
 import { resolveItem } from './bots/items/write-support'
+import { scheduleBotTempChatArchiveReconcile } from '../../../bots/chats/bot-temp-chat-archive'
 
 const HandoffPayload = lazyZodSchema(() =>
   z.object({
@@ -202,6 +203,7 @@ export const BOT_ITEM_OWNER_MOVE_LANE_METHOD = defineMethod({
         actor
       )
       runtime.botItems.changed([saved.item])
+      scheduleBotTempChatArchiveReconcile(runtime)
       return { itemVersion: saved.item.version, lastEventId: botItemEventId(saved.eventId) }
     })
   }

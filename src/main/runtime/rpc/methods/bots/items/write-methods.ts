@@ -166,7 +166,7 @@ const SET = defineMethod({
       )
       scheduleBotTempChatArchiveReconcile(context.runtime)
     }
-    if (status !== undefined && !closing && !outcome.unchanged) {
+    if ((status !== undefined || params.lane !== undefined) && !closing && !outcome.unchanged) {
       scheduleBotTempChatArchiveReconcile(context.runtime)
     }
     // A tip back to the bot when its ask may be hard to read; the ask is already posted as written.
@@ -312,7 +312,11 @@ const LINK = defineMethod({
       linkedAutomationFacts(context.runtime, links),
       itemRecipientChatId(context.runtime, item)
     )
-    return writeResult(context, outcome, writer)
+    const result = await writeResult(context, outcome, writer)
+    if (!outcome.unchanged) {
+      scheduleBotTempChatArchiveReconcile(context.runtime)
+    }
+    return result
   }
 })
 

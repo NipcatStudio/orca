@@ -1,6 +1,10 @@
 import { useBotHostDown } from '@/lib/bot-host-views'
 import { useConfirmedBotOthersWorkScope } from '@/lib/bot-own-work'
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useTranslate } from '@/i18n/use-translate'
+import { cn } from '@/lib/class-names'
 import { useShallow } from '@/store/shallow'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useAppStoreFields } from '@/store/use-app-store-keys'
@@ -78,10 +82,12 @@ export function BotSidebarChats({
   onFrontRowShown?: (shown: boolean) => void
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
+  const t = useTranslate()
   const { chats, workspaceChats, workspaceChatsByHost: byHost } = tree
   const {
     activeLanes,
     ephemeralChats,
+    archivedChats,
     items,
     pinnedWorktreeIds,
     dialogMode,
@@ -89,8 +95,22 @@ export function BotSidebarChats({
     editLane,
     promoteChat
   } = useBotSidebarLanes(bot, chats, workspaceChats)
+  const [archivedOpen, setArchivedOpen] = useState(false)
   const listedChats =
     activeLanes.length > 0 ? ephemeralChats : chats.filter((chat) => !chat.archived)
+  const archivedViews = useMemo(
+    () =>
+      archivedChats.map((chat): BotSidebarChatView<Worktree> => ({
+        chat,
+        foldable: false,
+        open: false,
+        trailing: chat.lastActiveAt > 0 ? { kind: 'time', at: chat.lastActiveAt } : null,
+        lines: [],
+        paging: null,
+        steps: 0
+      })),
+    [archivedChats]
+  )
   // Only this bot's chats' folds, so a fold anywhere else re-renders nothing here.
   // Only the chats it lists, keyed once per chat list, not on every store write the selector runs for.
   const listed = useMemo(
@@ -283,7 +303,13 @@ export function BotSidebarChats({
   ]
 
   const stray = view.stray.filter((line) => !pinnedWorktreeIds.has(line.id))
-  if (!activeLanes.length && !dialogMode && !rows.length && !stray.length) {
+  if (
+    !activeLanes.length &&
+    !dialogMode &&
+    !rows.length &&
+    !stray.length &&
+    archivedViews.length === 0
+  ) {
     return null
   }
   return (
@@ -317,6 +343,25 @@ export function BotSidebarChats({
             {...workerLines}
             onOpen={onOpen}
           />
+        </div>
+      ) : null}
+      {archivedViews.length > 0 ? (
+        <div className="mt-1 flex flex-col gap-1 border-t border-border/50 pt-1">
+          <Button
+            type="button"
+            size="xs-tight"
+            variant="ghost-muted-inset"
+            data-bot-sidebar-archived-toggle=""
+            aria-expanded={archivedOpen}
+            className="h-auto min-h-6 justify-start text-left whitespace-normal"
+            onClick={() => setArchivedOpen((value) => !value)}
+          >
+            <ChevronRight className={cn('mr-0.5 size-3', archivedOpen && 'rotate-90')} />
+            {t('bots.lanes.archivedTempHeading', 'Archived ({{count}})', {
+              count: archivedViews.length
+            })}
+          </Button>
+          {archivedOpen ? archivedViews.map((view) => chatRow(view, false)) : null}
         </div>
       ) : null}
     </div>
