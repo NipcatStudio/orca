@@ -43,6 +43,7 @@ export async function scheduleBotTempChatArchiveForItems(
     return
   }
   let incomplete = false
+  let hasUrlLinks = false
   const automationIds = new Set<string>()
   let store: BotItemsRemote | null = null
   try {
@@ -66,6 +67,8 @@ export async function scheduleBotTempChatArchiveForItems(
       for (const link of links) {
         if (link.kind === 'automation') {
           automationIds.add(link.ref)
+        } else if (link.kind === 'url' || /^https?:\/\//i.test(link.ref)) {
+          hasUrlLinks = true
         }
       }
     }
@@ -138,12 +141,13 @@ export async function scheduleBotTempChatArchiveForItems(
       }
     }
   }
-  if (incomplete && botIds.size === 0) {
+  const fallbackSweep = incomplete || hasUrlLinks
+  if (fallbackSweep && botIds.size === 0) {
     for (const bot of runtime.bots.list()) {
       botIds.add(bot.id)
     }
   }
-  schedule(runtime, chatIds, botIds, incomplete)
+  schedule(runtime, chatIds, botIds, fallbackSweep)
 }
 
 function conversationRoot(runtime: OrcaRuntimeService): (id: string) => string {

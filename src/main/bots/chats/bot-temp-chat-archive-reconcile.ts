@@ -12,16 +12,24 @@ import { readAgentSessionRecordStore } from '../../runtime/orchestration/address
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { BotItemsRemote } from '../items/bot-items-ops'
 import {
-  reconcileTempChatCandidate,
+  archiveFactFingerprint,
+  captureBotTempChatArchiveReadSnapshot,
   createTempChatArchivePassState,
+  evaluateTempChatCandidate,
+  refreshTempChatCandidate,
+  tempChatCandidateFacts,
+  type ArchiveItemFact,
   type BotTempChatArchiveCursor,
-  type BotTempChatArchiveResult
+  type BotTempChatArchiveReadSnapshot,
+  type BotTempChatArchiveResult,
+  type TempChatArchiveCandidateProposal
 } from './bot-temp-chat-archive-candidate'
 import {
   automationIdsByChat,
   collectTempChatCandidatesForChat,
   createTempChatScanContext,
   scanTempChatCandidates,
+  tempChatArchiveBlocked,
   type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
 
@@ -43,9 +51,19 @@ export type BotTempChatArchiveOptions = {
 
 const RECONCILE_YIELD_EVERY = 10
 const STALE_ARCHIVE_CLEANUP_BATCH = 100
+const CANDIDATE_COMMIT_ATTEMPTS = 2
 
 const limitOf = (value: number | undefined): number | undefined =>
   value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : undefined
+
+type FreshRead = {
+  facts: ArchiveItemFact[]
+  readSnapshot: BotTempChatArchiveReadSnapshot
+}
+
+type Revalidation =
+  | { ok: true }
+  | { ok: false; retry: { candidate: TempChatCandidate; read: FreshRead } | null }
 
 /** Archives or restores a bot's temp chats once their linked items close (or reopen). One pass is
  *  idempotent: an already archived chat is only touched when new open work or a newer send arrives. */
@@ -97,14 +115,10 @@ export async function reconcileBotTempChatArchives(
     now: Date.now(),
     rootOf
   })
-  let processed = 0
-  const processCandidates = async (
+  const readFacts = async (
     bot: Bot,
     candidates: readonly TempChatCandidate[]
-  ): Promise<void> => {
-    if (candidates.length === 0) {
-      return
-    }
+  ): Promise<FreshRead | null> => {
     const allChatIds = [...new Set(candidates.flatMap((candidate) => candidate.chatIds))]
     const allAutomationIds = [
       ...new Set(candidates.flatMap((candidate) => candidate.automationIds))
@@ -123,10 +137,26 @@ export async function reconcileBotTempChatArchives(
         )
       ).values()
     ]
-    let facts: Awaited<ReturnType<BotItemsRemote['archiveItems']>>
+    const readSnapshot = captureBotTempChatArchiveReadSnapshot(runtime)
     try {
-      facts = await itemsStore.archiveItems(bot.id, allChatIds, allAutomationIds, references)
+      const facts = await itemsStore.archiveItems(bot.id, allChatIds, allAutomationIds, references)
+      return { facts, readSnapshot }
     } catch {
+      return null
+    }
+  }
+  const rawProposals: TempChatArchiveCandidateProposal[] = []
+  const cleanupUpdates: BotChatArchiveUpdate[] = []
+  let processed = 0
+  const processCandidates = async (
+    bot: Bot,
+    candidates: readonly TempChatCandidate[]
+  ): Promise<void> => {
+    if (candidates.length === 0) {
+      return
+    }
+    const read = await readFacts(bot, candidates)
+    if (!read) {
       return
     }
     for (const candidate of candidates) {
@@ -134,9 +164,19 @@ export async function reconcileBotTempChatArchives(
         await yieldToEventLoop()
       }
       processed += 1
-      await reconcileTempChatCandidate(state, bot, candidate, facts)
+      const proposal = await evaluateTempChatCandidate(
+        state,
+        bot,
+        candidate,
+        read.facts,
+        read.readSnapshot
+      )
+      if (proposal) {
+        rawProposals.push(proposal)
+      }
     }
   }
+  let scanCursor: BotTempChatArchiveCursor | undefined
   if (options.chatIds !== undefined) {
     const chatIds = [...new Set(options.chatIds)]
     for (const bot of bots) {
@@ -192,13 +232,15 @@ export async function reconcileBotTempChatArchives(
       }
       if (nextScanCursor) {
         scanTruncated = true
-        state.result.nextCursor = nextScanCursor
+        scanCursor = nextScanCursor
       }
     }
     let cleaned = 0
     if (!scanTruncated && storeReader.conversationCount?.() !== 0) {
       const selectedBots = new Set(bots.map((bot) => bot.id))
-      const touched = new Set(state.updates.map((update) => `${update.botId}\0${update.chatId}`))
+      const touched = new Set(
+        rawProposals.map((proposal) => `${proposal.update.botId}\0${proposal.update.chatId}`)
+      )
       const exists = (id: string): boolean => {
         try {
           return storeReader.getRecord(id) !== null
@@ -225,13 +267,12 @@ export async function reconcileBotTempChatArchives(
         if (touched.has(key)) {
           continue
         }
-        state.updates.push({ botId: entry.botId, chatId: entry.chatId, archive: null })
+        cleanupUpdates.push({ botId: entry.botId, chatId: entry.chatId, archive: null })
         touched.add(key)
-        state.archiveByKey.delete(key)
         cleaned += 1
       }
       if (offset < entries.length) {
-        state.result.nextCursor = {
+        scanCursor = {
           botId: bots.at(-1)!.id,
           recordOffset: 0,
           scanComplete: true,
@@ -243,8 +284,103 @@ export async function reconcileBotTempChatArchives(
       console.info('[bots] cleaned up stale temp chat archives', { count: cleaned })
     }
   }
-  if (state.updates.length > 0) {
-    const prefiltered = state.updates.filter((update) => state.updateGuards.get(update)?.() ?? true)
+  const revalidateProposal = async (
+    proposal: TempChatArchiveCandidateProposal
+  ): Promise<Revalidation> => {
+    const freshCandidate = refreshTempChatCandidate(proposal.candidate, storeReader)
+    if (!freshCandidate) {
+      return { ok: false, retry: null }
+    }
+    const read = await readFacts(proposal.bot, [freshCandidate])
+    if (!read) {
+      return { ok: false, retry: null }
+    }
+    const matched = tempChatCandidateFacts(freshCandidate, read.facts)
+    const before = proposal.candidate.record
+    const after = freshCandidate.record
+    const recordChanged =
+      (before.reopenedAt ?? 0) !== (after.reopenedAt ?? 0) ||
+      (before.lastTurn?.at ?? 0) !== (after.lastTurn?.at ?? 0)
+    if (
+      recordChanged ||
+      archiveFactFingerprint(matched) !== archiveFactFingerprint(proposal.matchedFacts) ||
+      !proposal.guard()
+    ) {
+      return { ok: false, retry: { candidate: freshCandidate, read } }
+    }
+    if (proposal.outcome.kind === 'archived') {
+      let blocked = true
+      try {
+        blocked = await tempChatArchiveBlocked({
+          runtime,
+          host,
+          bot: proposal.bot,
+          store: storeReader,
+          candidate: freshCandidate,
+          closedAt: proposal.closedAt ?? 0,
+          rootOf
+        })
+      } catch {
+        blocked = true
+      }
+      if (blocked) {
+        return { ok: false, retry: null }
+      }
+    }
+    return { ok: true }
+  }
+  const settleProposal = async (
+    initial: TempChatArchiveCandidateProposal
+  ): Promise<TempChatArchiveCandidateProposal | null> => {
+    let current = initial
+    for (let attempt = 0; attempt < CANDIDATE_COMMIT_ATTEMPTS; attempt += 1) {
+      const checked = await revalidateProposal(current)
+      if (checked.ok) {
+        return current
+      }
+      if (!checked.retry || attempt === CANDIDATE_COMMIT_ATTEMPTS - 1) {
+        return null
+      }
+      const next = await evaluateTempChatCandidate(
+        state,
+        current.bot,
+        checked.retry.candidate,
+        checked.retry.read.facts,
+        checked.retry.read.readSnapshot
+      )
+      if (!next) {
+        return null
+      }
+      current = next
+    }
+    return null
+  }
+  const settled: TempChatArchiveCandidateProposal[] = []
+  for (const proposal of rawProposals) {
+    const valid = await settleProposal(proposal)
+    if (valid) {
+      settled.push(valid)
+    }
+  }
+  const updates: BotChatArchiveUpdate[] = [
+    ...settled.map((proposal) => proposal.update),
+    ...cleanupUpdates
+  ]
+  const guards = new Map(settled.map((proposal) => [proposal.update, proposal.guard]))
+  const outcomes = new Map(settled.map((proposal) => [proposal.update, proposal.outcome]))
+  const result: BotTempChatArchiveResult = {
+    archived: settled.flatMap((proposal) =>
+      proposal.outcome.kind === 'archived' ? [proposal.outcome.rootId] : []
+    ),
+    restored: settled.flatMap((proposal) =>
+      proposal.outcome.kind === 'restored' ? [proposal.outcome.rootId] : []
+    )
+  }
+  if (scanCursor) {
+    result.nextCursor = scanCursor
+  }
+  if (updates.length > 0) {
+    const prefiltered = updates.filter((update) => guards.get(update)?.() ?? true)
     let applied = new Set<BotChatArchiveUpdate>()
     if (prefiltered.length > 0) {
       const accepted = applied
@@ -252,7 +388,7 @@ export async function reconcileBotTempChatArchives(
       await profileStore.applyBotChatArchives(prefiltered, {
         accept: (update) => {
           checkedInside = true
-          const guard = state.updateGuards.get(update)
+          const guard = guards.get(update)
           const ok = guard ? guard() : true
           if (ok) {
             accepted.add(update)
@@ -270,22 +406,22 @@ export async function reconcileBotTempChatArchives(
         })
       }
     }
-    if (state.updateOutcomes.size > 0) {
+    if (outcomes.size > 0) {
       const archivedRoots = new Set(
         [...applied].flatMap((update) => {
-          const outcome = state.updateOutcomes.get(update)
+          const outcome = outcomes.get(update)
           return outcome?.kind === 'archived' ? [outcome.rootId] : []
         })
       )
       const restoredRoots = new Set(
         [...applied].flatMap((update) => {
-          const outcome = state.updateOutcomes.get(update)
+          const outcome = outcomes.get(update)
           return outcome?.kind === 'restored' ? [outcome.rootId] : []
         })
       )
-      state.result.archived = state.result.archived.filter((id) => archivedRoots.has(id))
-      state.result.restored = state.result.restored.filter((id) => restoredRoots.has(id))
+      result.archived = result.archived.filter((id) => archivedRoots.has(id))
+      result.restored = result.restored.filter((id) => restoredRoots.has(id))
     }
   }
-  return state.result
+  return result
 }

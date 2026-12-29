@@ -155,10 +155,30 @@ type ArchiveBlockInput = {
   rootOf: (id: string) => string
 }
 
+export function hostChatArchiveWorkBlocked(
+  host: StructuredAgentSessionHost,
+  sessionId: string
+): boolean {
+  try {
+    if (!hostChatIsIdle(host, sessionId)) {
+      return true
+    }
+    const status = host.readStatusSummary(sessionId)
+    return (
+      status?.status === 'working' ||
+      status?.status === 'attention' ||
+      status?.awaitsAnswer === true ||
+      Boolean(status?.usageLimitContinue)
+    )
+  } catch {
+    return true
+  }
+}
+
 export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<boolean> {
   const { runtime, host, bot, store, candidate, closedAt, rootOf } = input
   const { sessionId, chatIds } = candidate
-  if (!hostChatIsIdle(host, sessionId)) {
+  if (hostChatArchiveWorkBlocked(host, sessionId)) {
     return true
   }
   if (typeof host.currentWork === 'function') {
@@ -170,10 +190,6 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
     } catch {
       return true
     }
-  }
-  const status = host.readStatusSummary(sessionId)
-  if (status?.status === 'attention' || status?.awaitsAnswer || status?.usageLimitContinue) {
-    return true
   }
   if (sessionTabPlaceCheck(store)(sessionId) === 'tab') {
     return true
@@ -327,10 +343,7 @@ function tempChatCandidateForRoot(
     chatIds: ids,
     record,
     automationIds: automationList,
-    reference:
-      automationList.length === 0
-        ? parseBotTempChatItemReference(record.conversationName ?? '')
-        : null,
+    reference: parseBotTempChatItemReference(record.conversationName ?? ''),
     excluded: home || laneOwned || nonOwner || isThreadLinkedChat(runtime, ids)
   }
 }
