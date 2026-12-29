@@ -1,5 +1,5 @@
-import type { OrchestrationMutationRequestShowResult } from '../../shared/orchestration/orchestration-mutation-request'
-import type { WorkerShowResult } from '../orchestration/workers/worker-view-results'
+import type { OrchestrationMutationRequestShowResult } from '#shared/orchestration/orchestration-mutation-request'
+import type { WorkerShowResult } from '#shared/orchestration/workers/orchestration-worker-view-results'
 import type { HandlerContext } from '../dispatch/dispatch'
 import { getRequiredWorktreeSelector } from '../workspace-selection/workspace-selector'
 import { option } from './inputs'
