@@ -19,6 +19,10 @@ inputs:
   APPLE_TEAM_ID:
     description: Optional signing input APPLE_TEAM_ID
     required: false
+  upload_artifact:
+    description: Upload packaged macOS files as a GitHub Actions artifact (set false for direct release upload)
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -237,6 +241,7 @@ runs:
         } >>"$GITHUB_OUTPUT"
 
     - name: Upload macOS artifacts
+      if: ${{ inputs.upload_artifact != 'false' }}
       uses: actions/upload-artifact@v7
       with:
         name: nipcat-macos-arm64-${{ env.TAG }}
