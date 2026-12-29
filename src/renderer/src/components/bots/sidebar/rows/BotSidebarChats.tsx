@@ -196,7 +196,10 @@ export function BotSidebarChats({
   })
   const frontRowShown =
     front !== null &&
-    (showOlder ? [...recent, ...older] : recent).some(({ chat }) => chat.chatId === front.entityId)
+    ((archivedOpen && archivedViews.some((archived) => archived.chat.chatId === front.entityId)) ||
+      (showOlder ? [...recent, ...older] : recent).some(
+        ({ chat }) => chat.chatId === front.entityId
+      ))
   // Before paint, so the bot's card and the row never both draw as current.
   useLayoutEffect(() => {
     if (!frontRowShown || !onFrontRowShown) {

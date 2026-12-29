@@ -53,7 +53,7 @@ export function botTurnEnded(
         void closeFinishedBotChat(runtime, bot.id, sessionId, 'task').catch((error: unknown) =>
           console.warn('[bots] could not close finished task chat', error)
         )
-        scheduleBotTempChatArchiveReconcile(runtime)
+        scheduleBotTempChatArchiveReconcile(runtime, { chatIds: [sessionId] })
       }
     })
 }
@@ -145,14 +145,14 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
     runtime,
     () => {
       try {
-        return runtime.requireStore?.()?.getSettings?.()
+        return runtime.parts.host.requireStore?.()?.getSettings?.()
       } catch {
         return undefined
       }
     },
     (listener) => {
       try {
-        return runtime.requireStore?.()?.onSettingsChanged?.(listener)
+        return runtime.parts.host.requireStore?.()?.onSettingsChanged?.(listener)
       } catch {
         return undefined
       }
@@ -208,7 +208,7 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
     isLookOpening: (botId, sessionId, clientMessageId) =>
       isRegisteredLookOpening(runtime, botId, sessionId, clientMessageId),
     isTopicLane: (sessionId) => {
-      const lane = botSessionLane(runtime.requireStore?.()?.getBotLanes?.(), sessionId)
+      const lane = botSessionLane(runtime.parts.host.requireStore?.()?.getBotLanes?.(), sessionId)
       return Boolean(lane && lane.slug !== 'home')
     }
   })
