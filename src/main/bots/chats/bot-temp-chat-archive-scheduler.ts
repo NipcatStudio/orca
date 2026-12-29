@@ -4,21 +4,21 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type {
   BotTempChatArchiveCursor,
   BotTempChatArchiveResult
-} from './bot-temp-chat-archive-reconcile'
+} from './bot-temp-chat-archive-candidate'
 import { reconcileBotTempChatArchives } from './bot-temp-chat-archive-reconcile'
 
-export type BotTempChatArchiveScheduleOptions = {
+type BotTempChatArchiveScheduleOptions = {
   botIds?: readonly string[]
   chatIds?: readonly string[]
 }
 
-export type BotTempChatArchiveSchedulerOptions = {
+type BotTempChatArchiveSchedulerOptions = {
   maxCandidates?: number
   maxRecords?: number
   minIntervalMs?: number
 }
 
-export type BotTempChatArchiveScheduler = {
+type BotTempChatArchiveScheduler = {
   schedule: (options?: BotTempChatArchiveScheduleOptions) => void
   /** Resolves when no scheduled pass is running, queued or waiting on its throttle timer. */
   whenIdle: () => Promise<void>
@@ -110,6 +110,10 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
   const continuation = state.continuations.shift()
   const full = state.pendingFull
   state.pendingFull = false
+  if (full) {
+    // A new full request restarts from the first record so overflown targets in an already-scanned region are seen.
+    state.fullCursor = null
+  }
   const combined: CombinedResult = { archived: [], restored: [] }
   try {
     if (!host || host.deps.store.readOnly) {
@@ -146,7 +150,7 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
       const result = await reconcileBotTempChatArchives(runtime, {
         maxCandidates: state.maxCandidates,
         maxRecords: state.maxRecords,
-        ...(state.fullCursor ? { cursor: state.fullCursor } : {})
+        ...(full || !state.fullCursor ? {} : { cursor: state.fullCursor })
       })
       state.fullCursor = result.nextCursor ?? null
       combineResult(combined, result)
