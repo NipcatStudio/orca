@@ -1,14 +1,14 @@
-import type { BotLaneView } from '../../shared/bots/bot-lanes'
+import type { BotLaneView } from '#shared/bots/bot-lanes'
 import {
   botItemLinksOnePerChain,
   type BotItem,
   type BotItemLinkView
-} from '../../shared/bots/items/bot-items'
-import type { Repo } from '../../shared/repository/repo-types'
-import type { RuntimeWorktreeRecord } from '../../shared/worktree/catalog/runtime-worktree-contracts'
+} from '#shared/bots/items/bot-items'
+import type { Repo } from '#shared/repository/repo-types'
+import type { RuntimeWorktreeRecord } from '#shared/worktree/catalog/runtime-worktree-contracts'
 import { callerChat } from '../automations/automation-caller-chat'
 import type { HandlerContext } from '../dispatch/dispatch'
-import type { WorkerShowResult } from '../orchestration/workers/worker-view-results'
+import type { WorkerShowResult } from '#shared/orchestration/workers/orchestration-worker-view-results'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { invalid, option, positive } from './inputs'
 
