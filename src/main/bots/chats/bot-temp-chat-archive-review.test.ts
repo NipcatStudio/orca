@@ -3,11 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Automation } from '../../../shared/automations/automation-definition'
+import { agentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { OrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
+import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address-test-fixture'
 import { BOT_WORK_CHOICE_DEFAULTS } from '../../../shared/bots/settings/bot-work-choices'
 import type { BotChatArchive, BotChatArchiveApplyOptions } from '../../../shared/bots/bot-lanes'
 import { activeBotChatArchives } from '../../../shared/bots/bot-temp-chat-archive'
+import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
+import { agentSessionRecordFixture } from '../../native-chat/testing/agent-session-record-test-fixture'
 import {
   createQueuedMessageTestRig,
   type QueuedMessageTestRig
@@ -21,6 +26,7 @@ import { BotItemsStore } from '../items/bot-items-store'
 import { BOT_ITEMS_OWNER_METHODS } from '../../runtime/rpc/methods/bots/items/owner-methods'
 import type { RpcContext } from '../../runtime/rpc/core'
 import {
+  createBotTempChatArchiveScheduler,
   reconcileBotTempChatArchives,
   scheduleBotTempChatArchiveForItems,
   whenBotTempChatArchiveSchedulerIdle
@@ -404,5 +410,219 @@ describe('temp chat archive review fixes', () => {
       restored: []
     })
     expect(getArchives()).toEqual([])
+  })
+  it('keeps an open Home item when its review reference appears in the title during the first read', async () => {
+    const { rig: r, store, bot, runtime, getArchives } = await setup()
+    const homeItem = store.add(
+      {
+        ownerBotId: bot.id,
+        chatId: HOME,
+        status: 'working',
+        source: { kind: 'automation', title: 'Home review' },
+        title: 'Home review item',
+        links: [{ kind: 'url', ref: 'http://review.sun.kuro.com/reviews/757262' }]
+      },
+      { kind: 'bot', botId: bot.id, chatId: HOME }
+    ).uid
+    addDoneItem(store, bot.id, TASK_CHAT, 'Direct finished work', HOST_TEST_NOW)
+    const existingStore = runtime.botItems.existingStore!
+    let retitled = false
+    vi.spyOn(runtime.botItems, 'existingStore').mockImplementation(async (open?: boolean) => {
+      const remote = await existingStore(open)
+      if (!remote) {
+        return remote
+      }
+      const archiveItems = remote.archiveItems
+      return {
+        ...remote,
+        archiveItems: async (
+          ...args: Parameters<typeof remote.archiveItems>
+        ): Promise<Awaited<ReturnType<typeof remote.archiveItems>>> => {
+          const facts = await archiveItems(...args)
+          if (!retitled) {
+            retitled = true
+            await r.host.deps.store.setConversationName(
+              TASK_CHAT,
+              'Swarm #757262 按单跟进 (Item 1) run 140'
+            )
+          }
+          return facts
+        }
+      }
+    })
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: []
+    })
+    expect(getArchives()).toEqual([])
+    expect(store.get(homeItem)?.status).toBe('working')
+  })
+
+  it('restores after an unrelated item write during validation and a subsequent reopen', async () => {
+    const { store, bot, runtime, getArchives, itemWrites } = await setup()
+    const done = addDoneItem(store, bot.id, TASK_CHAT, 'Archived work', HOST_TEST_NOW)
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [TASK_CHAT],
+      restored: []
+    })
+    store.set(done, { status: 'working' }, BOT_ACTOR, HOST_TEST_NOW + 1_000)
+    const existingStore = runtime.botItems.existingStore!
+    let reads = 0
+    vi.spyOn(runtime.botItems, 'existingStore').mockImplementation(async (open?: boolean) => {
+      const remote = await existingStore(open)
+      if (!remote) {
+        return remote
+      }
+      const archiveItems = remote.archiveItems
+      return {
+        ...remote,
+        archiveItems: async (
+          ...args: Parameters<typeof remote.archiveItems>
+        ): Promise<Awaited<ReturnType<typeof remote.archiveItems>>> => {
+          reads += 1
+          if (reads === 2) {
+            itemWrites.bump()
+            store.set(done, { status: 'working' }, BOT_ACTOR, HOST_TEST_NOW + 2_000)
+          }
+          return archiveItems(...args)
+        }
+      }
+    })
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: [TASK_CHAT]
+    })
+    expect(getArchives()).toEqual([
+      expect.objectContaining({ chatId: TASK_CHAT, restoredAt: expect.any(Number) })
+    ])
+  })
+
+  it('rescans a root whose update was rejected by the persistence guard', async () => {
+    const { store, bot, runtime, profile, getArchives, itemWrites } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Guarded work', HOST_TEST_NOW)
+    const original = profile.applyBotChatArchives
+    let applyCalls = 0
+    let bumped = false
+    profile.applyBotChatArchives = async (updates, options) => {
+      applyCalls += 1
+      if (!bumped) {
+        bumped = true
+        itemWrites.bump()
+      }
+      const accepted = options?.accept ? updates.filter(options.accept) : updates
+      return original(accepted)
+    }
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [TASK_CHAT],
+      restored: []
+    })
+    expect(applyCalls).toBe(2)
+    expect(getArchives()).toEqual([expect.objectContaining({ chatId: TASK_CHAT })])
+  })
+
+  it('does not archive a chat reopened and hidden again inside the persistence callback', async () => {
+    const { rig: r, store, bot, runtime, profile, getArchives } = await setup()
+    addDoneItem(store, bot.id, TASK_CHAT, 'Reopened work', HOST_TEST_NOW)
+    const original = profile.applyBotChatArchives
+    let raced = false
+    profile.applyBotChatArchives = async (updates, options) => {
+      if (!raced) {
+        raced = true
+        await r.host.deps.store.setSessionTabVisibility(TASK_CHAT, true, undefined, {
+          now: HOST_TEST_NOW + 1_000
+        })
+        await r.host.tabs.setSessionTabVisibility(TASK_CHAT, false, undefined, { background: true })
+      }
+      const accepted = options?.accept ? updates.filter(options.accept) : updates
+      return original(accepted)
+    }
+    expect(await reconcileBotTempChatArchives(runtime, { botIds: [bot.id] })).toEqual({
+      archived: [],
+      restored: []
+    })
+    expect(getArchives()).toEqual([])
+  })
+
+  it('rescans a full continuation from the first record when overflown targets request a full pass', async () => {
+    const workspaceKey = folderWorkspaceKey('fw-full-rescan')
+    const ids = [0, 1, 2].map((index) =>
+      testOrcaSessionId(`40000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, '0')}`)
+    )
+    const records = new Map<string, ReturnType<typeof agentSessionConversationView>>(
+      ids.map((sessionId) => [
+        sessionId,
+        agentSessionConversationView(
+          agentSessionRecordFixture({ sessionId, location: botLoc(workspaceKey) })
+        )
+      ])
+    )
+    const bot = { ...makeBot(HOME), id: 'bot-rescan', folderWorkspaceId: 'fw-full-rescan' }
+    const overflow = Array.from({ length: 201 }, (_, index) =>
+      testOrcaSessionId(`50000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, '0')}`)
+    )
+    const calls: (readonly string[])[] = []
+    let scheduler: ReturnType<typeof createBotTempChatArchiveScheduler> | undefined
+    const profile = asStub({
+      getBotLanes: () => ({ lanes: [], memberships: [] }),
+      applyBotChatArchives: async () => {}
+    })
+    const runtime = asRuntime({
+      bots: { list: () => [bot], assertEnabled: () => {} },
+      requireStore: () => profile,
+      getExistingOrchestrationDb: () => {
+        throw new Error('no orchestration db')
+      },
+      listAutomations: () => [],
+      listAutomationRunsByAutomation: () => new Map(),
+      lookAround: {
+        botOfLook: () => null,
+        botOfTidyUp: () => null,
+        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+      },
+      botItems: {
+        existingStore: async () => ({
+          archiveItems: async (_botId: string, chatIds: readonly string[]) => {
+            calls.push(chatIds)
+            if (calls.length === 1) {
+              scheduler!.schedule({ chatIds: overflow })
+            }
+            return []
+          }
+        })
+      },
+      notifyBotsChanged: vi.fn()
+    })
+    const fakeStore = {
+      readOnly: false,
+      getConversation: (id: string) => records.get(id) ?? null,
+      listConversations: () => {
+        throw new Error('full record list must not be read')
+      },
+      conversationIdsKeyedBy: (_keys: unknown, key: string) =>
+        key === workspaceKey ? [...ids] : [],
+      getVisibleSessionTabIndex: () => ({ present: false, sessionIds: [] }),
+      isSessionInBackground: () => false,
+      isSessionTabRetired: () => true,
+      latestClearedFrom: () => null,
+      lineageRevision: () => ({}),
+      conversationCount: () => records.size
+    }
+    setStructuredAgentSessionHost(
+      asStub<StructuredAgentSessionHost>({
+        deps: { store: fakeStore },
+        reads: { subscriberCount: () => 0 },
+        readStatusSummary: () => ({ status: 'idle' })
+      })
+    )
+    scheduler = createBotTempChatArchiveScheduler(runtime, {
+      maxCandidates: 1,
+      maxRecords: 1,
+      minIntervalMs: 10
+    })
+    scheduler.schedule()
+    await scheduler.whenIdle()
+    expect(calls.filter((entry) => entry.includes(ids[0]!))).toHaveLength(2)
+    expect(calls.some((entry) => entry.includes(ids[1]!))).toBe(true)
+    expect(calls.some((entry) => entry.includes(ids[2]!))).toBe(true)
   })
 })
