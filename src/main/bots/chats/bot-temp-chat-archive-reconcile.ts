@@ -13,14 +13,13 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { BotItemsRemote } from '../items/bot-items-ops'
 import {
   archiveFactFingerprint,
-  captureBotTempChatArchiveReadSnapshot,
   createTempChatArchivePassState,
   evaluateTempChatCandidate,
-  refreshTempChatCandidate,
+  readBotTempChatArchiveFacts,
+  rebuildTempChatCandidate,
+  tempChatCandidateChanged,
   tempChatCandidateFacts,
-  type ArchiveItemFact,
   type BotTempChatArchiveCursor,
-  type BotTempChatArchiveReadSnapshot,
   type BotTempChatArchiveResult,
   type TempChatArchiveCandidateProposal
 } from './bot-temp-chat-archive-candidate'
@@ -51,25 +50,37 @@ export type BotTempChatArchiveOptions = {
 
 const RECONCILE_YIELD_EVERY = 10
 const STALE_ARCHIVE_CLEANUP_BATCH = 100
-const CANDIDATE_COMMIT_ATTEMPTS = 2
+const CANDIDATE_COMMIT_ATTEMPTS = 3
+const MAX_ROOT_RESCANS = 2
 
 const limitOf = (value: number | undefined): number | undefined =>
   value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : undefined
 
-type FreshRead = {
-  facts: ArchiveItemFact[]
-  readSnapshot: BotTempChatArchiveReadSnapshot
-}
+type Revalidation = 'ok' | 'retry' | 'blocked'
 
-type Revalidation =
-  | { ok: true }
-  | { ok: false; retry: { candidate: TempChatCandidate; read: FreshRead } | null }
+type SettledProposal =
+  | { kind: 'valid'; proposal: TempChatArchiveCandidateProposal }
+  | { kind: 'invalid'; proposal: TempChatArchiveCandidateProposal }
+  | { kind: 'keep' }
+
+type RootRetry = {
+  botId: string
+  chatIds: Set<string>
+}
 
 /** Archives or restores a bot's temp chats once their linked items close (or reopen). One pass is
  *  idempotent: an already archived chat is only touched when new open work or a newer send arrives. */
 export async function reconcileBotTempChatArchives(
   runtime: OrcaRuntimeService,
   options: BotTempChatArchiveOptions = {}
+): Promise<BotTempChatArchiveResult> {
+  return reconcileBotTempChatArchivesAtDepth(runtime, options, 0)
+}
+
+async function reconcileBotTempChatArchivesAtDepth(
+  runtime: OrcaRuntimeService,
+  options: BotTempChatArchiveOptions,
+  requeueDepth: number
 ): Promise<BotTempChatArchiveResult> {
   const empty: BotTempChatArchiveResult = { archived: [], restored: [] }
   const host = getStructuredAgentSessionHost()
@@ -115,36 +126,6 @@ export async function reconcileBotTempChatArchives(
     now: Date.now(),
     rootOf
   })
-  const readFacts = async (
-    bot: Bot,
-    candidates: readonly TempChatCandidate[]
-  ): Promise<FreshRead | null> => {
-    const allChatIds = [...new Set(candidates.flatMap((candidate) => candidate.chatIds))]
-    const allAutomationIds = [
-      ...new Set(candidates.flatMap((candidate) => candidate.automationIds))
-    ]
-    const references = [
-      ...new Map(
-        candidates.flatMap((candidate) =>
-          candidate.reference
-            ? [
-                [
-                  `${candidate.reference.itemNumber}:${candidate.reference.urlToken}`,
-                  candidate.reference
-                ] as const
-              ]
-            : []
-        )
-      ).values()
-    ]
-    const readSnapshot = captureBotTempChatArchiveReadSnapshot(runtime)
-    try {
-      const facts = await itemsStore.archiveItems(bot.id, allChatIds, allAutomationIds, references)
-      return { facts, readSnapshot }
-    } catch {
-      return null
-    }
-  }
   const rawProposals: TempChatArchiveCandidateProposal[] = []
   const cleanupUpdates: BotChatArchiveUpdate[] = []
   let processed = 0
@@ -155,7 +136,7 @@ export async function reconcileBotTempChatArchives(
     if (candidates.length === 0) {
       return
     }
-    const read = await readFacts(bot, candidates)
+    const read = await readBotTempChatArchiveFacts(runtime, itemsStore, bot, candidates)
     if (!read) {
       return
     }
@@ -285,15 +266,14 @@ export async function reconcileBotTempChatArchives(
     }
   }
   const revalidateProposal = async (
-    proposal: TempChatArchiveCandidateProposal
+    proposal: TempChatArchiveCandidateProposal,
+    freshCandidate: TempChatCandidate
   ): Promise<Revalidation> => {
-    const freshCandidate = refreshTempChatCandidate(proposal.candidate, storeReader)
-    if (!freshCandidate) {
-      return { ok: false, retry: null }
-    }
-    const read = await readFacts(proposal.bot, [freshCandidate])
+    const read = await readBotTempChatArchiveFacts(runtime, itemsStore, proposal.bot, [
+      freshCandidate
+    ])
     if (!read) {
-      return { ok: false, retry: null }
+      return 'retry'
     }
     const matched = tempChatCandidateFacts(freshCandidate, read.facts)
     const before = proposal.candidate.record
@@ -302,11 +282,12 @@ export async function reconcileBotTempChatArchives(
       (before.reopenedAt ?? 0) !== (after.reopenedAt ?? 0) ||
       (before.lastTurn?.at ?? 0) !== (after.lastTurn?.at ?? 0)
     if (
+      tempChatCandidateChanged(proposal.candidate, freshCandidate) ||
       recordChanged ||
       archiveFactFingerprint(matched) !== archiveFactFingerprint(proposal.matchedFacts) ||
       !proposal.guard()
     ) {
-      return { ok: false, retry: { candidate: freshCandidate, read } }
+      return 'retry'
     }
     if (proposal.outcome.kind === 'archived') {
       let blocked = true
@@ -324,42 +305,74 @@ export async function reconcileBotTempChatArchives(
         blocked = true
       }
       if (blocked) {
-        return { ok: false, retry: null }
+        return 'blocked'
       }
     }
-    return { ok: true }
+    return 'ok'
   }
   const settleProposal = async (
     initial: TempChatArchiveCandidateProposal
-  ): Promise<TempChatArchiveCandidateProposal | null> => {
+  ): Promise<SettledProposal> => {
     let current = initial
     for (let attempt = 0; attempt < CANDIDATE_COMMIT_ATTEMPTS; attempt += 1) {
-      const checked = await revalidateProposal(current)
-      if (checked.ok) {
-        return current
+      const freshCandidate = rebuildTempChatCandidate(state, current.bot, current.candidate)
+      if (!freshCandidate) {
+        return { kind: 'keep' }
       }
-      if (!checked.retry || attempt === CANDIDATE_COMMIT_ATTEMPTS - 1) {
-        return null
+      const check = await revalidateProposal(current, freshCandidate)
+      if (check === 'ok') {
+        return { kind: 'valid', proposal: current }
+      }
+      if (check === 'blocked') {
+        return { kind: 'keep' }
+      }
+      if (attempt === CANDIDATE_COMMIT_ATTEMPTS - 1) {
+        return { kind: 'invalid', proposal: current }
+      }
+      const read = await readBotTempChatArchiveFacts(runtime, itemsStore, current.bot, [
+        freshCandidate
+      ])
+      if (!read) {
+        return { kind: 'invalid', proposal: current }
       }
       const next = await evaluateTempChatCandidate(
         state,
         current.bot,
-        checked.retry.candidate,
-        checked.retry.read.facts,
-        checked.retry.read.readSnapshot
+        freshCandidate,
+        read.facts,
+        read.readSnapshot
       )
       if (!next) {
-        return null
+        return { kind: 'keep' }
       }
       current = next
     }
-    return null
+    return { kind: 'invalid', proposal: current }
   }
   const settled: TempChatArchiveCandidateProposal[] = []
+  const invalidRoots = new Map<string, RootRetry>()
+  const rememberInvalidRoot = (proposal: TempChatArchiveCandidateProposal): void => {
+    const key = `${proposal.bot.id}\0${proposal.outcome.rootId}`
+    const entry = invalidRoots.get(key) ?? { botId: proposal.bot.id, chatIds: new Set<string>() }
+    entry.chatIds.add(proposal.outcome.rootId)
+    entry.chatIds.add(proposal.candidate.sessionId)
+    for (const id of proposal.candidate.chatIds) {
+      entry.chatIds.add(id)
+    }
+    invalidRoots.set(key, entry)
+  }
+  const rememberRejectedRoot = (proposal: TempChatArchiveCandidateProposal): void => {
+    if (proposal.outcome.kind === 'archived' && !proposal.sessionCurrent()) {
+      return
+    }
+    rememberInvalidRoot(proposal)
+  }
   for (const proposal of rawProposals) {
-    const valid = await settleProposal(proposal)
-    if (valid) {
-      settled.push(valid)
+    const outcome = await settleProposal(proposal)
+    if (outcome.kind === 'valid') {
+      settled.push(outcome.proposal)
+    } else if (outcome.kind === 'invalid') {
+      rememberRejectedRoot(outcome.proposal)
     }
   }
   const updates: BotChatArchiveUpdate[] = [
@@ -368,6 +381,7 @@ export async function reconcileBotTempChatArchives(
   ]
   const guards = new Map(settled.map((proposal) => [proposal.update, proposal.guard]))
   const outcomes = new Map(settled.map((proposal) => [proposal.update, proposal.outcome]))
+  const proposalsByUpdate = new Map(settled.map((proposal) => [proposal.update, proposal]))
   const result: BotTempChatArchiveResult = {
     archived: settled.flatMap((proposal) =>
       proposal.outcome.kind === 'archived' ? [proposal.outcome.rootId] : []
@@ -380,7 +394,18 @@ export async function reconcileBotTempChatArchives(
     result.nextCursor = scanCursor
   }
   if (updates.length > 0) {
-    const prefiltered = updates.filter((update) => guards.get(update)?.() ?? true)
+    const prefiltered: BotChatArchiveUpdate[] = []
+    for (const update of updates) {
+      const guard = guards.get(update)
+      if (!guard || guard()) {
+        prefiltered.push(update)
+        continue
+      }
+      const proposal = proposalsByUpdate.get(update)
+      if (proposal) {
+        rememberRejectedRoot(proposal)
+      }
+    }
     let applied = new Set<BotChatArchiveUpdate>()
     if (prefiltered.length > 0) {
       const accepted = applied
@@ -392,8 +417,13 @@ export async function reconcileBotTempChatArchives(
           const ok = guard ? guard() : true
           if (ok) {
             accepted.add(update)
+            return true
           }
-          return ok
+          const proposal = proposalsByUpdate.get(update)
+          if (proposal) {
+            rememberRejectedRoot(proposal)
+          }
+          return false
         }
       })
       if (!checkedInside) {
@@ -421,6 +451,20 @@ export async function reconcileBotTempChatArchives(
       )
       result.archived = result.archived.filter((id) => archivedRoots.has(id))
       result.restored = result.restored.filter((id) => restoredRoots.has(id))
+    }
+  }
+  if (invalidRoots.size > 0 && requeueDepth < MAX_ROOT_RESCANS) {
+    const botIds = [...new Set([...invalidRoots.values()].map((entry) => entry.botId))]
+    const chatIds = [...new Set([...invalidRoots.values()].flatMap((entry) => [...entry.chatIds]))]
+    const followUp = await reconcileBotTempChatArchivesAtDepth(
+      runtime,
+      { botIds, chatIds },
+      requeueDepth + 1
+    )
+    result.archived = [...new Set([...result.archived, ...followUp.archived])]
+    result.restored = [...new Set([...result.restored, ...followUp.restored])]
+    if (result.nextCursor === undefined && followUp.nextCursor !== undefined) {
+      result.nextCursor = followUp.nextCursor
     }
   }
   return result
