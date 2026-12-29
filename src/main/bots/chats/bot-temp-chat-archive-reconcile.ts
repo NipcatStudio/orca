@@ -1,8 +1,8 @@
 // Reconciles temp-chat archives from bounded or trigger-scoped scans.
 import { yieldToEventLoop } from '#shared/concurrency/event-loop-yield'
-import type { Bot } from '../../../shared/bot-types'
-import type { BotChatArchiveUpdate } from '../../../shared/bots/bot-lanes'
-import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
+import type { Bot } from '#shared/bot-types'
+import type { BotChatArchiveUpdate } from '#shared/bots/bot-lanes'
+import { isOrcaSessionId } from '#shared/agent-session/identity/orca-session-address'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   createCanonicalOrcaSessionResolver,
@@ -13,13 +13,15 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { BotItemsRemote } from '../items/bot-items-ops'
 import {
   archiveFactFingerprint,
+  botTempChatArchiveReadSnapshotCurrent,
   createTempChatArchivePassState,
   evaluateTempChatCandidate,
   readBotTempChatArchiveFacts,
-  rebuildTempChatCandidate,
+  rebuildTempChatCandidates,
   tempChatCandidateChanged,
   tempChatCandidateFacts,
   type BotTempChatArchiveCursor,
+  type BotTempChatArchiveFactsRead,
   type BotTempChatArchiveResult,
   type TempChatArchiveCandidateProposal
 } from './bot-temp-chat-archive-candidate'
@@ -32,12 +34,7 @@ import {
   type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
 
-export type {
-  BotTempChatArchiveCursor,
-  BotTempChatArchiveResult
-} from './bot-temp-chat-archive-candidate'
-
-export type BotTempChatArchiveOptions = {
+type BotTempChatArchiveOptions = {
   botIds?: readonly string[]
   chatIds?: readonly string[]
   /** Maximum candidates examined by a full scan pass; omitted examines all. */
@@ -63,11 +60,6 @@ type SettledProposal =
   | { kind: 'invalid'; proposal: TempChatArchiveCandidateProposal }
   | { kind: 'keep' }
 
-type RootRetry = {
-  botId: string
-  chatIds: Set<string>
-}
-
 /** Archives or restores a bot's temp chats once their linked items close (or reopen). One pass is
  *  idempotent: an already archived chat is only touched when new open work or a newer send arrives. */
 export async function reconcileBotTempChatArchives(
@@ -91,7 +83,7 @@ async function reconcileBotTempChatArchivesAtDepth(
   if (!storeReader) {
     return empty
   }
-  const profileStore = runtime.requireStore?.()
+  const profileStore = runtime.parts.host.requireStore?.()
   if (
     typeof profileStore?.applyBotChatArchives !== 'function' ||
     typeof profileStore?.getBotLanes !== 'function'
@@ -100,7 +92,7 @@ async function reconcileBotTempChatArchivesAtDepth(
   }
   let itemsStore: BotItemsRemote | null = null
   try {
-    itemsStore = (await runtime.botItems?.existingStore?.(false)) ?? null
+    itemsStore = (await runtime.parts.bots.botItems?.existingStore?.(false)) ?? null
   } catch {
     return empty
   }
@@ -108,7 +100,7 @@ async function reconcileBotTempChatArchivesAtDepth(
     return empty
   }
   const laneState = profileStore.getBotLanes()
-  const bots = runtime.bots
+  const bots = runtime.parts.bots.records
     .list()
     .filter((bot) => !options.botIds || options.botIds.includes(bot.id))
   if (bots.length === 0) {
@@ -128,6 +120,34 @@ async function reconcileBotTempChatArchivesAtDepth(
   })
   const rawProposals: TempChatArchiveCandidateProposal[] = []
   const cleanupUpdates: BotChatArchiveUpdate[] = []
+  const invalidRoots = new Map<string, Set<string>>()
+  const rememberInvalidRoot = (candidate: TempChatCandidate): void => {
+    const ids = invalidRoots.get(candidate.bot.id) ?? new Set<string>()
+    for (const id of candidate.chatIds) {
+      ids.add(id)
+    }
+    invalidRoots.set(candidate.bot.id, ids)
+  }
+  const recheckKept = (
+    bot: Bot,
+    kept: readonly TempChatCandidate[],
+    read: BotTempChatArchiveFactsRead
+  ): void => {
+    if (kept.length === 0) {
+      return
+    }
+    if (!botTempChatArchiveReadSnapshotCurrent(runtime, read.readSnapshot)) {
+      kept.forEach(rememberInvalidRoot)
+      return
+    }
+    const fresh = rebuildTempChatCandidates(state, bot, kept)
+    for (const candidate of kept) {
+      const latest = fresh.get(candidate.rootId)
+      if (latest && tempChatCandidateChanged(candidate, latest)) {
+        rememberInvalidRoot(latest)
+      }
+    }
+  }
   let processed = 0
   const processCandidates = async (
     bot: Bot,
@@ -137,9 +157,14 @@ async function reconcileBotTempChatArchivesAtDepth(
       return
     }
     const read = await readBotTempChatArchiveFacts(runtime, itemsStore, bot, candidates)
+    if (read === 'invalidated') {
+      candidates.forEach(rememberInvalidRoot)
+      return
+    }
     if (!read) {
       return
     }
+    const kept: TempChatCandidate[] = []
     for (const candidate of candidates) {
       if (processed > 0 && processed % RECONCILE_YIELD_EVERY === 0) {
         await yieldToEventLoop()
@@ -154,8 +179,11 @@ async function reconcileBotTempChatArchivesAtDepth(
       )
       if (proposal) {
         rawProposals.push(proposal)
+      } else {
+        kept.push(candidate)
       }
     }
+    recheckKept(bot, kept, read)
   }
   let scanCursor: BotTempChatArchiveCursor | undefined
   if (options.chatIds !== undefined) {
@@ -272,18 +300,12 @@ async function reconcileBotTempChatArchivesAtDepth(
     const read = await readBotTempChatArchiveFacts(runtime, itemsStore, proposal.bot, [
       freshCandidate
     ])
-    if (!read) {
+    if (!read || read === 'invalidated') {
       return 'retry'
     }
     const matched = tempChatCandidateFacts(freshCandidate, read.facts)
-    const before = proposal.candidate.record
-    const after = freshCandidate.record
-    const recordChanged =
-      (before.reopenedAt ?? 0) !== (after.reopenedAt ?? 0) ||
-      (before.lastTurn?.at ?? 0) !== (after.lastTurn?.at ?? 0)
     if (
       tempChatCandidateChanged(proposal.candidate, freshCandidate) ||
-      recordChanged ||
       archiveFactFingerprint(matched) !== archiveFactFingerprint(proposal.matchedFacts) ||
       !proposal.guard()
     ) {
@@ -294,6 +316,7 @@ async function reconcileBotTempChatArchivesAtDepth(
       try {
         blocked = await tempChatArchiveBlocked({
           runtime,
+          itemsStore,
           host,
           bot: proposal.bot,
           store: storeReader,
@@ -303,6 +326,9 @@ async function reconcileBotTempChatArchivesAtDepth(
         })
       } catch {
         blocked = true
+      }
+      if (!proposal.guard()) {
+        return 'retry'
       }
       if (blocked) {
         return 'blocked'
@@ -315,7 +341,9 @@ async function reconcileBotTempChatArchivesAtDepth(
   ): Promise<SettledProposal> => {
     let current = initial
     for (let attempt = 0; attempt < CANDIDATE_COMMIT_ATTEMPTS; attempt += 1) {
-      const freshCandidate = rebuildTempChatCandidate(state, current.bot, current.candidate)
+      const freshCandidate = rebuildTempChatCandidates(state, current.bot, [current.candidate]).get(
+        current.candidate.rootId
+      )
       if (!freshCandidate) {
         return { kind: 'keep' }
       }
@@ -332,7 +360,7 @@ async function reconcileBotTempChatArchivesAtDepth(
       const read = await readBotTempChatArchiveFacts(runtime, itemsStore, current.bot, [
         freshCandidate
       ])
-      if (!read) {
+      if (!read || read === 'invalidated') {
         return { kind: 'invalid', proposal: current }
       }
       const next = await evaluateTempChatCandidate(
@@ -343,6 +371,7 @@ async function reconcileBotTempChatArchivesAtDepth(
         read.readSnapshot
       )
       if (!next) {
+        recheckKept(current.bot, [freshCandidate], read)
         return { kind: 'keep' }
       }
       current = next
@@ -350,22 +379,11 @@ async function reconcileBotTempChatArchivesAtDepth(
     return { kind: 'invalid', proposal: current }
   }
   const settled: TempChatArchiveCandidateProposal[] = []
-  const invalidRoots = new Map<string, RootRetry>()
-  const rememberInvalidRoot = (proposal: TempChatArchiveCandidateProposal): void => {
-    const key = `${proposal.bot.id}\0${proposal.outcome.rootId}`
-    const entry = invalidRoots.get(key) ?? { botId: proposal.bot.id, chatIds: new Set<string>() }
-    entry.chatIds.add(proposal.outcome.rootId)
-    entry.chatIds.add(proposal.candidate.sessionId)
-    for (const id of proposal.candidate.chatIds) {
-      entry.chatIds.add(id)
-    }
-    invalidRoots.set(key, entry)
-  }
   const rememberRejectedRoot = (proposal: TempChatArchiveCandidateProposal): void => {
     if (proposal.outcome.kind === 'archived' && !proposal.sessionCurrent()) {
       return
     }
-    rememberInvalidRoot(proposal)
+    rememberInvalidRoot(proposal.candidate)
   }
   for (const proposal of rawProposals) {
     const outcome = await settleProposal(proposal)
@@ -430,7 +448,7 @@ async function reconcileBotTempChatArchivesAtDepth(
         applied = new Set(prefiltered)
       }
       if (applied.size > 0) {
-        runtime.notifyBotsChanged?.({
+        runtime.parts.bots.notifyBotsChanged?.({
           botIds: [...new Set([...applied].map((update) => update.botId))],
           kinds: ['chats']
         })
@@ -453,12 +471,13 @@ async function reconcileBotTempChatArchivesAtDepth(
       result.restored = result.restored.filter((id) => restoredRoots.has(id))
     }
   }
-  if (invalidRoots.size > 0 && requeueDepth < MAX_ROOT_RESCANS) {
-    const botIds = [...new Set([...invalidRoots.values()].map((entry) => entry.botId))]
-    const chatIds = [...new Set([...invalidRoots.values()].flatMap((entry) => [...entry.chatIds]))]
+  if (requeueDepth >= MAX_ROOT_RESCANS) {
+    return result
+  }
+  for (const [botId, chatIds] of invalidRoots) {
     const followUp = await reconcileBotTempChatArchivesAtDepth(
       runtime,
-      { botIds, chatIds },
+      { botIds: [botId], chatIds: [...chatIds] },
       requeueDepth + 1
     )
     result.archived = [...new Set([...result.archived, ...followUp.archived])]

@@ -214,7 +214,7 @@ describe('mobile archived chat menu', () => {
       worker('w10', 1000),
       worker('w9', 900)
     ])
-    page = rememberPhoneBotChatLoadedPage(page, page.workers, [
+    page = rememberPhoneBotChatLoadedPage(page, [
       worker('w8', 800),
       worker('w7', 700),
       worker('w6', 600),
@@ -239,7 +239,6 @@ describe('mobile archived chat menu', () => {
     page = rememberPhoneBotChatFinishedScreen(page, [worker('w11', 1100), worker('w10', 1000)])
     page = rememberPhoneBotChatFinishedScreen(page, [worker('w12', 1200), worker('w11', 1100)])
     page = rememberPhoneBotChatFinishedScreen(page, [worker('w13', 1300), worker('w12', 1200)])
-    expect(page.resetCursor).toBeUndefined()
     expect(page.workers.map((entry) => entry.key)).toEqual([
       'w13',
       'w12',
@@ -255,7 +254,7 @@ describe('mobile archived chat menu', () => {
       'w2',
       'w1'
     ])
-    const atEnd = rememberPhoneBotChatLoadedPage(page, page.workers, [])
+    const atEnd = rememberPhoneBotChatLoadedPage(page, [])
     expect(atEnd.workers.map((entry) => entry.key)).toEqual(page.workers.map((entry) => entry.key))
   })
 
@@ -271,7 +270,7 @@ describe('mobile archived chat menu', () => {
       worker('w10', 1000),
       worker('w9', 900)
     ])
-    page = rememberPhoneBotChatLoadedPage(page, page.workers, [
+    page = rememberPhoneBotChatLoadedPage(page, [
       worker('w8', 800),
       worker('w7', 700),
       worker('w6', 600),
@@ -282,7 +281,6 @@ describe('mobile archived chat menu', () => {
       worker('w1', 100)
     ])
     page = rememberPhoneBotChatFinishedScreen(page, [worker('w13', 1300), worker('w12', 1200)])
-    expect(page.resetCursor).toBe(true)
     expect(page.workers.map((entry) => entry.key)).toEqual([
       'w13',
       'w12',
@@ -299,13 +297,12 @@ describe('mobile archived chat menu', () => {
     ])
     const shown = page.workers
     expect(phoneBotChatPageAfter(page, shown)).toBeUndefined()
-    page = rememberPhoneBotChatLoadedPage(page, shown, [
+    page = rememberPhoneBotChatLoadedPage(page, [
       worker('w13', 1300),
       worker('w12', 1200),
       worker('w11', 1100),
       worker('w10', 1000)
     ])
-    expect(page.resetCursor).toBeUndefined()
     expect(page.workers.map((entry) => entry.key)).toEqual([
       'w13',
       'w12',
@@ -323,6 +320,35 @@ describe('mobile archived chat menu', () => {
     ])
     expect(phoneBotChatPageAfter(page, page.workers)?.key).toBe('w1')
   })
+  it('continues across a gap wider than a host page until the cached rows are reached', () => {
+    const rows = (from: number, to: number) =>
+      Array.from({ length: from - to + 1 }, (_, i) => pageWorker(`w${from - i}`, from - i))
+    let page = rememberPhoneBotChatFinishedScreen(undefined, rows(10, 9))
+    page = rememberPhoneBotChatLoadedPage(page, rows(8, 1))
+    page = rememberPhoneBotChatFinishedScreen(page, rows(20, 19))
+    page = rememberPhoneBotChatLoadedPage(page, rows(20, 13))
+    page = rememberPhoneBotChatFinishedScreen(page, rows(21, 20))
+    expect(phoneBotChatPageAfter(page, page.workers)?.key).toBe('w13')
+    page = rememberPhoneBotChatLoadedPage(page, rows(12, 5))
+    expect(page.workers.slice(8, 12).map((worker) => worker.key)).toEqual([
+      'w13',
+      'w12',
+      'w11',
+      'w10'
+    ])
+    expect(phoneBotChatPageAfter(page, page.workers)?.key).toBe('w1')
+  })
+
+  it('does not let a late page clear a newer reset', () => {
+    const screen = (n: number) => [pageWorker(`w${n}`, n), pageWorker(`w${n - 1}`, n - 1)]
+    const old = rememberPhoneBotChatFinishedScreen(undefined, screen(10))
+    const pending = rememberPhoneBotChatFinishedScreen(old, screen(15))
+    const refreshed = rememberPhoneBotChatFinishedScreen(pending, screen(20))
+    const page = rememberPhoneBotChatLoadedPage(refreshed, screen(15), pending)
+    expect(phoneBotChatPageAfter(page, page.workers)).toBeUndefined()
+    expect(page.workers[0]?.key).toBe('w20')
+  })
+
   it('keeps refreshed first-page rows in the phone chat tree hook across reads', async () => {
     const client = createFakeRpcClient({ getLastConnectedAt: () => 1, getGeneration: () => 1 })
     const wire = wireChatTree(client)
