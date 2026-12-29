@@ -1,16 +1,16 @@
 // Reads a bot's home chats and the work that can block archiving one temp chat.
-import type { AgentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
+import type { AgentSessionConversationView } from '#shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import {
   isOrcaSessionId,
   type OrcaSessionId
-} from '../../../shared/agent-session/identity/orca-session-address'
-import type { Automation } from '../../../shared/automations/automation-definition'
-import type { Bot } from '../../../shared/bot-types'
-import type { BotLaneStore } from '../../../shared/bots/bot-lanes'
-import { parseBotTempChatItemReference } from '../../../shared/bots/bot-temp-chat-archive'
-import { botHomeOfSession } from '../../../shared/bots/chats/bot-home-of'
-import { isBotGroupMemberSession } from '../../../shared/bots/groups/bot-group'
-import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
+} from '#shared/agent-session/identity/orca-session-address'
+import type { Automation } from '#shared/automations/automation-definition'
+import type { Bot } from '#shared/bot-types'
+import type { BotLaneStore } from '#shared/bots/bot-lanes'
+import { parseBotTempChatItemReference } from '#shared/bots/bot-temp-chat-archive'
+import { botHomeOfSession } from '#shared/bots/chats/bot-home-of'
+import { isBotGroupMemberSession } from '#shared/bots/groups/bot-group'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import {
   journalSqlReads,
   personSentAfter
@@ -31,12 +31,10 @@ import { isBotBackgroundRun } from '../automations/bot-background-run-records'
 import { botChatRecordRow } from '../../runtime/rpc/methods/bots/chats/chat-list'
 import { isBotOwnChat } from './bot-own-chat'
 import { hasQueuedRecoverableSubmission } from './bot-finished-chat-eligibility'
-import { hasActiveLaneOrchestrationDebtSync, hostChatIsIdle } from '../bot-lane-idle-guard'
-import {
-  isThreadLinkedChat,
-  sideChatOwesNothingSync,
-  taskChatInUse
-} from './bot-finished-chat-close'
+import { hostChatIsIdle } from '../bot-lane-idle-guard'
+import type { BotItemsRemote } from '../items/bot-items-ops'
+import { sideChatBoundAutomations } from '../runs/bot-side-chat-active-runs'
+import { isThreadLinkedChat, taskChatInUse } from './bot-finished-chat-close'
 import { chatPersonOf } from '../team-share/chat-tab-person'
 
 export type TempChatCandidate = {
@@ -147,6 +145,7 @@ export async function chatUsedSince(
 
 type ArchiveBlockInput = {
   runtime: OrcaRuntimeService
+  itemsStore: BotItemsRemote
   host: StructuredAgentSessionHost
   bot: Bot
   store: AgentSessionRecordReader
@@ -155,10 +154,39 @@ type ArchiveBlockInput = {
   rootOf: (id: string) => string
 }
 
+export function hostChatArchiveWorkBlocked(
+  host: StructuredAgentSessionHost,
+  sessionId: string
+): boolean {
+  try {
+    if (!hostChatIsIdle(host, sessionId)) {
+      return true
+    }
+    const status = host.readStatusSummary(sessionId)
+    return (
+      status?.status === 'working' ||
+      status?.status === 'attention' ||
+      status?.awaitsAnswer === true ||
+      Boolean(status?.usageLimitContinue)
+    )
+  } catch {
+    return true
+  }
+}
+
+export function tempChatHasEnabledAutomation(
+  runtime: OrcaRuntimeService,
+  botId: string,
+  matchIds: ReadonlySet<string>
+): boolean {
+  const automations = runtime.listAutomations?.() ?? []
+  return sideChatBoundAutomations(automations, botId, matchIds).some((entry) => entry.enabled)
+}
+
 export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<boolean> {
-  const { runtime, host, bot, store, candidate, closedAt, rootOf } = input
+  const { runtime, itemsStore, host, bot, store, candidate, closedAt, rootOf } = input
   const { sessionId, chatIds } = candidate
-  if (!hostChatIsIdle(host, sessionId)) {
+  if (hostChatArchiveWorkBlocked(host, sessionId)) {
     return true
   }
   if (typeof host.currentWork === 'function') {
@@ -170,10 +198,6 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
     } catch {
       return true
     }
-  }
-  const status = host.readStatusSummary(sessionId)
-  if (status?.status === 'attention' || status?.awaitsAnswer || status?.usageLimitContinue) {
-    return true
   }
   if (sessionTabPlaceCheck(store)(sessionId) === 'tab') {
     return true
@@ -194,24 +218,24 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
   if ((await readStructuredAgentSessionDetachedJobs(host.deps, sessionId)) !== 'none') {
     return true
   }
-  const fromIds = [...new Set([candidate.rootId, sessionId, ...chatIds].filter(isOrcaSessionId))]
   const matchIds = new Set<string>([...chatIds, candidate.rootId, sessionId])
-  if (isThreadLinkedChat(runtime, [...new Set([...fromIds, ...matchIds])])) {
+  if (
+    isThreadLinkedChat(runtime, [...matchIds]) ||
+    tempChatHasEnabledAutomation(runtime, bot.id, matchIds)
+  ) {
     return true
   }
-  if (!sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)) {
+  const db = runtime.parts.orchestration.getExistingOrchestrationDb()
+  if (!db || typeof db.laneWorkRevision !== 'number') {
     return true
   }
-  let db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']>
-  try {
-    db = runtime.getExistingOrchestrationDb()
-  } catch {
-    db = null
+  const sessionIds = new Set([...matchIds].filter(isOrcaSessionId))
+  for (const id of await itemsStore.archiveCoordinators(db.dbPath)) {
+    if (matchIds.has(rootOf(id))) {
+      sessionIds.add(id)
+    }
   }
-  if (!db) {
-    return true
-  }
-  return hasActiveLaneOrchestrationDebtSync(db, matchIds, fromIds, rootOf)
+  return (await itemsStore.archiveHasDebt(db.dbPath, [...sessionIds], [...matchIds])) !== false
 }
 
 export type TempChatScanContext = {
@@ -222,7 +246,7 @@ export type TempChatScanContext = {
   conversationRoot: (sessionId: string) => string
   laneRoots: Set<string>
   bots: readonly Bot[]
-  db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']> | null
+  db: ReturnType<OrcaRuntimeService['parts']['orchestration']['getExistingOrchestrationDb']> | null
   automationIds: Map<string, Set<string>>
 }
 
@@ -242,9 +266,11 @@ export function createTempChatScanContext(
   automationIds: Map<string, Set<string>>
 ): TempChatScanContext {
   const conversationRoot = createChatOrcaSessionIdResolver(records)
-  let db: ReturnType<OrcaRuntimeService['getExistingOrchestrationDb']> | null
+  let db: ReturnType<
+    OrcaRuntimeService['parts']['orchestration']['getExistingOrchestrationDb']
+  > | null
   try {
-    db = runtime.getExistingOrchestrationDb()
+    db = runtime.parts.orchestration.getExistingOrchestrationDb()
   } catch {
     db = null
   }
@@ -255,7 +281,7 @@ export function createTempChatScanContext(
     workspaceKey: folderWorkspaceKey(bot.folderWorkspaceId),
     conversationRoot,
     laneRoots: botLaneChatRoots(laneState, bot.id, conversationRoot),
-    bots: runtime.bots.list(),
+    bots: runtime.parts.bots.records.list(),
     db,
     automationIds
   }
@@ -286,7 +312,7 @@ function tempChatCandidateForRoot(
   if (
     isBotGroupMemberSession(sessionId) ||
     isBotGroupMemberSession(rootId) ||
-    isBotBackgroundRun(runtime.lookAround, record)
+    isBotBackgroundRun(runtime.parts.bots.lookAround, record)
   ) {
     return null
   }
@@ -327,10 +353,7 @@ function tempChatCandidateForRoot(
     chatIds: ids,
     record,
     automationIds: automationList,
-    reference:
-      automationList.length === 0
-        ? parseBotTempChatItemReference(record.conversationName ?? '')
-        : null,
+    reference: parseBotTempChatItemReference(record.conversationName ?? ''),
     excluded: home || laneOwned || nonOwner || isThreadLinkedChat(runtime, ids)
   }
 }

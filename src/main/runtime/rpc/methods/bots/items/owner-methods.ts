@@ -180,28 +180,24 @@ const STATUS = defineMethod({
       })
     }
     if (params.status === 'done' || params.status === 'canceled') {
-      const targets = new Map<string, { uid: string; botId: string; chatId: string }>()
-      items.forEach((item, index) => {
-        if (result.items[index]?.eventId !== null) {
-          targets.set(`${item.ownerBotId}:${item.chatId}`, {
-            uid: item.uid,
-            botId: item.ownerBotId,
-            chatId: item.chatId
-          })
-        }
-      })
-      for (const { botId, chatId } of targets.values()) {
+      const changed = items.flatMap((item, index) =>
+        result.items[index]?.eventId !== null
+          ? [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+          : []
+      )
+      const closeTargets = new Map<string, { botId: string; chatId: string }>()
+      for (const item of changed) {
+        closeTargets.set(`${item.ownerBotId}:${item.chatId}`, {
+          botId: item.ownerBotId,
+          chatId: item.chatId
+        })
+      }
+      for (const { botId, chatId } of closeTargets.values()) {
         void closeFinishedBotChat(context.runtime, botId, chatId, 'task').catch((error: unknown) =>
           console.warn('[bots] could not close finished task chat', error)
         )
       }
-      await scheduleBotTempChatArchiveForItems(context.runtime, {
-        items: [...targets.values()].map((target) => ({
-          uid: target.uid,
-          chatId: target.chatId,
-          ownerBotId: target.botId
-        }))
-      })
+      await scheduleBotTempChatArchiveForItems(context.runtime, { items: changed })
     }
     return {
       items: result.items.map((entry) => ({

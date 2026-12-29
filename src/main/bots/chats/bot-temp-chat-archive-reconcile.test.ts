@@ -9,6 +9,7 @@ import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-s
 import { BOT_WORK_CHOICE_DEFAULTS } from '../../../shared/bots/settings/bot-work-choices'
 import type { BotChatArchive, BotChatArchiveApplyOptions } from '../../../shared/bots/bot-lanes'
 import { activeBotChatArchives } from '../../../shared/bots/bot-temp-chat-archive'
+import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { agentSessionRecordFixture } from '../../native-chat/testing/agent-session-record-test-fixture'
@@ -597,5 +598,135 @@ describe('reconcileBotTempChatArchives', () => {
     await scheduler.whenIdle()
     expect(starts).toHaveLength(2)
     expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(30)
+  })
+
+  it('keeps a truncated bot sweep scoped while a new bot request runs independently', async () => {
+    const idsFor = (prefix: string): OrcaSessionId[] =>
+      [1, 2].map((n) =>
+        testOrcaSessionId(`30000000-0000-4000-8000-${prefix}${String(n).padStart(10, '0')}`)
+      )
+    const idsA = idsFor('aa')
+    const idsB = idsFor('bb')
+    const idsC = idsFor('cc')
+    const workspaceA = folderWorkspaceKey('fw-a')
+    const workspaceB = folderWorkspaceKey('fw-b')
+    const workspaceC = folderWorkspaceKey('fw-c')
+    const records = new Map<string, ReturnType<typeof agentSessionConversationView>>([
+      ...idsA.map(
+        (sessionId) =>
+          [
+            sessionId,
+            agentSessionConversationView(
+              agentSessionRecordFixture({ sessionId, location: botLoc(workspaceA) })
+            )
+          ] as const
+      ),
+      ...idsB.map(
+        (sessionId) =>
+          [
+            sessionId,
+            agentSessionConversationView(
+              agentSessionRecordFixture({ sessionId, location: botLoc(workspaceB) })
+            )
+          ] as const
+      ),
+      ...idsC.map(
+        (sessionId) =>
+          [
+            sessionId,
+            agentSessionConversationView(
+              agentSessionRecordFixture({ sessionId, location: botLoc(workspaceC) })
+            )
+          ] as const
+      )
+    ])
+    const bots = [
+      { ...makeBot(HOME), id: 'bot-a', folderWorkspaceId: 'fw-a' },
+      { ...makeBot(HOME), id: 'bot-b', folderWorkspaceId: 'fw-b' },
+      { ...makeBot(HOME), id: 'bot-c', folderWorkspaceId: 'fw-c' }
+    ]
+    const calls: { botId: string; chatIds: readonly string[] }[] = []
+    const profile = asStub({
+      getBotLanes: () => ({ lanes: [], memberships: [] }),
+      applyBotChatArchives: async () => {}
+    })
+    const runtime = asRuntime({
+      bots: { list: () => bots, assertEnabled: () => {} },
+      requireStore: () => profile,
+      getExistingOrchestrationDb: () => {
+        throw new Error('no orchestration db')
+      },
+      listAutomations: () => [],
+      listAutomationRunsByAutomation: () => new Map(),
+      lookAround: {
+        botOfLook: () => null,
+        botOfTidyUp: () => null,
+        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+      },
+      botItems: {
+        existingStore: async () => ({
+          archiveItems: async (
+            botId: string,
+            chatIds: readonly string[],
+            _automationIds: readonly string[],
+            _references?: readonly { itemNumber: number; urlToken: string }[]
+          ) => {
+            calls.push({ botId, chatIds })
+            return []
+          }
+        })
+      },
+      notifyBotsChanged: vi.fn()
+    })
+    const fakeStore = {
+      readOnly: false,
+      getConversation: (id: string) => records.get(id) ?? null,
+      listConversations: () => {
+        throw new Error('full record list must not be read')
+      },
+      conversationIdsKeyedBy: (_keys: unknown, key: string) => {
+        if (key === workspaceA) {
+          return [...idsA]
+        }
+        if (key === workspaceB) {
+          return [...idsB]
+        }
+        return key === workspaceC ? [...idsC] : []
+      },
+      getVisibleSessionTabIndex: () => ({ present: false, sessionIds: [] }),
+      isSessionInBackground: () => false,
+      isSessionTabRetired: () => true,
+      latestClearedFrom: () => null,
+      lineageRevision: () => ({}),
+      conversationCount: () => records.size
+    }
+    setStructuredAgentSessionHost(
+      asStub<StructuredAgentSessionHost>({
+        deps: { store: fakeStore },
+        reads: { subscriberCount: () => 0 },
+        readStatusSummary: () => ({ status: 'idle' })
+      })
+    )
+    const scheduler = createBotTempChatArchiveScheduler(runtime, {
+      maxCandidates: 1,
+      maxRecords: 10,
+      minIntervalMs: 10
+    })
+    scheduler.schedule({ botIds: ['bot-b'] })
+    scheduler.schedule({ botIds: ['bot-a'] })
+    await scheduler.whenIdle()
+    const calledBots = new Set(calls.map((entry) => entry.botId))
+    expect(calledBots).toContain('bot-a')
+    expect(calledBots).toContain('bot-b')
+    expect(calledBots).not.toContain('bot-c')
+    const botACalls = calls.filter((entry) => entry.botId === 'bot-a')
+    expect(
+      botACalls.every((entry) => entry.chatIds.every((id) => idsA.includes(id as OrcaSessionId)))
+    ).toBe(true)
+    const botBCalls = calls.filter((entry) => entry.botId === 'bot-b')
+    expect(botBCalls.length).toBeGreaterThanOrEqual(2)
+    expect(
+      botBCalls.every((entry) => entry.chatIds.every((id) => idsB.includes(id as OrcaSessionId)))
+    ).toBe(true)
   })
 })
