@@ -30,10 +30,13 @@ import { isBotBackgroundRun } from '../automations/bot-background-run-records'
 import { botChatRecordRow } from '../../runtime/rpc/methods/bots/chats/chat-list'
 import { isBotOwnChat } from './bot-own-chat'
 import { hasQueuedRecoverableSubmission } from './bot-finished-chat-eligibility'
-import { hasActiveLaneOrchestrationDebtSync } from '../bot-lane-idle-guard'
-import { sideChatOwesNothingSync, taskChatInUse } from './bot-finished-chat-close'
+import { hasActiveLaneOrchestrationDebtSync, hostChatIsIdle } from '../bot-lane-idle-guard'
+import {
+  isThreadLinkedChat,
+  sideChatOwesNothingSync,
+  taskChatInUse
+} from './bot-finished-chat-close'
 import { chatPersonOf } from '../team-share/chat-tab-person'
-import { hostChatIsIdle } from '../bot-lane-idle-guard'
 
 export type TempChatCandidate = {
   bot: Bot
@@ -192,6 +195,9 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
   }
   const fromIds = [...new Set([candidate.rootId, sessionId, ...chatIds].filter(isOrcaSessionId))]
   const matchIds = new Set<string>([...chatIds, candidate.rootId, sessionId])
+  if (isThreadLinkedChat(runtime, [...new Set([...fromIds, ...matchIds])])) {
+    return true
+  }
   if (!sideChatOwesNothingSync(runtime, bot.id, fromIds, matchIds)) {
     return true
   }
@@ -212,13 +218,14 @@ export function collectTempChatCandidates(
   bot: Bot,
   records: AgentSessionRecordReader,
   laneState: BotLaneStore | undefined,
-  automationIds: Map<string, Set<string>>
+  automationIds: Map<string, Set<string>>,
+  cachedRecordRows?: readonly AgentSessionConversationView[]
 ): TempChatCandidate[] {
   const workspaceKey = folderWorkspaceKey(bot.folderWorkspaceId)
   const conversationRoot = createChatOrcaSessionIdResolver(records)
   const laneRoots = botLaneChatRoots(laneState, bot.id, conversationRoot)
   const grouped = new Map<string, string[]>()
-  const recordRows = records.listRecords()
+  const recordRows = cachedRecordRows ?? records.listRecords()
   for (const record of recordRows) {
     if (record.location.workspaceId !== workspaceKey || !isOrcaSessionId(record.sessionId)) {
       continue
@@ -304,7 +311,7 @@ export function collectTempChatCandidates(
         automationList.length === 0
           ? parseBotTempChatItemReference(record.conversationName ?? '')
           : null,
-      excluded: home || laneOwned || nonOwner
+      excluded: home || laneOwned || nonOwner || isThreadLinkedChat(runtime, ids)
     })
   }
   return candidates

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BotChatTreeChat } from './chat-tree/bot-chat-tree'
+import { botChatListView } from './chat-tree/bot-chat-tree-view'
 import { partitionBotChatsByLanes } from './bot-lane-chat-membership'
 import type { BotChatArchive, BotLaneView } from './bot-lanes'
 import {
@@ -215,5 +216,47 @@ describe('bot-temp-chat-archive decisions', () => {
     expect(result.chatByLaneId.get('lane-1')?.chatId).toBe('lane-chat')
     expect(result.ephemeralChats.map((entry) => entry.chatId)).toEqual(['temp-active'])
     expect(result.archivedChats.map((entry) => entry.chatId)).toEqual(['temp-archived'])
+  })
+
+  it('keeps archived chats out of the main list while leaving them searchable', () => {
+    const active: BotChatTreeChat = {
+      chatId: 'temp-active',
+      title: 'temp-active',
+      origin: 'side',
+      live: 'idle',
+      lastActiveAt: 200,
+      unread: false,
+      closed: true,
+      running: [],
+      runningTotal: 0,
+      finished: [],
+      finishedTotal: 0,
+      failedTotal: 0
+    }
+    const archived: BotChatTreeChat = {
+      ...active,
+      chatId: 'temp-archived',
+      title: 'temp-archived',
+      archived: true,
+      archivedAt: 100
+    }
+    const chats = [active, archived]
+    const listed = botChatListView(chats, { steps: 0, query: '', search: null })
+    expect(listed.found.map((hit) => hit.chat.chatId)).toEqual(['temp-active'])
+    expect(listed.older).toBe(0)
+    const searched = botChatListView(chats, {
+      steps: 0,
+      query: 'temp',
+      search: {
+        hits: [
+          { chat: active, matches: null },
+          { chat: archived, matches: null }
+        ],
+        more: 0,
+        pending: false,
+        failed: false
+      }
+    })
+    expect(searched.found.map((hit) => hit.chat.chatId)).toEqual(['temp-active', 'temp-archived'])
   })
 })

@@ -37,6 +37,7 @@ import { assertBotItemOwnerWrite } from '../../../../../bots/items/bot-items-tab
 import { botHomeMailSession } from '../../../../../bots/chats/bot-mail-chat'
 import { isBotOwnChat } from '../../../../../bots/chats/bot-own-chat'
 import { actingTeammateOf } from '../../../../../bots/team-share/bot-share-chats'
+import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
 import { SHARE_BY_BOT } from '#shared/bots/sharing/bot-share-rpc-methods'
 import { readAgentSessionRecordStore } from '../../../../orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
@@ -249,6 +250,7 @@ async function runReassign(
   if (out.eventId !== null && target.kind === 'bot') {
     await runtime.parts.bots.botItems.sendOwedMail()
   }
+  scheduleBotTempChatArchiveReconcile(runtime)
   return { item: shown!, eventId: out.eventId === null ? null : botItemEventId(out.eventId) }
 }
 

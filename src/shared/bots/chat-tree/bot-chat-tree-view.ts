@@ -261,7 +261,9 @@ export function botChatListView(
   if (picked) {
     chats = chats.flatMap((chat) => botChatOfPick(pick, chat) ?? [])
   }
-  const rows = searching ? [] : foldBotChatRuns(chats, held)
+  // Archived temp chats stay out of the main list; search hits still include them so history stays findable.
+  const listed = searching ? chats : chats.filter((chat) => !chat.archived)
+  const rows = searching ? [] : foldBotChatRuns(listed, held)
   const shown = shownRowCount(rows.length, first + CHAT_TREE_CAPS.step * steps)
   const found = searching
     ? (search?.hits ?? []).flatMap((hit) => {

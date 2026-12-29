@@ -1,6 +1,7 @@
 // Archives a bot's ephemeral (non-lane) chats once every item tied to them is terminal, and restores
 // them when new work or a person reopens the conversation. Only archive metadata changes; messages,
 // items and history stay untouched.
+import { yieldToEventLoop } from '#shared/concurrency/event-loop-yield'
 import type { Bot } from '../../../shared/bot-types'
 import type { BotChatArchive, BotChatArchiveUpdate } from '../../../shared/bots/bot-lanes'
 import {
@@ -22,22 +23,60 @@ import {
   automationIdsByChat,
   chatUsedSince,
   collectTempChatCandidates,
-  tempChatArchiveBlocked
+  tempChatArchiveBlocked,
+  type TempChatCandidate
 } from './bot-temp-chat-archive-scan'
 import { sideChatOwesNothingSync } from './bot-finished-chat-close'
 
 export type BotTempChatArchiveResult = {
   archived: string[]
   restored: string[]
+  /** Set only by a bounded pass that stopped before the end of the candidate list. */
+  nextCursor?: number
 }
 
-let reconcileQueue: Promise<void> = Promise.resolve()
+export type BotTempChatArchiveOptions = {
+  botIds?: readonly string[]
+  chatIds?: readonly string[]
+  /** Maximum candidates examined in this pass; omitted examines all. */
+  maxCandidates?: number
+  /** Candidate offset to resume a bounded pass at. */
+  cursor?: number
+}
+
+const RECONCILE_MIN_INTERVAL_MS = 2_000
+const RECONCILE_MAX_CANDIDATES = 100
+const RECONCILE_YIELD_EVERY = 10
+
+type CandidatePlan = {
+  bot: Bot
+  candidates: TempChatCandidate[]
+}
+
+type ReconcileScheduleState = {
+  running: boolean
+  pending: boolean
+  timer: ReturnType<typeof setTimeout> | null
+  lastStartedAt: number
+  cursor: number
+}
+
+const schedules = new WeakMap<OrcaRuntimeService, ReconcileScheduleState>()
+
+const scheduleStateOf = (runtime: OrcaRuntimeService): ReconcileScheduleState => {
+  let state = schedules.get(runtime)
+  if (!state) {
+    state = { running: false, pending: false, timer: null, lastStartedAt: 0, cursor: 0 }
+    schedules.set(runtime, state)
+  }
+  return state
+}
 
 /** Archives or restores a bot's temp chats once their linked items close (or reopen). One pass is
  *  idempotent: an already archived chat is only touched when new open work or a newer send arrives. */
 export async function reconcileBotTempChatArchives(
   runtime: OrcaRuntimeService,
-  options: { botIds?: readonly string[]; chatIds?: readonly string[] } = {}
+  options: BotTempChatArchiveOptions = {}
 ): Promise<BotTempChatArchiveResult> {
   const result: BotTempChatArchiveResult = { archived: [], restored: [] }
   const host = getStructuredAgentSessionHost()
@@ -82,23 +121,51 @@ export async function reconcileBotTempChatArchives(
   )
   const updates: BotChatArchiveUpdate[] = []
   const now = Date.now()
-  for (const bot of bots) {
+  const recordRows = storeReader.listRecords()
+  const plans: CandidatePlan[] = bots.map((bot) => {
     const automationIds = automationIdsByChat(runtime, bot, conversationRoot)
     const candidates = collectTempChatCandidates(
       runtime,
       bot,
       storeReader,
       laneState,
-      automationIds
+      automationIds,
+      recordRows
     ).filter(
       (candidate) =>
         !selectedChats ||
         candidate.chatIds.some((id) => selectedChats.has(id)) ||
         selectedChats.has(candidate.rootId)
     )
-    if (candidates.length === 0) {
-      continue
-    }
+    return { bot, candidates }
+  })
+  const flat = plans.flatMap((plan) => plan.candidates.map((candidate) => ({ plan, candidate })))
+  const totalCandidates = flat.length
+  const maxCandidates =
+    options.maxCandidates !== undefined && Number.isFinite(options.maxCandidates)
+      ? Math.max(1, Math.floor(options.maxCandidates))
+      : undefined
+  const truncated = maxCandidates !== undefined && totalCandidates > maxCandidates
+  const start =
+    truncated && totalCandidates > 0
+      ? Math.max(0, Math.floor(options.cursor ?? 0)) % totalCandidates
+      : 0
+  const selected =
+    truncated && maxCandidates !== undefined
+      ? Array.from(
+          { length: maxCandidates },
+          (_, index) => flat[(start + index) % totalCandidates]!
+        )
+      : flat
+  const selectedByPlan = new Map<CandidatePlan, TempChatCandidate[]>()
+  for (const { plan, candidate } of selected) {
+    const list = selectedByPlan.get(plan) ?? []
+    list.push(candidate)
+    selectedByPlan.set(plan, list)
+  }
+  let processed = 0
+  for (const [plan, candidates] of selectedByPlan) {
+    const { bot } = plan
     const allChatIds = [...new Set(candidates.flatMap((candidate) => candidate.chatIds))]
     const allAutomationIds = [
       ...new Set(candidates.flatMap((candidate) => candidate.automationIds))
@@ -124,6 +191,10 @@ export async function reconcileBotTempChatArchives(
       continue
     }
     for (const candidate of candidates) {
+      if (processed > 0 && processed % RECONCILE_YIELD_EVERY === 0) {
+        await yieldToEventLoop()
+      }
+      processed += 1
       const items = facts.filter(
         (fact) =>
           candidate.chatIds.includes(fact.chatId) ||
@@ -238,6 +309,42 @@ export async function reconcileBotTempChatArchives(
       result.archived.push(candidate.rootId)
     }
   }
+  let cleaned = 0
+  if (options.chatIds === undefined && recordRows.length > 0) {
+    const known = new Set<string>()
+    for (const row of recordRows) {
+      known.add(row.sessionId)
+      known.add(conversationRoot(row.sessionId))
+      if (isOrcaSessionId(row.sessionId)) {
+        known.add(canonicalRoot(row.sessionId))
+      }
+    }
+    const knownChat = (chatId: string): boolean =>
+      known.has(chatId) ||
+      known.has(conversationRoot(chatId)) ||
+      (isOrcaSessionId(chatId) && known.has(canonicalRoot(chatId)))
+    const selectedBots = new Set(bots.map((bot) => bot.id))
+    const touched = new Set(updates.map((update) => `${update.botId}\0${update.chatId}`))
+    for (const entry of laneState.archivedChats ?? []) {
+      if (!selectedBots.has(entry.botId) || knownChat(entry.chatId)) {
+        continue
+      }
+      const key = `${entry.botId}\0${entry.chatId}`
+      if (touched.has(key)) {
+        continue
+      }
+      updates.push({ botId: entry.botId, chatId: entry.chatId, archive: null })
+      touched.add(key)
+      archiveByKey.delete(key)
+      cleaned += 1
+    }
+  }
+  if (cleaned > 0) {
+    console.info('[bots] cleaned up stale temp chat archives', { count: cleaned })
+  }
+  if (truncated && maxCandidates !== undefined && totalCandidates > 0) {
+    result.nextCursor = (start + selected.length) % totalCandidates
+  }
   if (updates.length > 0) {
     await profileStore.applyBotChatArchives(updates)
     runtime.notifyBotsChanged?.({
@@ -288,17 +395,89 @@ export async function restoreBotTempChat(
   return { chatId: archive.chatId, restored: true }
 }
 
-/** Archives cleaned-up temp chats at startup without waiting for an item close. */
+async function runScheduledReconcile(
+  runtime: OrcaRuntimeService,
+  state: ReconcileScheduleState
+): Promise<void> {
+  const host = getStructuredAgentSessionHost()
+  try {
+    if (!host || host.deps.store.readOnly) {
+      return
+    }
+    const startedAt = Date.now()
+    const result = await reconcileBotTempChatArchives(runtime, {
+      maxCandidates: RECONCILE_MAX_CANDIDATES,
+      cursor: state.cursor
+    })
+    const durationMs = Date.now() - startedAt
+    state.cursor = result.nextCursor ?? 0
+    if (result.archived.length > 0 || result.restored.length > 0) {
+      console.info('[bots] temp chat archive reconcile', {
+        archived: result.archived.length,
+        restored: result.restored.length,
+        durationMs,
+        truncated: result.nextCursor !== undefined
+      })
+    }
+    if (result.nextCursor !== undefined) {
+      host.deps.logger.warn('temp chat archive scan reached its per-pass cap', {
+        scope: 'bot-temp-chat-archive',
+        maxCandidates: RECONCILE_MAX_CANDIDATES,
+        nextCursor: result.nextCursor,
+        durationMs
+      })
+      if (result.archived.length > 0 || result.restored.length > 0) {
+        state.pending = true
+      }
+    }
+  } catch (error: unknown) {
+    console.warn('[bots] could not reconcile temp chat archives', error)
+  } finally {
+    state.running = false
+    if (state.pending) {
+      state.pending = false
+      scheduleBotTempChatArchiveReconcile(runtime)
+    }
+  }
+}
+
+function startScheduledReconcile(runtime: OrcaRuntimeService, state: ReconcileScheduleState): void {
+  if (state.running) {
+    state.pending = true
+    return
+  }
+  state.running = true
+  state.lastStartedAt = Date.now()
+  void runScheduledReconcile(runtime, state)
+}
+
+/** Coalesces and throttles archive reconciliation: at most one pass runs, one waits, and bursty
+ *  triggers share a bounded slice of candidates until a later trigger resumes. */
 export function scheduleBotTempChatArchiveReconcile(runtime: OrcaRuntimeService): void {
   const host = getStructuredAgentSessionHost()
   if (!host || host.deps.store.readOnly) {
     return
   }
-  reconcileQueue = reconcileQueue
-    .then(async () => {
-      await reconcileBotTempChatArchives(runtime)
-    })
-    .catch((error: unknown) => {
-      console.warn('[bots] could not reconcile temp chat archives', error)
-    })
+  const state = scheduleStateOf(runtime)
+  if (state.running) {
+    state.pending = true
+    return
+  }
+  if (state.timer !== null) {
+    return
+  }
+  const wait =
+    state.lastStartedAt === 0
+      ? 0
+      : Math.max(0, RECONCILE_MIN_INTERVAL_MS - (Date.now() - state.lastStartedAt))
+  if (wait > 0) {
+    const timer = setTimeout(() => {
+      state.timer = null
+      startScheduledReconcile(runtime, state)
+    }, wait)
+    timer.unref()
+    state.timer = timer
+    return
+  }
+  startScheduledReconcile(runtime, state)
 }
