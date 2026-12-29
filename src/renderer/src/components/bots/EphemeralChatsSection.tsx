@@ -220,3 +220,64 @@ export function EphemeralChatsSection({
     </section>
   )
 }
+
+/** Archived temp chats: restorable, searchable history kept out of the active temp list. */
+export function ArchivedChatsSection({
+  bot,
+  workspaceId,
+  archivedChats,
+  hidePerson,
+  workers,
+  onFold,
+  loadMore
+}: {
+  bot: Bot
+  workspaceId?: string
+  archivedChats: readonly BotChatTreeChat[]
+  hidePerson: boolean
+  workers: ReadonlyMap<string, { open: boolean; limit: number }>
+  onFold: (chatId: string, open: boolean, limit: number) => void
+  loadMore: (chatId: string) => void
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  if (archivedChats.length === 0) {
+    return null
+  }
+  return (
+    <div className="mt-1 flex flex-col border-t border-border/50 pt-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-2xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        {open ? (
+          <ChevronDown className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronRight className="size-3.5 shrink-0" />
+        )}
+        <span>
+          {t('bots.lanes.archivedTempHeading', 'Archived ({{count}})', {
+            count: archivedChats.length
+          })}
+        </span>
+      </button>
+      {open
+        ? archivedChats.map((chat) => (
+            <BotChatTreeGroup
+              key={chat.chatId}
+              bot={bot}
+              workspaceId={workspaceId}
+              chat={chat}
+              hidePerson={hidePerson}
+              unfolded={workers.get(chat.chatId)?.open ?? false}
+              limit={workers.get(chat.chatId)?.limit}
+              onFold={(nextOpen, limit) => onFold(chat.chatId, nextOpen, limit)}
+              loadMore={loadMore}
+            />
+          ))
+        : null}
+    </div>
+  )
+}

@@ -12,6 +12,7 @@ import { botChatForOpen } from './bots/chats/chat-reach'
 import { botNamed, namedOrCallerBot } from './bots/access/caller-bot'
 import { focusOpensBotGroupRoom } from './bots/chats/chat-group-room'
 import { BOT_CHATS_CLOSE_METHOD } from './bots/chats/chats-close'
+import { BOT_CHATS_RESTORE_METHOD } from './bots/chats/chats-restore'
 import { botShareScopeOf } from '../../../bots/team-share/bot-share-chats'
 import { defineMethod, InvalidArgumentError, notShared } from '../core'
 import { readBotChats } from './bots/chats/chat-list'
@@ -114,5 +115,6 @@ export const BOT_CHATS_METHODS = [
   BOT_CHATS_UNSEEN_METHOD,
   BOT_CHATS_SEEN_METHOD,
   BOT_CHATS_CLOSE_METHOD,
+  BOT_CHATS_RESTORE_METHOD,
   BOT_CHATS_OPEN_METHOD
 ]

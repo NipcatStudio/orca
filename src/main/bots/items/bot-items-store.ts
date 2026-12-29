@@ -1,6 +1,7 @@
 // Bot items on this host (bot-items.sqlite, next to bot-work.sqlite): one row of current state per
 // item and an append-only event log, each write one transaction with any mail it owes. The status machine and who may write which field are enforced inside those transactions.
 import type SyncDatabase from '../../sqlite/sync-database'
+import { archiveCoordinators, archiveHasDebt } from '../chats/bot-temp-chat-archive-debt'
 import {
   BotPrWatchTables,
   type BotPrWatchArmInput,
@@ -190,6 +191,9 @@ export class BotItemsStore {
   chatsHoldingItems: BotItemsReads['chatsHoldingItems'] = (...args) =>
     this.reads.chatsHoldingItems(...args)
   openInChats: BotItemsReads['openInChats'] = (...args) => this.reads.openInChats(...args)
+  archiveItems: BotItemsReads['archiveItems'] = (...args) => this.reads.archiveItems(...args)
+  archiveCoordinators = archiveCoordinators
+  archiveHasDebt = archiveHasDebt
   markFacts: BotItemsReads['markFacts'] = (...args) => this.reads.markFacts(...args)
   closes: BotItemsReads['closes'] = (...args) => this.reads.closes(...args)
   viewRows: BotItemsReads['viewRows'] = (...args) =>

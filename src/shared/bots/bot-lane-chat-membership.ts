@@ -20,6 +20,8 @@ export type BotLaneChatPartition = {
   chatByLaneId: Map<string, BotChatTreeChat>
   retiredChats: RetiredLaneChat[]
   ephemeralChats: BotChatTreeChat[]
+  /** Temp chats soft-archived after their items closed; kept out of the active temp list. */
+  archivedChats: BotChatTreeChat[]
 }
 
 export type BotLaneWorkersSummary = {
@@ -110,8 +112,15 @@ export function partitionBotChatsByLanes(
   const chatByLaneId = new Map<string, BotChatTreeChat>()
   const retiredChats: RetiredLaneChat[] = []
   const ephemeralChats: BotChatTreeChat[] = []
+  const archivedChats: BotChatTreeChat[] = []
+  const addEphemeral = (chat: BotChatTreeChat): void => {
+    ;(chat.archived ? archivedChats : ephemeralChats).push(chat)
+  }
   if (lanes.length === 0) {
-    return { activeLanes, chatByLaneId, retiredChats, ephemeralChats: [...chats] }
+    for (const chat of chats) {
+      addEphemeral(chat)
+    }
+    return { activeLanes, chatByLaneId, retiredChats, ephemeralChats, archivedChats }
   }
 
   for (const chat of chats) {
@@ -133,9 +142,9 @@ export function partitionBotChatsByLanes(
       }
       continue
     }
-    ephemeralChats.push(chat)
+    addEphemeral(chat)
   }
-  return { activeLanes, chatByLaneId, retiredChats, ephemeralChats }
+  return { activeLanes, chatByLaneId, retiredChats, ephemeralChats, archivedChats }
 }
 
 /** Workers belonging to `lane`: its current chat's workers plus any worker linked via Dispatch to an item in `lane`. */

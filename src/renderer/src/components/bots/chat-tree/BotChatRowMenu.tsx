@@ -2,7 +2,7 @@
 // Open, then Delete chat (stopping it when it runs), off with the reason while it can't go. The live
 // Home, where the agent's mail and connectors land, has no Delete.
 import type React from 'react'
-import { ArrowUpRight, Ellipsis, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Ellipsis, RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { MenuItemBlockedReason } from '@/components/ui/menu-item-blocked-reason'
 import { useTranslate } from '@/i18n/use-translate'
+import { callBotRpc } from '@/lib/bot-hosts'
 import { cn } from '@/lib/class-names'
 import {
   useDeleteOrcaChat,
@@ -55,12 +56,24 @@ function BotChatMenuItems({
   const label = t('bots.chats.delete', 'Delete chat')
   const promotable =
     onPromoteToLane && !chat.closed && chat.origin !== 'home' && !chat.homeOf && !chat.run
+  const restore = (): void => {
+    void callBotRpc({ hostId: bot.hostId }, 'bots.chats.restore', {
+      botId: bot.id,
+      chatId: chat.chatId
+    }).catch((error: unknown) => console.error('Failed to restore bot chat:', error))
+  }
   return (
     <>
       <Item onSelect={onOpen}>
         <ArrowUpRight className="size-3.5" />
         {t('bots.chats.open', 'Open')}
       </Item>
+      {chat.archived && !bot.shareViewer ? (
+        <Item onSelect={restore}>
+          <RotateCcw className="size-3.5" />
+          {t('bots.chats.restore', 'Restore chat')}
+        </Item>
+      ) : null}
       {promotable ? (
         <Item onSelect={onPromoteToLane}>
           <BotLaneIcon className="size-3.5" />

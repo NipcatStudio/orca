@@ -146,6 +146,14 @@ export const BotChatsClose = lazyZodSchema(() =>
   })
 )
 
+/** One archived temp chat of a bot, returned to the temp list with its history intact. */
+export const BotChatRestore = lazyZodSchema(() =>
+  z.object({
+    botId: requiredString('Missing bot id'),
+    chatId: requiredString('Missing chat id')
+  })
+)
+
 /** Every bot with what it is for; run from a bot's chat, that bot is marked as itself. */
 /** `allComputers`: the paired servers' bots too, after this host's own; `withoutChats`: no Chats
  *  line, so no bot's chats are read. */

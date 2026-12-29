@@ -2,10 +2,136 @@ import { randomUUID } from 'node:crypto'
 import type { Bot } from '#shared/bot-types'
 import { botHome, sameBotHome, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
 import { botShareUsable } from '#shared/bots/sharing/bot-team-shares'
-import type { BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import type {
+  BotChatArchive,
+  BotChatArchiveUpdate,
+  BotLane,
+  BotLaneStore
+} from '#shared/bots/bot-lanes'
 
 export function emptyBotLanes(): BotLaneStore {
   return { lanes: [], memberships: [] }
+}
+
+const sameArchive = (a: BotChatArchive, b: BotChatArchive): boolean =>
+  a.botId === b.botId &&
+  a.chatId === b.chatId &&
+  a.archivedAt === b.archivedAt &&
+  a.restoredAt === b.restoredAt
+
+function validArchive(value: unknown): BotChatArchive | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const entry = value as Record<string, unknown>
+  if (
+    typeof entry.botId !== 'string' ||
+    !entry.botId ||
+    typeof entry.chatId !== 'string' ||
+    !entry.chatId ||
+    typeof entry.archivedAt !== 'number' ||
+    !Number.isFinite(entry.archivedAt) ||
+    entry.archivedAt <= 0 ||
+    (entry.restoredAt !== undefined &&
+      (typeof entry.restoredAt !== 'number' ||
+        !Number.isFinite(entry.restoredAt) ||
+        entry.restoredAt <= 0))
+  ) {
+    return null
+  }
+  const extra = Object.keys(entry).some(
+    (key) => key !== 'botId' && key !== 'chatId' && key !== 'archivedAt' && key !== 'restoredAt'
+  )
+  if (
+    !extra &&
+    typeof value === 'object' &&
+    'botId' in value &&
+    'chatId' in value &&
+    'archivedAt' in value &&
+    (entry.restoredAt === undefined ? !('restoredAt' in entry) : true)
+  ) {
+    return value as BotChatArchive
+  }
+  return {
+    botId: entry.botId,
+    chatId: entry.chatId,
+    archivedAt: entry.archivedAt,
+    ...(entry.restoredAt !== undefined ? { restoredAt: entry.restoredAt } : {})
+  }
+}
+
+/** Drops malformed or duplicate temp-chat archive rows; returns the same array when already clean. */
+export function normalizeBotChatArchives(value: unknown): BotChatArchive[] | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (!Array.isArray(value)) {
+    return undefined
+  }
+  const byKey = new Map<string, BotChatArchive>()
+  let changed = false
+  for (const raw of value) {
+    const entry = validArchive(raw)
+    if (!entry) {
+      changed = true
+      continue
+    }
+    const key = `${entry.botId}\0${entry.chatId}`
+    const existing = byKey.get(key)
+    if (existing) {
+      changed = true
+      if (entry.archivedAt > existing.archivedAt) {
+        byKey.set(key, entry)
+      }
+      continue
+    }
+    byKey.set(key, entry)
+  }
+  if (!changed) {
+    return value as BotChatArchive[]
+  }
+  return [...byKey.values()]
+}
+
+export function applyBotChatArchivesToStore(
+  state: BotLaneStore,
+  updates: readonly BotChatArchiveUpdate[]
+): BotLaneStore {
+  if (updates.length === 0) {
+    return state
+  }
+  const byKey = new Map(
+    (state.archivedChats ?? []).map((entry) => [`${entry.botId}\0${entry.chatId}`, entry])
+  )
+  let changed = false
+  for (const update of updates) {
+    const key = `${update.botId}\0${update.chatId}`
+    const existing = byKey.get(key)
+    if (update.archive === null) {
+      if (existing) {
+        byKey.delete(key)
+        changed = true
+      }
+      continue
+    }
+    const archive = validArchive(update.archive)
+    if (!archive || archive.botId !== update.botId || archive.chatId !== update.chatId) {
+      continue
+    }
+    if (!existing || !sameArchive(existing, archive)) {
+      byKey.set(key, archive)
+      changed = true
+    }
+  }
+  if (!changed) {
+    return state
+  }
+  const archivedChats = [...byKey.values()]
+  if (archivedChats.length === 0) {
+    const { archivedChats: _drop, ...rest } = state
+    return rest
+  }
+  return { ...state, archivedChats }
 }
 
 export function assertBotLaneAvailable(state: BotLaneStore, lane: BotLane): void {
@@ -81,7 +207,9 @@ export function replaceBotLane(state: BotLaneStore, lane: BotLane): BotLaneStore
       })
     }
   }
-  return { lanes, memberships }
+  return state.archivedChats
+    ? { lanes, memberships, archivedChats: state.archivedChats }
+    : { lanes, memberships }
 }
 
 export function projectBotHomeLanes(
@@ -100,7 +228,8 @@ export function projectBotHomeLanes(
           ...lane,
           currentChatId: lane.currentChatId ? rootOf(lane.currentChatId) : null
         })),
-        memberships: canonical
+        memberships: canonical,
+        ...(state.archivedChats ? { archivedChats: state.archivedChats } : {})
       }
     : state
   for (const bot of bots) {

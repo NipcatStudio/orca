@@ -69,6 +69,7 @@ export function useBotSidebarLanes(
   return {
     activeLanes: partitioned.activeLanes,
     ephemeralChats: partitioned.ephemeralChats,
+    archivedChats: partitioned.archivedChats,
     items,
     pinnedWorktreeIds,
     dialogMode,

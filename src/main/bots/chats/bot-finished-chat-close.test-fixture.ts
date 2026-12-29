@@ -67,6 +67,12 @@ export const asyncItemsRemote = (store: BotItemsStore, onItemsRead?: () => void)
     },
     openInChats: async (botId: string, chatIds: readonly string[], limit: number) =>
       store.openInChats(botId, chatIds, limit),
+    archiveItems: async (
+      botId: string,
+      chatIds: readonly string[],
+      automationIds: readonly string[],
+      references?: readonly { itemNumber: number; urlToken: string }[]
+    ) => store.archiveItems(botId, chatIds, automationIds, references),
     list: async (query: Parameters<BotItemsStore['list']>[0]) => store.list(query)
   })
 
