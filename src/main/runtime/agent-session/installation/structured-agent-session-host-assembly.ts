@@ -267,6 +267,9 @@ export async function installOnJournal(
     ...(deps.queuedAgentMessageOwed ? { queuedAgentMessageOwed: deps.queuedAgentMessageOwed } : {}),
     ...(deps.startupLimits ? { startupLimits: deps.startupLimits } : {}),
     ...(deps.onSessionTabHidden ? { onSessionTabHidden: deps.onSessionTabHidden } : {}),
+    ...(deps.onSessionLastViewerLeft
+      ? { onSessionLastViewerLeft: deps.onSessionLastViewerLeft }
+      : {}),
     ...(deps.onMessageAdmitted ? { onMessageAdmitted: deps.onMessageAdmitted } : {}),
     ...(deps.onPermissionPicked ? { onPermissionPicked: deps.onPermissionPicked } : {}),
     ...(deps.launchAccountHome ? { launchAccountHome: deps.launchAccountHome } : {}),

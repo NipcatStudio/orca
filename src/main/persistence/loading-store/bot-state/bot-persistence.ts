@@ -1,6 +1,11 @@
 import { createChatOrcaSessionIdResolver } from '../../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import type { Bot } from '../../../../shared/bot-types'
-import type { BotChatArchiveUpdate, BotLane, BotLaneStore } from '#shared/bots/bot-lanes'
+import type {
+  BotChatArchiveApplyOptions,
+  BotChatArchiveUpdate,
+  BotLane,
+  BotLaneStore
+} from '#shared/bots/bot-lanes'
 import { persistBotLane } from './bot-lane-persistence'
 import { applyBotChatArchivesToStore, emptyBotLanes, projectBotHomeLanes } from './bot-lane-state'
 import { splitBotsByOlderBuildSupport } from '../../../../shared/bots/sharing/bot-older-build-support'
@@ -118,7 +123,10 @@ export class BotPersistence {
   }
 
   /** Archives or restores temp chats in memory and on disk, rolling back if the profile write fails. */
-  async applyBotChatArchives(updates: readonly BotChatArchiveUpdate[]): Promise<void> {
+  async applyBotChatArchives(
+    updates: readonly BotChatArchiveUpdate[],
+    options?: BotChatArchiveApplyOptions
+  ): Promise<void> {
     if (!this.writes) {
       throw new Error('BotPersistence requires writes to persist bot chat archives')
     }
@@ -126,8 +134,12 @@ export class BotPersistence {
       return
     }
     await this.writes.runDurableMutation(() => {
+      const accepted = options?.accept ? updates.filter(options.accept) : updates
+      if (accepted.length === 0) {
+        return { value: null, persist: false as const }
+      }
       const previous = this.runtime.state.botLanes ?? emptyBotLanes()
-      const next = applyBotChatArchivesToStore(previous, updates)
+      const next = applyBotChatArchivesToStore(previous, accepted)
       if (next === previous) {
         return { value: null, persist: false as const }
       }

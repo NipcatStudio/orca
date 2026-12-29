@@ -174,6 +174,7 @@ export function MobileBotPanel(props: {
       client: props.client,
       online: props.online,
       botId: bot.id,
+      shareViewer: Boolean(bot.shareViewer),
       routeBot: props.routeBot
     },
     showToast

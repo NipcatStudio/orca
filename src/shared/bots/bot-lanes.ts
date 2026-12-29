@@ -75,6 +75,11 @@ export type BotChatArchiveUpdate = {
   archive: BotChatArchive | null
 }
 
+/** Rechecks candidate updates inside the durable persistence callback. */
+export type BotChatArchiveApplyOptions = {
+  accept?: (update: BotChatArchiveUpdate) => boolean
+}
+
 export type BotLaneStore = {
   lanes: BotLane[]
   memberships: BotLaneChatMembership[]

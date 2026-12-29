@@ -102,5 +102,7 @@ export type AgentSessionSubscribersHooks = SubscriberFieldHooks & {
   readWorkFrame?: StructuredAgentSessionWorkFrameReader
   /** The session gained its first, or lost its last, subscriber that shows prompt suggestions. */
   onPromptSuggestionInterest?: (sessionId: string, wanted: boolean) => void
+  /** The session's last viewer left (its last unsubscribe or failed stream). */
+  onLastSubscriberClosed?: (sessionId: string) => void
   now?: () => number
 }
