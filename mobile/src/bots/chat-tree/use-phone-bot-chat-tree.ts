@@ -208,12 +208,19 @@ export function usePhoneBotChatTree({
             return
           }
           setPages((current) => {
-            const base = current.botId === botId ? current.byChat : {}
+            if (current.botId !== botId) {
+              return current
+            }
+            const base = current.byChat
             return {
               botId,
               byChat: {
                 ...base,
-                [chatId]: rememberPhoneBotChatLoadedPage(base[chatId], shown, page.finished)
+                [chatId]: rememberPhoneBotChatLoadedPage(
+                  base[chatId],
+                  page.finished,
+                  pageState ?? null
+                )
               }
             }
           })

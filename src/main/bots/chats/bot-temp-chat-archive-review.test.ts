@@ -458,6 +458,96 @@ describe('temp chat archive review fixes', () => {
     expect(store.get(homeItem)?.status).toBe('working')
   })
 
+  async function archivedReview() {
+    const context = await setup()
+    const { store, bot, runtime, rig } = context
+    store.add(
+      {
+        ownerBotId: bot.id,
+        chatId: HOME,
+        status: 'working',
+        source: { kind: 'automation', title: 'Home review' },
+        title: 'Home review item',
+        links: [{ kind: 'url', ref: 'https://example.com/reviews/757262' }]
+      },
+      { kind: 'bot', botId: bot.id, chatId: HOME }
+    )
+    addDoneItem(store, bot.id, TASK_CHAT, 'Direct finished work', HOST_TEST_NOW)
+    const reconcile = () => reconcileBotTempChatArchives(runtime, { chatIds: [TASK_CHAT] })
+    expect((await reconcile()).archived).toEqual([TASK_CHAT])
+    const setReference = (linked: boolean) =>
+      rig.host.deps.store.setConversationName(
+        TASK_CHAT,
+        linked ? 'Swarm #757262 (Item 1) run 140' : 'Finished work'
+      )
+    return { ...context, reconcile, setReference }
+  }
+
+  it('restores an archived chat when its first read gains an open Home review reference', async () => {
+    const { runtime, store, reconcile, setReference, getArchives } = await archivedReview()
+    const remote = asyncItemsRemote(store)
+    vi.spyOn(runtime.botItems, 'existingStore').mockResolvedValue(remote)
+    vi.spyOn(remote, 'archiveItems').mockImplementationOnce(async (...args) => {
+      const facts = store.archiveItems(...args)
+      await setReference(true)
+      return facts
+    })
+    expect((await reconcile()).restored).toEqual([TASK_CHAT])
+    expect(getArchives()[0]?.restoredAt).toEqual(expect.any(Number))
+  })
+
+  it.each(['validation', 'accept'])(
+    'keeps an archive when its only open reference disappears at %s',
+    async (phase) => {
+      const { runtime, store, profile, reconcile, setReference, getArchives } =
+        await archivedReview()
+      await setReference(true)
+      const before = getArchives()
+      if (phase === 'validation') {
+        const remote = asyncItemsRemote(store)
+        vi.spyOn(runtime.botItems, 'existingStore').mockResolvedValue(remote)
+        const read = remote.archiveItems
+        vi.spyOn(remote, 'archiveItems')
+          .mockImplementationOnce(read)
+          .mockImplementationOnce(async (...args) => {
+            const facts = await read(...args)
+            await setReference(false)
+            return facts
+          })
+      } else {
+        const apply = profile.applyBotChatArchives
+        profile.applyBotChatArchives = async (updates, options) => {
+          await setReference(false)
+          return apply(updates, options)
+        }
+      }
+      expect((await reconcile()).restored).toEqual([])
+      expect(getArchives()).toEqual(before)
+    }
+  )
+
+  it('rescans a reopened chat after unrelated comments invalidate the entire initial read batch', async () => {
+    const { store, bot, runtime, itemWrites, getArchives } = await setup()
+    const done = addDoneItem(store, bot.id, TASK_CHAT, 'Archived work', HOST_TEST_NOW)
+    const reconcile = () => reconcileBotTempChatArchives(runtime, { chatIds: [TASK_CHAT] })
+    expect((await reconcile()).archived).toEqual([TASK_CHAT])
+    store.set(done, { status: 'working' }, BOT_ACTOR, HOST_TEST_NOW + 1_000)
+    const remote = asyncItemsRemote(store)
+    vi.spyOn(runtime.botItems, 'existingStore').mockResolvedValue(remote)
+    let comments = 3
+    vi.spyOn(remote, 'archiveItems').mockImplementation(async (...args) => {
+      const facts = store.archiveItems(...args)
+      if (comments > 0) {
+        comments -= 1
+        itemWrites.sent('comment', ['unrelated'])
+        itemWrites.bump()
+      }
+      return facts
+    })
+    expect((await reconcile()).restored).toEqual([TASK_CHAT])
+    expect(getArchives()[0]?.restoredAt).toEqual(expect.any(Number))
+  })
+
   it('restores after an unrelated item write during validation and a subsequent reopen', async () => {
     const { store, bot, runtime, getArchives, itemWrites } = await setup()
     const done = addDoneItem(store, bot.id, TASK_CHAT, 'Archived work', HOST_TEST_NOW)

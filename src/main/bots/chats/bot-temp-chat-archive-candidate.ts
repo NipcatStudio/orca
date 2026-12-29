@@ -8,16 +8,13 @@ import type {
 import {
   botChatArchiveActive,
   botTempChatReferenceMatches,
-  decideBotTempChatArchive,
-  parseBotTempChatItemReference
+  decideBotTempChatArchive
 } from '../../../shared/bots/bot-temp-chat-archive'
 import { isOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { createChatOrcaSessionIdResolver } from '../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import {
-  clearedInto,
   resolveLineageRunningSession,
-  type AgentSessionRecordReader,
   type IndexedAgentSessionRecordReader
 } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
@@ -183,32 +180,12 @@ export function archiveFactFingerprint(facts: readonly ArchiveItemFact[]): strin
   )
 }
 
-export function refreshTempChatCandidate(
-  candidate: TempChatCandidate,
-  storeReader: AgentSessionRecordReader
-): TempChatCandidate | null {
-  const live = resolveLineageRunningSession(storeReader, candidate.rootId)
-  if (
-    live.kind !== 'here' ||
-    !isOrcaSessionId(live.sessionId) ||
-    live.sessionId !== candidate.sessionId ||
-    clearedInto(live.record) !== null
-  ) {
-    return null
-  }
-  return {
-    ...candidate,
-    record: live.record,
-    reference: parseBotTempChatItemReference(live.record.conversationName ?? '')
-  }
-}
-
-/** Rebuilds a candidate's live record, title reference, lineage and automation links. */
-export function rebuildTempChatCandidate(
+/** Rebuild title references, lineage and automation links once per batch. */
+export function rebuildTempChatCandidates(
   state: TempChatArchivePassState,
   bot: Bot,
-  previous: TempChatCandidate
-): TempChatCandidate | null {
+  previous: readonly TempChatCandidate[]
+): Map<string, TempChatCandidate> {
   const conversationRoot = createChatOrcaSessionIdResolver(state.storeReader)
   const context = createTempChatScanContext(
     state.runtime,
@@ -217,11 +194,9 @@ export function rebuildTempChatCandidate(
     state.laneState,
     automationIdsByChat(state.runtime, bot, conversationRoot)
   )
-  return (
-    collectTempChatCandidatesForChat(context, previous.chatIds).find(
-      (candidate) => candidate.rootId === previous.rootId
-    ) ?? null
-  )
+  const chatIds = previous.flatMap((candidate) => candidate.chatIds)
+  const rebuilt = collectTempChatCandidatesForChat(context, chatIds)
+  return new Map(rebuilt.map((candidate) => [candidate.rootId, candidate]))
 }
 
 export type BotTempChatArchiveFactsRead = {
@@ -236,7 +211,7 @@ export async function readBotTempChatArchiveFacts(
   itemsStore: BotItemsRemote,
   bot: Bot,
   candidates: readonly TempChatCandidate[]
-): Promise<BotTempChatArchiveFactsRead | null> {
+): Promise<BotTempChatArchiveFactsRead | 'invalidated' | null> {
   const allChatIds = [...new Set(candidates.flatMap((candidate) => candidate.chatIds))]
   const allAutomationIds = [...new Set(candidates.flatMap((candidate) => candidate.automationIds))]
   const references = [
@@ -265,7 +240,7 @@ export async function readBotTempChatArchiveFacts(
       return null
     }
   }
-  return null
+  return 'invalidated'
 }
 
 export function tempChatCandidateChanged(
@@ -390,7 +365,7 @@ export async function evaluateTempChatCandidate(
       bot,
       candidate,
       update,
-      guard: revisionsUnchanged,
+      guard: () => revisionsUnchanged() && liveSessionCurrent(),
       sessionCurrent: liveSessionCurrent,
       outcome: { kind: 'restored', rootId: candidate.rootId },
       matchedFacts: items,
