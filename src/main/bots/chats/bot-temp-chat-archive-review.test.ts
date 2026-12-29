@@ -93,7 +93,7 @@ describe('temp chat archive review fixes', () => {
     const linkedSessions = new Set<string>()
     const bg = {
       bots: [bot],
-      folders: [{ id: HOME_FOLDER_ID, folderPath: '/tmp/bots/archive-bot' }]
+      folders: [{ id: HOME_FOLDER_ID, folderPath: join(tmpDir, 'archive-bot') }]
     }
     const profile = {
       getFolderWorkspaces: () => bg.folders,
