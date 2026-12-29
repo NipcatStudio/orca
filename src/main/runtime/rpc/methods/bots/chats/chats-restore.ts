@@ -7,7 +7,7 @@ import { botNamed } from '../access/caller-bot'
 export const BOT_CHATS_RESTORE_METHOD = defineMethod({
   name: 'bots.chats.restore',
   ...notShared('workspace'),
-  callers: { phone: 'refused', teammate: 'refused' },
+  callers: { phone: 'execution-host', teammate: 'refused' },
   params: BotChatRestore,
   handler: async (params, context) => {
     context.runtime.bots.assertEnabled()

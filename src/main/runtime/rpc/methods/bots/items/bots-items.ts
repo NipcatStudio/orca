@@ -241,7 +241,9 @@ async function runReassign(
   if (out.eventId !== null && target.kind === 'bot') {
     await runtime.botItems.sendOwedMail()
   }
-  scheduleBotTempChatArchiveReconcile(runtime)
+  scheduleBotTempChatArchiveReconcile(runtime, {
+    chatIds: [...new Set([item.chatId, updated.chatId])]
+  })
   return { item: shown!, eventId: out.eventId === null ? null : botItemEventId(out.eventId) }
 }
 

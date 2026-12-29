@@ -164,10 +164,10 @@ const SET = defineMethod({
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
         (error: unknown) => console.warn('[bots] could not close finished task chat', error)
       )
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
     }
     if ((status !== undefined || params.lane !== undefined) && !closing && !outcome.unchanged) {
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
     }
     // A tip back to the bot when its ask may be hard to read; the ask is already posted as written.
     const wrote = outcome.asked || Boolean(comment?.trim()) || ask !== undefined
@@ -254,7 +254,7 @@ async function closeBotItem(
     void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
       (error: unknown) => console.warn('[bots] could not close finished task chat', error)
     )
-    scheduleBotTempChatArchiveReconcile(context.runtime)
+    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
   }
   return result
 }
@@ -314,7 +314,7 @@ const LINK = defineMethod({
     )
     const result = await writeResult(context, outcome, writer)
     if (!outcome.unchanged) {
-      scheduleBotTempChatArchiveReconcile(context.runtime)
+      scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [item.chatId] })
     }
     return result
   }

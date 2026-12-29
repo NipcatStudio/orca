@@ -94,7 +94,7 @@ export async function addItem(
       writer.actor
     )
     const result = await writeResult(context, outcome, writer)
-    scheduleBotTempChatArchiveReconcile(context.runtime)
+    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [result.item.chat.id] })
     return result
   }
   const uid = randomUUID()
@@ -136,7 +136,7 @@ export async function addItem(
       writer.actor
     )
     const result = await writeResult(context, outcome, writer)
-    scheduleBotTempChatArchiveReconcile(context.runtime)
+    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [result.item.chat.id] })
     return result
   } finally {
     sent.nudge()
