@@ -175,6 +175,8 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
   botWorkspaceCheck?: () => (location: AgentSessionRecord['location']) => boolean
   /** See `StructuredAgentSessionHostDeps.onSessionTabHidden`. */
   onSessionTabHidden?: StructuredAgentSessionHostDeps['onSessionTabHidden']
+  /** See `StructuredAgentSessionHostDeps.onSessionLastViewerLeft`. */
+  onSessionLastViewerLeft?: StructuredAgentSessionHostDeps['onSessionLastViewerLeft']
   /** See `StructuredAgentSessionHostDeps.onPermissionPicked`. */
   onPermissionPicked?: StructuredAgentSessionHostDeps['onPermissionPicked']
   assertNoTerminalWriter?: StructuredAgentSessionHostDeps['assertNoTerminalWriter']

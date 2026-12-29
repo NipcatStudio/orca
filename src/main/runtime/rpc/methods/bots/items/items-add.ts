@@ -33,7 +33,7 @@ import {
   type BotItemWriteResult
 } from './write-support'
 import { botItemPeopleOfChat } from '../../../../../bots/items/bot-item-access'
-import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
+import { scheduleBotTempChatArchiveForItems } from '../../../../../bots/chats/bot-temp-chat-archive'
 import { laneOfChat, requireBotLane } from '../../../../../bots/bot-lanes'
 import {
   assertLanePeople,
@@ -86,7 +86,8 @@ export async function addItem(
     target.id === writer.bot.id &&
     params.chat === undefined &&
     (params.lane === undefined ||
-      (laneTarget && runtime.parts.bots.botItems.chatRootOf(laneTarget.sessionId) === writer.actor.chatId))
+      (laneTarget &&
+        runtime.parts.bots.botItems.chatRootOf(laneTarget.sessionId) === writer.actor.chatId))
   ) {
     const outcome = await store.add(
       {
@@ -101,7 +102,15 @@ export async function addItem(
       writer.actor
     )
     const result = await writeResult(context, outcome, writer)
-    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [result.item.chat.id] })
+    await scheduleBotTempChatArchiveForItems(context.runtime, {
+      items: [
+        {
+          uid: result.item.uid,
+          chatId: result.item.chat.id,
+          ownerBotId: result.item.owner.botId
+        }
+      ]
+    })
     return result
   }
   const uid = randomUUID()
@@ -143,7 +152,15 @@ export async function addItem(
       writer.actor
     )
     const result = await writeResult(context, outcome, writer)
-    scheduleBotTempChatArchiveReconcile(context.runtime, { chatIds: [result.item.chat.id] })
+    await scheduleBotTempChatArchiveForItems(context.runtime, {
+      items: [
+        {
+          uid: result.item.uid,
+          chatId: result.item.chat.id,
+          ownerBotId: result.item.owner.botId
+        }
+      ]
+    })
     return result
   } finally {
     sent.nudge()

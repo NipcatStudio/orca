@@ -73,7 +73,11 @@ export const asyncItemsRemote = (store: BotItemsStore, onItemsRead?: () => void)
       automationIds: readonly string[],
       references?: readonly { itemNumber: number; urlToken: string }[]
     ) => store.archiveItems(botId, chatIds, automationIds, references),
-    list: async (query: Parameters<BotItemsStore['list']>[0]) => store.list(query)
+    archiveCoordinators: async (path: string) => store.archiveCoordinators(path),
+    archiveHasDebt: async (...args: Parameters<BotItemsStore['archiveHasDebt']>) =>
+      store.archiveHasDebt(...args),
+    list: async (query: Parameters<BotItemsStore['list']>[0]) => store.list(query),
+    links: async (uid: string) => store.links(uid)
   })
 
 export const attachChat = (

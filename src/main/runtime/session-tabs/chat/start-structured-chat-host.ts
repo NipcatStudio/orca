@@ -1,4 +1,5 @@
 import { backfillInstalledBotBackgroundChats } from '../../../bots/runs/bot-background-chat-backfill'
+import { scheduleBotTempChatArchiveReconcile } from '../../../bots/chats/bot-temp-chat-archive'
 import type { RuntimeStructuredAgentSessionHostBootstrapContext as ChatHostBootstrap } from '../../agent-session/installation/runtime-structured-agent-session-bootstrap'
 import type { StructuredAgentSessionHostRequest } from '../../agent-session/installation/structured-agent-session-runtime'
 import type { ChatWorkerRuntimeEvents } from '../../orchestration/workers/turn-stops/chat-worker-runtime-events'
@@ -103,6 +104,10 @@ function sessionEventDeps(
     onStructuredSessionTabHidden: (sessionId) => {
       structuredSessionMail.onTabHidden(sessionId)
       threads().chatTabHidden(sessionId)
+      scheduleBotTempChatArchiveReconcile(host.service, { chatIds: [sessionId] })
+    },
+    onStructuredSessionLastViewerLeft: (sessionId) => {
+      scheduleBotTempChatArchiveReconcile(host.service, { chatIds: [sessionId] })
     },
     structuredChatMessageOwed: (sessionId, from) => structuredSessionMail.owed(sessionId, from),
     redriveRestoredStructuredMail: () => mail.redriveRestoredStructuredMail(),

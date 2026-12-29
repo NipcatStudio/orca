@@ -91,19 +91,42 @@ export class BotConversationActsForStore {
     sessionIds: readonly string[],
     purpose?: 'work-person'
   ): Map<string, BotConversationActsFor> {
-    if (sessionIds.length === 0) {
-      return new Map()
-    }
     const omit = purpose === 'work-person' ? JSON.stringify(OWNER_ACTS_FOR) : null
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the schema above pins every column as TEXT.
-    const rows = this.db
-      .prepare(`SELECT session_id, acts_for, triggered_by, list_holder, automation_id, new_chat_id FROM bot_conversation_acts_for
-       WHERE session_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR acts_for <> ?2)`)
-      .all(JSON.stringify(sessionIds), omit) as ActsForRow[]
+    const rows = this.listRows('session_id', sessionIds, omit)
     return new Map(rows.map((row) => [row.session_id, parseActsForRow(row)]))
   }
 
-  /** Removes acts-for rows for a deleted bot's sessions and teammate tab lists. */
+  private listRows(
+    column: 'session_id' | 'automation_id',
+    ids: readonly string[],
+    omit: string | null = null
+  ): ActsForRow[] {
+    if (ids.length === 0) {
+      return []
+    }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the schema above pins every column as TEXT.
+    return this.db
+      .prepare(`SELECT session_id, acts_for, triggered_by, list_holder, automation_id FROM bot_conversation_acts_for
+       WHERE ${column} IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR acts_for <> ?2)`)
+      .all(JSON.stringify(ids), omit) as ActsForRow[]
+  }
+
+  /** Roots by the automation recorded at their start, including runs evicted from history. */
+  listBotConversationRootsByAutomation(automationIds: readonly string[]): Map<string, string[]> {
+    const rows = this.listRows('automation_id', automationIds)
+    const byAutomation = new Map<string, string[]>()
+    for (const row of rows) {
+      if (!row.automation_id) {
+        continue
+      }
+      const roots = byAutomation.get(row.automation_id) ?? []
+      roots.push(row.session_id)
+      byAutomation.set(row.automation_id, roots)
+    }
+    return byAutomation
+  }
+
+  /** Removes acts-for rows for a deleted bot's conversation roots and teammate tab lists. */
   deleteBotConversationActsFor(input: {
     sessionIds?: readonly string[]
     listHolderPrefix?: string

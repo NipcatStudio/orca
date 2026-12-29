@@ -33,6 +33,9 @@ export function botSidebarListedChats(
 ): BotChatTreeChat[] {
   const ownPanes = new Set(ownChats?.map((chat) => chat.paneKey))
   return chats.filter((chat) => {
+    if (chat.restoredAt !== undefined) {
+      return true
+    }
     if (chat.closed) {
       return false
     }

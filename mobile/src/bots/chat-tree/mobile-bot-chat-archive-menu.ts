@@ -44,6 +44,19 @@ export function mobileBotChatMenuOffered(actions: readonly MobileBotChatMenuActi
   return actions.some((action) => action.kind !== 'open')
 }
 
+/** Restore is offered only online and on the owner's page, not a shared bot's read-only copy. */
+export function mobileBotRestoreAllowed(input: {
+  online: boolean
+  shareViewer?: boolean
+}): boolean {
+  return input.online && input.shareViewer !== true
+}
+
+/** A restore answer only counts as restored when the host changed the archive record. */
+export function mobileBotRestoreSucceeded(result: { restored: boolean }): boolean {
+  return result.restored === true
+}
+
 export function restoreMobileBotChat<Result>(
   send: (
     method: string,

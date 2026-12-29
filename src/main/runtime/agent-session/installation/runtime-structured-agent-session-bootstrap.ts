@@ -105,6 +105,7 @@ export type RuntimeStructuredAgentSessionHostBootstrapContext = {
   structuredAgentStatusSinkFn: StructuredAgentSessionStatusSink | null
   onSessionTabsChanged?: () => void
   onStructuredSessionTabHidden: NonNullable<StructuredHostDeps['onSessionTabHidden']>
+  onStructuredSessionLastViewerLeft?: NonNullable<StructuredHostDeps['onSessionLastViewerLeft']>
   structuredChatMessageOwed: NonNullable<StructuredHostDeps['queuedAgentMessageOwed']>
   assertStructuredChatAcquireAdmissible: NonNullable<StructuredHostDeps['assertNoTerminalWriter']>
   botAttentionDeliveryDeps: () => ReturnType<RuntimeBots['botAttentionDeliveryDeps']>
@@ -256,6 +257,12 @@ export async function ensureRuntimeStructuredAgentSessionHost(
           botOwnerOf(store, location, { botIndex, localAncestorsOnly: true }) !== null
       },
       onSessionTabHidden: (sessionId) => context.onStructuredSessionTabHidden(sessionId),
+      ...(context.onStructuredSessionLastViewerLeft
+        ? {
+            onSessionLastViewerLeft: (sessionId) =>
+              context.onStructuredSessionLastViewerLeft?.(sessionId)
+          }
+        : {}),
       queuedAgentMessageOwed: (sessionId, from) =>
         context.structuredChatMessageOwed(sessionId, from),
       assertNoTerminalWriter: (record) => context.assertStructuredChatAcquireAdmissible(record),

@@ -20,7 +20,7 @@ import { namedOrCallerBot } from './bots/access/caller-bot'
 import { botItemMailId, sendBotItemMail } from './bots/items/items-mail'
 import { assertItemsOfBot, ownerActor } from './bots/items/owner-person'
 import { resolveItem } from './bots/items/write-support'
-import { scheduleBotTempChatArchiveReconcile } from '../../../bots/chats/bot-temp-chat-archive'
+import { scheduleBotTempChatArchiveForItems } from '../../../bots/chats/bot-temp-chat-archive'
 
 const HandoffPayload = lazyZodSchema(() =>
   z.object({
@@ -46,7 +46,9 @@ export function laneReceipt(
   ) {
     return {}
   }
-  const mail = runtime.parts.orchestration.getOrchestrationDb().inbox.getMessageById(botItemMailId(record.lastEventId))
+  const mail = runtime.parts.orchestration
+    .getOrchestrationDb()
+    .inbox.getMessageById(botItemMailId(record.lastEventId))
   if (!mail?.payload || mail.from_handle !== BOT_ITEM_MAIL_SENDER) {
     return {}
   }
@@ -145,7 +147,9 @@ export const BOT_ITEM_OWNER_MOVE_LANE_METHOD = defineMethod({
         }
         if (params.action === 'handoff') {
           const cursor = { itemVersion: item.version, lastEventId: botItemEventId(event.id) }
-          const prior = runtime.parts.orchestration.getOrchestrationDb().inbox.getMessageById(botItemMailId(event.id))
+          const prior = runtime.parts.orchestration
+            .getOrchestrationDb()
+            .inbox.getMessageById(botItemMailId(event.id))
           if (prior) {
             if (!laneReceipt(context, item, undefined, event.id).laneHandoffEventId) {
               throw new Error('lane_handoff_failed')
@@ -203,7 +207,15 @@ export const BOT_ITEM_OWNER_MOVE_LANE_METHOD = defineMethod({
         actor
       )
       runtime.parts.bots.botItems.changed([saved.item])
-      scheduleBotTempChatArchiveReconcile(runtime, { chatIds: [saved.item.chatId] })
+      await scheduleBotTempChatArchiveForItems(runtime, {
+        items: [
+          {
+            uid: saved.item.uid,
+            chatId: saved.item.chatId,
+            ownerBotId: saved.item.ownerBotId
+          }
+        ]
+      })
       return { itemVersion: saved.item.version, lastEventId: botItemEventId(saved.eventId) }
     })
   }

@@ -225,9 +225,14 @@ export function usePhoneBotChatTree({
         ? orderBotChats(
             tree.chats.map((chat) => {
               const loaded = byChat?.[chat.chatId]
-              return loaded
-                ? { ...chat, finished: mergeShownFinished(chat.finished, loaded) }
-                : chat
+              if (!loaded) {
+                return chat
+              }
+              const runningKeys = new Set(chat.running.map((worker) => worker.key))
+              return {
+                ...chat,
+                finished: mergeShownFinished(chat.finished, loaded, runningKeys)
+              }
             })
           )
         : null,
@@ -256,8 +261,12 @@ export function usePhoneBotChatTree({
           }
           setPages((current) => {
             const base = current.botId === botId ? current.byChat : {}
-            // What was on screen stays, so a worker finishing between pages never drops one.
-            return { botId, byChat: { ...base, [chatId]: [...shown, ...page.finished] } }
+            const loaded = base[chatId] ?? []
+            // Keep only paged rows; the fresh tree read supplies the newest ones without cursor drift.
+            return {
+              botId,
+              byChat: { ...base, [chatId]: mergeShownFinished(page.finished, loaded) }
+            }
           })
         })
         .catch(() => {})

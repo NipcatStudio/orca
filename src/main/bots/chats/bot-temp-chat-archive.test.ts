@@ -10,7 +10,7 @@ import {
 } from '../../../shared/agent-session/identity/orca-session-address'
 import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address-test-fixture'
 import { BOT_WORK_CHOICE_DEFAULTS } from '../../../shared/bots/settings/bot-work-choices'
-import type { BotChatArchive } from '../../../shared/bots/bot-lanes'
+import type { BotChatArchive, BotChatArchiveApplyOptions } from '../../../shared/bots/bot-lanes'
 import {
   activeBotChatArchives,
   botChatArchiveActive
@@ -71,7 +71,10 @@ describe('reconcileBotTempChatArchives', () => {
     rig = db = itemsStore = tmpDir = undefined
   })
 
-  async function setup(sessionId: OrcaSessionId = TASK_CHAT) {
+  async function setup(
+    sessionId: OrcaSessionId = TASK_CHAT,
+    hostDeps?: NonNullable<Parameters<typeof createQueuedMessageTestRig>[0]>['hostDeps']
+  ) {
     tmpDir = mkdtempSync(join(tmpdir(), 'orca-temp-chat-archive-'))
     vi.spyOn(Date, 'now').mockImplementation(() => HOST_TEST_NOW)
     const d = (db = new OrchestrationDb(join(tmpDir, 'orchestration.db')))
@@ -79,7 +82,8 @@ describe('reconcileBotTempChatArchives', () => {
     const r = (rig = await createQueuedMessageTestRig({
       sessionId,
       location: botLoc(),
-      restartable: true
+      restartable: true,
+      ...(hostDeps ? { hostDeps } : {})
     }))
     setStructuredAgentSessionHost(r.host)
     await eventually(() =>
@@ -127,10 +131,12 @@ describe('reconcileBotTempChatArchives', () => {
           botId: string
           chatId: string
           archive: BotChatArchive | null
-        }[]
+        }[],
+        options?: BotChatArchiveApplyOptions
       ) => {
+        const accepted = options?.accept ? updates.filter(options.accept) : updates
         const byKey = new Map(archives.map((entry) => [`${entry.botId}:${entry.chatId}`, entry]))
-        for (const update of updates) {
+        for (const update of accepted) {
           const key = `${update.botId}:${update.chatId}`
           if (update.archive === null) {
             byKey.delete(key)
@@ -193,6 +199,7 @@ describe('reconcileBotTempChatArchives', () => {
       runtime,
       automations,
       automationRuns,
+      itemWrites,
       profile,
       getArchives: () => archives,
       setLinked: (ids: string[]) => {

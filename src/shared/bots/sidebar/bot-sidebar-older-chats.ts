@@ -35,7 +35,12 @@ function settledChatDatedAt(chat: BotChatTreeChat): number {
     }
     settledAt = Math.max(settledAt, at)
   }
-  return Math.max(knownTime(chat.lastActiveAt), knownTime(chat.turnDone?.at), settledAt)
+  return Math.max(
+    knownTime(chat.lastActiveAt),
+    knownTime(chat.turnDone?.at),
+    knownTime(chat.restoredAt),
+    settledAt
+  )
 }
 
 type OlderBotChatHolds<T> = {

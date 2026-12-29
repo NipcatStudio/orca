@@ -28,6 +28,7 @@ const DEFAULT_MAX_CANDIDATES = 100
 const DEFAULT_MAX_RECORDS = 400
 const DEFAULT_MIN_INTERVAL_MS = 2_000
 const MAX_PENDING_CHAT_IDS = 200
+const MAX_PENDING_BOT_IDS = 50
 
 type SchedulerState = {
   runtime: OrcaRuntimeService
@@ -37,10 +38,10 @@ type SchedulerState = {
   running: boolean
   pendingFull: boolean
   pendingChatIds: Set<string>
+  pendingBotIds: Set<string>
   timer: ReturnType<typeof setTimeout> | null
   lastStartedAt: number
   cursor: BotTempChatArchiveCursor | null
-  continueChain: boolean
   idleWaiters: (() => void)[]
 }
 
@@ -51,7 +52,13 @@ type SchedulerClosure = BotTempChatArchiveScheduler & {
 const schedules = new WeakMap<OrcaRuntimeService, SchedulerClosure>()
 
 function hasWork(state: SchedulerState): boolean {
-  return state.running || state.pendingFull || state.pendingChatIds.size > 0 || state.timer !== null
+  return (
+    state.running ||
+    state.pendingFull ||
+    state.pendingChatIds.size > 0 ||
+    state.pendingBotIds.size > 0 ||
+    state.timer !== null
+  )
 }
 
 function settleIdle(state: SchedulerState): void {
@@ -79,6 +86,8 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
   const host = getStructuredAgentSessionHost()
   const targeted = [...state.pendingChatIds]
   state.pendingChatIds.clear()
+  const botIds = [...state.pendingBotIds]
+  state.pendingBotIds.clear()
   const full = state.pendingFull
   state.pendingFull = false
   const combined: {
@@ -91,6 +100,18 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
       if (targeted.length > 0) {
         combineResult(combined, await reconcileBotTempChatArchives(runtime, { chatIds: targeted }))
       }
+      if (!full && botIds.length > 0) {
+        const result = await reconcileBotTempChatArchives(runtime, {
+          botIds,
+          maxCandidates: state.maxCandidates,
+          maxRecords: state.maxRecords
+        })
+        combineResult(combined, result)
+        if (result.nextCursor !== undefined) {
+          state.cursor = result.nextCursor
+          state.pendingFull = true
+        }
+      }
       if (full) {
         const result = await reconcileBotTempChatArchives(runtime, {
           maxCandidates: state.maxCandidates,
@@ -101,9 +122,6 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
         combineResult(combined, result)
         if (result.nextCursor !== undefined) {
           state.pendingFull = true
-          state.continueChain = true
-        } else {
-          state.continueChain = false
         }
       }
     }
@@ -126,12 +144,12 @@ async function runScheduledPass(state: SchedulerState): Promise<void> {
     console.warn('[bots] could not reconcile temp chat archives', error)
   } finally {
     state.running = false
-    const pending = state.pendingFull || state.pendingChatIds.size > 0
+    const pending =
+      state.pendingFull || state.pendingChatIds.size > 0 || state.pendingBotIds.size > 0
     if (pending) {
-      const immediate = state.continueChain || !state.pendingFull
-      requestRun(state, immediate)
+      requestRun(state)
     } else {
-      state.continueChain = false
+      state.cursor = null
       settleIdle(state)
     }
   }
@@ -146,19 +164,11 @@ function startRun(state: SchedulerState): void {
   void runScheduledPass(state)
 }
 
-function requestRun(state: SchedulerState, immediate: boolean): void {
-  if (state.running) {
+function requestRun(state: SchedulerState): void {
+  if (state.running || state.timer !== null) {
     return
   }
-  if (state.timer !== null) {
-    if (immediate && !state.pendingFull) {
-      clearTimeout(state.timer)
-      state.timer = null
-      startRun(state)
-    }
-    return
-  }
-  const wait = immediate ? 0 : Math.max(0, state.minIntervalMs - (Date.now() - state.lastStartedAt))
+  const wait = Math.max(0, state.minIntervalMs - (Date.now() - state.lastStartedAt))
   if (wait > 0) {
     const timer = setTimeout(() => {
       state.timer = null
@@ -183,10 +193,10 @@ function createScheduler(
     running: false,
     pendingFull: false,
     pendingChatIds: new Set(),
+    pendingBotIds: new Set(),
     timer: null,
     lastStartedAt: 0,
     cursor: null,
-    continueChain: false,
     idleWaiters: []
   }
   const schedule = (input: BotTempChatArchiveScheduleOptions = {}): void => {
@@ -195,18 +205,31 @@ function createScheduler(
       settleIdle(state)
       return
     }
-    const chatIds = input.chatIds?.filter((id) => id.trim() !== '') ?? []
-    if (chatIds.length > 0) {
-      for (const id of chatIds.slice(0, MAX_PENDING_CHAT_IDS)) {
-        state.pendingChatIds.add(id)
-      }
-      if (chatIds.length > MAX_PENDING_CHAT_IDS) {
-        state.pendingFull = true
-      }
-    } else {
+    const chatIds = [...new Set(input.chatIds?.filter((id) => id.trim() !== '') ?? [])]
+    const botIds = [...new Set(input.botIds?.filter((id) => id.trim() !== '') ?? [])]
+    if (chatIds.length === 0 && botIds.length === 0) {
       state.pendingFull = true
+    } else {
+      if (chatIds.length > 0) {
+        const room = Math.max(0, MAX_PENDING_CHAT_IDS - state.pendingChatIds.size)
+        for (const id of chatIds.slice(0, room)) {
+          state.pendingChatIds.add(id)
+        }
+        if (chatIds.length > room) {
+          state.pendingFull = true
+        }
+      }
+      if (botIds.length > 0 && !state.pendingFull) {
+        const room = Math.max(0, MAX_PENDING_BOT_IDS - state.pendingBotIds.size)
+        for (const id of botIds.slice(0, room)) {
+          state.pendingBotIds.add(id)
+        }
+        if (botIds.length > room) {
+          state.pendingFull = true
+        }
+      }
     }
-    requestRun(state, state.pendingChatIds.size > 0 && !state.pendingFull)
+    requestRun(state)
   }
   return {
     state,

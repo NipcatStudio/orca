@@ -4,6 +4,8 @@ import { MOBILE_RPC_METHOD_ROUTES } from '../../../../src/main/runtime/rpc/serve
 import {
   mobileBotChatMenuActions,
   mobileBotChatMenuOffered,
+  mobileBotRestoreAllowed,
+  mobileBotRestoreSucceeded,
   restoreMobileBotChat
 } from './mobile-bot-chat-archive-menu'
 
@@ -68,6 +70,14 @@ describe('mobile archived chat menu', () => {
 
   it('routes bots.chats.restore to the owning execution host for phones', () => {
     expect(MOBILE_RPC_METHOD_ROUTES.get('bots.chats.restore')).toBe('execution-host')
+  })
+
+  it('hides restore offline or on a shared bot page and rejects an unchanged restore answer', () => {
+    expect(mobileBotRestoreAllowed({ online: true })).toBe(true)
+    expect(mobileBotRestoreAllowed({ online: false })).toBe(false)
+    expect(mobileBotRestoreAllowed({ online: true, shareViewer: true })).toBe(false)
+    expect(mobileBotRestoreSucceeded({ restored: true })).toBe(true)
+    expect(mobileBotRestoreSucceeded({ restored: false })).toBe(false)
   })
 
   it('sends bots.chats.restore with the chat and disconnect guard', async () => {

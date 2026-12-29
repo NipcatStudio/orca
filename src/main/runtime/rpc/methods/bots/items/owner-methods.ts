@@ -17,7 +17,7 @@ import {
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { readOwnerStatusCloseInputs } from '../../../../../bots/items/bot-item-passive-wake'
 import { closeFinishedBotChat } from '../../../../../bots/chats/bot-finished-chat-close'
-import { scheduleBotTempChatArchiveReconcile } from '../../../../../bots/chats/bot-temp-chat-archive'
+import { scheduleBotTempChatArchiveForItems } from '../../../../../bots/chats/bot-temp-chat-archive'
 import {
   BOT_ITEM_ACTIVITY_MARKS_PER_BOT,
   mergeBotItemActivityMarks
@@ -174,15 +174,20 @@ const STATUS = defineMethod({
       params.status !== 'canceled' &&
       result.items.some((entry) => entry.eventId !== null)
     ) {
-      scheduleBotTempChatArchiveReconcile(context.runtime, {
-        chatIds: [...new Set(items.map((item) => item.chatId))]
+      await scheduleBotTempChatArchiveForItems(context.runtime, {
+        items: items.flatMap((item, index) =>
+          result.items[index]?.eventId !== null
+            ? [{ uid: item.uid, chatId: item.chatId, ownerBotId: item.ownerBotId }]
+            : []
+        )
       })
     }
     if (params.status === 'done' || params.status === 'canceled') {
-      const targets = new Map<string, { botId: string; chatId: string }>()
+      const targets = new Map<string, { uid: string; botId: string; chatId: string }>()
       items.forEach((item, index) => {
         if (result.items[index]?.eventId !== null) {
           targets.set(`${item.ownerBotId}:${item.chatId}`, {
+            uid: item.uid,
             botId: item.ownerBotId,
             chatId: item.chatId
           })
@@ -193,8 +198,12 @@ const STATUS = defineMethod({
           console.warn('[bots] could not close finished task chat', error)
         )
       }
-      scheduleBotTempChatArchiveReconcile(context.runtime, {
-        chatIds: [...new Set([...targets.values()].map((target) => target.chatId))]
+      await scheduleBotTempChatArchiveForItems(context.runtime, {
+        items: [...targets.values()].map((target) => ({
+          uid: target.uid,
+          chatId: target.chatId,
+          ownerBotId: target.botId
+        }))
       })
     }
     return {
