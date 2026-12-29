@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Automation } from '../../../shared/automations/automation-definition'
-import { agentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
-import type { OrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address'
-import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address-test-fixture'
-import { BOT_WORK_CHOICE_DEFAULTS } from '../../../shared/bots/settings/bot-work-choices'
-import type { BotChatArchive, BotChatArchiveApplyOptions } from '../../../shared/bots/bot-lanes'
-import { activeBotChatArchives } from '../../../shared/bots/bot-temp-chat-archive'
-import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
+import type { Automation } from '#shared/automations/automation-definition'
+import { agentSessionConversationView } from '#shared/agent-session/lifecycle/leases/agent-session-conversation-view'
+import type { OrcaSessionId } from '#shared/agent-session/identity/orca-session-address'
+import { testOrcaSessionId } from '#shared/agent-session/identity/orca-session-address-test-fixture'
+import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
+import type { BotChatArchive, BotChatArchiveApplyOptions } from '#shared/bots/bot-lanes'
+import { activeBotChatArchives } from '#shared/bots/bot-temp-chat-archive'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { agentSessionRecordFixture } from '../../native-chat/testing/agent-session-record-test-fixture'
@@ -92,7 +92,7 @@ describe('reconcileBotTempChatArchives', () => {
     let linkedSessions = new Set<string>()
     const bg = {
       bots: [bot],
-      folders: [{ id: HOME_FOLDER_ID, folderPath: '/tmp/bots/archive-bot' }]
+      folders: [{ id: HOME_FOLDER_ID, folderPath: join(tmpDir, 'archive-bot') }]
     }
     const profile = {
       getFolderWorkspaces: () => bg.folders,
@@ -139,21 +139,6 @@ describe('reconcileBotTempChatArchives', () => {
       }
     }
     const runtime = asRuntime({
-      ensureStructuredAgentSessionHost: async () => {},
-      bots: {
-        list: () => bg.bots,
-        assertEnabled: () => {},
-        workChoices: () => BOT_WORK_CHOICE_DEFAULTS
-      },
-      requireStore: () => asStub(withCatalogReads(profile)),
-      getExistingOrchestrationDb: () => d,
-      getOrchestrationDb: () => d,
-      getExternalConversationSeam: () => ({
-        linkForSession: (id: string) => (linkedSessions.has(id) ? { sessionId: id } : undefined)
-      }),
-      listAutomations: () => automations,
-      listAutomationRunsByAutomation: (ids: readonly string[]) =>
-        new Map(ids.map((id) => [id, automationRuns.get(id) ?? []])),
       parts: {
         chats: {
           chatTabPeople: () => ['owner'] as const,
@@ -168,18 +153,41 @@ describe('reconcileBotTempChatArchives', () => {
           },
           focusLaunchedChatInHostWindow: vi.fn()
         },
-        tabClose: { closeChatTabs: async () => ({ hostList: true }) }
+        tabClose: { closeChatTabs: async () => ({ hostList: true }) },
+        chatHost: {
+          ensureStructuredAgentSessionHost: async () => {}
+        },
+        bots: {
+          records: {
+            list: () => bg.bots,
+            assertEnabled: () => {},
+            workChoices: () => BOT_WORK_CHOICE_DEFAULTS
+          },
+          getExternalConversationSeam: () => ({
+            linkForSession: (id: string) => (linkedSessions.has(id) ? { sessionId: id } : undefined)
+          }),
+          lookAround: {
+            botOfLook: () => null,
+            botOfTidyUp: () => null,
+            get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+          },
+          botItems: {
+            itemWrites,
+            existingStore: async () => asyncItemsRemote(store)
+          },
+          notifyBotsChanged: vi.fn()
+        },
+        host: {
+          requireStore: () => asStub(withCatalogReads(profile))
+        },
+        orchestration: {
+          getExistingOrchestrationDb: () => d,
+          getOrchestrationDb: () => d
+        }
       },
-      lookAround: {
-        botOfLook: () => null,
-        botOfTidyUp: () => null,
-        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
-      },
-      botItems: {
-        itemWrites,
-        existingStore: async () => asyncItemsRemote(store)
-      },
-      notifyBotsChanged: vi.fn()
+      listAutomations: () => automations,
+      listAutomationRunsByAutomation: (ids: readonly string[]) =>
+        new Map(ids.map((id) => [id, automationRuns.get(id) ?? []]))
     })
     await r.host.tabs.setSessionTabVisibility(sessionId, false, undefined, { background: true })
     return {
@@ -521,31 +529,39 @@ describe('reconcileBotTempChatArchives', () => {
       applyBotChatArchives: async () => {}
     })
     const runtime = asRuntime({
-      bots: { list: () => [bot], assertEnabled: () => {} },
-      requireStore: () => profile,
-      getExistingOrchestrationDb: () => {
-        throw new Error('no orchestration db')
+      parts: {
+        bots: {
+          records: { list: () => [bot], assertEnabled: () => {} },
+          lookAround: {
+            botOfLook: () => null,
+            botOfTidyUp: () => null,
+            get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+          },
+          botItems: {
+            existingStore: async () => ({
+              archiveItems: async (
+                _botId: string,
+                chatIds: readonly string[],
+                _automationIds: readonly string[]
+              ) => {
+                batches.push([...chatIds])
+                return []
+              }
+            })
+          },
+          notifyBotsChanged: vi.fn()
+        },
+        host: {
+          requireStore: () => profile
+        },
+        orchestration: {
+          getExistingOrchestrationDb: () => {
+            throw new Error('no orchestration db')
+          }
+        }
       },
       listAutomations: () => [],
-      listAutomationRunsByAutomation: () => new Map(),
-      lookAround: {
-        botOfLook: () => null,
-        botOfTidyUp: () => null,
-        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
-      },
-      botItems: {
-        existingStore: async () => ({
-          archiveItems: async (
-            _botId: string,
-            chatIds: readonly string[],
-            _automationIds: readonly string[]
-          ) => {
-            batches.push([...chatIds])
-            return []
-          }
-        })
-      },
-      notifyBotsChanged: vi.fn()
+      listAutomationRunsByAutomation: () => new Map()
     })
     const fakeStore = {
       readOnly: false,
@@ -586,12 +602,14 @@ describe('reconcileBotTempChatArchives', () => {
 
   it('throttles targeted requests', async () => {
     const { runtime } = await setup()
-    const existingStore = runtime.botItems.existingStore
+    const existingStore = runtime.parts.bots.botItems.existingStore
     const starts: number[] = []
-    vi.spyOn(runtime.botItems, 'existingStore').mockImplementation(async (open?: boolean) => {
-      starts.push(performance.now())
-      return existingStore(open)
-    })
+    vi.spyOn(runtime.parts.bots.botItems, 'existingStore').mockImplementation(
+      async (open?: boolean) => {
+        starts.push(performance.now())
+        return existingStore(open)
+      }
+    )
     const scheduler = createBotTempChatArchiveScheduler(runtime, { minIntervalMs: 40 })
     scheduler.schedule({ chatIds: [TASK_CHAT] })
     scheduler.schedule({ chatIds: [TASK_CHAT] })
@@ -651,32 +669,40 @@ describe('reconcileBotTempChatArchives', () => {
       applyBotChatArchives: async () => {}
     })
     const runtime = asRuntime({
-      bots: { list: () => bots, assertEnabled: () => {} },
-      requireStore: () => profile,
-      getExistingOrchestrationDb: () => {
-        throw new Error('no orchestration db')
+      parts: {
+        bots: {
+          records: { list: () => bots, assertEnabled: () => {} },
+          lookAround: {
+            botOfLook: () => null,
+            botOfTidyUp: () => null,
+            get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+          },
+          botItems: {
+            existingStore: async () => ({
+              archiveItems: async (
+                botId: string,
+                chatIds: readonly string[],
+                _automationIds: readonly string[],
+                _references?: readonly { itemNumber: number; urlToken: string }[]
+              ) => {
+                calls.push({ botId, chatIds })
+                return []
+              }
+            })
+          },
+          notifyBotsChanged: vi.fn()
+        },
+        host: {
+          requireStore: () => profile
+        },
+        orchestration: {
+          getExistingOrchestrationDb: () => {
+            throw new Error('no orchestration db')
+          }
+        }
       },
       listAutomations: () => [],
-      listAutomationRunsByAutomation: () => new Map(),
-      lookAround: {
-        botOfLook: () => null,
-        botOfTidyUp: () => null,
-        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
-      },
-      botItems: {
-        existingStore: async () => ({
-          archiveItems: async (
-            botId: string,
-            chatIds: readonly string[],
-            _automationIds: readonly string[],
-            _references?: readonly { itemNumber: number; urlToken: string }[]
-          ) => {
-            calls.push({ botId, chatIds })
-            return []
-          }
-        })
-      },
-      notifyBotsChanged: vi.fn()
+      listAutomationRunsByAutomation: () => new Map()
     })
     const fakeStore = {
       readOnly: false,
