@@ -289,15 +289,6 @@ export function BotChatsTab({
                     !ephemeralView.noneFromPick
                   }
                 />
-                <ArchivedChatsSection
-                  bot={bot}
-                  workspaceId={workspaceId}
-                  archivedChats={scopedArchived}
-                  hidePerson={!entries || pick.kind !== 'everyone'}
-                  workers={workers}
-                  onFold={fold}
-                  loadMore={tree.loadMore}
-                />
               </>
             ) : (
               <>
@@ -332,19 +323,19 @@ export function BotChatsTab({
                     />
                   )}
                 />
-                {!searching ? (
-                  <ArchivedChatsSection
-                    bot={bot}
-                    workspaceId={workspaceId}
-                    archivedChats={scopedArchived}
-                    hidePerson={!entries || pick.kind !== 'everyone'}
-                    workers={workers}
-                    onFold={fold}
-                    loadMore={tree.loadMore}
-                  />
-                ) : null}
               </>
             )}
+            {!searching ? (
+              <ArchivedChatsSection
+                bot={bot}
+                workspaceId={workspaceId}
+                archivedChats={scopedArchived}
+                hidePerson={!entries || pick.kind !== 'everyone'}
+                workers={workers}
+                onFold={fold}
+                loadMore={tree.loadMore}
+              />
+            ) : null}
             {workerHits.length > 0 ? (
               <>
                 <div className={HEADING}>{t('bots.chats.workers', 'Workers')}</div>

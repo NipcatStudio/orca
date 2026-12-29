@@ -12,6 +12,7 @@ import { SHARE_BY_BOT } from '#shared/bots/sharing/bot-share-rpc-methods'
 import { itemsAccess } from './bots/items/items-caller'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
 import { namedOrCallerBot } from './bots/access/caller-bot'
+import { scheduleBotTempChatArchiveReconcile } from '../../../bots/chats/bot-temp-chat-archive'
 
 export function botLaneCallerHome(
   context: RpcContext,
@@ -83,7 +84,7 @@ export const BOT_LANE_METHODS = [
       if (!params.name || !params.purpose) {
         throw new InvalidArgumentError('Missing --name or --purpose')
       }
-      return createBotLane(
+      const created = await createBotLane(
         context.runtime,
         bot,
         botLaneCallerHome(context, bot, params.callerSessionId),
@@ -93,6 +94,8 @@ export const BOT_LANE_METHODS = [
           purpose: params.purpose
         }
       )
+      scheduleBotTempChatArchiveReconcile(context.runtime)
+      return created
     }
   }),
   defineMethod({
@@ -116,21 +119,25 @@ export const BOT_LANE_METHODS = [
         const view = botLaneView(context.runtime, bot, updated)
         if (view.currentSessionId && view.matchesDefaults === false) {
           try {
-            return await resetBotLane(context.runtime, bot, homeOf, params.slug, {
+            const reset = await resetBotLane(context.runtime, bot, homeOf, params.slug, {
               requireIdle: true,
               expectedLaneId: updated.id,
               expectedVersion: updated.version,
               expectedChatId: updated.currentChatId,
               expectedSessionId: view.currentSessionId
             })
+            scheduleBotTempChatArchiveReconcile(context.runtime)
+            return reset
           } catch (error) {
             if (isBotLaneReplaceDeferredError(error)) {
+              scheduleBotTempChatArchiveReconcile(context.runtime)
               return { ...updated, resetDeferredBusy: true }
             }
             throw error
           }
         }
       }
+      scheduleBotTempChatArchiveReconcile(context.runtime)
       return updated
     }
   }),
@@ -140,9 +147,9 @@ export const BOT_LANE_METHODS = [
     share: SHARE_BY_BOT,
     callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: BotLaneParams,
-    handler: (params, context) => {
+    handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
-      return editBotLane(
+      const archived = await editBotLane(
         context.runtime,
         bot,
         botLaneCallerHome(context, bot, params.callerSessionId),
@@ -150,6 +157,8 @@ export const BOT_LANE_METHODS = [
         {},
         true
       )
+      scheduleBotTempChatArchiveReconcile(context.runtime)
+      return archived
     }
   }),
   defineMethod({
@@ -170,6 +179,7 @@ export const BOT_LANE_METHODS = [
           onlyIfGone: params.onlyIfGone
         }
       )
+      scheduleBotTempChatArchiveReconcile(context.runtime)
       return botLaneView(context.runtime, bot, reset)
     }
   })
