@@ -3,8 +3,7 @@ import * as z from 'zod'
 import {
   orderBotChats,
   type BotChatTreeChat,
-  type BotChatTreeRead,
-  type BotChatTreeWorker
+  type BotChatTreeRead
 } from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
 import { botChatTreeCursor } from '../../../../src/shared/bots/chat-tree/bot-chat-tree-model'
 import {
@@ -20,7 +19,13 @@ import {
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
-import { mergePhoneBotChatFinishedPages } from './mobile-bot-chat-pages'
+import {
+  mergePhoneBotChatFinishedPages,
+  phoneBotChatPageAfter,
+  rememberPhoneBotChatFinishedScreen,
+  rememberPhoneBotChatLoadedPage,
+  type PhoneBotChatPage
+} from './mobile-bot-chat-pages'
 import { areStructurallyEqual } from '../../worktree/catalog/structural-equality'
 
 const REPLY_POLL_MS = 3000
@@ -126,10 +131,10 @@ export function usePhoneBotChatTree({
     attempt: -1,
     failed: false
   })
-  // Finished workers shown past the host's newest, by chat.
+  // Finished workers seen across refreshes and pages, by chat.
   const [pages, setPages] = useState<{
     botId: string
-    byChat: Record<string, BotChatTreeWorker[]>
+    byChat: Record<string, PhoneBotChatPage>
   }>({ botId, byChat: {} })
   const loading = useRef(new Set<string>())
   const [attempt, setAttempt] = useState(0)
@@ -195,6 +200,24 @@ export function usePhoneBotChatTree({
           setRead({ botId, tree, client, reads, attempt, failed: false })
           delay = REPLY_POLL_MS
           minimumDelay = undefined
+          const finishedChats = tree.chats
+          setPages((current) => {
+            const sameBot = current.botId === botId
+            const base = sameBot ? current.byChat : {}
+            const next = { ...base }
+            let changed = !sameBot
+            for (const chat of finishedChats) {
+              if (chat.finished.length === 0) {
+                continue
+              }
+              next[chat.chatId] = rememberPhoneBotChatFinishedScreen(
+                base[chat.chatId],
+                chat.finished
+              )
+              changed = true
+            }
+            return changed ? { botId, byChat: next } : current
+          })
         }
       } else {
         if (!tree || !shown.failed) {
@@ -223,14 +246,19 @@ export function usePhoneBotChatTree({
       tree
         ? orderBotChats(
             tree.chats.map((chat) => {
-              const loaded = byChat?.[chat.chatId]
-              if (!loaded) {
+              const page = byChat?.[chat.chatId]
+              if (!page) {
                 return chat
               }
               const runningKeys = new Set(chat.running.map((worker) => worker.key))
               return {
                 ...chat,
-                finished: mergePhoneBotChatFinishedPages([], loaded, chat.finished, runningKeys)
+                finished: mergePhoneBotChatFinishedPages(
+                  [],
+                  page.workers,
+                  chat.finished,
+                  runningKeys
+                )
               }
             })
           )
@@ -245,8 +273,8 @@ export function usePhoneBotChatTree({
       }
       const chat = chats.find((entry) => entry.chatId === chatId)
       const shown = chat?.finished ?? []
-      const runningKeys = new Set((chat?.running ?? []).map((worker) => worker.key))
-      const last = shown.at(-1)
+      const pageState = pages.botId === botId ? pages.byChat[chatId] : undefined
+      const last = phoneBotChatPageAfter(pageState, shown)
       loading.current.add(chatId)
       void botChatTreeRead
         .request(client, {
@@ -262,13 +290,11 @@ export function usePhoneBotChatTree({
           }
           setPages((current) => {
             const base = current.botId === botId ? current.byChat : {}
-            const loaded = base[chatId] ?? []
-            // Keep rows already shown too, so a refresh cannot drop the first page or move the cursor past it.
             return {
               botId,
               byChat: {
                 ...base,
-                [chatId]: mergePhoneBotChatFinishedPages(shown, loaded, page.finished, runningKeys)
+                [chatId]: rememberPhoneBotChatLoadedPage(base[chatId], shown, page.finished)
               }
             }
           })
@@ -276,7 +302,7 @@ export function usePhoneBotChatTree({
         .catch(() => {})
         .finally(() => loading.current.delete(chatId))
     },
-    [client, botId, chats]
+    [client, botId, chats, pages]
   )
 
   const search = useCallback<BotChatSearchAsk>(
