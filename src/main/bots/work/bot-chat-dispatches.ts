@@ -1,12 +1,12 @@
 // Follows a bot's Dispatches from the chats that started them through the workers they started in turn.
-import {
-  botChatTreeDispatchIds,
-  type BotChatTreeDispatch
-} from '#shared/bots/chat-tree/bot-chat-tree-model'
+import type { BotChatTreeDispatch } from '#shared/bots/chat-tree/bot-chat-tree-model'
 import type { DispatchCreatorLink } from '../../runtime/orchestration/db/dispatch-context/dispatch-links-by-id'
 import type { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
 
 type Creators = { orcaSessionIds: string[]; paneKeys: string[] }
+type DispatchReader = {
+  dispatches: Pick<OrchestrationDb['dispatches'], 'listDispatchLinksCreatedByAny'>
+}
 
 /** Every Dispatch the bot's chats started, and the ones their workers started in turn, each with its
  *  chat; kept so a changed or new Dispatch updates it in place instead of a walk of the whole history. */
@@ -28,7 +28,7 @@ export class BotDispatchPlacement {
   }
 
   /** Walks the history from the bot's chats, breadth first, as deep as a worker chain is followed. */
-  walk(db: OrchestrationDb): this {
+  walk(db: DispatchReader): this {
     this.walkFrom(
       db,
       { orcaSessionIds: [...this.creatorSessions], paneKeys: [...this.creatorPanes] },
@@ -71,7 +71,7 @@ export class BotDispatchPlacement {
   }
 
   private walkFrom(
-    db: OrchestrationDb,
+    db: DispatchReader,
     creators: Creators,
     fromDepth: number,
     added?: (id: string) => void,
@@ -245,15 +245,4 @@ export function botDispatches(
   creators: Creators
 ): BotChatTreeDispatch[] {
   return new BotDispatchPlacement(chatOfSession, chatOfPaneKey, creators).walk(db).dispatches()
-}
-
-/** The Dispatches whose worker records a tree read needs. A paired server's own Dispatch has none
- *  here (its row is its Dispatch's), so asking would defeat the settled-worker cache every read. */
-export function workerRecordDispatchIds(
-  ...args: Parameters<typeof botChatTreeDispatchIds>
-): string[] {
-  const serverOwned = new Set(
-    args[1].flatMap((entry) => (entry.dispatch.serverEnvironmentId ? [entry.dispatch.id] : []))
-  )
-  return botChatTreeDispatchIds(...args).filter((id) => !serverOwned.has(id))
 }

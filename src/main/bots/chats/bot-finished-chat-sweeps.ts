@@ -30,6 +30,7 @@ import {
 } from './bot-finished-chat-close'
 import { isHeldInChatTab } from '../../runtime/agent-session/lifecycle/structured-agent-session-close'
 import { createDeletedBotOrphanSweeper } from './bot-finished-chat-eligibility'
+import { scheduleBotTempChatArchiveReconcile } from './bot-temp-chat-archive'
 
 export const QUIET_BOT_CHAT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000
 
@@ -225,6 +226,7 @@ export async function closeFinishedBotChatsOnStart(
       })
     }
   }
+  scheduleBotTempChatArchiveReconcile(runtime)
   return closed
 }
 
@@ -287,6 +289,7 @@ export async function closeQuietBotChats(
   if (cursor) {
     cursor.offset = openIds.length > 0 ? (start + visited) % openIds.length : 0
   }
+  scheduleBotTempChatArchiveReconcile(runtime)
   return closed
 }
 

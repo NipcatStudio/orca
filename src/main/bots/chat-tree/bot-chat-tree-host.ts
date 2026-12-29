@@ -2,6 +2,7 @@
 import type { handedAgentRows } from '../../../shared/bots/work/bot-activity-handed-agents'
 import type { BotChatTreeWorker } from '../../../shared/bots/chat-tree/bot-chat-tree'
 import {
+  botChatTreeDispatchIds,
   buildBotChatTree,
   placeBotChatDispatches,
   type BotChatFacts,
@@ -20,7 +21,6 @@ import type { OrchestrationDb } from '../../runtime/orchestration/db/orchestrati
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { BotBackgroundRuns } from '../automations/bot-background-run-records'
 import { buildBotChatBase, orderedBaseChats, readBotChatInputs } from './bot-chat-tree-base'
-import { workerRecordDispatchIds } from '../work/bot-chat-dispatches'
 import { createBotChatTreeIndex, type BotChatTreeIndex } from './bot-chat-tree-index'
 import { withFoldableRuns } from '../chats/bot-chat-foldable-runs'
 import { overlayBotChats } from './bot-chat-tree-overlay'
@@ -41,6 +41,7 @@ import {
 } from '../workspaces/bot-workspace-origin-chats'
 import type { BotChatTreeParams } from '../../../shared/rpc-contract/bots-params'
 import type { Bot } from '../../../shared/bot-types'
+import { activeBotChatArchives } from '#shared/bots/bot-temp-chat-archive'
 import { chatPaneKey } from '../../../shared/agent-session/view/structured-agent-session-projection'
 import { hasPairedServerCards } from '../../runtime/orchestration/db/federation/paired-server-asks-store'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -64,6 +65,8 @@ export type BotChatTreeHost = BotActivityHost & {
   homeOfChat?: (bot: Bot, chatId: string) => BotHomeOf
   /** Whether the user deleted the chat this session was part of. */
   chatDeleted?: (sessionId: string) => boolean
+  /** Temp chats currently soft-archived, with the archive time shown in the archived list. */
+  botChatArchives?: (botId: string) => readonly { chatId: string; archivedAt: number }[]
 }
 
 function handedWorker(row: ReturnType<typeof handedAgentRows>[number]): BotChatTreeWorker {
@@ -186,7 +189,12 @@ export async function readBotChatTreeParts(
   // Handed-over agents, under the chat that took them over, else Home.
   const extras: BotChatTreeExtra[] = []
   // Unreadable worker records must not hide the chats.
-  const dispatchIds = workerRecordDispatchIds(shownChats, placed, extras, page)
+  const serverOwned = new Set(
+    placed.flatMap((entry) => (entry.dispatch.serverEnvironmentId ? [entry.dispatch.id] : []))
+  )
+  const dispatchIds = botChatTreeDispatchIds(shownChats, placed, extras, page).filter(
+    (id) => !serverOwned.has(id)
+  )
   let unreadWorkerIds: ReadonlySet<string> | undefined
   const workers: OrchestrationSessionWorker[] = await (
     host.workerCache
@@ -258,15 +266,35 @@ export async function readBotChatTreeParts(
       }
     : built
   const folded = page ? undefined : await withFoldableRuns(tree.chats, inputs, build, store)
-  return {
-    // `placed`, not `everyPlaced`: a deleted chat's title is gone with it. A page reads one chat only.
-    tree: folded
+  const archived = host.botChatArchives?.(bot.id) ?? []
+  const archiveByRoot = new Map(archived.map((entry) => [rootOf(entry.chatId), entry.archivedAt]))
+  const withArchives = (candidate: BotChatHostTree): BotChatHostTree => {
+    if (archiveByRoot.size === 0) {
+      return candidate
+    }
+    let changed = false
+    const chatsWithArchives = candidate.chats.map((chat) => {
+      const archivedAt = archiveByRoot.get(rootOf(chat.chatId)) ?? archiveByRoot.get(chat.chatId)
+      if (archivedAt === undefined) {
+        return chat
+      }
+      changed = true
+      return { ...chat, archived: true as const, archivedAt }
+    })
+    return changed ? { ...candidate, chats: chatsWithArchives } : candidate
+  }
+  const visibleTree = withArchives(
+    folded
       ? {
           ...tree,
           chats: folded.chats,
           workspaceTasks: botWorkspaceTasks(placed, host.workspaceExists)
         }
-      : tree,
+      : tree
+  )
+  return {
+    // `placed`, not `everyPlaced`: a deleted chat's title is gone with it. A page reads one chat only.
+    tree: visibleTree,
     quietRunChatIds: folded?.quietRunChatIds,
     placed,
     workerChats,
@@ -310,6 +338,8 @@ export function runtimeBotChatTreeHost(
     pairedServerCards: (botId) =>
       hasPairedServerCards(runtime.parts.orchestration.getOrchestrationDb(), botId),
     homeOfChat: (bot, chatId) => botHomeOfChat(runtime, bot, chatId),
+    botChatArchives: (botId) =>
+      activeBotChatArchives(runtime.parts.host.requireStore?.()?.getBotLanes?.(), botId),
     chatDeleted: (sessionId) =>
       getStructuredAgentSessionHost()?.deps.store.deletedChats.hasSession(sessionId) ?? false,
     ...botNewChatOptions(() => runtime.parts.host.requireStore().getSettings()),

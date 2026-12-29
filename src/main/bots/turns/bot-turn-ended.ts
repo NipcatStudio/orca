@@ -20,6 +20,7 @@ import type { StructuredAgentSessionRequestFailure } from '../../native-chat/age
 import { readAgentSessionRecordStore } from '../../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { closeFinishedBotChat } from '../chats/bot-finished-chat-close'
+import { scheduleBotTempChatArchiveReconcile } from '../chats/bot-temp-chat-archive'
 import { botOfSession } from '../chats/bot-session-tabs'
 import { createBotIdleItemChatRouter } from '../chats/bot-idle-item-chat'
 import { botSessionAgent } from './bot-preamble'
@@ -53,6 +54,7 @@ export function botTurnEnded(
         void closeFinishedBotChat(runtime, bot.id, sessionId, 'task').catch((error: unknown) =>
           console.warn('[bots] could not close finished task chat', error)
         )
+        scheduleBotTempChatArchiveReconcile(runtime)
       }
     })
 }

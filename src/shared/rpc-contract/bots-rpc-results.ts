@@ -183,6 +183,7 @@ export type BotRpcResults = {
     /** Absent from hosts before v1.4.291. */
     othersWork?: Record<string, BotOthersWork>
   }
+  'bots.chats.restore': { bot: string; chatId: string; restored: boolean }
   'bots.chats.search': BotChatSearchResult
   'bots.chats.seen': { ok: true }
   'bots.composio.add': { added: boolean }

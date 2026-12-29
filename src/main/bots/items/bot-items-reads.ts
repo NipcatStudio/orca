@@ -39,6 +39,7 @@ import {
 } from './bot-items-cleanup-holds-read'
 import { readNextWaitingCheckBackAt } from './bot-item-waiting-check-back-sql'
 import { readChatsHoldingItems, readOpenChatBotItems } from './bot-items-open-chat-read'
+import { readArchiveItems } from './bot-items-archive-read'
 import { readItemSlackOrigin } from './bot-item-slack-intents'
 import { ownerAnswersFromRows } from '../bot-items-owner-answers'
 
@@ -289,6 +290,14 @@ export class BotItemsReads {
   /** Open items belonging to `botId` in `chatIds`, ordered newest first, with exact open total. */
   openInChats = (botId: string, chatIds: readonly string[], limit: number) =>
     readOpenChatBotItems(this.db, this.canMutateSchema, botId, chatIds, limit)
+
+  /** Every item owned by `chatIds` or linked to `automationIds`, for temp-chat archiving. */
+  archiveItems = (
+    botId: string,
+    chatIds: readonly string[],
+    automationIds: readonly string[],
+    references?: readonly { itemNumber: number; urlToken: string }[]
+  ) => readArchiveItems(this.db, botId, chatIds, automationIds, references)
 
   /** What decides each of these items' Activity marks (status, snooze, last activity, newest event by anyone but
    *  the owner), by the owner-and-status index; an item not listed is deleted or another bot's. */

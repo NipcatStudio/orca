@@ -194,7 +194,8 @@
         "reset": "Reset context",
         "edit": "Edit charter",
         "archive": "Archive lane"
-      }
+      },
+      "archivedTempHeading": "Archived ({{count}})"
     },
     "channels": {
       "status": {
@@ -219,6 +220,9 @@
       "panelLoading": "Loading the channel’s settings…",
       "panelUnresponsive": "The channel’s settings panel stopped responding.",
       "panelFailed": "The channel’s settings panel could not be loaded."
+    },
+    "chats": {
+      "restore": "Restore chat"
     }
   },
   "nipcat": {

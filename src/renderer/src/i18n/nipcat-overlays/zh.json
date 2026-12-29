@@ -130,7 +130,8 @@
         "engineDriftSwitch": "保存时立即切换为新默认会话（旧会话归档保留）",
         "engineDriftBusyHint": "当前会话正在运行；保存将仅更新默认配置，不会中断在途工作（下次重置时切换）。",
         "engineDriftSavedDeferred": "已保存专线默认配置；当前会话仍在运行，将在下次重置时切换引擎。"
-      }
+      },
+      "archivedTempHeading": "已归档（{{count}}）"
     },
     "channels": {
       "status": {
@@ -155,6 +156,9 @@
       "panelLoading": "正在加载频道设置…",
       "panelUnresponsive": "该频道的设置面板已停止响应。",
       "panelFailed": "无法加载该频道的设置面板。"
+    },
+    "chats": {
+      "restore": "恢复会话"
     }
   },
   "nipcat": {
