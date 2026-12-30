@@ -34,6 +34,8 @@ import { enableLinearRegexpFallback } from './startup/chromium-policy/linear-reg
 import { ensureWindowsRendererRuntimeFiles } from './startup/windows-startup/windows-renderer-runtime-files'
 import { registerMainProcessIpcHandlers } from './startup/main-process-ipc-bootstrap'
 import { initializeMainProcessReady } from './startup/main-process-ready'
+import { activeMacTrial } from './startup/mac-update-trial'
+import { trialArg } from '#shared/updater/mac-update-ticket'
 import { installMainProcessQuitHandlers } from './startup/quit/main-process-quit'
 import {
   shouldActivateDesktopForSecondInstance,
@@ -127,7 +129,11 @@ function requestDesktopActivation(
   origin?: MacOpenOrigin,
   launchKind?: SecondInstanceLaunchKind
 ): void {
-  if (isWindowlessBundleRestarting()) {
+  if (
+    activeMacTrial() ||
+    (process.platform === 'darwin' && argv.some((arg) => arg.startsWith(trialArg))) ||
+    isWindowlessBundleRestarting()
+  ) {
     return
   }
   state.deepLinks.capture(argv, publishDeepLink)
@@ -273,7 +279,24 @@ if (preflightReady) {
         openMainWindow,
         handleMacAppActivation
       })
+      const trial = activeMacTrial()
+      if (trial) {
+        const primary = mainWindow()
+        trial.complete(
+          state.core.runtime?.parts.host.getRuntimeId(),
+          () =>
+            !!state.profileStateAdmission &&
+            !state.isQuitting &&
+            !!primary &&
+            !primary.isDestroyed() &&
+            mainWindow() === primary
+        )
+      }
     } catch (error) {
+      if (activeMacTrial()) {
+        app.exit(1)
+        return
+      }
       const detail = errorMessage(error)
       const message =
         formatProfileStateStartupFailure(error) ?? `Orca could not finish starting: ${detail}`

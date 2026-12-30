@@ -8,6 +8,7 @@ import {
 import { OrcaRuntimeRpcServer } from '../../runtime/rpc/server/runtime-rpc'
 import { resolveServePinnedBindHost } from '../serve-launch/serve-pinned-bind-host'
 import { isOrcadSidecarLaunch } from '../../window/activation/foreground-activation-policy'
+import { activeMacTrial } from '../mac-update-trial'
 import type { MainWindowOpenOptions } from '../../window/main-window/main-window-contracts'
 import { registerLazyMobileHandlers } from '../../ipc/register-lazy-mobile-handlers'
 import { prepareRuntimeEnvironmentBrowserPlacement } from '../../runtime/environments/browser-hosting/runtime-environment-browser-placement'
@@ -133,6 +134,9 @@ async function launchDesktopMode(
         }
       )
   ])
+  if (!runtimeRpcStartResult.ok && activeMacTrial()) {
+    throw runtimeRpcStartResult.error
+  }
   scheduleAgentLaunchRecordWarmup(win)
   // Restore filters and secondary openers were registered before launch; drop claims for any window that did not open.
   void appWindowList
