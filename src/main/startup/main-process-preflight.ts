@@ -88,13 +88,8 @@ import {
 import { mainProcessState as state } from './main-process-state'
 import { isOrcadSidecarLaunch } from '../window/activation/foreground-activation-policy'
 import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import {
-  admitDesktop,
-  readMacTicket,
-  recoverMacLaunch,
-  trialArg,
-  type MacTicket
-} from '#shared/updater/mac-update-ticket'
+import { recoverMacLaunch, trialArg } from '#shared/updater/mac-update-ticket'
+import { admitMacTrial, type DesktopTrial } from './mac-update-legacy'
 import { armMacTrial } from './mac-update-trial'
 import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
 import { initializeBrowserProcessUserAgent } from '../browser/identity/browser-process-user-agent'
@@ -257,7 +252,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   // Lock after userData override so dev/packaged namespaces differ; concurrent dev copies also need separate profiles to avoid store corruption (#1326, #1312).
   const bypass = shouldBypassSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
   const skip = shouldSkipSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
-  let trial: MacTicket | null = null
+  let trial: DesktopTrial | null = null
   if (
     process.platform === 'darwin' &&
     app.isPackaged &&
@@ -267,12 +262,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
     try {
       const bundle = macAppBundleOf(process.execPath)
       if (process.argv.some((arg) => arg.startsWith(trialArg))) {
-        trial = admitDesktop(
-          bundle ? readMacTicket(bundle) : null,
-          getCanonicalUserDataPath(),
-          app.getVersion(),
-          process.argv
-        )
+        trial = admitMacTrial(bundle, getCanonicalUserDataPath(), app.getVersion(), process.argv)
       } else if (bundle) {
         const outcome = recoverMacLaunch(bundle, 'desktop')
         if (outcome !== 'allow') {
@@ -325,7 +315,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   state.profileStateAdmission = acquireProfileStateRuntimeAdmission(getCanonicalUserDataPath())
   if (trial) {
     app.commandLine.removeSwitch('nipcat-update')
-    const claim = process.argv.indexOf(`--nipcat-update=${trial.plan.txid}:${trial.plan.nonce}`)
+    const claim = process.argv.findIndex((arg) => arg.startsWith(trialArg))
     if (claim !== -1) {
       process.argv.splice(claim, 1)
     }
