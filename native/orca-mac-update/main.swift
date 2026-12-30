@@ -869,7 +869,9 @@ func runInstall(_ plan: Plan) throws {
 
 do {
     let args = CommandLine.arguments
-    if args.count == 3 && args[1] == "inspect" {
+    if args.count == 2 && args[1] == "protocol" {
+        print("2")
+    } else if args.count == 3 && args[1] == "inspect" {
         let signature = try inspect(args[2])
         print(String(decoding: try JSONEncoder().encode(signature), as: UTF8.self))
     } else if args.count == 4 && args[1] == "inspect" && args[2] == "--deep" {

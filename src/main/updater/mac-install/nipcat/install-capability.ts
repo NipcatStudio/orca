@@ -117,6 +117,16 @@ export async function command(program: string, args: string[], timeoutMs = 30000
   return result.stdout.trim()
 }
 
+export async function requireInstallerV2(helper: string): Promise<void> {
+  if (
+    (await realpath(helper)) !== helper ||
+    !(await lstat(helper)).isFile() ||
+    (await command(helper, ['protocol'], 5000).catch(() => null)) !== '2'
+  ) {
+    throw new Error('Incompatible macOS installer protocol; install this release manually')
+  }
+}
+
 export function appBundle(executable: string): string {
   const target = dirname(dirname(dirname(executable)))
   if (!target.endsWith('.app') || dirname(executable) !== join(target, 'Contents/MacOS')) {
@@ -203,6 +213,7 @@ export async function probeMac(
       return { kind: 'native', reason: 'available' }
     }
     reason = 'mac-source'
+    await requireInstallerV2(helper)
     if (
       process.arch !== 'arm64' ||
       !allowsMacDesktopTrial() ||
