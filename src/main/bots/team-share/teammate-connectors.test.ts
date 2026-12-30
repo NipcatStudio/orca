@@ -706,6 +706,10 @@ it('holds every connector call a teammate may make to the shared agent', async (
   })
   type Ids = Awaited<ReturnType<typeof ids>>
   const manual = { region: 'lark', appSecret: 's', appId: 'cli_new' }
+  const both = (pick: (of: Ids) => object) => [
+    (of: Ids) => ({ ...of.agent, ...pick(of) }),
+    (of: Ids) => ({ ...own, ...pick(of) })
+  ]
   // Every id each call takes: naming the other agent by any one of them is refused.
   const calls: Record<string, ((of: Ids) => object)[]> = {
     'bots.connection.set': [(of) => ({ ...of.agent, source: 'linear', id: 'L1', on: false })],
@@ -717,10 +721,7 @@ it('holds every connector call a teammate may make to the shared agent', async (
     'bots.telegram.claimState': [(of) => of.tg],
     'bots.telegram.checkPrivacy': [(of) => of.tg],
     'bots.telegram.retry': [(of) => of.tg],
-    'bots.telegram.disconnect': [
-      (of) => ({ ...of.agent, ...of.tg }),
-      (of) => ({ ...own, ...of.tg })
-    ],
+    'bots.telegram.disconnect': both((of) => of.tg),
     'bots.telegram.exportDiagnostics': [(of) => of.tg],
     'bots.lark.startQr': [(of) => ({ ...of.agent, region: 'lark' })],
     'bots.lark.pollQr': [(of) => of.qr],
@@ -729,10 +730,7 @@ it('holds every connector call a teammate may make to the shared agent', async (
     'bots.lark.completePairing': [(of) => of.lark],
     'bots.lark.checkApproval': [(of) => of.lark],
     'bots.lark.hearsApps': [(of) => of.lark],
-    'bots.lark.disconnect': [
-      (of) => ({ ...of.agent, ...of.lark }),
-      (of) => ({ ...own, ...of.lark })
-    ],
+    'bots.lark.disconnect': both((of) => of.lark),
     'bots.lark.exportDiagnostics': [(of) => of.lark],
     'bots.teams.state': [(of) => of.agent],
     'bots.teams.offered': [],
@@ -740,16 +738,10 @@ it('holds every connector call a teammate may make to the shared agent', async (
     'bots.teams.redeem': [(of) => ({ ...of.agent, result: 'r'.repeat(43) })],
     'bots.teams.cancel': [(of) => of.agent],
     'bots.teams.wait': [(of) => ({ ...of.agent, tripId: crypto.randomUUID() })],
-    'bots.teams.disconnect': [
-      (of) => ({ ...of.agent, ...of.teams }),
-      (of) => ({ ...own, ...of.teams })
-    ],
-    'bots.teams.file': [(of) => ({ ...of.agent, ...of.teams }), (of) => ({ ...own, ...of.teams })],
-    'bots.teams.name': [(of) => ({ ...of.agent, ...of.teams }), (of) => ({ ...own, ...of.teams })],
-    'bots.teams.people': [
-      (of) => ({ ...of.agent, ...of.teams, query: '' }),
-      (of) => ({ ...own, ...of.teams, query: '' })
-    ]
+    'bots.teams.disconnect': both((of) => of.teams),
+    'bots.teams.file': both((of) => of.teams),
+    'bots.teams.name': both((of) => of.teams),
+    'bots.teams.people': both((of) => ({ ...of.teams, query: '' }))
   }
   const open = Object.entries(DECLARED_RPC_CALLERS).flatMap(([name, { teammate }]) =>
     /^bots\.(?:(?:telegram|lark|teams)\.|connection\.set$)/.test(name) &&
@@ -856,8 +848,13 @@ it('never lets a teammate overwrite unreadable credentials, which every agent sh
   )
   runtime.parts.bots.chatAppHostLifecycle = fake(lifecycle)
   onTestFinished(() => void (runtime.parts.bots.chatAppHostLifecycle = null))
-  const login = { pluginKey: 'acme.my-app', app: 'my-app', login: { token: 't' } }
-  const replace = { botId: LINKED.id, ...login, replaceUnreadable: true }
+  const replace = {
+    botId: LINKED.id,
+    pluginKey: 'acme.my-app',
+    app: 'my-app',
+    login: { token: 't' },
+    replaceUnreadable: true
+  }
   expect(await call(TEAMMATE, 'bots.plugin.connect', replace)).toEqual(refused)
   expect(recoverWith).not.toHaveBeenCalled()
 })

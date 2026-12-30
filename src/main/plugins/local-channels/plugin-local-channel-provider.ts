@@ -1,7 +1,7 @@
 import type { JournalConnectorReplyRouteKind } from '#shared/agent-session/journal/journal-connector-reply'
 import { ConnectorActionResponse } from '#shared/connector-action-contract'
 import type { PluginChannelWorkerMethod } from '#shared/plugins/workers/plugin-channel-worker-protocol'
-import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
+import type { ConnectorReplyJournal } from '../../connector-cloud/connector-reply-outbox'
 import type {
   LocalChannelCapabilities,
   LocalChannelConversationKey,
@@ -14,11 +14,11 @@ import type {
   LocalChannelStatus,
   LocalChannelStatusSummary
 } from '#shared/connectors/local-channel-contract'
-import type { ValidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
+import type { ValidDiscoveredPlugin } from '../discovery/plugin-discovery'
 import {
   LocalChannelReplyOutbox,
   type LocalChannelReplyOutboxDeps
-} from './local-channel-reply-outbox'
+} from '../../external-conversations/local-channel-reply-outbox'
 
 /** One channel a plugin's manifest declares (`contributes.localChannels`). */
 export type PluginChannelDeclaration = {

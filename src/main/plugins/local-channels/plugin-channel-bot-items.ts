@@ -9,13 +9,13 @@ import type {
   PluginChannelBotItemEventRow,
   PluginChannelBotItemRow
 } from '#shared/plugins/workers/plugin-host-api-channel-bridge'
-import type { BotItemsRemote } from '../bots/items/bot-items-ops'
-import type { BotItemRecord } from '../bots/items/bot-items-schema'
-import { parseAgentSessionAttachmentStorePath } from '../native-chat/agent-session-attachments/agent-session-attachment-references'
-import type { AgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store'
-import { getAgentSessionAttachmentStore } from '../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { PluginChannelBridgeHostServices } from '../plugins/workers/host-api/plugin-host-channel-bridge-method-bindings'
+import type { BotItemsRemote } from '../../bots/items/bot-items-ops'
+import type { BotItemRecord } from '../../bots/items/bot-items-schema'
+import { parseAgentSessionAttachmentStorePath } from '../../native-chat/agent-session-attachments/agent-session-attachment-references'
+import type { AgentSessionAttachmentStore } from '../../native-chat/agent-session-attachments/agent-session-attachment-store'
+import { getAgentSessionAttachmentStore } from '../../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
+import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import type { PluginChannelBridgeHostServices } from '../workers/host-api/plugin-host-channel-bridge-method-bindings'
 
 const IMAGE_MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png',
@@ -215,11 +215,11 @@ export function pluginChannelBotItems(
       const sessionId = laneId
         ? (
             await (
-              await import('../bots/bot-lane-mail')
+              await import('../../bots/bot-lane-mail')
             ).laneMailTarget(deps.runtime, bot, laneId, null, 'owner', true)
           ).sessionId
         : await (
-            await import('../bots/chats/bot-chat-session')
+            await import('../../bots/chats/bot-chat-session')
           )
             .runtimeBotChats(deps.runtime)
             .ensure(bot.id, 'owner')
@@ -231,7 +231,7 @@ export function pluginChannelBotItems(
           ownerBotId: bot.id,
           chatId,
           laneId:
-            laneId ?? (await import('../bots/bot-lanes')).laneOfChat(deps.runtime, chatId)?.id,
+            laneId ?? (await import('../../bots/bot-lanes')).laneOfChat(deps.runtime, chatId)?.id,
           externalSync,
           source: { kind: 'thread', title },
           title,
@@ -241,7 +241,7 @@ export function pluginChannelBotItems(
         { kind: 'bot', botId: bot.id, chatId }
       )
       const comment = await (
-        await import('../runtime/rpc/methods/bots/items/owner-comment')
+        await import('../../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {
@@ -280,7 +280,7 @@ export function pluginChannelBotItems(
       const item = await ownedItem(pluginKey, itemUid)
       const stored = await imagePaths(paths, images)
       const comment = await (
-        await import('../runtime/rpc/methods/bots/items/owner-comment')
+        await import('../../runtime/rpc/methods/bots/items/owner-comment')
       ).submitOwnerItemComment(
         deps.runtime,
         {

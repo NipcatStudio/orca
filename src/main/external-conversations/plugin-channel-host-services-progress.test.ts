@@ -1,9 +1,9 @@
 import * as runtimeHost from './external-conversation-runtime-host'
 import { expect, it, vi } from 'vitest'
 import { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { DeliveryReceipts } from './external-conversation-delivery-receipts'
+import { quietSeamDeps } from './external-conversation-seam-deps.test-fixture'
 import { ExternalConversationSeam } from './external-conversation-seam'
-import { pluginChannelBridgeServices } from './plugin-channel-host-services'
+import { pluginChannelBridgeServices } from '../plugins/local-channels/plugin-channel-host-services'
 
 it.each(['chat news', 'watched'])(
   'rolls back a failed %s registration before retry',
@@ -11,30 +11,27 @@ it.each(['chat news', 'watched'])(
     const runtime = new OrcaRuntimeService()
     let panes = 0
     let fail = true
-    const seam = new ExternalConversationSeam({
-      store: {
-        getRepos: () => [],
-        getWorktreeMeta: () => undefined,
-        setWorktreeMeta: () => {},
-        getAllWorktreeMeta: () => ({})
-      },
-      receipts: new DeliveryReceipts(() => {
-        throw new Error('unexpected delivery')
-      }),
-      onWorkspaceRemoved: () => () => {},
-      readHookRow: () => null,
-      onAgentPaneChange: () => {
-        panes++
-        return () => {
-          panes--
+    const seam = new ExternalConversationSeam(
+      quietSeamDeps({
+        store: {
+          getRepos: () => [],
+          getWorktreeMeta: () => undefined,
+          setWorktreeMeta: () => {},
+          getAllWorktreeMeta: () => ({})
+        },
+        onAgentPaneChange: () => {
+          panes++
+          return () => {
+            panes--
+          }
+        },
+        watched: () => {
+          if (fail && stage === 'watched') {
+            throw new Error('watched failed')
+          }
         }
-      },
-      watched: () => {
-        if (fail && stage === 'watched') {
-          throw new Error('watched failed')
-        }
-      }
-    })
+      })
+    )
     runtime.parts.bots.getExternalConversationSeam = () => seam
     const received: unknown[] = []
     const { services } = pluginChannelBridgeServices({

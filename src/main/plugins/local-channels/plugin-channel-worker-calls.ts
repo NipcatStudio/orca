@@ -4,8 +4,8 @@ import {
   PLUGIN_CHANNEL_WORKER_CALL_TIMEOUT_MS,
   type PluginChannelWorkerMethod
 } from '#shared/plugins/workers/plugin-channel-worker-protocol'
-import type { ValidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
-import type { PluginWorkerHandle } from '../plugins/workers/parent-process/plugin-host-process-types'
+import type { ValidDiscoveredPlugin } from '../discovery/plugin-discovery'
+import type { PluginWorkerHandle } from '../workers/parent-process/plugin-host-process-types'
 
 export type ChannelWorkerOwner = {
   findApprovedPlugin(pluginKey: string): ValidDiscoveredPlugin | null

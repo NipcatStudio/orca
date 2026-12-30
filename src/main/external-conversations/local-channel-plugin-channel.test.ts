@@ -1,5 +1,5 @@
 import { PLUGIN_CHANNEL_HOST_API } from '#shared/plugins/workers/plugin-host-api-channel'
-import { PluginLocalChannelProvider } from './plugin-local-channel-provider'
+import { PluginLocalChannelProvider } from '../plugins/local-channels/plugin-local-channel-provider'
 import { CONNECTOR_SOURCES } from '#shared/connectors/external-conversation-link'
 import { describe, expect, it, vi } from 'vitest'
 import type {

@@ -14,7 +14,7 @@ import { useBotNeedsYouCount, useBotNow } from './needs-you/use-bot-now'
 import { updateBotReporting } from './settings-view/bot-update-reporting'
 import { useBotPictureSetting } from '../settings/bots/use-bot-picture-setting'
 import { BotChatsPersonFilter } from './chats/BotChatsPersonFilter'
-import { useBotNewChatLaunch } from './chats/use-bot-new-chat-launch'
+import { botNewChatLaunch } from './chats/use-bot-new-chat-launch'
 import type { BotPersonPickLabelled } from './access/BotPersonPickItems'
 import type { BotChatPersonPick } from '#shared/bots/chats/bot-chat-people'
 
@@ -57,7 +57,7 @@ export function BotChatsToolbar({
   onPick: (next: BotChatPersonPick) => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const { startSideChat } = useBotNewChatLaunch(bot, workspaceId)
+  const { startSideChat } = botNewChatLaunch(bot, workspaceId)
   const [compact, setCompact] = useState(false)
   const searchField = useMeasuredWidth(
     useCallback((width) => setCompact(width !== null && width < 220), [])

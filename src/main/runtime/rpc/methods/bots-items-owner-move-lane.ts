@@ -78,7 +78,10 @@ export const BOT_ITEM_OWNER_MOVE_LANE_METHOD = defineMethod({
   name: 'bots.items.owner.moveLane',
   permission: 'workspace',
   share: SHARE_BY_BOT,
-  callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+  callers: {
+    phone: 'refused',
+    teammate: { class: 'scoped', hostWindow: 'none', member: false }
+  },
   params: BotItemsOwnerMoveLane,
   handler: async (params, context) => {
     const { runtime } = context

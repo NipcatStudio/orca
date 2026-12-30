@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { BOT_ITEM_OWNER_EXTERNAL_SYNC_METHOD as sync } from '../runtime/rpc/methods/bots-items-owner-external-sync'
 import { LOCAL_CLI_RPC_CALLER } from '../runtime/rpc/callers/rpc-caller-identity'
-import { pluginChannelBotItems } from '../external-conversations/plugin-channel-bot-items'
+import { pluginChannelBotItems } from '../plugins/local-channels/plugin-channel-bot-items'
 import { PLUGIN_HOST_API as api } from '#shared/plugins/workers/plugin-host-api'
 import { BotItemsAdd, BotItemsSet } from '#shared/rpc-contract/bots-items-params'
 import { BotItemSchema } from '#shared/bots/items/bot-item-schema'

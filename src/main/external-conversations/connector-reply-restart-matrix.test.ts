@@ -179,11 +179,13 @@ describe('a claimed reply whose own request is not in this journal', () => {
     )
     p.db.exec('COMMIT')
     // The real window, so the ids it is asked for decide what recovery sees.
-    const operationWindow = async (anchors: JournalOperationWindowAnchors) =>
-      readJournalDomainOperationWindow(
+    const operationWindow = async (anchors: JournalOperationWindowAnchors) => {
+      const window = await readJournalDomainOperationWindow(
         new JournalSqlScope(p.db, target.sessionId, target.epoch),
         anchors
       )
+      return { ...window, waitingCards: window.waitingCards ?? [] }
+    }
     const reads = await p.chat.journalReads()
     p.chat.journalReads = async () => ({ ...reads, operationWindow })
     await p.recovery.boot()

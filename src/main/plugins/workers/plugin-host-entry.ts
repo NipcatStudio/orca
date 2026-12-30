@@ -53,7 +53,10 @@ function runWorker(): void {
   // Windows finds a connection holder's children only while it lives, so there Orca ends it after its
   // fatal message; it leaves by itself only when Orca does not.
   function exitAfterFatal(): void {
-    if (process.platform === 'win32' && runtime.shutdownGraceMs() > PLUGIN_WORKER_SHUTDOWN_GRACE_MS) {
+    if (
+      process.platform === 'win32' &&
+      runtime.shutdownGraceMs() > PLUGIN_WORKER_SHUTDOWN_GRACE_MS
+    ) {
       setTimeout(() => process.exit(1), PLUGIN_WORKER_SHUTDOWN_GRACE_MS)
     } else {
       process.exit(1)

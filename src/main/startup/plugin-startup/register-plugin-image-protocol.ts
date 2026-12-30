@@ -21,7 +21,7 @@ import { setPluginHostRendererRequest } from '../../plugins/view/plugin-host-ren
 import { bindPluginDesktopViews } from '../../plugins/view/plugin-view-desktop-binding'
 import { createDesktopPluginWslHosts } from '../../plugins/runtime/plugin-desktop-wsl-hosts'
 import { setPluginWslHosts } from '../../plugins/workers/host-api/plugin-wsl-hosts'
-import { installPluginLocalChannels } from '../../external-conversations/plugin-local-channels-install'
+import { installPluginLocalChannels } from '../../plugins/local-channels/plugin-local-channels-install'
 import { mainWindow } from '../../window/app-window-registry'
 import { mainProcessState as state } from '../main-process-state'
 import { emitPluginWorktreeLifecycle } from '../pty-startup/main-process-pty-startup'

@@ -199,11 +199,7 @@ export const VERIFY_CHECKS = [
       '--check'
     ],
     matches: localizationSources('src/renderer/src/', 'src/shared/bots/', 'src/shared/composio/'),
-    inputs: [
-      'config/localization-coverage-allowlist.json',
-      LOCALES,
-      ...LOCALIZATION_AUDIT_INPUTS
-    ]
+    inputs: ['config/localization-coverage-allowlist.json', LOCALES, ...LOCALIZATION_AUDIT_INPUTS]
   },
   {
     name: 'startup and worktree localization coverage',

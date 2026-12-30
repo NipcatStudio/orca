@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { pluginChannelBotItems } from '../external-conversations/plugin-channel-bot-items'
+import { pluginChannelBotItems } from '../plugins/local-channels/plugin-channel-bot-items'
 import { OLD, routingFixture } from './bot-lane-routing.test-fixture'
 
 it('does not treat a plugin answer recorded with an owner actor as a local decision', async () => {

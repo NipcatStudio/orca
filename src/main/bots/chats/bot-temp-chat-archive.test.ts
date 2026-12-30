@@ -189,11 +189,15 @@ describe('reconcileBotTempChatArchives', () => {
         orchestration: {
           getExistingOrchestrationDb: () => d,
           getOrchestrationDb: () => d
+        },
+        commands: {
+          automations: {
+            list: () => automations,
+            listRunsByAutomation: (ids: readonly string[]) =>
+              new Map(ids.map((id) => [id, automationRuns.get(id) ?? []]))
+          }
         }
-      },
-      listAutomations: () => automations,
-      listAutomationRunsByAutomation: (ids: readonly string[]) =>
-        new Map(ids.map((id) => [id, automationRuns.get(id) ?? []]))
+      }
     })
     await r.host.tabs.setSessionTabVisibility(sessionId, false, undefined, { background: true })
     return {

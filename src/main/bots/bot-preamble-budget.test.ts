@@ -9,10 +9,6 @@ import {
 import { starterSoul } from '#shared/bot-soul'
 import { makeTestBot } from './core/bot.test-fixture'
 import { BOT_MEMORY_SEED } from './workspaces/bot-home'
-import {
-  BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED,
-  installBotItemSlackQuestionCardsReader
-} from './items/bot-item-question-origin-card'
 import { botRulesBlock, buildBotPreamble } from './turns/bot-preamble'
 import { withTeamSharingOn } from './team-share/team-sharing-switch.test-fixture'
 
@@ -48,7 +44,10 @@ const CONNECTED_BOT_CASES: Record<BotWakeConnectionField, Partial<Bot>> = {
       { companyId: '11111111-1111-4111-8111-111111111111', state: 'installed', since: 1 }
     ]
   },
-  localChannels: { localChannels: { forum: {} } }
+  localChannels: { localChannels: { forum: {} } },
+  pluginAccounts: {
+    pluginAccounts: [{ id: 'acme.my-app/my-app//7', pluginKey: 'acme.my-app', appName: 'My App' }]
+  }
 }
 
 describe('bot preamble size, placement and safety budget', () => {
@@ -182,32 +181,31 @@ describe('bot preamble size, placement and safety budget', () => {
               line.startsWith('- Leave a Telegram thread (`orca bot reply --leave-thread`)')
             )
           }
-          expect(lines.join('\n')).toBe(plain)
+          if (field === 'larkApps' || field === 'telegramBots') {
+            expect(connected).toContain(
+              "Ask an item's decision with `item set` at once, never first in words"
+            )
+            expect(plain).not.toContain(
+              "Ask an item's decision with `item set` at once, never first in words"
+            )
+          } else {
+            expect(lines.join('\n')).toBe(plain)
+          }
         }
       }
     }
   })
 
-  it('stays within budget and refreshes cached rules only when Slack is connected and Slack question cards are enabled', () => {
-    const offBlocks = new Map(
-      BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent, ALL_CONNECTORS)])
-    )
-    const offNoSlack = new Map(BOT_AGENTS.map((agent) => [agent, botRulesBlock(agent)]))
-    installBotItemSlackQuestionCardsReader(() => true)
-    try {
-      for (const agent of BOT_AGENTS) {
-        expect(botRulesBlock(agent)).toBe(offNoSlack.get(agent))
-        const block = botRulesBlock(agent, ALL_CONNECTORS)
-        expect(
-          block.length,
-          `${agent} static block with Slack question cards on (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
-        ).toBeLessThanOrEqual(MAX_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM)
-        expect(block).not.toBe(offBlocks.get(agent))
-        expect(block).toContain('Orca posts a question card there itself')
-        expect(block).toContain('other items stay in Orca')
-      }
-    } finally {
-      installBotItemSlackQuestionCardsReader(() => BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED)
+  it('stays within budget with Slack question cards enabled only when Slack is connected', () => {
+    for (const agent of BOT_AGENTS) {
+      expect(botRulesBlock(agent)).not.toContain('item a human started in your own Slack thread/DM')
+      const block = botRulesBlock(agent, ALL_CONNECTORS)
+      expect(
+        block.length,
+        `${agent} static block with Slack question cards on (${block.length} chars / ~${Math.round(block.length / 4)} tok)`
+      ).toBeLessThanOrEqual(MAX_STATIC_CHARS + WINDOWS_SANDBOX_HEADROOM)
+      expect(block).toContain('item a human started in your own Slack thread/DM')
+      expect(block).toContain('other items stay in Orca')
     }
   })
 

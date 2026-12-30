@@ -42,6 +42,7 @@ const BOT_FIELD_WAKE_CLASSIFICATION: Record<keyof Bot, 'wake' | 'other'> = {
   larkApps: 'wake',
   teamsCompanies: 'wake',
   localChannels: 'wake',
+  pluginAccounts: 'wake',
   slackMirror: 'other',
   google: 'other',
   googleAccounts: 'other',
@@ -95,6 +96,9 @@ const SINGLE_WAKE_CONNECTION_FIXTURES: Record<BotWakeConnectionField, Partial<Bo
     teamsCompanies: [
       { companyId: '11111111-1111-4111-8111-111111111111', state: 'installed', since: 1 }
     ]
+  },
+  pluginAccounts: {
+    pluginAccounts: [{ id: 'acme.my-app/my-app//7', pluginKey: 'acme.my-app', appName: 'My App' }]
   },
   localChannels: { localChannels: { forum: {} } }
 }

@@ -1,6 +1,5 @@
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { join } from 'node:path'
 import { withOwnerAnswers } from '../bot-memory-tidy-up-chats'
 import type { Bot } from '../../../shared/bot-types'
 import { LOOK_FAILURES_TO_TURN_OFF } from '../look-around/bot-look-around-failures'
@@ -20,8 +19,6 @@ const memoryPath = (bot: string) => join('homes', bot, 'MEMORY.md')
 const unused = async (): Promise<never> => {
   throw new Error('not used here')
 }
-
-const memoryPath = (botId: string): string => join(`/homes/${botId}`, 'MEMORY.md')
 
 /** A bot home with no pilot marker, its MEMORY.md read by `readText`. */
 function files(readText: TidyUpFiles['readText']): TidyUpFiles {
