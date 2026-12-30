@@ -313,23 +313,27 @@ export async function maybeSuppressSlackOriginCard(
     chatId: string,
     slackOrigin: NonNullable<Awaited<ReturnType<BotItemsRemote['itemSlackOrigin']>>>
   ) => Promise<boolean>
-): Promise<{ suppressSlackOriginCard?: true }> {
+): Promise<{
+  suppressSlackOriginCard?: true
+  slackOrigin?: NonNullable<Awaited<ReturnType<BotItemsRemote['itemSlackOrigin']>>>
+}> {
   if (status !== 'needs_you' || !hasPrompt) {
     return {}
   }
   const slackOrigin = await store.itemSlackOrigin(item.uid)
+  if (!slackOrigin || writer.actor.chatId !== item.chatId) {
+    return {}
+  }
   if (
-    slackOrigin &&
-    writer.actor.chatId === item.chatId &&
-    (await shouldSuppress(
+    await shouldSuppress(
       context.runtime,
       context.runtime.parts.orchestration.getOrchestrationDb(),
       writer.sessionId,
       writer.actor.chatId,
       slackOrigin
-    ))
+    )
   ) {
     return { suppressSlackOriginCard: true }
   }
-  return {}
+  return { slackOrigin }
 }

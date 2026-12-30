@@ -1,6 +1,4 @@
 import { JournalProviderHistoryPages } from './provider-history/journal-provider-history-pages'
-import { legacyProofReply } from './legacy-retirement/journal-legacy-proof-reply'
-import { measureJournalConversionStorage } from './conversion/journal-conversion-storage'
 import type { JournalForkPreparation } from './forks/journal-fork-preparation'
 import { parentPort, workerData } from 'node:worker_threads'
 import { existsSync } from 'node:fs'
@@ -10,14 +8,12 @@ import { SqliteIdleShrinkTimer } from '../../sqlite/row-cache/sqlite-idle-shrink
 import { journalSqlSourceFailure } from './journal-sql-failure'
 import { journalSqlStorageFailure } from './sql-writer/journal-sql-full-disk'
 import type { JournalSqlReaderRequest, JournalSqlReaderReply } from './journal-sql-reader-protocol'
-import { prepareJournalDomainImport, type JournalDomainImport } from './journal-domain-import'
+import type { JournalDomainImport } from './journal-domain-import'
 import { readJournalSqlDatabase } from './chat-reads/journal-sql-database-read'
 import { readJournalSqlFindTexts, readJournalSqlPoint } from './journal-sql-point-read'
 import { readJournalDomainHistoryFrame } from './history/journal-domain-history-page'
 import { journalDomainImportState } from './history-import/journal-domain-import-rows'
 import * as LegacySource from './database/journal-legacy-source'
-import { prepareEmptyConversion } from './conversion/journal-sql-reader-empty-conversion'
-import { compareJournalLegacyChat } from './database/journal-legacy-compare'
 import * as WorkerLedger from '../../worker-threads/worker-send-ledger'
 import { settleJournalLazyOutputs } from './output/journal-stored-output'
 import { measureJournalReaderReply } from './sql-reader/journal-sql-reader-reply-limit'
@@ -213,11 +209,17 @@ async function handle(id: number, operation: JournalSqlReaderRequest['operation'
       case 'database':
         reply({ type: 'database', id, result: readJournalSqlDatabase(db, operation.operation) })
         break
-      case 'legacy-proof':
+      case 'legacy-proof': {
+        const { legacyProofReply } = await import('./legacy-retirement/journal-legacy-proof-reply')
         reply(legacyProofReply(openOriginal, db, id, operation.cursor))
         break
+      }
       case 'conversion-prepare': {
         // Each frozen-source read is its own short statement; no snapshot spans the restore.
+        const [{ prepareJournalDomainImport }, { prepareEmptyConversion }] = await Promise.all([
+          import('./journal-domain-import'),
+          import('./conversion/journal-sql-reader-empty-conversion')
+        ])
         const source = openOriginal()
         const from = LegacySource.journalLegacyConversionSource(db, operation.sessionId)
         const prepared = source
@@ -237,14 +239,18 @@ async function handle(id: number, operation: JournalSqlReaderRequest['operation'
         reply({ type: 'prepared', id, conversion })
         break
       }
-      case 'legacy-compare':
+      case 'legacy-compare': {
+        const { compareJournalLegacyChat } = await import('./database/journal-legacy-compare')
         reply({
           type: 'legacy-compare',
           id,
           result: compareJournalLegacyChat(openOriginal, db, operation.sessionId)
         })
         break
-      case 'conversion-storage':
+      }
+      case 'conversion-storage': {
+        const { measureJournalConversionStorage } =
+          await import('./conversion/journal-conversion-storage')
         reply({
           type: 'conversion-storage',
           id,
@@ -257,6 +263,7 @@ async function handle(id: number, operation: JournalSqlReaderRequest['operation'
           )
         })
         break
+      }
       case 'conversion-page': {
         const pages = conversions.get(operation.conversionId)
         if (!pages) {

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createMainLocaleSubsetPlugin } from '../../../../config/build-plugins/main-locale-subset'
 import { mergeLocaleCatalog } from '#shared/i18n/merge-locale-catalog'
-import overlay from '../../../renderer/src/i18n/nipcat-overlays/en.json'
+import overlay from '../../../shared/i18n/nipcat-overlays/en.json'
 import { parsePluginLanguagePackArtifact } from '#shared/plugins/artifacts/plugin-language-pack-artifact'
 import {
   isUsablePluginLanguagePack,
@@ -45,12 +45,13 @@ function isSubsetHook(hook: unknown): hook is SubsetHook {
   return typeof hook === 'function'
 }
 
-/** The subset plugin declares each hook as a plain function, so tests call it with a fixture context. */
+/** The subset plugin declares hooks as plain functions or Rolldown `{ handler }` objects. */
 function callHook(hook: unknown, context: SubsetHookContext, ...args: unknown[]): unknown {
-  if (!isSubsetHook(hook)) {
+  const fn = isRecord(hook) ? hook.handler : hook
+  if (!isSubsetHook(fn)) {
     throw new Error('plugin hook is not a function')
   }
-  return hook.call(context, ...args)
+  return fn.call(context, ...args)
 }
 
 beforeAll(async () => {

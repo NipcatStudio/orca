@@ -59,7 +59,7 @@ async function buildEnglishSource(): Promise<EnglishSource> {
     throw new Error('English catalog has no translatable strings')
   }
   await yieldToEvents()
-  const { default: overlay } = await import('../../../renderer/src/i18n/nipcat-overlays/en.json')
+  const { default: overlay } = await import('../../../shared/i18n/nipcat-overlays/en.json')
   const catalog = mergeLocaleCatalog(english, overlay)
   english = null
   return {

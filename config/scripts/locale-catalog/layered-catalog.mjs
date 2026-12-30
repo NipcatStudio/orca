@@ -4,6 +4,19 @@ import { isDeepStrictEqual } from 'node:util'
 import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalog.ts'
 
 function overlayPath(file) {
+  const normalized = file.replaceAll('\\', '/')
+  const marker = '/src/renderer/src/i18n/locales/'
+  const index = normalized.lastIndexOf(marker)
+  if (index !== -1) {
+    return path.join(
+      normalized.slice(0, index),
+      'src',
+      'shared',
+      'i18n',
+      'nipcat-overlays',
+      path.basename(file)
+    )
+  }
   const dir = path.dirname(file)
   const root = path.basename(dir) === 'locales' ? path.dirname(dir) : dir
   return path.join(root, 'nipcat-overlays', path.basename(file))

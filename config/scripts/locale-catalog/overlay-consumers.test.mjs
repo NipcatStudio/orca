@@ -44,9 +44,10 @@ it('requires real web imports of non-English overlays, not comments or base impo
 it('includes overlay-only English data in coverage with identical whitespace normalization', async (context) => {
   const root = await catalogRoot(context)
   const dir = join(root, 'src/renderer/src/i18n')
+  const overlayDir = join(root, 'src/shared/i18n/nipcat-overlays')
   await mkdir(join(dir, 'locales'), { recursive: true })
-  await mkdir(join(dir, 'nipcat-overlays'))
+  await mkdir(overlayDir, { recursive: true })
   await writeFile(join(dir, 'locales/en.json'), '{"bots":{"title":"Bots"}}')
-  await writeFile(join(dir, 'nipcat-overlays/en.json'), '{"bots":{"detail":" Extra   detail "}}')
+  await writeFile(join(overlayDir, 'en.json'), '{"bots":{"detail":" Extra   detail "}}')
   expect(await readCatalogEnglish(root)).toEqual(new Set(['Bots', 'Extra detail']))
 })
