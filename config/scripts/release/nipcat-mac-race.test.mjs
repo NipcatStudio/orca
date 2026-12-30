@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { cancelPeer, lostQueue, publish, readRelease, reconcile } from './nipcat-mac-race.mjs'
+import { publish, readRelease } from './nipcat-mac-race.mjs'
 import { signRelease } from './nipcat-mac-update-sign.mjs'
 import { macManifestAsset } from './nipcat-mac-policy.mjs'
 
@@ -37,7 +37,6 @@ const release = (assets) => ({
   body: '发布说明\n<!-- nipcat-downloads:start -->\n旧版\n<!-- nipcat-downloads:end -->'
 })
 const token = 'test'
-const builderRepo = 'example/builder'
 
 function runCheck(mode, status, ghToken = '', assets = [], extraEnv = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'check-'))
@@ -338,190 +337,5 @@ it('does not mix builds or delete a live upload', async () => {
       return Response.json(release(reads++ ? complete : [{ ...complete[0], ...partial }]))
     }
     expect(await publish({ ...fixture(), request })).toBe(false)
-  }
-})
-
-it('cancels only exact peer workflow titles in active states, tolerating permission failures', async () => {
-  for (const isPublic of [true, false]) {
-    const repo = isPublic ? 'NipcatStudio/orca' : builderRepo
-    const file = isPublic ? 'nipcat-macos-backfill.yml' : 'build-macos.yml'
-    const title = (isPublic ? 'Nipcat macOS Backfill ' : 'Private macOS Build ') + tag
-    const cancelled = []
-    const request = async (url, { method }) => {
-      const path = new URL(url).pathname
-      if (method === 'POST') {
-        cancelled.push(path)
-        return new Response(null, { status: 403 })
-      }
-      if (path !== `/repos/${repo}/actions/workflows/${file}/runs`) {
-        throw new Error('Wrong workflow')
-      }
-      const status = new URL(url).searchParams.get('status')
-      const id = ['queued', 'waiting', 'in_progress'].indexOf(status)
-      return Response.json({
-        workflow_runs: [
-          { id, status, display_title: title + (isPublic ? ' #42' : '') },
-          { id: 5, status, display_title: `${title}0` },
-          { id: 6, status: 'completed', display_title: title },
-          { id: 7, status, name: title, display_title: `${title}0 #42` }
-        ]
-      })
-    }
-    await cancelPeer({ isPublic, tag, builderRepo, token, request })
-    expect(cancelled.sort()).toEqual(
-      [0, 1, 2].map((id) => `/repos/${repo}/actions/runs/${id}/cancel`)
-    )
-    let calls = 0
-    const unavailable = async () => {
-      calls++
-      return new Response(null, { status: 404 })
-    }
-    await cancelPeer({ isPublic, tag, builderRepo, request: unavailable })
-    expect(calls).toBe(0)
-    await cancelPeer({ isPublic, tag, builderRepo, token, request: unavailable })
-    expect(calls).toBe(1)
-  }
-})
-
-const job = {
-  name: 'build-macos',
-  conclusion: 'cancelled',
-  steps: [],
-  runner_name: '',
-  created_at: '2026-01-01T00:00:00Z',
-  completed_at: '2026-01-01T00:15:00Z'
-}
-
-it('rejects assigned, started, failed and early cancelled jobs', () => {
-  expect(lostQueue(job)).toBe(true)
-  for (const change of [
-    { runner_name: 'assigned' },
-    { steps: [{}] },
-    { conclusion: 'failure' },
-    { completed_at: job.created_at }
-  ]) {
-    expect(lostQueue({ ...job, ...change })).toBe(false)
-  }
-})
-
-async function retry({
-  status = 'queued',
-  ready = false,
-  readyAfterPause = false,
-  cancelled = false,
-  assigned = false,
-  privateDenied = false,
-  build = 'in_progress',
-  ...options
-} = {}) {
-  const posts = []
-  const delays = []
-  const request = async (url, { method, body }) => {
-    if (method === 'POST') {
-      posts.push([url, JSON.parse(body)])
-      return new Response(null, { status: 204 })
-    }
-    if (url.includes('/releases/tags/')) {
-      return Response.json(release(ready || (readyAfterPause && delays.length) ? complete : []))
-    }
-    if (url.endsWith('/attempts/1/jobs')) {
-      return Response.json({ jobs: [assigned ? { ...job, runner_name: 'assigned' } : job] })
-    }
-    if (url.endsWith('/runs/100')) {
-      return Response.json({ status: 'in_progress', conclusion: cancelled ? 'cancelled' : null })
-    }
-    if (privateDenied && url.endsWith('/runs/20/jobs')) {
-      return new Response(null, { status: 403 })
-    }
-    if (url.endsWith('/runs/20/jobs')) {
-      return Response.json({ jobs: [{ name: 'build', status: build }] })
-    }
-    if (url.includes('/build-macos.yml/runs?')) {
-      return Response.json({
-        workflow_runs: status
-          ? [
-              {
-                id: 20,
-                status,
-                conclusion: status === 'completed' ? 'success' : null,
-                display_title: `Private macOS Build ${tag}`
-              }
-            ]
-          : []
-      })
-    }
-    throw new Error('Unexpected request')
-  }
-  const summary = await reconcile({
-    policy: { requireManifest: false },
-    token,
-    builderToken: token,
-    builderRepo,
-    request,
-    pause: async (ms) => delays.push(ms),
-    tag,
-    runId: '100',
-    runAttempt: '1',
-    requestId: '42',
-    route: 'race',
-    attempt: 1,
-    result: 'cancelled',
-    ...options
-  })
-  return { posts, delays, summary }
-}
-
-it('retries only cloud after a queue loss and distinguishes hosted preflight from an assigned Mac', async () => {
-  for (const options of [
-    {},
-    { route: 'cloud', result: 'abandoned' },
-    { route: 'race', result: 'abandoned' },
-    { route: 'cloud', status: null },
-    { route: 'cloud', builderToken: '' },
-    { status: 'in_progress', build: 'queued', attempt: 2 }
-  ]) {
-    const { posts, delays, summary } = await retry(options)
-    expect(delays).toEqual([45000])
-    expect(posts).toEqual([
-      [
-        'https://api.github.com/repos/NipcatStudio/orca/actions/workflows/nipcat-macos-backfill.yml/dispatches',
-        {
-          ref: 'main',
-          inputs: {
-            tag,
-            request_id: '42',
-            cloud_attempt: options.attempt === 2 ? '3' : '2',
-            skip_private_dispatch: 'true'
-          }
-        }
-      ]
-    ])
-    expect(summary).toContain('已自动补派')
-  }
-})
-
-it.each(['failure', 'success', 'skipped'])('ignores %s before any API request', async (result) => {
-  const request = async () => {
-    throw new Error('Unexpected request')
-  }
-  expect(await retry({ result, request })).toEqual({ posts: [], delays: [], summary: undefined })
-})
-
-it('stops at three attempts, on cancellation, completed assets or a working private Mac', async () => {
-  for (const options of [
-    { attempt: 3 },
-    { attempt: 0 },
-    { skip: true },
-    { route: 'private_runner' },
-    { result: 'abandoned', assigned: true },
-    { ready: true },
-    { readyAfterPause: true },
-    { status: 'in_progress' },
-    { status: 'completed' },
-    { cancelled: true },
-    { assigned: true },
-    { status: 'in_progress', privateDenied: true }
-  ]) {
-    expect((await retry(options)).posts).toEqual([])
   }
 })

@@ -1,5 +1,6 @@
 name: Private Nipcat macOS builder
-run-name: Private macOS Build ${{ github.event.client_payload.tag || inputs.tag }}
+run-name: >-
+  Private macOS Build ${{ github.event.client_payload.tag || inputs.tag }}${{ github.event.client_payload.request_id && format(' #{0}', github.event.client_payload.request_id) || '' }}
 on:
   repository_dispatch:
     types: [nipcat-macos-backfill]
@@ -167,9 +168,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.NIPCAT_RELEASE_UPLOAD_TOKEN }}
         run: node config/scripts/release/nipcat-mac-race.mjs --publish
-      - name: Cancel redundant public runs
-        if: steps.upload.outputs.published == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.NIPCAT_PUBLIC_ACTIONS_CANCEL_TOKEN }}
-        run: node config/scripts/release/nipcat-mac-race.mjs --cancel-public

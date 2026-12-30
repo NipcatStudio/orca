@@ -63,13 +63,13 @@ function evaluateReconcile(source, { skip, route, result }) {
 }
 
 for (const skip of ['false', 'true']) {
-  for (const route of ['cloud', 'race', 'private_runner', '']) {
+  for (const route of ['cloud', 'private_complete', '']) {
     it.each(['success', 'failure', 'cancelled', 'skipped', 'abandoned'])(
       `evaluates reconcile-cloud for skip=${skip}, route='${route}', result=%s`,
       (result) => {
         const expected =
           skip === 'false' &&
-          ['cloud', 'race'].includes(route) &&
+          route === 'cloud' &&
           ['cancelled', 'abandoned'].includes(result)
         expect(
           evaluateReconcile(backfill.jobs['reconcile-cloud'].if, { skip, route, result })
@@ -104,7 +104,7 @@ it('isolates the private build from publishing and cancellation credentials', ()
   expect(backfill.concurrency['cancel-in-progress']).toBe(false)
 })
 
-it('gates expensive build steps, upload and cancellation on both paths', () => {
+it('gates expensive build steps and upload on both paths', () => {
   for (const [flow, suffix] of [
     [backfill, '-macos'],
     [builder, '']
@@ -119,8 +119,15 @@ it('gates expensive build steps, upload and cancellation on both paths', () => {
     }
     const upload = flow.jobs[`upload${suffix}`]
     expect(upload.if).toContain("outputs.already_ready != 'true'")
-    expect(upload.steps.at(-1).if).toBe("steps.upload.outputs.published == 'true'")
-    expect(upload.steps.at(-1)['continue-on-error']).toBe(true)
     expect(JSON.stringify(flow)).not.toMatch(/--clobber|"fetch-depth":0/)
   }
+})
+
+it('uses a pinned scheduler and keeps private credentials out of cloud retries', () => {
+  const jobs = backfill.jobs
+  const route = jobs['verify-and-route'].steps.at(-1)
+  expect(route.uses).toMatch(/^NipcatStudio\/orca\/\.github\/actions\/nipcat-mac-scheduler@[a-f0-9]{40}$/)
+  expect(jobs['reconcile-cloud'].steps.at(-1).uses).toBe(route.uses)
+  expect(JSON.stringify(jobs['reconcile-cloud'])).not.toContain('NIPCAT_MAC_BUILDER_TOKEN')
+  expect(JSON.stringify([backfill, builder])).not.toMatch(/--cancel-(public|private)/)
 })

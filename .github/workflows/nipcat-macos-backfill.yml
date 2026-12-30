@@ -34,6 +34,7 @@ env:
 
 jobs:
   verify-and-route:
+    timeout-minutes: 50
     if: github.repository == 'NipcatStudio/orca' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -65,22 +66,22 @@ jobs:
         id: verify
         if: steps.check.outputs.skip != 'true'
         run: bash config/scripts/release/nipcat-mac-source.sh
-      - name: Dispatch private build or choose cloud
-        if: steps.check.outputs.skip != 'true'
+      - name: Schedule private Mac and wait for verified assets
         id: route
+        if: steps.check.outputs.skip != 'true'
+        uses: NipcatStudio/orca/.github/actions/nipcat-mac-scheduler@9e09cb0aafcfb208aef209ef51376a086ee422f1
+        with:
+          commit: ${{ steps.verify.outputs.commit_sha }}
+          cloud_only: ${{ inputs.force_cloud || inputs.skip_private_dispatch }}
         env:
+          GH_TOKEN: ${{ github.token }}
           NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
           NIPCAT_MAC_BUILDER_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
-          NIPCAT_MAC_BUILDER_LABELS: ${{ vars.NIPCAT_MAC_BUILDER_LABELS }}
-          SKIP_PRIVATE_DISPATCH: ${{ inputs.skip_private_dispatch }}
-          FORCE_CLOUD: ${{ inputs.force_cloud }}
-          COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           REQUEST_ID: ${{ inputs.request_id || github.run_id }}
-        run: node config/scripts/release/nipcat-mac-runner-route.mjs --dispatch
 
   build-macos:
     needs: verify-and-route
-    if: needs.verify-and-route.outputs.skip != 'true' && (needs.verify-and-route.outputs.route == 'cloud' || needs.verify-and-route.outputs.route == 'race')
+    if: needs.verify-and-route.outputs.route == 'cloud'
     outputs:
       already_ready: ${{ steps.ready.outputs.already_ready }}
     runs-on: macos-15
@@ -156,19 +157,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node config/scripts/release/nipcat-mac-race.mjs --publish
-      - name: Cancel redundant private runs
-        if: steps.upload.outputs.published == 'true'
-        continue-on-error: true
-        env:
-          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
-          GH_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
-        run: node config/scripts/release/nipcat-mac-race.mjs --cancel-private
 
   reconcile-cloud:
     needs: [verify-and-route, build-macos, upload-macos]
     if: >-
       always() && needs.verify-and-route.outputs.skip != 'true' &&
-      (needs.verify-and-route.outputs.route == 'cloud' || needs.verify-and-route.outputs.route == 'race') &&
+      needs.verify-and-route.outputs.route == 'cloud' &&
       (needs.build-macos.result == 'cancelled' || needs.build-macos.result == 'abandoned')
     runs-on: ubuntu-latest
     permissions:
@@ -184,13 +178,10 @@ jobs:
       - name: Prepare tagged macOS verification
         run: bash config/scripts/release/nipcat-mac-policy.sh
       - name: Retry only unassigned cloud jobs
+        uses: NipcatStudio/orca/.github/actions/nipcat-mac-scheduler@9e09cb0aafcfb208aef209ef51376a086ee422f1
+        with:
+          mode: reconcile
+          attempt: ${{ inputs.cloud_attempt }}
         env:
           GH_TOKEN: ${{ github.token }}
-          SKIP: ${{ needs.verify-and-route.outputs.skip }}
-          ROUTE: ${{ needs.verify-and-route.outputs.route }}
-          BUILD_RESULT: ${{ needs.build-macos.result }}
-          CLOUD_ATTEMPT: ${{ inputs.cloud_attempt }}
           REQUEST_ID: ${{ inputs.request_id || github.run_id }}
-          NIPCAT_MAC_BUILDER_REPO: ${{ secrets.NIPCAT_MAC_BUILDER_REPO }}
-          NIPCAT_MAC_BUILDER_TOKEN: ${{ secrets.NIPCAT_MAC_BUILDER_TOKEN }}
-        run: node config/scripts/release/nipcat-mac-race.mjs --reconcile
