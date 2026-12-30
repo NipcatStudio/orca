@@ -1,7 +1,10 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { macCoordinationRoot } from '../remote-runtime/serve-supervisor/serve-bundle-coordination'
+import {
+  isProcessAlive,
+  macCoordinationRoot
+} from '../remote-runtime/serve-supervisor/serve-bundle-coordination'
 
 export const coordinationDir = (home: string): string =>
   join(macCoordinationRoot(home), 'bundle-coordination')
@@ -25,6 +28,9 @@ export type MacTicket = {
     | 'manual'
     | 'done'
   writerPID: number
+  writerStart: number
+  cleanupPending: boolean
+  instance?: { pid: number; start: number; executable: string }
   plan: {
     schema: 2
     txid: string
@@ -71,6 +77,8 @@ export function readMacTicket(target: string, home = homedir()): MacTicket | nul
     !plan.nonce ||
     !Number.isSafeInteger(ticket.writerPID) ||
     ticket.writerPID <= 0 ||
+    !Number.isSafeInteger(ticket.writerStart) ||
+    ticket.writerStart <= 0 ||
     ![
       'prepared',
       'swap_intent',
@@ -83,6 +91,45 @@ export function readMacTicket(target: string, home = homedir()): MacTicket | nul
     ].includes(ticket.state)
   ) {
     throw new Error('Invalid update ticket')
+  }
+  return ticket
+}
+
+export const trialArg = '--nipcat-update='
+
+export function blocksDesktop(ticket: MacTicket | null): boolean {
+  if (!ticket || ['done', 'rolled_back', 'manual'].includes(ticket.state)) {
+    return false
+  }
+  if (isProcessAlive(ticket.writerPID)) {
+    return true
+  }
+  return ticket.state !== 'accepted' && directoryIdentity(ticket.plan.target) !== ticket.plan.oldID
+}
+
+export function admitDesktop(
+  ticket: MacTicket | null,
+  profile: string,
+  version: string,
+  argv: readonly string[]
+): MacTicket | null {
+  const claims = argv.filter((arg) => arg.startsWith(trialArg))
+  if (!claims.length && !blocksDesktop(ticket)) {
+    return null
+  }
+  if (!ticket || ticket.state !== 'trial' || !isProcessAlive(ticket.writerPID)) {
+    throw new Error('Installation in progress or needs recovery')
+  }
+  const { plan, instance } = ticket
+  if (
+    claims.length !== 1 ||
+    claims[0] !== `${trialArg}${plan.txid}:${plan.nonce}` ||
+    realpathSync(profile) !== plan.profile ||
+    version !== plan.version ||
+    directoryIdentity(plan.target) !== plan.newID ||
+    (instance && instance.pid !== process.pid)
+  ) {
+    throw new Error('Unauthorized update trial')
   }
   return ticket
 }

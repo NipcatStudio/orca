@@ -2,6 +2,7 @@ import Foundation
 import Security
 import CryptoKit
 import Darwin
+import AppKit
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -10,7 +11,11 @@ struct Failure: Error, CustomStringConvertible {
 
 let files = FileManager.default
 let flags = SecCSFlags(rawValue: 0)
+#if UPDATE_TEST
+let identifier = "org.nipcat.update-drill"
+#else
 let identifier = "com.stablyai.orca"
+#endif
 
 func identity(_ path: String) throws -> String {
     var info = stat()
@@ -374,6 +379,10 @@ func checkOwner(_ path: String, privateDir: Bool = false) throws {
 }
 
 func withWriter(_ body: () throws -> Void) throws {
+    #if UPDATE_TEST
+    guard ProcessInfo.processInfo.environment["ORCA_UPDATE_TEST_HOME"] == home,
+          home != files.homeDirectoryForCurrentUser.path, ProcessInfo.processInfo.environment["ORCA_BACKGROUND_LAUNCH"] == "1" else { throw Failure("Missing isolated home") }
+    #endif
     _ = try identity(coordination)
     try checkOwner(coordination)
     let path = coordination + "/nipcat-v2.lock"
@@ -494,6 +503,106 @@ struct Plan: Codable {
         try syncDirectory(parent)
         try syncDirectory(payload)
     }
+
+    func launch(trial: Bool) throws -> Instance {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.createsNewApplicationInstance = true
+        configuration.promptsUserIfNeeded = false
+        var args = ["--user-data-dir=\(profile)"]
+        #if UPDATE_TEST
+        args.append("--use-mock-keychain")
+        #endif
+        if trial { args.append("--nipcat-update=\(txid):\(nonce)") }
+        configuration.arguments = args
+        var environment = ["ORCA_USER_DATA_PATH": profile]
+        #if UPDATE_TEST
+        environment["HOME"] = home
+        environment["TMPDIR"] = home
+        #endif
+        if ProcessInfo.processInfo.environment["ORCA_BACKGROUND_LAUNCH"] == "1" {
+            environment["ORCA_BACKGROUND_LAUNCH"] = "1"
+            configuration.hides = true
+        }
+        configuration.environment = environment
+        let result = LaunchResult()
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: target), configuration: configuration) { app, _ in
+            result.resolve(app)
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        while !result.snapshot.finished && ProcessInfo.processInfo.systemUptime < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        let executable = target + "/Contents/MacOS/Orca"
+        let outcome = result.snapshot
+        guard outcome.finished else { throw Failure("Launch unresolved") }
+        guard let application = outcome.application, !application.isTerminated,
+              application.bundleURL?.path == target, application.executableURL?.path == executable,
+              let start = started(application.processIdentifier) else { throw Failure("Launch failed") }
+        let instance = Instance(pid: application.processIdentifier, start: start, executable: executable)
+        guard instance.matches(), try identity(target) == (trial ? newID : oldID) else { throw Failure("Launch identity changed") }
+        return instance
+    }
+
+    func cleanup() throws {
+        guard try identity(parent) == parentID, try identity(target) == newID else { throw Failure("Changed target") }
+        if try !exists(root) { return }
+        try validateRoot()
+        guard try readPrivate(marker) == Data(txid.utf8) else { throw Failure("Changed cleanup owner") }
+        if try exists(payload) {
+            guard try identity(payload) == payloadID else { throw Failure("Changed payload") }
+            if try exists(candidate) {
+                try verify(swapped: true, reverse: false)
+                guard !running(candidate) else { throw Failure("Original still in use") }
+                try validateLayout(swapped: true)
+                try files.removeItem(atPath: candidate)
+            }
+            guard rmdir(payload) == 0 else { throw Failure("Payload not empty") }
+        }
+        try validateRoot()
+        for path in [ack, root + "/installer-" + txid] where try exists(path) {
+            guard unlink(path) == 0 else { throw Failure("Cleanup incomplete") }
+        }
+        guard try files.contentsOfDirectory(atPath: root) == ["transaction-id"],
+              try readPrivate(marker) == Data(txid.utf8), unlink(marker) == 0, rmdir(root) == 0 else { throw Failure("Staging not empty") }
+        try syncDirectory(parent)
+    }
+}
+
+final class LaunchResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: (finished: Bool, application: NSRunningApplication?) = (false, nil)
+
+    func resolve(_ application: NSRunningApplication?) {
+        lock.lock()
+        defer { lock.unlock() }
+        value = (true, application)
+    }
+
+    var snapshot: (finished: Bool, application: NSRunningApplication?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
+struct Instance: Codable, Equatable {
+    let pid: Int32
+    let start: UInt64
+    let executable: String
+
+    func matches() -> Bool {
+        var bytes = [CChar](repeating: 0, count: 4096)
+        guard pid > 0, let info = processInfo(pid), info.pbi_uid == getuid(), info.pbi_status != SZOMB,
+              proc_pidpath(pid, &bytes, 4096) > 0, String(cString: bytes) == executable else { return false }
+        return started(pid) == start
+    }
+}
+
+struct Health: Codable, Equatable {
+    let schema: Int
+    let txid, nonce, profile, target, newID, version: String
+    let instance: Instance
 }
 
 struct Journal: Codable {
@@ -503,6 +612,55 @@ struct Journal: Codable {
     var writerStart = started(getpid())
     var cleanupPending = false
     var reason = ""
+    var instance: Instance?
+
+    mutating func finishAccepted() throws {
+        guard state == .accepted || (state == .done && cleanupPending) else { return }
+        if state == .accepted {
+            try syncDirectory(coordination)
+            try record(.done)
+        }
+        do { try plan.cleanup() } catch {
+            try record(.done, "cleanup_pending")
+            return
+        }
+        cleanupPending = false
+        try record(.done)
+    }
+
+    mutating func runTrial() throws {
+        try record(.trial)
+        let launched: Instance
+        do { launched = try plan.launch(trial: true) }
+        catch let failure as Failure where failure.description == "Launch unresolved" {
+            try record(.manual, failure.description)
+            throw failure
+        }
+        instance = launched
+        try record(.trial)
+        let expected = Health(schema: 2, txid: plan.txid, nonce: plan.nonce, profile: plan.profile, target: plan.target,
+                              newID: plan.newID, version: plan.version, instance: launched)
+        #if UPDATE_TEST
+        let timeout = 5.0
+        #else
+        let timeout = 90.0
+        #endif
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while ProcessInfo.processInfo.systemUptime < deadline && launched.matches() {
+            if try exists(plan.ack) {
+                guard try JSONDecoder().decode(Health.self, from: readPrivate(plan.ack)) == expected else { throw Failure("Wrong health proof") }
+                try plan.verify(swapped: true, reverse: false)
+                try plan.validateLayout(swapped: true)
+                guard launched.matches(), try JSONDecoder().decode(Health.self, from: readPrivate(plan.ack)) == expected else { throw Failure("Trial ended") }
+                cleanupPending = true
+                try record(.accepted)
+                try finishAccepted()
+                return
+            }
+            usleep(100000)
+        }
+        throw Failure("Trial failed")
+    }
 
     static func load(_ target: String, txid: String? = nil) throws -> Journal {
         let record = try JSONDecoder().decode(Journal.self, from: readPrivate(journalPath(target)))
@@ -519,12 +677,15 @@ struct Journal: Codable {
         writerPID = getpid()
         writerStart = started(writerPID)
         try publish(JSONEncoder().encode(self), to: journalPath(plan.target))
+        #if UPDATE_TEST
+        if ProcessInfo.processInfo.environment["ORCA_UPDATE_TEST_CRASH_AT"] == phase.rawValue { _exit(86) }
+        #endif
     }
 
     mutating func replay() throws {
         switch state {
-        case .done, .rolled_back, .manual: return
-        case .accepted: return
+        case .rolled_back, .manual: return
+        case .done, .accepted: try finishAccepted(); return
         case .prepared, .swap_intent, .trial, .rollback_intent: break
         }
         do {
@@ -555,7 +716,7 @@ struct Journal: Codable {
         try plan.validateRoot()
         if try exists(journalPath(plan.target)) {
             let previous = try Journal.load(plan.target)
-            guard previous.state == .done || (previous.state == .rolled_back && previous.plan.version != plan.version),
+            guard (previous.state == .done && !previous.cleanupPending) || (previous.state == .rolled_back && previous.plan.version != plan.version),
                   previous.plan.txid != plan.txid else { throw Failure("Previous update needs recovery") }
         }
         guard try !exists(plan.marker), try !exists(plan.ack) else { throw Failure("Staging already claimed") }
@@ -593,8 +754,10 @@ struct Journal: Codable {
             usleep(100000)
         }
         try plan.swap(reverse: false)
-        try record(.trial)
-        throw Failure("Trial not admitted")
+        #if UPDATE_TEST
+        if ProcessInfo.processInfo.environment["ORCA_UPDATE_TEST_CRASH_AT"] == "after_swap" { _exit(86) }
+        #endif
+        try runTrial()
     }
 }
 
@@ -603,7 +766,12 @@ func runInstall(_ plan: Plan) throws {
         var record = Journal(plan: plan, state: .prepared)
         do { try record.install() }
         catch {
-            if var persisted = try? Journal.load(plan.target, txid: plan.txid) { try persisted.replay() }
+            if var persisted = try? Journal.load(plan.target, txid: plan.txid) {
+                try persisted.replay()
+                if persisted.state == .rolled_back || (persisted.reason == "aborted_before_swap" && getppid() != plan.pid) {
+                    if !running(plan.target) { _ = try? plan.launch(trial: false) }
+                }
+            }
             throw error
         }
     }
