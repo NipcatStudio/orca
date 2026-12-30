@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 import { git, upstreamBaseline } from './nipcat-sync-replay.mjs'
 
 const targets = [
+  '.github/actions/nipcat-mac-scheduler',
   '.github/actions/nipcat-build-macos/action.yml',
   '.github/workflows/nipcat-*.yml',
   '.github/workflows/sync-upstream.yml',

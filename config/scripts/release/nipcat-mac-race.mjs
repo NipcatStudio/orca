@@ -12,9 +12,6 @@ import {
 } from './nipcat-release-notes.mjs'
 
 const source = 'NipcatStudio/orca'
-const workflow = 'nipcat-macos-backfill.yml'
-const active = ['queued', 'waiting', 'in_progress']
-const notice = (message) => console.log(`::notice::${message}`)
 
 function api(repo, token, request = fetch) {
   return async (path, method = 'GET', data, assetSize) => {
@@ -214,169 +211,10 @@ export async function publish({
   return true
 }
 
-function matches(run, tag, isPublic) {
-  const title = run.display_title || run.name
-  const exact = isPublic ? `Nipcat macOS Backfill ${tag}` : `Private macOS Build ${tag}`
-  return title === exact || (isPublic && title?.startsWith(`${exact} #`))
-}
-
-async function runs(client, tag, isPublic, status) {
-  const file = isPublic ? workflow : 'build-macos.yml'
-  const result = []
-  for (let page = 1; ; page++) {
-    const params = new URLSearchParams({ per_page: 100, page })
-    if (status) {
-      params.set('status', status)
-    }
-    const { workflow_runs: list } = await client(`actions/workflows/${file}/runs?${params}`)
-    result.push(...list.filter((run) => matches(run, tag, isPublic)))
-    if (list.length < 100 || (!status && result.length)) {
-      return result
-    }
-  }
-}
-
-const builderValid = (repo) =>
-  /^[\w-]+\/[\w-][\w.-]*$/.test(repo ?? '') && repo.toLowerCase() !== source.toLowerCase()
-
-export async function cancelPeer({ tag, builderRepo, isPublic, token, request }) {
-  if (!token || (!isPublic && !builderValid(builderRepo))) {
-    notice('Peer cancellation is disabled. Configure a repository-scoped Actions write token.')
-    return
-  }
-  const client = api(isPublic ? source : builderRepo, token, request)
-  try {
-    const ids = new Set()
-    for (const status of active) {
-      for (const run of await runs(client, tag, isPublic, status)) {
-        if (active.includes(run.status)) {
-          ids.add(run.id)
-        }
-      }
-    }
-    for (const id of ids) {
-      try {
-        await client(`actions/runs/${id}/cancel`, 'POST')
-      } catch (error) {
-        notice(
-          `Could not cancel peer run ${id} (HTTP ${error.status ?? 'unavailable'}). Check Actions write access.`
-        )
-      }
-    }
-  } catch (error) {
-    notice(`Cannot list peer runs (HTTP ${error.status ?? 'unavailable'}). Check Actions access.`)
-  }
-}
-
-export function lostQueue(job) {
-  return (
-    job?.conclusion === 'cancelled' &&
-    !job.runner_name &&
-    !job.steps?.length &&
-    Date.parse(job.completed_at) - Date.parse(job.created_at) >= 15 * 60000 - 5000
-  )
-}
-
-async function privateState({ builderRepo, builderToken, request, tag }) {
-  if (!builderValid(builderRepo) || !builderToken) {
-    return 'unknown'
-  }
-  const client = api(builderRepo, builderToken, request)
-  let fallback = 'unknown'
-  try {
-    const [latest] = await runs(client, tag, false)
-    if (!latest) {
-      return 'missing'
-    }
-    if (latest.status === 'completed') {
-      return latest.conclusion
-    }
-    if (latest.status === 'in_progress') {
-      fallback = 'in_progress'
-      // Hosted preflight can finish while the actual Mac is still queued.
-      const { jobs } = await client(`actions/runs/${latest.id}/jobs`)
-      if (jobs.some((job) => job.name === 'build' && job.status === 'queued')) {
-        return 'queued'
-      }
-    }
-    return latest.status
-  } catch {
-    notice('Private status unavailable. Check Actions read access.')
-    return fallback
-  }
-}
-
-export async function reconcile(options) {
-  const {
-    tag,
-    attempt,
-    skip,
-    route,
-    result,
-    runId,
-    runAttempt,
-    requestId,
-    token,
-    request,
-    pause = sleep
-  } = options
-  if (
-    skip ||
-    !['race', 'cloud'].includes(route) ||
-    !['cancelled', 'abandoned'].includes(result) ||
-    ![1, 2].includes(attempt)
-  ) {
-    return
-  }
-  const manifestOptions = options.policy ?? macPolicy(tag)
-  const client = api(source, token, request)
-  const path = `actions/runs/${runId}`
-  if ((await readRelease(client, tag, manifestOptions)).ready) {
-    return
-  }
-  const { jobs } = await client(`${path}/attempts/${runAttempt}/jobs`)
-  if (!lostQueue(jobs.find((job) => job.name === 'build-macos'))) {
-    return
-  }
-  for (const delay of [0, 45000]) {
-    if (delay) {
-      await pause(delay)
-      if ((await readRelease(client, tag, manifestOptions)).ready) {
-        return
-      }
-    }
-    const run = await client(path)
-    if (run.status !== 'in_progress' || run.conclusion) {
-      return
-    }
-    const state = await privateState(options)
-    if (['in_progress', 'success'].includes(state)) {
-      return
-    }
-    if (!delay) {
-      continue
-    }
-    await client(`actions/workflows/${workflow}/dispatches`, 'POST', {
-      ref: 'main',
-      inputs: {
-        tag,
-        request_id: requestId,
-        cloud_attempt: String(attempt + 1),
-        skip_private_dispatch: 'true'
-      }
-    })
-    const backup = ['queued', 'waiting'].includes(state)
-      ? '，同时私有构建仍在 24h 队列兜底'
-      : '，未确认私有构建排队'
-    return `已自动补派云端第 ${attempt + 1} 轮${backup}`
-  }
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env
   const tag = env.TAG
   const token = env.GH_TOKEN
-  const builderRepo = env.NIPCAT_MAC_BUILDER_REPO
   const mode = process.argv[2]
   const policy = macPolicy(tag)
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`)
@@ -427,26 +265,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           verified: release.ready
         })
       )
-    }
-  } else if (mode === '--cancel-public' || mode === '--cancel-private') {
-    await cancelPeer({ tag, token, builderRepo, isPublic: mode === '--cancel-public' })
-  } else if (mode === '--reconcile') {
-    const summary = await reconcile({
-      tag,
-      token,
-      builderRepo,
-      builderToken: env.NIPCAT_MAC_BUILDER_TOKEN,
-      skip: env.SKIP === 'true',
-      route: env.ROUTE,
-      result: env.BUILD_RESULT,
-      attempt: Number(env.CLOUD_ATTEMPT),
-      requestId: env.REQUEST_ID,
-      runId: env.GITHUB_RUN_ID,
-      runAttempt: env.GITHUB_RUN_ATTEMPT,
-      policy
-    })
-    if (summary) {
-      appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`)
     }
   } else {
     throw new Error('Unknown macOS race command')
