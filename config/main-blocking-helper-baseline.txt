@@ -1548,8 +1548,10 @@
 4 src/main/startup/linux-runtime/linux-realtime-scheduling-guard.ts
 1 src/main/startup/main-process-ipc-bootstrap.ts
 2 src/main/startup/main-process-observers.ts
+9 src/main/startup/mac-update-legacy.ts # one-shot v1 lock, journal and directory identity checks before Electron lock and protocol registration
+3 src/main/startup/mac-update-prelock.ts # one-shot bounded ticket and directory identity validation before Electron lock and protocol registration
 1 src/main/startup/main-process-preflight-failure.ts
-24 src/main/startup/main-process-preflight.ts # set Wayland GPU switches before app readiness using the i915 probe; +1 one-shot startup captureBackendBootstrap desktop-core-owner resolution
+27 src/main/startup/main-process-preflight.ts # set Wayland GPU switches before app readiness using the i915 probe; +1 one-shot startup captureBackendBootstrap desktop-core-owner resolution; +3 one-shot macOS ticket admission before Electron lock and protocol registration
 10 src/main/startup/main-process-ready-backend.ts # one-shot startup foundation + linux realtime scheduling guard + desktop-core-owner ready/quit/unavailable lifecycle hooks for backend-owned desktop mode
 11 src/main/startup/main-process-ready-foundation.ts
 2 src/main/startup/main-process-ready-runtime.ts

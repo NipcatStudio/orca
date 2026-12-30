@@ -88,7 +88,12 @@ import {
 import { mainProcessState as state } from './main-process-state'
 import { isOrcadSidecarLaunch } from '../window/activation/foreground-activation-policy'
 import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { recoverMacLaunch, trialArg } from '#shared/updater/mac-update-ticket'
+import {
+  blocksDesktop,
+  recoverMacLaunch,
+  trialArg
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
+import { readMacTicket } from './mac-update-prelock'
 import { admitMacTrial, type DesktopTrial } from './mac-update-legacy'
 import { armMacTrial } from './mac-update-trial'
 import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
@@ -117,6 +122,52 @@ export function runMainProcessPreflight(options: MainProcessPreflightOptions): b
     handleMainProcessPreflightFailure(error)
     return false
   }
+}
+
+async function recoverBeforeRelaunch(bundle: string): Promise<void> {
+  try {
+    const outcome = await recoverMacLaunch(bundle, 'desktop')
+    if (outcome === 'allow' || outcome === 'relaunch') {
+      app.relaunch({ execPath: join(bundle, 'Contents/MacOS/Orca') })
+    }
+  } catch (error) {
+    console.error('[update] Cannot relaunch after recovery', error)
+  } finally {
+    app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+  }
+}
+
+function admitMacLaunch(locksRequired: boolean): DesktopTrial | null | false {
+  if (
+    process.platform !== 'darwin' ||
+    !app.isPackaged ||
+    state.isServeMode ||
+    isOrcadSidecarLaunch()
+  ) {
+    return null
+  }
+  const bundle = macAppBundleOf(process.execPath)
+  if (process.argv.some((arg) => arg.startsWith(trialArg))) {
+    try {
+      if (!locksRequired) {
+        throw new Error('Trial requires both locks')
+      }
+      return admitMacTrial(bundle, getCanonicalUserDataPath(), app.getVersion(), process.argv)
+    } catch (error) {
+      console.error('[update] Desktop admission denied', error)
+      app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+      return false
+    }
+  }
+  try {
+    if (bundle && blocksDesktop(readMacTicket(bundle))) {
+      void recoverBeforeRelaunch(bundle)
+      return false
+    }
+  } catch {
+    console.error('[update] Cannot read macOS update ticket; continuing ordinary launch')
+  }
+  return null
 }
 
 function initializeMainProcessPreflight(options: MainProcessPreflightOptions): boolean {
@@ -252,35 +303,9 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   // Lock after userData override so dev/packaged namespaces differ; concurrent dev copies also need separate profiles to avoid store corruption (#1326, #1312).
   const bypass = shouldBypassSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
   const skip = shouldSkipSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
-  let trial: DesktopTrial | null = null
-  if (
-    process.platform === 'darwin' &&
-    app.isPackaged &&
-    !state.isServeMode &&
-    !isOrcadSidecarLaunch()
-  ) {
-    try {
-      const bundle = macAppBundleOf(process.execPath)
-      if (process.argv.some((arg) => arg.startsWith(trialArg))) {
-        trial = admitMacTrial(bundle, getCanonicalUserDataPath(), app.getVersion(), process.argv)
-      } else if (bundle) {
-        const outcome = recoverMacLaunch(bundle, 'desktop')
-        if (outcome !== 'allow') {
-          if (outcome === 'relaunch') {
-            app.relaunch({ execPath: join(bundle, 'Contents/MacOS/Orca') })
-          }
-          app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
-          return false
-        }
-      }
-      if (trial && (skip || bypass)) {
-        throw new Error('Trial requires both locks')
-      }
-    } catch (error) {
-      console.error('[update] Desktop admission denied', error)
-      app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
-      return false
-    }
+  const trial = admitMacLaunch(!skip && !bypass)
+  if (trial === false) {
+    return false
   }
   if (bypass) {
     // Allow diagnosis of false macOS lock loss before ordinary logs exist.

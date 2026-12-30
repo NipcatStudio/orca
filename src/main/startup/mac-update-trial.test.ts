@@ -1,4 +1,3 @@
-import type { App, BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import {
@@ -16,7 +15,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { coordinationDir, directoryIdentity, trialArg } from '#shared/updater/mac-update-ticket'
+import {
+  coordinationDir,
+  trialArg
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
+import { directoryIdentity } from './mac-update-prelock'
 import { acquireOrcadInstanceLock } from '../orcad/instance-lock/orcad-instance-lock'
 import { createRuntimeTransportMetadata } from '../runtime/rpc/server/runtime-rpc-socket-metadata'
 import { admitMacTrial } from './mac-update-legacy'
@@ -213,12 +216,16 @@ describe.skipIf(process.platform === 'win32')('incoming v1 macOS update trial', 
         await new Promise<void>((resolve, reject) =>
           server.once('error', reject).listen(transport.endpoint, resolve)
         )
-        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-        const trial = new MacTrial(ticket, app as unknown as App, () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const trial = new MacTrial(ticket, app, () => {
           result = 'released'
         })
-        trial.watch(window as unknown as BrowserWindow, html, () => true)
-        trial.complete(runtimeId, () => true)
+        trial.watch(window, html, () => true)
+        let polled = false
+        trial.complete(runtimeId, () => {
+          polled = true
+          return true
+        })
         save({ state: 'launched' })
         contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url })
         const mount = (senderFrame: object): void => {
@@ -231,7 +238,8 @@ describe.skipIf(process.platform === 'win32')('incoming v1 macOS update trial', 
         mount({})
         contents.emit('did-finish-load')
         window.emit('ready-to-show')
-        await vi.advanceTimersByTimeAsync(300)
+        await vi.advanceTimersToNextTimerAsync()
+        await vi.waitFor(() => expect(polled).toBe(true))
         expect(result).toBe('pending')
         expect(existsSync(health)).toBe(false)
         if (scenario === 'existing proof') {
@@ -257,8 +265,7 @@ describe.skipIf(process.platform === 'win32')('incoming v1 macOS update trial', 
         save({ state: 'verified' })
         rmSync(root, { recursive: true })
         rmSync(lock)
-        await vi.advanceTimersByTimeAsync(150)
-        expect(result).toBe('released')
+        await vi.waitFor(() => expect(result).toBe('released'), { timeout: 3000 })
       } finally {
         app.emit('before-quit')
         vi.useRealTimers()
