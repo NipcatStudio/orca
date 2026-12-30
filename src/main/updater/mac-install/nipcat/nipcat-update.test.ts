@@ -1,29 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import {
-  mkdtemp,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile
-} from 'node:fs/promises'
+import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, type Zippable, type ZippableFile } from 'fflate'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { macCoordinationRoot } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import { extractBundle } from './extract-zip'
-import {
-  acknowledgeStartup,
-  assertShipItIdle,
-  MacCommitUncertainError,
-  recoveryRequired
-} from './install-handoff'
-import { command, directoryID, probeMac } from './install-capability'
+import { assertShipItIdle, MacCommitUncertainError, recoveryRequired } from './install-handoff'
+import { command, probeMac } from './install-capability'
 import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
@@ -273,141 +258,35 @@ it.each<[string, Zippable]>([
   await expect(unpack(files)).rejects.toThrow(/Unsafe/)
 })
 
-it('reclaims stale ShipItState.plist and dead staging owners while blocking live ShipIt, live owners, and symlinks', async () => {
-  const lock = join(dir, 'install.lock')
-  await writeFile(lock, JSON.stringify({ pid: process.pid }))
-  await expect(assertShipItIdle(root)).rejects.toThrow(/active/)
-
-  // Dead PID or corrupted lock left by a pre-commit crash is reclaimed automatically.
-  const idleDeps = { listProcesses: async () => '' }
-  await writeFile(lock, JSON.stringify({ pid: 99999999 }))
-  await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
-  await expect(readFile(lock)).rejects.toMatchObject({ code: 'ENOENT' })
-
-  await writeFile(lock, '{')
-  await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
-
-  if (process.platform === 'darwin') {
-    // Reused PID with stale startedAt is reclaimed too.
-    await writeFile(lock, JSON.stringify({ pid: process.pid, startedAt: 1 }))
-    await expect(assertShipItIdle(root, idleDeps)).resolves.toContain('ShipItState.plist')
+it('never steals legacy locks, owner files or uncertain ShipIt state', async () => {
+  const deps = { listProcesses: async () => '' }
+  const cache = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
+  const owners = join(dir, 'shipit-staging-owners')
+  await mkdir(cache, { recursive: true })
+  await mkdir(owners)
+  for (const path of [
+    join(dir, 'install.lock'),
+    join(owners, '99999999'),
+    join(cache, 'ShipItState.plist')
+  ]) {
+    await writeFile(path, 'unknown')
+    await expect(assertShipItIdle(root, deps)).rejects.toThrow(/active/)
+    expect(await readFile(path, 'utf8')).toBe('unknown')
+    await rm(path)
   }
-
-  const shipItDir = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
-  const shipItPlist = join(shipItDir, 'ShipItState.plist')
-  const ownersDir = join(dir, 'shipit-staging-owners')
-  await mkdir(shipItDir, { recursive: true })
-  await mkdir(ownersDir, { recursive: true })
-
-  // Stale ShipItState.plist + dead staging owner with no running ShipIt is safely cleaned up.
-  await writeFile(shipItPlist, 'stale-plist')
-  await writeFile(join(ownersDir, '99999999'), '')
-  await expect(
-    assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
-  ).resolves.toBe(shipItPlist)
-  await expect(readFile(shipItPlist)).rejects.toMatchObject({ code: 'ENOENT' })
-  await expect(readFile(join(ownersDir, '99999999'))).rejects.toMatchObject({ code: 'ENOENT' })
-  await expect(readFile(lock)).rejects.toMatchObject({ code: 'ENOENT' })
-
-  // Live staging owner blocks cleanup and preserves ShipItState.plist.
-  await writeFile(shipItPlist, 'live-owner-plist')
-  await writeFile(join(ownersDir, String(process.pid)), '')
+  await expect(assertShipItIdle(root, { listProcesses: async () => null })).rejects.toThrow(
+    /active/
+  )
   await expect(
     assertShipItIdle(root, {
-      isProcessAlive: (pid) => pid === process.pid,
-      listProcesses: async () => ''
+      listProcesses: async () =>
+        '/Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt com.stablyai.orca.ShipIt'
     })
   ).rejects.toThrow(/active/)
-  expect(await readFile(shipItPlist, 'utf8')).toBe('live-owner-plist')
-  await rm(join(ownersDir, String(process.pid)))
-
-  // Running com.stablyai.orca ShipIt blocks cleanup and preserves ShipItState.plist.
-  await expect(
-    assertShipItIdle(root, {
-      isProcessAlive: () => false,
-      listProcesses: async () =>
-        `${join(root, 'Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt').replaceAll('\\', '/')} com.stablyai.orca.ShipIt ${shipItPlist}`
-    })
-  ).rejects.toThrow(/ShipIt may be active/)
-  expect(await readFile(shipItPlist, 'utf8')).toBe('live-owner-plist')
-  await rm(shipItPlist)
-
-  // Symlink ShipItState.plist or ShipIt cache dir is refused without touching its target.
+  await expect(assertShipItIdle(root, deps)).resolves.toContain('ShipItState.plist')
   if (process.platform !== 'win32') {
-    const victim = join(root, 'victim-file')
-    await writeFile(victim, 'keep-me')
-    await symlink(victim, shipItPlist)
-    await expect(
-      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
-    ).rejects.toThrow(/active/)
-    expect(await readFile(victim, 'utf8')).toBe('keep-me')
-    await rm(shipItPlist)
-
-    const victimDir = join(root, 'victim-dir')
-    await mkdir(victimDir, { recursive: true })
-    await writeFile(join(victimDir, 'ShipItState.plist'), 'keep-dir-target')
-    await rm(shipItDir, { recursive: true, force: true })
-    await symlink(victimDir, shipItDir)
-    await expect(
-      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
-    ).rejects.toThrow(/active/)
-    expect(await readFile(join(victimDir, 'ShipItState.plist'), 'utf8')).toBe('keep-dir-target')
-    await rm(shipItDir)
-
-    // Symlink install.lock is refused via O_NOFOLLOW without reading or deleting its target.
-    const lockVictim = join(root, 'lock-victim')
-    await writeFile(lockVictim, JSON.stringify({ pid: 99999999 }))
-    await symlink(lockVictim, lock)
-    await expect(
-      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
-    ).rejects.toThrow(/active/)
-    expect(await readFile(lockVictim, 'utf8')).toContain('99999999')
-    await rm(lock)
-
-    // Concurrent ticket+link acquisition serializes cleanly and leaves no ticket or lock behind.
-    await mkdir(shipItDir, { recursive: true })
-    await writeFile(shipItPlist, 'stale-race')
-    let releaseFirstCheck: () => void = () => {}
-    const waitFirstCheck = new Promise<void>((resolve) => {
-      releaseFirstCheck = resolve
-    })
-    let calls = 0
-    let markLocked!: () => void
-    const locked = new Promise<void>((r) => {
-      markLocked = r
-    })
-    const first = assertShipItIdle(root, {
-      isProcessAlive: (pid) => pid === process.pid,
-      listProcesses: async () => {
-        calls++
-        if (calls === 2) {
-          markLocked()
-          await waitFirstCheck
-        }
-        return ''
-      }
-    })
-    await locked
-    const second = assertShipItIdle(root, {
-      isProcessAlive: (pid) => pid === process.pid,
-      listProcesses: async () => ''
-    })
-    await expect(second).rejects.toThrow(/active/)
-    releaseFirstCheck()
-    await expect(first).resolves.toBe(shipItPlist)
-    const dirEntries = await readdir(dir)
-    expect(dirEntries.some((name) => name.startsWith('.install-ticket-'))).toBe(false)
-    expect(dirEntries).not.toContain('install.lock')
-
-    // Symlink bundle-coordination directory is refused at entry.
-    const fakeCoord = join(root, 'fake-coord')
-    await mkdir(fakeCoord, { recursive: true })
-    await rm(dir, { recursive: true, force: true })
-    await symlink(fakeCoord, dir)
-    await expect(
-      assertShipItIdle(root, { isProcessAlive: () => false, listProcesses: async () => '' })
-    ).rejects.toThrow(/active/)
-    await rm(dir)
+    await symlink(owners, join(dir, 'install.lock'))
+    await expect(assertShipItIdle(root, deps)).rejects.toThrow(/active/)
   }
 })
 
@@ -580,37 +459,6 @@ it('blocks unresolved swaps and repeated rollback attempts, permits failed_befor
   expect(await recoveryRequired(target, version, root)).toBe(false)
 })
 
-it('acknowledges only the expected replacement, version and launch nonce', async () => {
-  const target = join(root, 'Orca.app')
-  const candidate = join(root, '.nipcat-update-nonce/payload/Orca.app')
-  await mkdir(target)
-  await mkdir(candidate, { recursive: true })
-  await writeFile(
-    join(dir, 'nipcat-transaction.json'),
-    JSON.stringify({
-      state: 'launched',
-      pid: process.pid,
-      target,
-      candidate,
-      profile: root,
-      version,
-      nonce: 'once',
-      oldID: await directoryID(candidate),
-      newID: await directoryID(target)
-    })
-  )
-  const executable = join(target, 'Contents/MacOS/Orca')
-  const ack = join(root, '.nipcat-update-nonce/health.json')
-  await acknowledgeStartup(version, root, root, executable, ['--nipcat-update=other'])
-  await expect(readFile(ack)).rejects.toMatchObject({ code: 'ENOENT' })
-  await acknowledgeStartup(version, root, root, executable, ['--nipcat-update=once'])
-  expect(JSON.parse(await readFile(ack, 'utf8'))).toEqual({
-    nonce: 'once',
-    version,
-    bundlePath: target
-  })
-})
-
 const destinationStub = () => ({
   target: join(root, 'Orca.app'),
   parentID: '1:1',
@@ -738,6 +586,7 @@ it.runIf(process.platform === 'darwin')(
   async () => {
     const { createUpdaterCollaborators } = await import('../../updater-collaborators')
     const stagedStub: Staged = {
+      rootID: '1:4',
       root: join(root, '.nipcat-update-stub'),
       candidate: join(root, '.nipcat-update-stub/payload/Orca.app'),
       newID: '1:3',

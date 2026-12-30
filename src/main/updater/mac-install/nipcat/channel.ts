@@ -1,9 +1,18 @@
 import { rm } from '../../../filesystem/asar-transparent-fs'
 import { isNipcatStableVersion } from '#shared/updater/release-channel'
 import { compareAppVersions } from '#shared/app-lifecycle/identity/app-version'
-import { probeMac, type Capability } from './install-capability'
+import { directoryID, probeMac, type Capability } from './install-capability'
 import { handoff, MacCommitUncertainError, recoveryRequired } from './install-handoff'
 import { stageBundle, type Staged } from './stage-bundle'
+
+async function discard(staged: Staged): Promise<void> {
+  if (
+    (await directoryID(staged.root)) === staged.rootID &&
+    (await directoryID(staged.candidate)) === staged.newID
+  ) {
+    await rm(staged.root, { recursive: true, force: true })
+  }
+}
 
 export class MacUpdateChannel {
   capability: Capability = { kind: 'unknown', reason: 'mac-probing' }
@@ -11,6 +20,7 @@ export class MacUpdateChannel {
   private attempt: AbortController | null = null
   private staged: Staged | null = null
   private handedOff = false
+  private preparing = false
 
   refresh(packaged: boolean, current: string, version: string | null): Promise<void> {
     if (!this.pending) {
@@ -63,8 +73,8 @@ export class MacUpdateChannel {
     this.attempt = null
     const staged = this.staged
     this.staged = null
-    if (staged) {
-      void rm(staged.root, { recursive: true, force: true }).catch(() => undefined)
+    if (staged && !this.preparing) {
+      void discard(staged).catch(() => undefined)
     }
   }
 
@@ -105,7 +115,7 @@ export class MacUpdateChannel {
         signal
       )
       if (attempt.signal.aborted) {
-        await rm(staged.root, { recursive: true, force: true })
+        await discard(staged)
         return false
       }
       this.staged = staged
@@ -133,22 +143,18 @@ export class MacUpdateChannel {
       throw new MacCommitUncertainError()
     }
     const staged = this.staged
-    if (!staged || staged.manifest.version !== version) {
+    if (this.preparing || !staged || staged.manifest.version !== version) {
       throw new Error('Update is no longer staged')
     }
-    let committed = false
+    this.preparing = true
     try {
       await handoff(staged, current, profile, () => this.staged === staged && canCommit(), {
         onCommitSent: () => {
-          committed = true
           this.handedOff = true
         }
       })
-    } catch (error) {
-      if (!committed) {
-        this.handedOff = false
-      }
-      throw error
+    } finally {
+      this.preparing = false
     }
   }
 }

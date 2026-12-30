@@ -8,6 +8,7 @@ import { manifestName, receiveArchive, verifyManifest, type MacManifest } from '
 
 export type Staged = {
   root: string
+  rootID: string
   candidate: string
   newID: string
   newHash: string
@@ -209,6 +210,7 @@ export async function stageBundle(
     throw new Error('Insufficient free space for update')
   }
   const root = await mkdtemp(join(parent, '.nipcat-update-'))
+  const rootID = await directoryID(root)
   try {
     const zip = join(root, 'release.zip')
     const file = await receiveArchive(zip, manifest, await download(manifest.assetName), progress)
@@ -223,9 +225,19 @@ export async function stageBundle(
     await validate(candidate, manifest)
     const newHash = await resign(candidate, destination, signal)
     signal.throwIfAborted()
-    return { root, candidate, newID: await directoryID(candidate), newHash, destination, manifest }
+    return {
+      root,
+      rootID,
+      candidate,
+      newID: await directoryID(candidate),
+      newHash,
+      destination,
+      manifest
+    }
   } catch (error) {
-    await rm(root, { recursive: true, force: true })
+    if ((await directoryID(root).catch(() => null)) === rootID) {
+      await rm(root, { recursive: true, force: true })
+    }
     throw error
   }
 }
