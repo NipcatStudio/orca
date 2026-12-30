@@ -330,7 +330,10 @@ const LINK = defineMethod({
       writer.actor,
       startedBy,
       Date.now(),
-      linkedAutomationFacts(context.runtime, links),
+      linkedAutomationFacts(
+        { showAutomation: (id) => context.runtime.parts.commands.automations.show(id) },
+        links
+      ),
       itemRecipientChatId(context.runtime, item)
     )
     const result = await writeResult(context, outcome, writer)

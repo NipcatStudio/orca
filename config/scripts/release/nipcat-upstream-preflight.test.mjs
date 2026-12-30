@@ -143,7 +143,7 @@ it.each([
   [
     'D01',
     'bot-lane-reset.ts',
-    /, \(run, from, to\) =>\s*runtime\.moveAutomationRunChat\(run, from, to\)/u,
+    /, \(run, from, to\) =>\s*runtime\.parts\.commands\.automations\.moveRunChat\(run, from, to\)/u,
     ''
   ],
   ['D01', 'bot-lane-reset.ts', 'carryQueuedMessages(await', 'oldCarry(await'],

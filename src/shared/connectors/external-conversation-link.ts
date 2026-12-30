@@ -50,7 +50,8 @@ export function connectorSourceName(
     return isBuiltInConnectorSource(of) ? CONNECTOR_SOURCE_NAMES[of] : of
   }
   return (
-    of.appName ?? (isBuiltInConnectorSource(of.source) ? CONNECTOR_SOURCE_NAMES[of.source] : of.source)
+    of.appName ??
+    (isBuiltInConnectorSource(of.source) ? CONNECTOR_SOURCE_NAMES[of.source] : of.source)
   )
 }
 

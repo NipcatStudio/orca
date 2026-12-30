@@ -68,9 +68,7 @@ for (const skip of ['false', 'true']) {
       `evaluates reconcile-cloud for skip=${skip}, route='${route}', result=%s`,
       (result) => {
         const expected =
-          skip === 'false' &&
-          route === 'cloud' &&
-          ['cancelled', 'abandoned'].includes(result)
+          skip === 'false' && route === 'cloud' && ['cancelled', 'abandoned'].includes(result)
         expect(
           evaluateReconcile(backfill.jobs['reconcile-cloud'].if, { skip, route, result })
         ).toBe(expected)

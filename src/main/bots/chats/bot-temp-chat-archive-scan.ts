@@ -69,7 +69,9 @@ export function automationIdsByChat(
   }
   let automations: Automation[] = []
   try {
-    automations = (runtime.listAutomations?.() ?? []).filter((entry) => entry.bot?.botId === bot.id)
+    automations = (runtime.parts?.commands?.automations?.list() ?? []).filter(
+      (entry) => entry.bot?.botId === bot.id
+    )
   } catch {
     return byChat
   }
@@ -79,7 +81,9 @@ export function automationIdsByChat(
   let runsById: AutomationRunsById = new Map()
   try {
     runsById =
-      runtime.listAutomationRunsByAutomation?.(automations.map((entry) => entry.id)) ?? new Map()
+      runtime.parts?.commands?.automations?.listRunsByAutomation(
+        automations.map((entry) => entry.id)
+      ) ?? new Map()
   } catch {
     runsById = new Map()
   }
@@ -179,7 +183,7 @@ export function tempChatHasEnabledAutomation(
   botId: string,
   matchIds: ReadonlySet<string>
 ): boolean {
-  const automations = runtime.listAutomations?.() ?? []
+  const automations = runtime.parts?.commands?.automations?.list() ?? []
   return sideChatBoundAutomations(automations, botId, matchIds).some((entry) => entry.enabled)
 }
 

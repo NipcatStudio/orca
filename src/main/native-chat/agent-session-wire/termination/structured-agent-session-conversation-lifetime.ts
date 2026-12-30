@@ -333,7 +333,13 @@ export function createStructuredAgentSessionConversationLifetime(
           child.chatGone = true
         }
         await holdStopClose(sessionId, () =>
-          stopClosedChat(host.context(), serialize, sessionId, cause, evictedBy)
+          stopClosedChat(
+            host.context(),
+            serialize,
+            sessionId,
+            cause === 'delete' ? 'evict' : cause,
+            evictedBy
+          )
         )
       })
     }

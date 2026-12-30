@@ -72,7 +72,10 @@ export const BOT_LANE_METHODS = [
     name: 'bots.lanes',
     permission: 'workspace',
     share: SHARE_BY_BOT,
-    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+    callers: {
+      phone: 'refused',
+      teammate: { class: 'scoped', hostWindow: 'none', member: false }
+    },
     params: BotLanesParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
@@ -89,7 +92,10 @@ export const BOT_LANE_METHODS = [
     name: 'bots.lane.create',
     permission: 'workspace',
     share: SHARE_BY_BOT,
-    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+    callers: {
+      phone: 'refused',
+      teammate: { class: 'scoped', hostWindow: 'none', member: false }
+    },
     params: BotLaneParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
@@ -114,7 +120,10 @@ export const BOT_LANE_METHODS = [
     name: 'bots.lane.update',
     permission: 'workspace',
     share: SHARE_BY_BOT,
-    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+    callers: {
+      phone: 'refused',
+      teammate: { class: 'scoped', hostWindow: 'none', member: false }
+    },
     params: BotLaneParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
@@ -157,7 +166,10 @@ export const BOT_LANE_METHODS = [
     name: 'bots.lane.archive',
     permission: 'workspace',
     share: SHARE_BY_BOT,
-    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+    callers: {
+      phone: 'refused',
+      teammate: { class: 'scoped', hostWindow: 'none', member: false }
+    },
     params: BotLaneParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)
@@ -177,7 +189,10 @@ export const BOT_LANE_METHODS = [
     name: 'bots.lane.reset',
     permission: 'workspace',
     share: SHARE_BY_BOT,
-    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
+    callers: {
+      phone: 'refused',
+      teammate: { class: 'scoped', hostWindow: 'none', member: false }
+    },
     params: BotLaneParams,
     handler: async (params, context) => {
       const { bot } = namedOrCallerBot(params, context)

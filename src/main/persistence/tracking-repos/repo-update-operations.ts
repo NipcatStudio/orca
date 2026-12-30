@@ -89,10 +89,6 @@ export class RepoUpdatePersistenceOperations {
     this.operations.scheduleSave(options)
   }
 
-  private hydrateRepo(repo: Repo): Repo {
-    return this.operations.hydrateRepo(repo)
-  }
-
   updateRepo(target: RepoHostTarget, updates: StoredRepoUpdate): Repo | null {
     const repo = findRepoRowForHostScopedWrite(
       this.state.repos,

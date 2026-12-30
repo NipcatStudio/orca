@@ -1,6 +1,6 @@
 import type { PluginChangeEvent } from '#shared/plugins/events/plugin-change-event'
-import type { DiscoveredPlugin, ValidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
-import type { PluginWorkerHandle } from '../plugins/workers/parent-process/plugin-host-process-types'
+import type { DiscoveredPlugin, ValidDiscoveredPlugin } from '../discovery/plugin-discovery'
+import type { PluginWorkerHandle } from '../workers/parent-process/plugin-host-process-types'
 
 /** The parts of `PluginService` a channel install needs; absent in a host with no plugins. */
 export type LocalChannelPluginHost = {

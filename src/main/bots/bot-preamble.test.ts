@@ -3,10 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { makeTestBot } from '#shared/bots/core/bot.test-fixture'
 import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import {
-  BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED,
-  installBotItemSlackQuestionCardsReader
-} from './items/bot-item-question-origin-card'
-import {
   botPreambleConnectors,
   botRulesBlock,
   botSessionPreamble,
@@ -107,19 +103,10 @@ describe('bot preamble conditional assembly and skill references', () => {
     expect(text).not.toMatch(FREE_TEXT_IN_DOUBLE_QUOTES)
   })
 
-  it('gates experimentalSlackQuestionCards behind connectors.slack so non-Slack bots stay frozen', () => {
-    const offNoSlack = botRulesBlock('antigravity', { slack: false, github: true })
-    const offWithSlack = botRulesBlock('antigravity', { slack: true })
-    installBotItemSlackQuestionCardsReader(() => true)
-    try {
-      const onNoSlack = botRulesBlock('antigravity', { slack: false, github: true })
-      const onWithSlack = botRulesBlock('antigravity', { slack: true })
-      expect(onNoSlack).toBe(offNoSlack)
-      expect(onNoSlack).not.toContain('Orca posts a question card there itself')
-      expect(onWithSlack).not.toBe(offWithSlack)
-      expect(onWithSlack).toContain('Orca posts a question card there itself')
-    } finally {
-      installBotItemSlackQuestionCardsReader(() => BOT_ITEM_QUESTION_ORIGIN_CARD_ENABLED)
-    }
+  it('gates Slack question cards behind connectors.slack so non-Slack bots stay frozen', () => {
+    const noSlack = botRulesBlock('antigravity', { slack: false, github: true })
+    const withSlack = botRulesBlock('antigravity', { slack: true })
+    expect(noSlack).not.toContain('item a human started in your own Slack thread/DM')
+    expect(withSlack).toContain('item a human started in your own Slack thread/DM')
   })
 })

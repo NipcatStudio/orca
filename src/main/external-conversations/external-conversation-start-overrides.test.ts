@@ -3,8 +3,9 @@ import { testPluginManifest } from '../plugins/plugin-service.test-fixture'
 import { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { DeliveryReceipts } from './external-conversation-delivery-receipts'
+import { quietSeamDeps } from './external-conversation-seam-deps.test-fixture'
 import { ExternalConversationSeam } from './external-conversation-seam'
-import { installPluginLocalChannels } from './plugin-local-channels-install'
+import { installPluginLocalChannels } from '../plugins/local-channels/plugin-local-channels-install'
 import * as runtimeHost from './external-conversation-runtime-host'
 import * as chatSend from './external-conversation-chat-send'
 import { describe, expect, it, vi } from 'vitest'
@@ -48,7 +49,7 @@ describe('channel start overrides', () => {
       ok: true,
       overrides: { agent: 'claude', model: 'claude-opus-4-6', effort: 'high' }
     })
-    expect(connectorSessionOverrides({ agent: 'not-an-agent' })).toEqual({
+    expect(connectorSessionOverrides({ agent: 'not an agent!' })).toEqual({
       ok: false,
       refusal: 'unsupported_agent',
       overrides: undefined
@@ -73,7 +74,7 @@ describe('channel start overrides', () => {
     await botChatFor(emptyStore, bots, KEY, bot, { overrides })
     expect(open).toHaveBeenLastCalledWith(bot, { key: KEY, overrides })
     await expect(
-      botChatFor(emptyStore, bots, KEY, bot, { overrides: { agent: 'not-an-agent' } })
+      botChatFor(emptyStore, bots, KEY, bot, { overrides: { agent: 'not an agent!' } })
     ).resolves.toEqual({ outcome: 'refused', reason: 'unsupported_agent' })
   })
 
@@ -133,20 +134,19 @@ it('validates effort only after receipt replay and topic or lane reuse', async (
     id: bot.folderWorkspaceId,
     externalConversations: new Array<ExternalConversationLink>()
   }
-  const seam = new ExternalConversationSeam({
-    store: {
-      ...emptyStore,
-      getFolderWorkspaces: () => [folder],
-      getFolderWorkspace: () => folder,
-      updateFolderWorkspace: (_, patch) => {
-        Object.assign(folder, patch)
-      }
-    },
-    receipts: new DeliveryReceipts(() => db),
-    onWorkspaceRemoved: () => () => {},
-    readHookRow: () => null,
-    onAgentPaneChange: () => () => {}
-  })
+  const seam = new ExternalConversationSeam(
+    quietSeamDeps({
+      store: {
+        ...emptyStore,
+        getFolderWorkspaces: () => [folder],
+        getFolderWorkspace: () => folder,
+        updateFolderWorkspace: (_, patch) => {
+          Object.assign(folder, patch)
+        }
+      },
+      receipts: new DeliveryReceipts(() => db)
+    })
+  )
   const pluginKey = 'samples.channel'
   try {
     runtime.parts.bots.getExternalConversationSeam = () => seam
@@ -175,7 +175,7 @@ it('validates effort only after receipt replay and topic or lane reuse', async (
     const manifest = testPluginManifest({
       manifestVersion: 2,
       id: 'channel',
-      engines: { orca: '>=1.4.309' },
+      engines: { orca: '>=1.4.328' },
       execution: 'trusted-worker',
       main: 'worker.js',
       capabilities: [{ kind: 'bots:channel' }],

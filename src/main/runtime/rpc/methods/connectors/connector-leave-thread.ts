@@ -103,7 +103,7 @@ export const CONNECTOR_LEAVE_THREAD_METHOD = defineMethod({
             ? isKnownLarkGroupThread(key, runtime.parts.bots.larkHost?.stateStore)
             : key.source === 'teams'
               ? typeof thread === 'object' && thread?.teamsChannel === true
-              : isLocalGroupThread(key)
+              : isLocalGroupThread(key))
     if (!allowedThread || !thread || thread === 'not_bot' || thread.botId !== bot.id) {
       throw new ConnectorActError('not_a_thread', NOT_A_THREAD)
     }

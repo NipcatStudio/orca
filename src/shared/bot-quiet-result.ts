@@ -285,11 +285,7 @@ function isInlineMarker(
     : isQuietBotResult(token, { allowDirtyTail })
 }
 
-function withoutTrailingMarker(
-  message: string,
-  streaming: boolean,
-  allowDirtyTail = true
-): string {
+function withoutTrailingMarker(message: string, streaming: boolean, allowDirtyTail = true): string {
   const limit = message.trimEnd().length
   let end = limit
   const streamLastLine = streaming && !message.includes('\n', end)

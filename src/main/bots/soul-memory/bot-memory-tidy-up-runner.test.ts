@@ -20,8 +20,6 @@ const unused = async (): Promise<never> => {
   throw new Error('not used here')
 }
 
-const memoryPath = (botId: string): string => join(`/homes/${botId}`, 'MEMORY.md')
-
 /** A bot home with no pilot marker, its MEMORY.md read by `readText`. */
 function files(readText: TidyUpFiles['readText']): TidyUpFiles {
   return {

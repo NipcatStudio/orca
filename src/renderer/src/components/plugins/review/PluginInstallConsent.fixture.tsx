@@ -5,7 +5,10 @@ import { PluginInstallConsent } from './PluginInstallConsent'
 function renderChatApp(): React.JSX.Element {
   return (
     <PluginInstallConsent
-      trust={pluginTrust({ execution: 'trusted-worker', points: new Set(['chatApps']) })}
+      trust={pluginTrust({
+        execution: 'trusted-worker',
+        points: { kinds: new Set(['chatApps']), bundledMcp: false }
+      })}
       capabilities={[{ kind: 'storage:own', description: 'storage:own' }]}
       shortcuts={[]}
       installed={null}

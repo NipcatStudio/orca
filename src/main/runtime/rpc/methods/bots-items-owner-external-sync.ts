@@ -10,7 +10,10 @@ export const BOT_ITEM_OWNER_EXTERNAL_SYNC_METHOD = defineMethod({
   name: 'bots.items.owner.externalSync',
   permission: 'workspace',
   share: SHARE_BY_BOT,
-  callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
+  callers: {
+    phone: 'execution-host',
+    teammate: { class: 'scoped', hostWindow: 'none', member: false }
+  },
   params: BotItemsOwnerExternalSync,
   handler: async (params, context) => {
     const actor = ownerActor(context)

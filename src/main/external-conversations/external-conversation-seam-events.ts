@@ -27,19 +27,15 @@ export function followUnwatchedSeam(
   signal: AbortSignal
 ): void {
   const { store, enqueueLocalTurnReply } = deps
-  chatDeliveries.followUnwatched(
-    chatHost,
-    enqueueLocalTurnReply
-      ? (news, origin) =>
-          handleUnwatchedLocalTurnEnd({
-            store,
-            news,
-            origin,
-            signal,
-            enqueueLocalTurnReply,
-            ...(deps.localTurnReplyAccount ? { replyAccount: deps.localTurnReplyAccount } : {})
-          })
-      : undefined
+  chatDeliveries.followUnwatched(chatHost, (news, origin) =>
+    handleUnwatchedLocalTurnEnd({
+      store,
+      news,
+      origin,
+      signal,
+      enqueueLocalTurnReply,
+      ...(deps.localTurnReplyAccount ? { replyAccount: deps.localTurnReplyAccount } : {})
+    })
   )
 }
 

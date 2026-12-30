@@ -249,7 +249,7 @@ export async function resetBotLane(
           : {}),
         carry: async (from, to) =>
           carryQueuedMessages(await requireStructuredHost(runtime), from, to, (run, from, to) =>
-            runtime.moveAutomationRunChat(run, from, to)
+            runtime.parts.commands.automations.moveRunChat(run, from, to)
           )
       })
       runtime.parts.bots.notifyBotsChanged?.({ botIds: [bot.id], kinds: ['bot', 'chats'] })

@@ -1,23 +1,29 @@
-import { pluginApprovedRevision } from '../plugins/workers/worker-admission/plugin-resident-worker'
-import { isInvalidDiscoveredPlugin } from '../plugins/discovery/plugin-discovery'
+import { pluginApprovedRevision } from '../workers/worker-admission/plugin-resident-worker'
+import { isInvalidDiscoveredPlugin } from '../discovery/plugin-discovery'
 import type {
   PluginChannelBotSummary,
   PluginChannelDeliveryOutcome,
   PluginChannelHostServices
-} from '../plugins/workers/host-api/plugin-host-channel-method-bindings'
+} from '../workers/host-api/plugin-host-channel-method-bindings'
 import type { Bot } from '#shared/bot-types'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import type { ConnectorReplyJournal } from '../connector-cloud/connector-reply-outbox'
-import { findLink, reconcileDuplicateConversationLinks } from './external-conversation-links'
-import { configuredDmOwner, outboxDmOwner } from './local-channel-dm-owner'
-import { readThreadMute } from './external-conversation-link-writes'
+import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { ConnectorReplyJournal } from '../../connector-cloud/connector-reply-outbox'
+import {
+  findLink,
+  reconcileDuplicateConversationLinks
+} from '../../external-conversations/external-conversation-links'
+import {
+  configuredDmOwner,
+  outboxDmOwner
+} from '../../external-conversations/local-channel-dm-owner'
+import { readThreadMute } from '../../external-conversations/external-conversation-link-writes'
 import {
   PluginLocalChannelProvider,
   pluginChannelDeclarationsOf,
   type PluginChannelDeclaration
 } from './plugin-local-channel-provider'
-import type { LocalChannelRegistry } from './local-channel-registry'
+import type { LocalChannelRegistry } from '../../external-conversations/local-channel-registry'
 import { pluginChannelWorkerCalls } from './plugin-channel-worker-calls'
 import { pluginChannelBridgeServices } from './plugin-channel-host-services'
 
@@ -235,7 +241,9 @@ export function installPluginLocalChannels(
         ...(input.effort ? { effort: input.effort } : {})
       }
       const started = await seam.start(
-        (await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime),
+        (
+          await import('../../external-conversations/external-conversation-runtime-host')
+        ).runtimeConversationHost(runtime),
         key,
         input.deliveryId,
         {
@@ -260,7 +268,9 @@ export function installPluginLocalChannels(
       }
       const key = { source: input.source, externalId: input.externalId }
       const delivery = await seam.send(
-        (await import('./external-conversation-runtime-host')).runtimeConversationHost(runtime),
+        (
+          await import('../../external-conversations/external-conversation-runtime-host')
+        ).runtimeConversationHost(runtime),
         key,
         input.deliveryId,
         {

@@ -17,7 +17,7 @@ import {
   setPluginInstallServicesForRpc,
   setPluginServiceForRpc
 } from '../../runtime/rpc/methods/plugins/plugin-rpc-slots'
-import { installPluginLocalChannels } from '../../external-conversations/plugin-local-channels-install'
+import { installPluginLocalChannels } from '../../plugins/local-channels/plugin-local-channels-install'
 import type { PluginMarketplaceServicesPair } from './lazy-plugin-marketplace-services'
 
 export type BindPluginRuntimeInput = PluginRpcHost & {
