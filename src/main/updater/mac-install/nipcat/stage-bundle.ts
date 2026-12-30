@@ -3,7 +3,13 @@ import { readdirWithFileTypes, rm } from '../../../filesystem/asar-transparent-f
 import { constants } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { extractBundle } from './extract-zip'
-import { command, directoryID, inspect, type Destination } from './install-capability'
+import {
+  command,
+  directoryID,
+  inspect,
+  requireInstallerV2,
+  type Destination
+} from './install-capability'
 import { manifestName, receiveArchive, verifyManifest, type MacManifest } from './release-artifact'
 
 export type Staged = {
@@ -224,6 +230,7 @@ export async function stageBundle(
     }
     await validate(candidate, manifest)
     const newHash = await resign(candidate, destination, signal)
+    await requireInstallerV2(join(candidate, 'Contents/MacOS/orca-mac-update'))
     signal.throwIfAborted()
     return {
       root,

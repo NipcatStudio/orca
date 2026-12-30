@@ -39,7 +39,7 @@ import {
   recoveryRequired,
   withInstallerCopy
 } from './install-handoff'
-import { allowsMacDesktopTrial, command, probeMac } from './install-capability'
+import { allowsMacDesktopTrial, command, probeMac, requireInstallerV2 } from './install-capability'
 import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
@@ -80,6 +80,19 @@ vi.mock('../../lifecycle/electron-updater-proxy-session', () => ({
   prepareElectronUpdaterProxySession: () => ({}) as never,
   handleElectronUpdaterProxyLogin: () => {}
 }))
+
+it.runIf(process.platform === 'darwin')(
+  'rejects legacy, future and ambiguous installer protocols before swap',
+  async () => {
+    const helper = join(root, 'installer')
+    for (const reply of ['exit 1', 'echo 1', 'echo 3', 'echo 2; echo 3']) {
+      await writeFile(helper, `#!/bin/sh\n${reply}\n`, { mode: 0o700 })
+      await expect(requireInstallerV2(helper)).rejects.toThrow('Incompatible macOS installer')
+    }
+    await writeFile(helper, '#!/bin/sh\n[ "$1" = protocol ] && echo 2\n')
+    await expect(requireInstallerV2(helper)).resolves.toBeUndefined()
+  }
+)
 
 const current = '1.0.0-nipcat.1'
 const version = '1.0.0-nipcat.2'
