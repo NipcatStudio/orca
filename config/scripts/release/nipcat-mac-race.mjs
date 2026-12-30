@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto'
-import { appendFileSync, createReadStream, lstatSync, openAsBlob, readdirSync } from 'node:fs'
+import { appendFileSync, lstatSync, openAsBlob, readdirSync, readFileSync } from 'node:fs'
+import { digest, macPolicy, verifyMacAssets } from './nipcat-mac-policy.mjs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import {
   buildNotes,
   history,
-  macManifestAsset,
+  macAssets,
   macReady,
   validateUpload
 } from './nipcat-release-notes.mjs'
@@ -17,9 +17,11 @@ const active = ['queued', 'waiting', 'in_progress']
 const notice = (message) => console.log(`::notice::${message}`)
 
 function api(repo, token, request = fetch) {
-  return async (path, method = 'GET', data) => {
+  return async (path, method = 'GET', data, assetSize) => {
     const upload = data instanceof Blob
-    const headers = { Accept: 'application/vnd.github+json' }
+    const headers = {
+      Accept: assetSize ? 'application/octet-stream' : 'application/vnd.github+json'
+    }
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -30,13 +32,21 @@ function api(repo, token, request = fetch) {
       headers['Content-Type'] = 'application/json'
     }
     const host = upload ? 'uploads' : 'api'
-    const response = await request(`https://${host}.github.com/repos/${repo}/${path}`, {
+    const signal = AbortSignal.timeout(upload ? 600000 : 30000)
+    let response = await request(`https://${host}.github.com/repos/${repo}/${path}`, {
       method,
       headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(upload ? 600000 : 30000),
+      redirect: assetSize ? 'manual' : 'error',
+      signal,
       body: upload ? data : JSON.stringify(data)
     })
+    if (assetSize && response.status === 302) {
+      const location = new URL(response.headers.get('location'))
+      if (location.protocol !== 'https:' || !location.hostname.endsWith('.githubusercontent.com')) {
+        throw new Error('Unexpected release redirect')
+      }
+      response = await request(location.href, { redirect: 'error', signal })
+    }
     if (!response.ok) {
       const error = new Error(`GitHub ${method} ${path} failed (HTTP ${response.status})`)
       error.status = response.status
@@ -44,6 +54,18 @@ function api(repo, token, request = fetch) {
         error.conflict = (await response.json()).errors?.some((e) => e.code === 'already_exists')
       }
       throw error
+    }
+    if (assetSize) {
+      const chunks = []
+      let size = 0
+      for await (const chunk of response.body) {
+        size += chunk.length
+        if (size > assetSize) {
+          throw new Error('Oversized release asset')
+        }
+        chunks.push(chunk)
+      }
+      return Buffer.concat(chunks)
     }
     if (response.status !== 204 && response.status !== 202) {
       return response.json()
@@ -55,21 +77,46 @@ const valid = (asset) => asset.state === 'uploaded' && asset.size > 0
 const stale = (asset) => !valid(asset) && Date.parse(asset.updated_at) < Date.now() - 15 * 60000
 
 export async function readRelease(client, tag, options = {}) {
-  macReady([], tag, options)
-  const release = await client(`releases/tags/${tag}`)
-  if (release.draft !== false || release.tag_name !== tag) {
+  const expected = macAssets(tag, options)
+  const { releaseId } = options
+  const release = await client(releaseId ? `releases/${releaseId}` : `releases/tags/${tag}`)
+  if (
+    (releaseId ? release.id !== releaseId : release.draft !== false) ||
+    release.tag_name !== tag
+  ) {
     throw new Error('Expected a published release')
   }
   const files = release.assets.filter(valid).map((asset) => asset.name)
-  return { ...release, files, ready: macReady(files, tag, options) }
+  const assets = release.assets.filter((asset) => valid(asset) && expected.includes(asset.name))
+  if (options.requireManifest && expected.every((name) => files.includes(name))) {
+    validateUpload(
+      assets.map((file) => file.name),
+      tag,
+      'macos',
+      options
+    )
+    await verifyMacAssets(assets, tag, options.publicKey, (file) =>
+      client(`releases/assets/${file.id}`, 'GET', undefined, file.size)
+    )
+  }
+  return { ...release, files, ready: macReady(files, tag, { ...options, verified: true }) }
 }
 
-async function digest(path) {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) {
-    hash.update(chunk)
+export async function localAssets(directory, tag, policy) {
+  const names = readdirSync(directory).sort()
+  validateUpload(names, tag, 'macos', policy)
+  const files = names.map((name) => {
+    const path = join(directory, name)
+    const stat = lstatSync(path)
+    if (!stat.isFile() || !stat.size) {
+      throw new Error('Expected regular, nonempty assets')
+    }
+    return { name, path, size: stat.size }
+  })
+  if (policy.requireManifest) {
+    await verifyMacAssets(files, tag, policy.publicKey)
   }
-  return `sha256:${hash.digest('hex')}`
+  return files
 }
 
 export async function publish({
@@ -78,21 +125,12 @@ export async function publish({
   directory = 'release-assets',
   request,
   pause = sleep,
-  requireManifest = false
+  policy = macPolicy(tag),
+  releaseId
 }) {
   const client = api(source, token, request)
-  const names = readdirSync(directory).sort()
-  const expectManifest = Boolean(requireManifest) || names.includes(macManifestAsset)
-  const manifestOptions = { requireManifest: expectManifest }
-  validateUpload(names, tag, 'macos', manifestOptions)
-  const files = names.map((name) => {
-    const path = join(directory, name)
-    const stat = lstatSync(path)
-    if (!stat.isFile() || !stat.size) {
-      throw new Error('Expected regular, nonempty assets')
-    }
-    return { name, path }
-  })
+  const manifestOptions = { ...policy, releaseId }
+  const files = await localAssets(directory, tag, policy)
   const release = await readRelease(client, tag, manifestOptions)
   if (release.ready) {
     return false
@@ -160,13 +198,17 @@ export async function publish({
   if (!final.ready || final.id !== release.id) {
     throw new Error('Incomplete or changed release')
   }
+  if (releaseId) {
+    return true
+  }
   const body = buildNotes({
     existing: final.body ?? '',
     files: final.files,
     tag,
     previous: () => ({ tag: tag.split('-')[0] }),
     subjects: (prev) => history(prev, tag, tag),
-    requireManifest: expectManifest
+    ...policy,
+    verified: final.ready
   })
   await client(`releases/${release.id}`, 'PATCH', { body })
   return true
@@ -286,7 +328,7 @@ export async function reconcile(options) {
   ) {
     return
   }
-  const manifestOptions = { requireManifest: Boolean(options.requireManifest) }
+  const manifestOptions = options.policy ?? macPolicy(tag)
   const client = api(source, token, request)
   const path = `actions/runs/${runId}`
   if ((await readRelease(client, tag, manifestOptions)).ready) {
@@ -336,14 +378,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = env.GH_TOKEN
   const builderRepo = env.NIPCAT_MAC_BUILDER_REPO
   const mode = process.argv[2]
-  const requireManifest =
-    Boolean(env.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY) || env.NIPCAT_MAC_REQUIRE_MANIFEST === 'true'
+  const policy = macPolicy(tag)
   const output = (key, value) => appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`)
   if (mode === '--check' || mode === '--preflight') {
     const check = mode === '--check'
     let ready = false
     try {
-      ready = (await readRelease(api(source, token), tag, { requireManifest })).ready
+      ready = (await readRelease(api(source, token), tag, policy)).ready
     } catch (error) {
       if (!check || token || ![403, 404, 429].includes(error.status)) {
         throw error
@@ -360,7 +401,33 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       appendFileSync(env.GITHUB_STEP_SUMMARY, 'All required macOS assets are already available.\n')
     }
   } else if (mode === '--publish') {
-    output('published', await publish({ tag, token, requireManifest }))
+    output('published', await publish({ tag, token, policy }))
+  } else if (mode === '--validate-local') {
+    await localAssets('release-assets/macos', tag, policy)
+  } else if (mode === '--publish-direct' || mode === '--refresh') {
+    const releaseId = Number(env.RELEASE_ID)
+    if (!Number.isSafeInteger(releaseId) || releaseId <= 0) {
+      throw new Error('Invalid release ID')
+    }
+    if (mode === '--publish-direct') {
+      await publish({ tag, token, policy, releaseId, directory: 'release-assets/macos' })
+    } else {
+      const release = await readRelease(api(source, token), tag, { ...policy, releaseId })
+      if (env.MACOS_RESULT === 'success' && !release.ready) {
+        throw new Error('Incomplete macOS release')
+      }
+      process.stdout.write(
+        buildNotes({
+          existing: readFileSync(0, 'utf8'),
+          files: release.files,
+          tag,
+          previous: () => ({ tag: tag.split('-')[0] }),
+          subjects: (prev) => history(prev, tag, tag),
+          ...policy,
+          verified: release.ready
+        })
+      )
+    }
   } else if (mode === '--cancel-public' || mode === '--cancel-private') {
     await cancelPeer({ tag, token, builderRepo, isPublic: mode === '--cancel-public' })
   } else if (mode === '--reconcile') {
@@ -376,7 +443,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       requestId: env.REQUEST_ID,
       runId: env.GITHUB_RUN_ID,
       runAttempt: env.GITHUB_RUN_ATTEMPT,
-      requireManifest
+      policy
     })
     if (summary) {
       appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`)

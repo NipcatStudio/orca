@@ -1,4 +1,5 @@
 import { isConsentDesktop } from './agent-cli-consent-desktop'
+import { REMOTE_SERVER_UPDATE_PINNED_CAPABILITY } from '#shared/remote-runtime/host-catalog/remote-server-update'
 import { SHARE_SCOPED } from '#shared/bots/sharing/bot-share-rpc-methods'
 import { defineMethod, type RpcContext } from '../../core'
 import { agentCliAutoUpdate } from '../../../construction/runtime-agent-cli-auto-update'
@@ -32,19 +33,20 @@ export function receiptStatus(context: RpcContext) {
     : {}
 }
 
-/** The host's status without what a share can't use: a teammate being at a desk says nothing about the owner. */
-function hostStatusFor({
-  runtime,
-  callerScope
-}: Pick<RpcContext, 'runtime' | 'callerScope'>): RuntimeStatus {
+/** The host's status without what a share can't use or a pinned update capability this host doesn't support. */
+function hostStatusFor(
+  { runtime, callerScope }: Pick<RpcContext, 'runtime' | 'callerScope'>,
+  pinned: boolean | undefined
+): RuntimeStatus {
   const status = runtime.parts.host.getStatus()
-  return callerScope?.kind === 'bot-share'
-    ? {
-        ...status,
-        capabilities: status.capabilities?.filter(
-          (capability) => capability !== NOTIFICATIONS_DESKTOP_PRESENCE_RUNTIME_CAPABILITY
-        )
-      }
+  const filtered = status.capabilities?.filter(
+    (capability) =>
+      (callerScope?.kind !== 'bot-share' ||
+        capability !== NOTIFICATIONS_DESKTOP_PRESENCE_RUNTIME_CAPABILITY) &&
+      (pinned || capability !== REMOTE_SERVER_UPDATE_PINNED_CAPABILITY)
+  )
+  return filtered && filtered.length !== status.capabilities?.length
+    ? { ...status, capabilities: filtered }
     : status
 }
 
@@ -71,14 +73,14 @@ export const STATUS_METHODS = [
       const share = teammate ? undefined : botShareScopedView(context)?.['status.get']
       warmBundledMobileWebBundle()
       if (share) {
-        const { appVersion } = await getRemoteServerUpdaterSnapshot(
+        const { appVersion, pinnedVersionSupported } = await getRemoteServerUpdaterSnapshot(
           runtime.parts.host.getRuntimeId()
         )
         await ensureBundledMobileWebBundleCheckedAsync()
-        return share({ ...hostStatusFor(context), appVersion } satisfies AddedReplyField<
-          HostStatusReply,
-          'appVersion'
-        >)
+        return share({
+          ...hostStatusFor(context, pinnedVersionSupported),
+          appVersion
+        } satisfies AddedReplyField<HostStatusReply, 'appVersion'>)
       }
       // Bound friendly-name waiting below the CLI status timeout; slow lookup falls back to hostname, never host-down.
       // Hardware shares that bound; a slow first probe omits hostMachine until a later read.
@@ -92,7 +94,7 @@ export const STATUS_METHODS = [
       await ensureBundledMobileWebBundleCheckedAsync()
       const hostDescriptor = getPublishedHostDescriptor(runtime.parts.host.getRuntimeId())
       return {
-        ...hostStatusFor(context),
+        ...hostStatusFor(context, snapshot.pinnedVersionSupported),
         ...receiptStatus(context),
         ...(hostDescriptor
           ? ({ hostDescriptor } satisfies AddedReplyField<HostStatusReply, 'hostDescriptor'>)

@@ -4,6 +4,7 @@ import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
 import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
 import {
   assertExpectedRemoteUpdateVersion,
+  PINNED_UPDATE_UNSUPPORTED,
   type RemoteServerUpdateInstallOptions,
   type RemoteServerUpdateInstallResult,
   type RemoteServerUpdaterSnapshot,
@@ -13,6 +14,7 @@ import type { UpdateChecks } from '../checks/update-checks'
 import type { InstallHandoff } from '../install/install-handoff'
 import type { InstallRequests } from '../install/install-requests'
 import type { MacStagingWatch } from '../install/mac-staging-watch'
+import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 import { hasAppImagePathEnvironment } from '../../cli/appimage/appimage-runtime-identity'
 import type { UpdateFeed } from '../releases/update-feed'
 import { chatMoveInstallHeld } from './chat-move-install-hold'
@@ -30,6 +32,7 @@ export class RemoteServerUpdates {
       status: Pick<UpdateStatusPublisher, 'current' | 'pendingInstallVersion'>
       teamRules: Pick<TeamUpdateRules, 'hold'>
       macStaging: Pick<MacStagingWatch, 'version'>
+      macChannel: Pick<MacUpdateChannel, 'capability'>
       handoff: Pick<InstallHandoff, 'isRequested'>
       checks: Pick<UpdateChecks, 'checkFromMenu'>
       downloads: Pick<UpdateDownloads, 'download' | 'macUpdateReason'>
@@ -88,12 +91,17 @@ export class RemoteServerUpdates {
   }
 
   snapshot(runtimeId: string): RemoteServerUpdaterSnapshot {
+    const support = this.support()
+    const pinnable =
+      support.automatic &&
+      support.installMode !== 'unsupported-headless-serve' &&
+      (process.platform !== 'darwin' || this.updater.macChannel.capability.kind === 'native')
     return {
       appVersion: app.getVersion(),
       runtimeId,
-      support: this.support(),
+      support,
       status: this.updater.status.current,
-      pinnedVersionSupported: true
+      ...(pinnable ? { pinnedVersionSupported: true as const } : {})
     }
   }
 
@@ -104,11 +112,20 @@ export class RemoteServerUpdates {
   }
 
   check(runtimeId: string, options?: UpdateCheckOptions): RemoteServerUpdaterSnapshot {
+    const targetTag = options?.targetTag?.trim()
+    if (targetTag) {
+      const current = this.snapshot(runtimeId)
+      if (!current.pinnedVersionSupported) {
+        return {
+          ...current,
+          support: { ...current.support, automatic: false, reason: PINNED_UPDATE_UNSUPPORTED }
+        }
+      }
+    }
     this.assertAvailable()
     this.assertIdle()
     this.updater.checks.checkFromMenu(options)
     const snapshot = this.snapshot(runtimeId)
-    const targetTag = options?.targetTag?.trim()
     return targetTag ? { ...snapshot, pinnedVersion: normalizeTagToVersion(targetTag) } : snapshot
   }
 
