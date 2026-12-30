@@ -119,7 +119,24 @@ function readRuntimeArg() {
   return null
 }
 
+function ensureWindowsRefsCowHelper() {
+  if (process.platform !== 'win32') {
+    return
+  }
+  const sourceDir = resolve(projectDir, 'native/windows-refs-cow-helper')
+  const helper = resolve(sourceDir, '.build/orca-refs-cow-helper.exe')
+  const sources = ['OrcaRefsCowHelper.cs', 'Win32.cs', 'CowClone.cs', 'CowExtents.cs']
+  const sourcesChangedAt = Math.max(
+    ...sources.map((file) => statSync(resolve(sourceDir, file)).mtimeMs)
+  )
+  if (existsSync(helper) && statSync(helper).mtimeMs >= sourcesChangedAt) {
+    return
+  }
+  runNodeScript(['config/scripts/build-windows-refs-cow-helper.mjs'])
+}
+
 function ensureNodeRuntime() {
+  ensureWindowsRefsCowHelper()
   const initial = runNodeCheck()
   const patchedNodePtyRebuildReason = getPatchedNodePtyRebuildReason()
   if (initial.ok && !patchedNodePtyRebuildReason && !forceRebuild) {

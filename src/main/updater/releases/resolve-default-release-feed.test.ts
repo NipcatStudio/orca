@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { MAIN_RELEASE_REPO_URL } from '#shared/updater/release-channel'
 import { PROTOCOL_VERSION as PROTO } from '../../daemon/protocol/daemon-protocol-version'
+import type * as PrivateFeedServer from './updater-github-private-feed-server'
 import type * as RR from './updater-release-readiness'
 const { head, st, feed, rr } = vi.hoisted(() => {
   const [head, st, feed] = [vi.fn(), vi.fn(), vi.fn()]
@@ -7,8 +9,13 @@ const { head, st, feed, rr } = vi.hoisted(() => {
 })
 vi.mock('./updater-release-readiness', async (o) => ({ ...(await o<typeof RR>()), ...rr }))
 vi.mock('./updater-release-feed-fetch', () => ({ fetchReleaseFeedTags: feed }))
+vi.mock('./updater-github-private-feed-server', async (importOriginal) => ({
+  ...(await importOriginal<typeof PrivateFeedServer>()),
+  resolveReleaseFeedUrlForRepo: async (_repo: string, tag: string) =>
+    `${MAIN_RELEASE_REPO_URL}/releases/download/${tag}`
+}))
 import { resolveDefaultReleaseFeed } from './resolve-default-release-feed'
-const GH = 'https://github.com/stablyai/orca/releases'
+const GH = `${MAIN_RELEASE_REPO_URL}/releases`
 const READY: RR.PlatformManifestStatus = { readiness: 'ready', daemonProtocolVersion: PROTO }
 const p1 = { currentVersion: '1.5.0', team: undefined, includePrerelease: false }
 const p2 = { memberChannel: null, ignoreDelay: false, getUpdateDelayDays: () => 0 }

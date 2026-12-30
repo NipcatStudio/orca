@@ -134,7 +134,9 @@ it('reads an exact status and gitlink union without refreshing the index or invo
     ]
   })
   expect(statSync(index).mtimeMs).toBe(modified)
-  expect(readFileSync(index)).toEqual(contents)
+  const actualIndex = readFileSync(index)
+  expect(actualIndex.length).toBe(contents.length)
+  expect(actualIndex.equals(contents)).toBe(true)
   expect(git('rev-parse', 'HEAD')).toBe(head)
 })
 

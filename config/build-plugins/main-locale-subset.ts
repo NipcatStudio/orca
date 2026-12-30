@@ -18,7 +18,7 @@ type Catalog = { [key: string]: string | Catalog }
 
 function overlayPath(file: string): string {
   const normalized = file.replaceAll('\\', '/')
-  const marker = '/src/renderer/src/i18n/locales/'
+  const marker = '/src/renderer/src/i18n/'
   const index = normalized.lastIndexOf(marker)
   if (index !== -1) {
     return join(

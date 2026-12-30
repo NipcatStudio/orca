@@ -19,6 +19,11 @@ import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
 import { resolveUnsignedMacReleaseDownloadUrl } from '../mac-install/macos-squirrel-signature'
 import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
+import {
+  buildUpdateOfferDeps,
+  isEligibleAutomaticDownload,
+  publishUpdateOffer
+} from './update-download-mac-admission'
 import type { UpdateFeed } from '../releases/update-feed'
 import { isPerfPrereleaseTag } from '../releases/updater-prerelease-feed'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
@@ -73,39 +78,27 @@ export class UpdateDownloads {
 
   publishOffer(
     offer: UpdateStatus,
-    { eligible, backgroundCheck }: { eligible: boolean; backgroundCheck: boolean }
+    options: { eligible: boolean; backgroundCheck: boolean }
   ): void {
-    const { available, check, status, teamRules, quitTimeInstall } = this.updater
-    let required = false
-    if (offer.state === 'available') {
-      if (this.failedAutomaticAttempt?.version !== offer.version) {
-        this.failedAutomaticAttempt = null
-      }
-      this.metered.syncOffer(offer.version)
-      if (teamRules.hold(offer.version)) {
-        return
-      }
-      required = teamRules.requires(offer.version)
-      this.offeredChangelog = { version: offer.version, changelog: offer.changelog }
-      quitTimeInstall.applyToOffer(required)
-    }
-    const isAvail = offer.state === 'available'
-    const autoEligible = isAvail && !offer.externallyManaged
-    available.setAutomaticOffer(eligible && backgroundCheck && autoEligible ? offer.version : null)
-    const canAuto = backgroundCheck && check.queuedUserCheck === null && autoEligible
-    const autoDownload = canAuto && this.canDownloadAutomatically(offer.version)
-    status.send(
-      required
-        ? { ...offer, ...teamRules.requiredStatusFields() }
-        : autoDownload && !this.metered.wasDeferred(offer.version)
-          ? { ...offer, automaticDownload: true }
-          : offer
+    const next = publishUpdateOffer(
+      buildUpdateOfferDeps(this.updater, {
+        failedAutomaticAttempt: this.failedAutomaticAttempt,
+        offeredChangelog: this.offeredChangelog,
+        syncOffer: (v) => this.metered.syncOffer(v),
+        wasMeteredDeferred: (v) => this.metered.wasDeferred(v),
+        isMeteredDeferred: (v) => this.metered.isDeferred(v),
+        canDownloadAutomatically: (v) => this.canDownloadAutomatically(v),
+        exhaustedAutomatic: (v) => this.hasExhaustedAutomaticDownloads(v),
+        refreshMacCapability: () => this.refreshMacCapability(),
+        startRequiredDownload: () => this.startDownloadAttempt(false, true, false),
+        startAutomaticDownload: () => this.downloadOfferAutomatically(),
+        revealSuppressedOffer: () => this.revealSuppressedOffer()
+      }),
+      offer,
+      options
     )
-    if (required && autoEligible && !offer.externallyManaged) {
-      this.startDownloadAttempt(false, true, false)
-    } else if (autoDownload) {
-      this.downloadOfferAutomatically()
-    }
+    this.failedAutomaticAttempt = next.failedAutomaticAttempt
+    this.offeredChangelog = next.offeredChangelog
   }
 
   hasActiveDownloadAttempt(): boolean {
@@ -272,17 +265,15 @@ export class UpdateDownloads {
   }
 
   private canDownloadAutomatically(version: string): boolean {
-    const { settings, feed, available, quitTimeInstall } = this.updater
     const signed = process.platform !== 'darwin' || this.macUpdateReason() === 'available'
     return (
       signed &&
-      app.isPackaged &&
-      settings.isAutomaticDownloadAndInstallEnabled() &&
-      quitTimeInstall.isSupported &&
-      available.isAutomaticOffer(version) &&
-      !this.hasExhaustedAutomaticDownloads(version) &&
       !this.metered.isDeferred(version) &&
-      feed.isRoutine
+      isEligibleAutomaticDownload(
+        this.updater,
+        version,
+        this.hasExhaustedAutomaticDownloads(version)
+      )
     )
   }
 

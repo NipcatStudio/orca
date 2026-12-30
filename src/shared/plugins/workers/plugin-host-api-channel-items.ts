@@ -4,13 +4,13 @@ import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { spec, WORKER_ONLY } from './plugin-host-method-spec'
 
 /**
- * Host API 1.12 `channel.botItems.*` and `channel.attachments.*`: the Bot Items a topics bridge
+ * Host API 1.13 `channel.botItems.*` and `channel.attachments.*`: the Bot Items a topics bridge
  * reads and writes, and the attachment store its comments' images live in. The bridge owns its
  * channel's topic table; core owns the items, so neither carries the other's persistence.
  */
 
 /** The minor the Bot Items and attachment methods arrived in. */
-export const PLUGIN_CHANNEL_ITEM_SINCE = 12
+export const PLUGIN_CHANNEL_ITEM_SINCE = 13
 export const PLUGIN_CHANNEL_ITEM_PAGE_MAX = 200
 
 const botItemUid = lazyZodSchema(() => z.string().min(1).max(128))
@@ -213,12 +213,12 @@ export const PLUGIN_CHANNEL_ITEM_API = {
     mutation: true,
     surfaces: WORKER_ONLY,
     params: botItemsAddParams,
-    paramsSince: { externalSync: 13 },
+    paramsSince: { externalSync: 14 },
     result: botItemsAddResult
   }),
   'channel.botItems.setExternalSync': spec({
     summary: 'Set the external sync policy of an open item owned by a Bot running this channel.',
-    since: 13,
+    since: 14,
     scope: 'bot-channel',
     capability: 'bots:channel',
     mutation: true,

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { readMainCatalog } from '../../build-plugins/main-locale-subset.ts'
+import { readCatalog } from './layered-catalog.mjs'
 import { unregisteredWebOverlays } from '../localization/catalog-validation/verify-mobile-localization.mjs'
 import { readCatalogEnglish } from '../localization/source-extraction/localization-coded-copy-rules.mjs'
 
@@ -50,4 +51,16 @@ it('includes overlay-only English data in coverage with identical whitespace nor
   await writeFile(join(dir, 'locales/en.json'), '{"bots":{"title":"Bots"}}')
   await writeFile(join(overlayDir, 'en.json'), '{"bots":{"detail":" Extra   detail "}}')
   expect(await readCatalogEnglish(root)).toEqual(new Set(['Bots', 'Extra detail']))
+})
+
+it('merges relocated en-runtime-required overlay for src/renderer/src/i18n', async (context) => {
+  const root = await catalogRoot(context)
+  const dir = join(root, 'src/renderer/src/i18n')
+  const overlayDir = join(root, 'src/shared/i18n/nipcat-overlays')
+  await mkdir(dir, { recursive: true })
+  await mkdir(overlayDir, { recursive: true })
+  const runtimeFile = join(dir, 'en-runtime-required.json')
+  await writeFile(runtimeFile, '{"bots":{"title":"Bots"}}')
+  await writeFile(join(overlayDir, 'en-runtime-required.json'), '{"bots":{"lane":"Lane"}}')
+  expect(await readCatalog(runtimeFile)).toEqual({ bots: { title: 'Bots', lane: 'Lane' } })
 })

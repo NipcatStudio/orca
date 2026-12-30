@@ -22,10 +22,10 @@ function contextWith(start: (input: unknown) => Promise<unknown>): PluginHostMet
   } as unknown as PluginHostMethodContext
 }
 
-it('gates topic launch overrides to host API 1.13 and validates them strictly', async () => {
+it('gates topic launch overrides to host API 1.14 and validates them strictly', async () => {
   const spec = PLUGIN_HOST_API['channel.seam.start']
-  expect(spec.paramsSince).toEqual({ agentOverride: 13, model: 13, effort: 13 })
-  expect(PLUGIN_HOST_API_MINOR).toBe(13)
+  expect(spec.paramsSince).toEqual({ agentOverride: 14, model: 14, effort: 14 })
+  expect(PLUGIN_HOST_API_MINOR).toBe(14)
   expect(spec.params.safeParse(BASE).success).toBe(true)
   expect(spec.params.parse(BASE).agentOverride).toBeUndefined()
   for (const blank of ['', '   ']) {
