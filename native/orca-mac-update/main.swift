@@ -12,12 +12,6 @@ let files = FileManager.default
 let flags = SecCSFlags(rawValue: 0)
 let identifier = "com.stablyai.orca"
 
-func nowMicros() -> UInt64 {
-    var tv = timeval()
-    gettimeofday(&tv, nil)
-    return UInt64(tv.tv_sec) * 1_000_000 + UInt64(tv.tv_usec)
-}
-
 func identity(_ path: String) throws -> String {
     var info = stat()
     guard path.hasPrefix("/"), realpathString(path) == path,
@@ -357,59 +351,6 @@ func running(_ path: String) -> Bool {
     return false
 }
 
-func bundleProcesses(_ path: String, startedAtOrAfter minStart: UInt64) -> [Int32] {
-    let capacity = proc_listallpids(nil, 0) + 1024
-    var pids = [Int32](repeating: 0, count: Int(capacity))
-    let count = proc_listallpids(&pids, capacity * 4)
-    guard count > 0, count < capacity else { return [] }
-    let selfPid = getpid()
-    let uid = getuid()
-    let prefix = path + "/"
-    var bytes = [CChar](repeating: 0, count: 4096)
-    var matched: [Int32] = []
-    for pid in pids.prefix(Int(count)) where pid > 0 && pid != selfPid {
-        guard proc_pidpath(pid, &bytes, 4096) > 0 else { continue }
-        let execPath = String(cString: bytes)
-        guard execPath.hasPrefix(prefix),
-              let info = processInfo(pid),
-              info.pbi_uid == uid,
-              info.pbi_status != SZOMB else { continue }
-        let start = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
-        guard start >= minStart else { continue }
-        let rel = String(execPath.dropFirst(prefix.count))
-        if isInteractiveGuiProcess(relativePath: rel, bundlePath: path, args: readProcessArgs(pid)) {
-            matched.append(pid)
-        }
-    }
-    return matched
-}
-
-func terminateBundleProcesses(_ path: String, since swapTime: UInt64) {
-    #if UPDATE_TEST
-    let termWait = 2.0
-    let killWait = 2.0
-    #else
-    let termWait = 5.0
-    let killWait = 5.0
-    #endif
-    let initial = bundleProcesses(path, startedAtOrAfter: swapTime)
-    for pid in initial { _ = kill(pid, SIGTERM) }
-    let termDeadline = ProcessInfo.processInfo.systemUptime + termWait
-    while ProcessInfo.processInfo.systemUptime < termDeadline {
-        let remaining = bundleProcesses(path, startedAtOrAfter: swapTime)
-        if remaining.isEmpty && !running(path) { return }
-        for pid in remaining { _ = kill(pid, SIGTERM) }
-        usleep(100000)
-    }
-    let stubborn = bundleProcesses(path, startedAtOrAfter: swapTime)
-    for pid in stubborn { _ = kill(pid, SIGKILL) }
-    let killDeadline = ProcessInfo.processInfo.systemUptime + killWait
-    while ProcessInfo.processInfo.systemUptime < killDeadline {
-        if bundleProcesses(path, startedAtOrAfter: swapTime).isEmpty && !running(path) { return }
-        usleep(100000)
-    }
-}
-
 func isLockHolderAlive(_ lockPath: String) -> Bool {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: lockPath)),
           let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -426,17 +367,6 @@ func isLockHolderAlive(_ lockPath: String) -> Bool {
         return kill(holderPid, 0) == 0
     }
     return kill(holderPid, 0) == 0 || errno == EPERM
-}
-
-func cleanupResidualUpdateDirs(beside target: String) {
-    let parent = URL(fileURLWithPath: target).deletingLastPathComponent()
-    guard let entries = try? files.contentsOfDirectory(atPath: parent.path) else { return }
-    for entry in entries where entry.hasPrefix(".nipcat-update-") {
-        let path = parent.appendingPathComponent(entry).path
-        var info = stat()
-        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, !running(path) else { continue }
-        try? files.removeItem(atPath: path)
-    }
 }
 
 struct Plan: Codable {
@@ -580,7 +510,6 @@ struct Plan: Codable {
 
         var parentExited = false
         var swapped = false
-        var swapTime: UInt64 = 0
         do {
             let deadline = ProcessInfo.processInfo.systemUptime + waitTimeout
             while true {
@@ -598,14 +527,12 @@ struct Plan: Codable {
                 guard ProcessInfo.processInfo.systemUptime < drainDeadline else { throw Failure("Bundle still in use") }
                 usleep(150000)
             }
-            swapTime = nowMicros()
             try swap(false)
             swapped = true
         } catch {
             let reason = (error as? Failure)?.description ?? "Pre-swap failure"
             if !swapped && (try? identity(target)) == oldID {
                 try? record("failed_before_swap", reason: reason)
-                try? files.removeItem(at: root)
                 if parentExited {
                     _ = try? launch(false)
                 }
@@ -625,8 +552,6 @@ struct Plan: Codable {
             if launched && healthy() {
                 try valid(true)
                 try record("verified")
-                try? files.removeItem(at: root)
-                cleanupResidualUpdateDirs(beside: target)
                 verified = true
             }
         } catch {
@@ -636,7 +561,6 @@ struct Plan: Codable {
         if !verified {
             var rolledBack = false
             do {
-                terminateBundleProcesses(target, since: swapTime)
                 let drainDeadline = ProcessInfo.processInfo.systemUptime + 10
                 while (running(target) || running(candidate)) && ProcessInfo.processInfo.systemUptime < drainDeadline {
                     usleep(100000)
