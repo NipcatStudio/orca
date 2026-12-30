@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { parse } from 'yaml'
 
@@ -126,8 +126,24 @@ it('gates expensive build steps and upload on both paths', () => {
 it('uses a pinned scheduler and keeps private credentials out of cloud retries', () => {
   const jobs = backfill.jobs
   const route = jobs['verify-and-route'].steps.at(-1)
-  expect(route.uses).toMatch(/^NipcatStudio\/orca\/\.github\/actions\/nipcat-mac-scheduler@[a-f0-9]{40}$/)
-  expect(jobs['reconcile-cloud'].steps.at(-1).uses).toBe(route.uses)
+  const reconcile = jobs['reconcile-cloud'].steps.at(-1)
+  const legacyScheduler = ['nipcat', 'mac', 'scheduler'].join('-')
+  expect(existsSync(new URL(`../actions/${legacyScheduler}`, workflows))).toBe(false)
+  expect(route.uses).toMatch(/^NipcatStudio\/macos-build-action@[a-f0-9]{40}$/)
+  expect(route.with).toEqual({
+    commit: '${{ steps.verify.outputs.commit_sha }}',
+    cloud_only: '${{ inputs.force_cloud || inputs.skip_private_dispatch }}',
+    check_script: 'config/scripts/release/nipcat-mac-race.mjs',
+    dispatch_event: 'nipcat-macos-backfill',
+    private_workflow: 'build-macos.yml',
+    private_title_prefix: 'Private macOS Build'
+  })
+  expect(reconcile.uses).toBe(route.uses)
+  expect(reconcile.with).toEqual({
+    mode: 'reconcile',
+    attempt: '${{ inputs.cloud_attempt }}',
+    check_script: 'config/scripts/release/nipcat-mac-race.mjs'
+  })
   expect(JSON.stringify(jobs['reconcile-cloud'])).not.toContain('NIPCAT_MAC_BUILDER_TOKEN')
   expect(JSON.stringify([backfill, builder])).not.toMatch(/--cancel-(public|private)/)
 })
