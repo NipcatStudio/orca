@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { blocksDesktop, readMacTicket } from '#shared/updater/mac-update-ticket'
+import { recoverMacLaunch } from '#shared/updater/mac-update-ticket'
 import { hasErrorCode } from '#shared/errors/errno-code'
 import { getQuitInstallMarkerPath } from '#shared/remote-runtime/bootstrap/quit-install-marker'
 import type { CliStatusResult } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -31,7 +31,7 @@ export async function openLocalOrca(
     process.platform === 'darwin'
       ? macAppBundleOf(process.env.ORCA_APP_EXECUTABLE || process.execPath)
       : null
-  const installing = (): boolean => !!bundle && blocksDesktop(readMacTicket(bundle))
+  const installing = (): boolean => !!bundle && recoverMacLaunch(bundle, 'cli') === 'busy'
   let requested = false
   let quittingPid: number | null = null
   do {

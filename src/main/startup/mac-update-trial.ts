@@ -1,6 +1,16 @@
 import type { App, BrowserWindow, IpcMainEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { directoryIdentity, readMacTicket, type MacTicket } from '#shared/updater/mac-update-ticket'
@@ -8,6 +18,46 @@ import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bu
 import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
 
 let trial: MacTrial | undefined
+
+export function publishTrialHealth(root: string, txid: string, proof: string): void {
+  const marker = openSync(
+    join(root, 'transaction-id'),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  )
+  try {
+    const info = fstatSync(marker)
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      info.uid !== process.getuid?.() ||
+      info.mode & 0o077 ||
+      info.size !== 36 ||
+      readFileSync(marker, 'utf8') !== txid
+    ) {
+      throw new Error('Invalid trial marker')
+    }
+  } finally {
+    closeSync(marker)
+  }
+  const temp = join(root, `health-${randomUUID()}`)
+  const descriptor = openSync(
+    temp,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600
+  )
+  try {
+    try {
+      writeFileSync(descriptor, proof)
+      fsyncSync(descriptor)
+    } finally {
+      closeSync(descriptor)
+    }
+    renameSync(temp, join(root, 'health.json'))
+  } catch (error) {
+    unlinkSync(temp)
+    throw error
+  }
+}
 
 export function activeMacTrial(): MacTrial | undefined {
   return trial
@@ -119,6 +169,7 @@ export class MacTrial {
     }
     contents.ipc.on('crashReports:recordBreadcrumb', mounted)
     this.detach = () => {
+      contents.ipc.removeListener('crashReports:recordBreadcrumb', mounted)
       contents.off('did-start-navigation', navigating)
       contents.off('did-fail-load', failed)
       contents.off('destroyed', this.fail)
@@ -226,19 +277,16 @@ export class MacTrial {
       !instance ||
       instance.start !== current.instance.start ||
       directoryIdentity(plan.target) !== plan.newID ||
-      directoryIdentity(root) !== plan.rootID ||
-      readFileSync(join(root, 'transaction-id'), 'utf8') !== plan.txid
+      directoryIdentity(root) !== plan.rootID
     ) {
       return this.fail()
     }
     const { schema, txid, nonce, profile, target, newID, version } = plan
-    const temp = join(root, `health-${randomUUID()}`)
-    writeFileSync(
-      temp,
-      JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance }),
-      { flag: 'wx', mode: 0o600, flush: true }
+    publishTrialHealth(
+      root,
+      txid,
+      JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance })
     )
-    renameSync(temp, join(root, 'health.json'))
     this.sent = true
   }
 }

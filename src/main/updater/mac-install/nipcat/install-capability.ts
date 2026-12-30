@@ -4,7 +4,7 @@ import { access, lstat, realpath, statfs } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isNipcatStableVersion } from '#shared/updater/release-channel'
-import { isDesktopCoreOwnerBackend } from '#shared/backend/desktop-core-owner-switch'
+import { getDesktopCoreOwnerStatus } from '../../../startup/desktop-core-owner-store'
 import { recordUpdaterLifecycle } from '../../updater-lifecycle-diagnostics'
 import { isValidEd25519PublicKey, releaseKeyConfigured } from './release-artifact'
 
@@ -148,6 +148,11 @@ export async function inspect(helper: string, path: string, deep = false): Promi
   return data
 }
 
+export function allowsMacDesktopTrial(): boolean {
+  const { appliedOwner, configuredEnabled } = getDesktopCoreOwnerStatus()
+  return appliedOwner !== 'backend' && !configuredEnabled
+}
+
 export async function probeMac(
   packaged: boolean,
   current: string,
@@ -200,7 +205,7 @@ export async function probeMac(
     reason = 'mac-source'
     if (
       process.arch !== 'arm64' ||
-      isDesktopCoreOwnerBackend() ||
+      !allowsMacDesktopTrial() ||
       !isNipcatStableVersion(current) ||
       (await command('/usr/bin/plutil', [
         '-extract',

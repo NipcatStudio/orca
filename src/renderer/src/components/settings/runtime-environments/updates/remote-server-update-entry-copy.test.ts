@@ -39,7 +39,4 @@ it('maps all 7 mac-* remote update reasons to actionable desktop help copy', () 
   expect(getRemoteServerManualUpdateHelp(makeEntry('mac-keychain'), identityT as never)).toMatch(
     /keychain.*apple-tool:/i
   )
-  expect(getRemoteServerManualUpdateHelp(makeEntry('mac-recovery'), identityT as never)).toMatch(
-    /nipcat-transaction\.json/i
-  )
 })

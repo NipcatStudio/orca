@@ -343,7 +343,7 @@ func isBundleGuiPid(_ pid: Int32, in path: String, uid: uid_t) -> Bool {
     return false
 }
 
-func running(_ path: String) -> Bool {
+func running(_ path: String, excluding requester: Instance? = nil) -> Bool {
     let capacity = proc_listallpids(nil, 0) + 1024
     var pids = [Int32](repeating: 0, count: Int(capacity))
     let count = proc_listallpids(&pids, capacity * 4)
@@ -351,6 +351,7 @@ func running(_ path: String) -> Bool {
     let selfPid = getpid()
     let uid = getuid()
     for pid in pids.prefix(Int(count)) where pid > 0 && pid != selfPid {
+        if let requester, pid == getppid(), pid == requester.pid, requester.matches() { continue }
         if isBundleGuiPid(pid, in: path, uid: uid) { return true }
     }
     return false
@@ -391,8 +392,11 @@ func withWriter(_ body: () throws -> Void) throws {
     defer { close(descriptor) }
     var info = stat()
     guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-          info.st_uid == getuid(), info.st_mode & 0o077 == 0,
-          flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Installer busy") }
+          info.st_uid == getuid(), info.st_mode & 0o077 == 0 else { throw Failure("Unsafe writer lock") }
+    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+        if errno == EWOULDBLOCK { throw Failure("Installer busy") }
+        throw Failure("Cannot acquire writer lock")
+    }
     try body()
 }
 
@@ -423,17 +427,7 @@ func readPrivate(_ path: String) throws -> Data {
     return FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readData(ofLength: 65537)
 }
 
-func checkLegacy() throws {
-    let owners = coordination + "/shipit-staging-owners"
-    guard try !exists(coordination + "/install.lock") else { throw Failure("Legacy installer active") }
-    if try exists(owners) {
-        _ = try identity(owners)
-        guard try files.contentsOfDirectory(atPath: owners).isEmpty else { throw Failure("ShipIt owner present") }
-    }
-    if try exists(shipIt) {
-        _ = try identity(shipIt)
-        guard try !exists(shipIt + "/ShipItState.plist") else { throw Failure("ShipIt state present") }
-    }
+func checkNoShipIt() throws {
     let capacity = proc_listallpids(nil, 0) + 1024
     var pids = [Int32](repeating: 0, count: Int(capacity))
     let count = proc_listallpids(&pids, capacity * 4)
@@ -441,9 +435,84 @@ func checkLegacy() throws {
     var name = [CChar](repeating: 0, count: 256)
     for pid in pids.prefix(Int(count)) where pid > 0 {
         if proc_name(pid, &name, 256) > 0 && String(cString: name) == "ShipIt" {
-            guard let args = readProcessArgs(pid), !args.argv.contains(identifier + ".ShipIt") else { throw Failure("ShipIt active") }
+            guard let args = readProcessArgs(pid), !args.argv.contains("com.stablyai.orca.ShipIt") else { throw Failure("ShipIt active") }
         }
     }
+}
+
+func removeOwnedFile(_ path: String, validate: (Int32, off_t) throws -> Void = { _, _ in }) throws {
+    let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard descriptor >= 0 else { throw Failure("Unreadable cleanup file") }
+    defer { close(descriptor) }
+    var info = stat(), current = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+          info.st_mode & 0o400 != 0, info.st_nlink == 1, info.st_uid == getuid() else { throw Failure("Unsafe cleanup file") }
+    try validate(descriptor, info.st_size)
+    guard lstat(path, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino,
+          current.st_ctimespec.tv_sec == info.st_ctimespec.tv_sec, current.st_ctimespec.tv_nsec == info.st_ctimespec.tv_nsec,
+          unlink(path) == 0 else { throw Failure("Cleanup file changed") }
+}
+
+func checkLegacy() throws {
+    struct Holder: Decodable { let pid: Int32 }
+    func requireDead(_ pid: Int32) throws {
+        guard pid > 0, kill(pid, 0) == -1, errno == ESRCH else { throw Failure("Legacy installer active") }
+    }
+    let owners = coordination + "/shipit-staging-owners"
+    let lock = coordination + "/install.lock"
+    func ownerNames() throws -> [String] {
+        guard try exists(owners) else { return [] }
+        _ = try identity(owners)
+        try checkOwner(owners)
+        return try files.contentsOfDirectory(atPath: owners)
+    }
+    func requireIdle() throws {
+        try checkNoShipIt()
+        guard try !exists(lock), try ownerNames().isEmpty else { throw Failure("Legacy installer active") }
+    }
+    try checkNoShipIt()
+    if try exists(lock) {
+        try removeOwnedFile(lock) { descriptor, size in
+            guard size > 0, size <= 65536 else { throw Failure("Invalid legacy lock") }
+            let data = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).read(upToCount: 65537)
+            guard let data, data.count == size else { throw Failure("Incomplete legacy lock") }
+            try requireDead(JSONDecoder().decode(Holder.self, from: data).pid)
+        }
+    }
+    for name in try ownerNames() {
+        guard let pid = Int32(name), String(pid) == name else { throw Failure("Invalid ShipIt owner") }
+        try removeOwnedFile(owners + "/" + name) { _, _ in try requireDead(pid) }
+    }
+    if try exists(shipIt) {
+        _ = try identity(shipIt)
+        try checkOwner(shipIt)
+        let plist = shipIt + "/ShipItState.plist"
+        if try exists(plist) { try removeOwnedFile(plist) { _, _ in try requireIdle() } }
+        guard try !exists(plist) else { throw Failure("ShipIt state changed") }
+    }
+    try requireIdle()
+}
+
+func receivedCommit(_ txid: String) -> Bool {
+    let deadline = ProcessInfo.processInfo.systemUptime + 30
+    let expected = Array("COMMIT \(txid)\n".utf8)
+    var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    var bytes = [UInt8](repeating: 0, count: expected.count)
+    var offset = 0
+    while offset < expected.count {
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { return false }
+        let ready = poll(&input, 1, Int32(ceil(remaining * 1000)))
+        if ready < 0 && errno == EINTR { continue }
+        guard ready == 1 else { return false }
+        let count = bytes.withUnsafeMutableBytes { buffer in
+            read(STDIN_FILENO, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
+        }
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return false }
+        offset += count
+    }
+    return bytes == expected
 }
 
 func journalPath(_ target: String) throws -> String {
@@ -494,10 +563,10 @@ struct Plan: Codable {
         }
     }
 
-    func swap(reverse: Bool) throws {
+    func swap(reverse: Bool, requester: Instance? = nil) throws {
         try verify(swapped: reverse, reverse: reverse)
         try checkLegacy()
-        guard !running(target), !running(candidate) else { throw Failure("Bundle still in use") }
+        guard !running(target, excluding: requester), !running(candidate) else { throw Failure("Bundle still in use") }
         try validateLayout(swapped: reverse)
         guard renameatx_np(AT_FDCWD, target, AT_FDCWD, candidate, UInt32(RENAME_SWAP)) == 0 else { throw Failure("Swap failed: \(errno)") }
         try syncDirectory(parent)
@@ -549,10 +618,11 @@ struct Plan: Codable {
         if try !exists(root) { return }
         try validateRoot()
         guard try readPrivate(marker) == Data(txid.utf8) else { throw Failure("Changed cleanup owner") }
+        let active = try inspect(target, deep: true)
+        guard !active.native, active.cdhash == newHash, active.fingerprint == fingerprint else { throw Failure("Replacement changed") }
         if try exists(payload) {
             guard try identity(payload) == payloadID else { throw Failure("Changed payload") }
             if try exists(candidate) {
-                try verify(swapped: true, reverse: false)
                 guard !running(candidate) else { throw Failure("Original still in use") }
                 try validateLayout(swapped: true)
                 try files.removeItem(atPath: candidate)
@@ -560,8 +630,12 @@ struct Plan: Codable {
             guard rmdir(payload) == 0 else { throw Failure("Payload not empty") }
         }
         try validateRoot()
-        for path in [ack, root + "/installer-" + txid] where try exists(path) {
-            guard unlink(path) == 0 else { throw Failure("Cleanup incomplete") }
+        guard try identity(target) == newID, try readPrivate(marker) == Data(txid.utf8) else { throw Failure("Cleanup owner changed") }
+        if try exists(ack) { try removeOwnedFile(ack) }
+        for name in try files.contentsOfDirectory(atPath: root) where name.hasPrefix("installer-") {
+            let suffix = String(name.dropFirst("installer-".count))
+            guard UUID(uuidString: suffix)?.uuidString == suffix.uppercased() else { throw Failure("Unknown installer") }
+            try removeOwnedFile(root + "/" + name)
         }
         guard try files.contentsOfDirectory(atPath: root) == ["transaction-id"],
               try readPrivate(marker) == Data(txid.utf8), unlink(marker) == 0, rmdir(root) == 0 else { throw Failure("Staging not empty") }
@@ -596,6 +670,21 @@ struct Instance: Codable, Equatable {
         guard pid > 0, let info = processInfo(pid), info.pbi_uid == getuid(), info.pbi_status != SZOMB,
               proc_pidpath(pid, &bytes, 4096) > 0, String(cString: bytes) == executable else { return false }
         return started(pid) == start
+    }
+
+    func stopHungTrial(_ plan: Plan) throws {
+        for action in [SIGTERM, SIGKILL] {
+            guard matches() else { return }
+            try plan.validateLayout(swapped: true)
+            guard pid > 1, pid != getppid(), executable == plan.target + "/Contents/MacOS/Orca",
+                  let args = readProcessArgs(pid), args.argv.contains("--nipcat-update=\(plan.txid):\(plan.nonce)"),
+                  args.argv.contains("--user-data-dir=\(plan.profile)") else { throw Failure("Unproven trial process") }
+            guard matches() else { return }
+            guard kill(pid, action) == 0 || errno == ESRCH else { throw Failure("Cannot stop trial") }
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while matches() && ProcessInfo.processInfo.systemUptime < deadline { usleep(100000) }
+        }
+        guard !matches() else { throw Failure("Trial still running") }
     }
 }
 
@@ -682,7 +771,7 @@ struct Journal: Codable {
         #endif
     }
 
-    mutating func replay() throws {
+    mutating func replay(requester: Instance? = nil) throws {
         switch state {
         case .rolled_back, .manual: return
         case .done, .accepted: try finishAccepted(); return
@@ -698,11 +787,15 @@ struct Journal: Codable {
                 return
             }
             guard state != .prepared, current == plan.newID else { throw Failure("Unknown layout") }
-            try plan.validateLayout(swapped: true)
+            try plan.verify(swapped: true, reverse: true)
             try record(.rollback_intent)
             let deadline = ProcessInfo.processInfo.systemUptime + 10
-            while (running(plan.target) || running(plan.candidate)) && ProcessInfo.processInfo.systemUptime < deadline { usleep(100000) }
-            try plan.swap(reverse: true)
+            while ProcessInfo.processInfo.systemUptime < deadline &&
+                    (instance?.matches() == true || running(plan.target, excluding: requester) || running(plan.candidate)) { usleep(100000) }
+            try instance?.stopHungTrial(plan)
+            let drain = ProcessInfo.processInfo.systemUptime + 5
+            while running(plan.target, excluding: requester) && ProcessInfo.processInfo.systemUptime < drain { usleep(100000) }
+            try plan.swap(reverse: true, requester: requester)
             try record(.rolled_back)
         } catch {
             try record(.manual, (error as? Failure)?.description ?? "Replay failed")
@@ -723,10 +816,7 @@ struct Journal: Codable {
         try plan.verify(swapped: false, reverse: false, claimed: false)
         try record(.prepared)
         print("READY \(plan.txid)"); fflush(stdout)
-        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
-        let commit = Array("COMMIT \(plan.txid)\n".utf8)
-        var message = [UInt8](repeating: 0, count: commit.count)
-        guard poll(&input, 1, 30000) == 1, read(STDIN_FILENO, &message, commit.count) == commit.count, message == commit else {
+        guard receivedCommit(plan.txid) else {
             try record(.done, "cancelled")
             return
         }
@@ -794,12 +884,29 @@ do {
         if args[1] == "recover" {
             try withWriter {
                 var record = try Journal.load(args[2], txid: args[3])
-                try record.replay()
+                var requester: Instance?
+                let parent = getppid()
+                if ProcessInfo.processInfo.environment["ORCA_UPDATE_PREFLIGHT"] == "1", let start = started(parent) {
+                    let caller = Instance(pid: parent, start: start, executable: record.plan.target + "/Contents/MacOS/Orca")
+                    guard caller.matches(), record.instance?.pid != parent || record.instance?.start != start else { throw Failure("Invalid preflight caller") }
+                    requester = caller
+                }
+                try record.replay(requester: requester)
             }
         }
         print(try Journal.load(args[2], txid: args[3]).state.rawValue)
     } else {
         #if UPDATE_TEST
+        if args.count >= 2 && args[1] == "hang", let start = started(getpid()) {
+            signal(SIGTERM, SIG_IGN)
+            print(start); fflush(stdout)
+            sleep(45)
+            exit(0)
+        }
+        if args.count == 2 && args[1] == "legacy-idle" {
+            try withWriter { try checkLegacy() }
+            exit(0)
+        }
         if args.count == 3 && args[1] == "partition-check" {
             guard partitionLabelAllowsCodesign(args[2]) else { throw Failure("partition-denied") }
             exit(0)
@@ -827,5 +934,5 @@ do {
     }
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))
-    exit(1)
+    exit((error as? Failure)?.description == "Installer busy" ? 75 : 1)
 }
