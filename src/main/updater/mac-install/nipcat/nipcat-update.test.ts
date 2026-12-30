@@ -459,58 +459,68 @@ it.runIf(process.platform === 'darwin')(
     expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
     expect(check('')).toBe(false)
 
+    const B = '/Applications/Orca.app'
+    const C = 'Contents'
+    const R = `${B}/${C}/Resources`
+    const U = `${R}/app.asar.unpacked/out`
     const classify = (rel: string, args: { argv: string[]; envp: string[] } | null): string =>
-      execFileSync(bin, ['classify-case', rel, args === null ? 'null' : JSON.stringify(args)], {
+      execFileSync(bin, ['classify-case', B, rel, args === null ? 'null' : JSON.stringify(args)], {
         encoding: 'utf8'
       }).trim()
     const run = (argv: string[], envp: string[] = []) => ({ argv, envp })
-    const nodeEnv = ['ELECTRON_RUN_AS_NODE=1']
-    const helperRel = 'Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper'
-    const rendRel =
-      'Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)'
+    const N = ['ELECTRON_RUN_AS_NODE=1']
+    const H = `${C}/Frameworks/Orca Helper.app/${C}/MacOS/Orca Helper`
+    const HR = `${C}/Frameworks/Orca Helper (Renderer).app/${C}/MacOS/Orca Helper (Renderer)`
+    const O = `${C}/MacOS/Orca`
+    const uConn = ['', 'Users', 'foo', 'connectors', 'bar.txt'].join('/')
+    const uDaemon = ['', 'Users', 'foo', 'src', 'daemon-entry.js'].join('/')
+    const tmpCli = `--user-data-dir=${['', 'tmp', 'out', 'cli', 'profile'].join('/')}`
     const cases: [string, { argv: string[]; envp: string[] } | null, 'gui' | 'allow'][] = [
-      ['Contents/MacOS/Orca', run(['Orca', '--user-data-dir=profile']), 'gui'],
-      ['Contents/MacOS/Orca', null, 'gui'],
-      [rendRel, run(['Orca Helper (Renderer)', '--type=renderer']), 'gui'],
-      [helperRel, run(['Orca Helper', '--type=gpu-process']), 'gui'],
-      [helperRel, run(['Orca Helper', '--type=utility']), 'gui'],
-      ['Contents/Resources/Orca Menu Bar.app/Contents/MacOS/orca-menu-bar', run([]), 'gui'],
+      [O, run(['Orca', '--user-data-dir=profile']), 'gui'],
+      [O, null, 'gui'],
+      [O, run(['Orca', uConn]), 'gui'],
+      [O, run(['Orca', uDaemon]), 'gui'],
+      [O, run(['Orca', tmpCli]), 'gui'],
+      [HR, run(['Orca Helper (Renderer)', '--type=renderer']), 'gui'],
+      [H, run(['Orca Helper', '--type=gpu-process']), 'gui'],
+      [H, run(['Orca Helper', '--type=utility', '--foo=daemon-entry.js']), 'gui'],
+      [`${C}/Resources/Orca Menu Bar.app/${C}/MacOS/orca-menu-bar`, run([]), 'gui'],
+      [`${C}/Resources/Orca Computer Use.app/${C}/MacOS/orca-computer-use-macos`, run([]), 'gui'],
+      [`${C}/Resources/bin/orca-sidecar`, run(['orca-sidecar', 'watch']), 'gui'],
+      [O, run(['Orca', `${R}/connectors/ex/mcp-server.mjs`], N), 'allow'],
+      [O, run(['Orca', `${U}/main/plugin-host-entry.js`], N), 'allow'],
+      [O, run(['Orca', `${U}/cli/index.js`, 'mcp']), 'allow'],
+      [H, run(['Orca Helper', '--max-semi-space-size=4', `${U}/main/daemon-entry.js`], N), 'allow'],
+      [H, run(['Orca Helper', `${U}/main/daemon-entry.js`]), 'allow'],
+      [`${C}/Resources/bin/orca-terminal-host`, run([]), 'allow'],
+      [`${C}/MacOS/orca-provider-exec`, run([]), 'allow'],
+      [`${C}/Helpers/Orca Agents.app/${C}/MacOS/Orca Agents`, run(['Orca Agents']), 'allow'],
       [
-        'Contents/Resources/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos',
-        run([]),
-        'gui'
-      ],
-      ['Contents/Resources/bin/orca-sidecar', run(['orca-sidecar', 'watch']), 'gui'],
-      ['Contents/MacOS/Orca', run(['Orca', '/app/connectors/ex/mcp-server.mjs'], nodeEnv), 'allow'],
-      [
-        'Contents/MacOS/Orca',
-        run(['Orca', '/app/plugin-host-entry.js', '--orca-plugin-mcp'], nodeEnv),
-        'allow'
-      ],
-      ['Contents/MacOS/Orca', run(['Orca', '/app/out/cli/index.js', 'mcp']), 'allow'],
-      [
-        helperRel,
-        run(['Orca Helper', '--max-semi-space-size=4', '/app/daemon-entry.js'], nodeEnv),
-        'allow'
-      ],
-      [helperRel, run(['Orca Helper', '/app/session-scanner-service-entry.js'], nodeEnv), 'allow'],
-      ['Contents/Resources/bin/orca-terminal-host', run([]), 'allow'],
-      ['Contents/MacOS/orca-provider-exec', run([]), 'allow'],
-      [
-        'Contents/Helpers/Orca Agents.app/Contents/MacOS/Orca Agents',
-        run(['Orca Agents', 'out/cli/index.js']),
-        'allow'
-      ],
-      [
-        'Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler',
+        `${C}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler`,
         run([]),
         'allow'
       ],
-      ['Contents/MacOS/orca-process-query', run([]), 'allow']
+      [`${C}/MacOS/orca-process-query`, run([]), 'allow']
     ]
     for (const [rel, args, expected] of cases) {
       expect(classify(rel, args), rel).toBe(expected)
     }
+
+    const parseRaw = (argc: number, body: string): string => {
+      const buf = Buffer.concat([Buffer.from(new Int32Array([argc]).buffer), Buffer.from(body)])
+      return execFileSync(bin, ['parse-procargs', buf.toString('hex')], { encoding: 'utf8' }).trim()
+    }
+    expect(parseRaw(2, '/app/Orca\0\0/app/Orca\0')).toBe('null')
+    expect(
+      JSON.parse(
+        parseRaw(2, '/app/Orca\0\0/app/Orca\0--gui\0\0\0\0pfz=0x1\0ELECTRON_RUN_AS_NODE=1\0')
+      )
+    ).toEqual({ argv: ['/app/Orca', '--gui'], envp: [] })
+    expect(
+      JSON.parse(
+        parseRaw(1, '/app/Orca\0\0/app/Orca\0FOO=1\0ELECTRON_RUN_AS_NODE=1\0\0\0pfz=0x1\0')
+      )
+    ).toEqual({ argv: ['/app/Orca'], envp: ['FOO=1', 'ELECTRON_RUN_AS_NODE=1'] })
   },
   30000
 )

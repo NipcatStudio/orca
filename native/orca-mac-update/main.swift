@@ -194,46 +194,68 @@ struct ProcessArgs: Codable {
     let envp: [String]
 }
 
-func readProcessArgs(_ pid: Int32) -> ProcessArgs? {
-    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-    var size = 0
-    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size >= MemoryLayout<Int32>.size else { return nil }
-    var buffer = [UInt8](repeating: 0, count: size + 4096)
-    var actual = buffer.count
-    guard sysctl(&mib, 3, &buffer, &actual, nil, 0) == 0, actual >= MemoryLayout<Int32>.size else { return nil }
-    let argc = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
+func parseProcessArgs(_ buffer: [UInt8]) -> ProcessArgs? {
+    let actual = buffer.count
+    guard actual >= MemoryLayout<Int32>.size else { return nil }
+    let argc = buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
     guard argc >= 0, argc < 65536 else { return nil }
     var cursor = MemoryLayout<Int32>.size
+    // Skip exec_path C string (must be NUL-terminated inside buffer).
     while cursor < actual && buffer[cursor] != 0 { cursor += 1 }
+    guard cursor < actual else { return nil }
+    // Skip NUL alignment padding between exec_path and argv[0].
     while cursor < actual && buffer[cursor] == 0 { cursor += 1 }
 
     func readCString() -> String? {
         guard cursor < actual else { return nil }
         let start = cursor
         while cursor < actual && buffer[cursor] != 0 { cursor += 1 }
+        guard cursor < actual else { return nil }
         let value = String(decoding: buffer[start..<cursor], as: UTF8.self)
-        if cursor < actual { cursor += 1 }
+        cursor += 1
         return value
     }
 
     var argv: [String] = []
     argv.reserveCapacity(Int(argc))
     for _ in 0..<argc {
-        guard let arg = readCString() else { break }
+        guard let arg = readCString() else { return nil }
         argv.append(arg)
     }
+    guard argv.count == Int(argc) else { return nil }
 
+    // envp immediately follows argv[argc-1]\0; stop on the first empty string so empty envp never scans into XNU apple[].
     var envp: [String] = []
     while cursor < actual {
-        if buffer[cursor] == 0 {
-            if !envp.isEmpty { break }
-            cursor += 1
-            continue
-        }
+        if buffer[cursor] == 0 { break }
         guard let entry = readCString(), !entry.isEmpty else { break }
         if entry.contains("=") { envp.append(entry) }
     }
     return ProcessArgs(argv: argv, envp: envp)
+}
+
+func readProcessArgs(_ pid: Int32) -> ProcessArgs? {
+    let maxSize = 8 * 1024 * 1024
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0,
+          size >= MemoryLayout<Int32>.size, size <= maxSize else { return nil }
+    for attempt in 0..<3 {
+        let cap = min(maxSize, max(size + 4096, size * (attempt + 1)))
+        var buffer = [UInt8](repeating: 0, count: cap)
+        var actual = cap
+        if sysctl(&mib, 3, &buffer, &actual, nil, 0) == 0 {
+            return parseProcessArgs(Array(buffer.prefix(actual)))
+        }
+        guard errno == ENOMEM, cap < maxSize else { return nil }
+        var grown = 0
+        if sysctl(&mib, 3, nil, &grown, nil, 0) == 0, grown > cap, grown <= maxSize {
+            size = grown
+        } else {
+            size = min(maxSize, cap * 2)
+        }
+    }
+    return nil
 }
 
 func hasRunAsNodeEnv(_ envp: [String]) -> Bool {
@@ -244,11 +266,16 @@ func hasRunAsNodeEnv(_ envp: [String]) -> Bool {
     return false
 }
 
-func hasNonGuiScriptArg(_ argv: [String]) -> Bool {
+func hasNonGuiScriptArg(_ argv: [String], bundlePath: String) -> Bool {
+    let resourcesPrefix = bundlePath + "/Contents/Resources/"
     for arg in argv.dropFirst() {
-        if arg.contains("/connectors/") || arg.contains("/out/cli/") ||
-           arg.contains("daemon-entry.js") || arg.contains("plugin-host-entry.js") ||
-           arg.contains("session-scanner-service-entry.js") || arg.contains("mcp-server.mjs") {
+        guard !arg.hasPrefix("-"), arg.hasPrefix(resourcesPrefix) else { continue }
+        let sub = String(arg.dropFirst(resourcesPrefix.count))
+        if (sub.hasPrefix("connectors/") && sub.hasSuffix(".mjs")) ||
+           sub.hasPrefix("app.asar.unpacked/out/cli/") ||
+           sub == "app.asar.unpacked/out/main/daemon-entry.js" ||
+           sub == "app.asar.unpacked/out/main/plugin-host-entry.js" ||
+           sub == "app.asar.unpacked/out/main/session-scanner-service-entry.js" {
             return true
         }
     }
@@ -257,15 +284,16 @@ func hasNonGuiScriptArg(_ argv: [String]) -> Bool {
 
 // Only interactive GUI processes must drain before APFS RENAME_SWAP or be terminated on rollback;
 // long-lived daemons, terminal PTY hosts, agent wrappers, MCP servers, and crashpad handlers must survive untouched.
-func isInteractiveGuiProcess(relativePath rel: String, args: ProcessArgs?) -> Bool {
+func isInteractiveGuiProcess(relativePath rel: String, bundlePath: String, args: ProcessArgs?) -> Bool {
     if rel == "Contents/MacOS/Orca" {
         guard let args else { return true }
-        if hasRunAsNodeEnv(args.envp) || hasNonGuiScriptArg(args.argv) { return false }
+        if hasRunAsNodeEnv(args.envp) || hasNonGuiScriptArg(args.argv, bundlePath: bundlePath) { return false }
         return true
     }
-    if rel.hasPrefix("Contents/Frameworks/Orca Helper") {
+    if rel.hasPrefix("Contents/Frameworks/Orca Helper.app/") ||
+       rel.hasPrefix("Contents/Frameworks/Orca Helper (") {
         guard let args else { return true }
-        if hasRunAsNodeEnv(args.envp) || hasNonGuiScriptArg(args.argv) { return false }
+        if hasRunAsNodeEnv(args.envp) { return false }
         return args.argv.dropFirst().contains { $0.hasPrefix("--type=") }
     }
     if rel.hasPrefix("Contents/Resources/Orca Menu Bar.app/") ||
@@ -285,10 +313,10 @@ func isBundleGuiPid(_ pid: Int32, in path: String, uid: uid_t) -> Bool {
         guard let info = processInfo(pid), info.pbi_status != SZOMB else { return false }
         let rel = String(execPath.dropFirst(prefix.count))
         if let args = readProcessArgs(pid) {
-            return isInteractiveGuiProcess(relativePath: rel, args: args)
+            return isInteractiveGuiProcess(relativePath: rel, bundlePath: path, args: args)
         }
         guard let again = processInfo(pid), again.pbi_status != SZOMB else { return false }
-        return isInteractiveGuiProcess(relativePath: rel, args: nil)
+        return isInteractiveGuiProcess(relativePath: rel, bundlePath: path, args: nil)
     }
     let err = errno
     // ESRCH: already exited; ENOENT: process running from an unlinked/other executable, not this intact bundle.
@@ -296,13 +324,19 @@ func isBundleGuiPid(_ pid: Int32, in path: String, uid: uid_t) -> Bool {
     guard let info = processInfo(pid), info.pbi_uid == uid, info.pbi_status != SZOMB else { return false }
     if proc_name(pid, &bytes, 4096) > 0 {
         let name = String(cString: bytes)
-        let isGuiName = name == "Orca" || name == "Orca Helper" || name.hasPrefix("Orca Helper (") ||
-            name == "Orca Menu Bar" || name == "Orca Computer Use" || name == "orca-sidecar"
-        guard isGuiName else { return false }
-        if let args = readProcessArgs(pid), hasRunAsNodeEnv(args.envp) || hasNonGuiScriptArg(args.argv) {
-            return false
+        if name == "Orca" {
+            if let args = readProcessArgs(pid),
+               hasRunAsNodeEnv(args.envp) || hasNonGuiScriptArg(args.argv, bundlePath: path) {
+                return false
+            }
+            return true
         }
-        return true
+        if name == "Orca Helper" || name.hasPrefix("Orca Helper (") {
+            guard let args = readProcessArgs(pid) else { return true }
+            if hasRunAsNodeEnv(args.envp) { return false }
+            return args.argv.dropFirst().contains { $0.hasPrefix("--type=") }
+        }
+        return name == "Orca Menu Bar" || name == "Orca Computer Use" || name == "orca-sidecar"
     }
     if let again = processInfo(pid), again.pbi_uid == uid, again.pbi_status != SZOMB {
         return true
@@ -343,7 +377,7 @@ func bundleProcesses(_ path: String, startedAtOrAfter minStart: UInt64) -> [Int3
         let start = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
         guard start >= minStart else { continue }
         let rel = String(execPath.dropFirst(prefix.count))
-        if isInteractiveGuiProcess(relativePath: rel, args: readProcessArgs(pid)) {
+        if isInteractiveGuiProcess(relativePath: rel, bundlePath: path, args: readProcessArgs(pid)) {
             matched.append(pid)
         }
     }
@@ -643,9 +677,18 @@ do {
             print(isBundleGuiPid(targetPid, in: args[2], uid: getuid()) ? "gui" : "allow")
             exit(0)
         }
-        if args.count == 4 && args[1] == "classify-case" {
-            let parsed: ProcessArgs? = args[3] == "null" ? nil : try JSONDecoder().decode(ProcessArgs.self, from: Data(args[3].utf8))
-            print(isInteractiveGuiProcess(relativePath: args[2], args: parsed) ? "gui" : "allow")
+        if args.count == 5 && args[1] == "classify-case" {
+            let parsed: ProcessArgs? = args[4] == "null" ? nil : try JSONDecoder().decode(ProcessArgs.self, from: Data(args[4].utf8))
+            print(isInteractiveGuiProcess(relativePath: args[3], bundlePath: args[2], args: parsed) ? "gui" : "allow")
+            exit(0)
+        }
+        if args.count == 3 && args[1] == "parse-procargs" {
+            guard let raw = hexDecode(args[2]) else { throw Failure("bad-hex") }
+            if let parsed = parseProcessArgs(Array(raw)) {
+                print(String(decoding: try JSONEncoder().encode(parsed), as: UTF8.self))
+            } else {
+                print("null")
+            }
             exit(0)
         }
         #endif
