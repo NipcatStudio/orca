@@ -123,7 +123,12 @@ export async function requireInstallerV2(helper: string): Promise<void> {
     !(await lstat(helper)).isFile() ||
     (await command(helper, ['protocol'], 5000).catch(() => null)) !== '2'
   ) {
-    throw new Error('Incompatible macOS installer protocol; install this release manually')
+    throw Object.assign(
+      new Error('Incompatible macOS installer protocol; install this release manually'),
+      {
+        probeDetail: 'incompatible-installer-protocol'
+      }
+    )
   }
 }
 

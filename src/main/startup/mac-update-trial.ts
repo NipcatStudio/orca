@@ -5,6 +5,7 @@ import {
   constants,
   fstatSync,
   fsyncSync,
+  linkSync,
   openSync,
   readFileSync,
   renameSync,
@@ -16,6 +17,7 @@ import { pathToFileURL } from 'node:url'
 import { directoryIdentity, readMacTicket, type MacTicket } from '#shared/updater/mac-update-ticket'
 import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
+import { legacyTrialState, type DesktopTrial } from './mac-update-legacy'
 
 let trial: MacTrial | undefined
 
@@ -39,6 +41,10 @@ export function publishTrialHealth(root: string, txid: string, proof: string): v
   } finally {
     closeSync(marker)
   }
+  writeHealth(root, proof, false)
+}
+
+function writeHealth(root: string, proof: string, exclusive: boolean): void {
   const temp = join(root, `health-${randomUUID()}`)
   const descriptor = openSync(
     temp,
@@ -52,18 +58,27 @@ export function publishTrialHealth(root: string, txid: string, proof: string): v
     } finally {
       closeSync(descriptor)
     }
-    renameSync(temp, join(root, 'health.json'))
+    const health = join(root, 'health.json')
+    if (exclusive) {
+      linkSync(temp, health)
+    } else {
+      renameSync(temp, health)
+      return
+    }
   } catch (error) {
     unlinkSync(temp)
     throw error
   }
+  try {
+    unlinkSync(temp)
+  } catch {}
 }
 
 export function activeMacTrial(): MacTrial | undefined {
   return trial
 }
 
-export function armMacTrial(ticket: MacTicket, app: App): void {
+export function armMacTrial(ticket: DesktopTrial, app: App): void {
   trial = new MacTrial(ticket, app, () => {
     trial = undefined
   })
@@ -86,7 +101,7 @@ export class MacTrial {
   private readonly deadline = performance.now() + 110000
 
   constructor(
-    private readonly ticket: MacTicket,
+    private readonly ticket: DesktopTrial,
     private readonly app: App,
     private readonly release: () => void
   ) {
@@ -185,7 +200,10 @@ export class MacTrial {
     this.ready = { runtimeId, healthy }
   }
 
-  private read(): MacTicket {
+  private read(): Pick<MacTicket, 'state' | 'instance'> {
+    if (!('writerStart' in this.ticket)) {
+      return { state: legacyTrialState(this.ticket, this.sent) }
+    }
     const { plan, writerPID, writerStart } = this.ticket
     const current = readMacTicket(plan.target)
     if (
@@ -217,7 +235,9 @@ export class MacTrial {
       return
     }
     const current = this.read()
-    if (this.sent && current.state === 'done' && current.instance) {
+    const ticket = this.ticket
+    const legacy = !('writerStart' in ticket)
+    if (this.sent && current.state === 'done' && (legacy || current.instance)) {
       this.stopped = true
       clearInterval(this.timer)
       this.app.off('browser-window-created', this.disable)
@@ -249,7 +269,7 @@ export class MacTrial {
     if (
       this.probing ||
       this.sent ||
-      !current.instance ||
+      (!legacy && !current.instance) ||
       !this.ready ||
       !this.loaded ||
       !this.painted ||
@@ -263,6 +283,7 @@ export class MacTrial {
     await probeTrialRuntime(plan.profile, this.ready.runtimeId)
     if (
       this.stopped ||
+      performance.now() > this.deadline ||
       !this.currentDocument?.() ||
       !this.ready.healthy() ||
       !this.app.hasSingleInstanceLock() ||
@@ -270,23 +291,30 @@ export class MacTrial {
     ) {
       return this.fail()
     }
-    const { state, instance } = this.read()
+    const confirmed = this.read()
     const root = dirname(dirname(plan.candidate))
     if (
-      state !== 'trial' ||
-      !instance ||
-      instance.start !== current.instance.start ||
+      confirmed.state !== 'trial' ||
       directoryIdentity(plan.target) !== plan.newID ||
       directoryIdentity(root) !== plan.rootID
     ) {
       return this.fail()
     }
-    const { schema, txid, nonce, profile, target, newID, version } = plan
-    publishTrialHealth(
-      root,
-      txid,
-      JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance })
-    )
+    const { nonce, profile, target, newID, version } = plan
+    if (legacy) {
+      writeHealth(root, JSON.stringify({ nonce, version, bundlePath: target }), true)
+    } else {
+      const { instance } = confirmed
+      if (!instance || instance.start !== current.instance?.start) {
+        return this.fail()
+      }
+      const { schema, txid } = ticket.plan
+      publishTrialHealth(
+        root,
+        txid,
+        JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance })
+      )
+    }
     this.sent = true
   }
 }
