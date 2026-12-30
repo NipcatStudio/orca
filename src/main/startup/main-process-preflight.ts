@@ -88,6 +88,11 @@ import {
   registerGpuLifecycleHandlers
 } from './gpu-recovery/gpu-lifecycle'
 import { mainProcessState as state } from './main-process-state'
+import { isOrcadSidecarLaunch } from '../window/activation/foreground-activation-policy'
+import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
+import { admitDesktop, readMacTicket, type MacTicket } from '#shared/updater/mac-update-ticket'
+import { armMacTrial } from './mac-update-trial'
+import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
 import { initializeBrowserProcessUserAgent } from '../browser/identity/browser-process-user-agent'
 import { initializeBrowserIdentityModeStore } from '../browser/identity/mode/browser-identity-mode-store'
 import { acquireProfileStateRuntimeAdmission } from '../persistence/profile-state/access/profile-state-access'
@@ -252,6 +257,30 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   // Lock after userData override so dev/packaged namespaces differ; concurrent dev copies also need separate profiles to avoid store corruption (#1326, #1312).
   const bypass = shouldBypassSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
   const skip = shouldSkipSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
+  let trial: MacTicket | null = null
+  if (
+    process.platform === 'darwin' &&
+    app.isPackaged &&
+    !state.isServeMode &&
+    !isOrcadSidecarLaunch()
+  ) {
+    try {
+      const bundle = macAppBundleOf(process.execPath)
+      trial = admitDesktop(
+        bundle ? readMacTicket(bundle) : null,
+        getCanonicalUserDataPath(),
+        app.getVersion(),
+        process.argv
+      )
+      if (trial && (skip || bypass)) {
+        throw new Error('Trial requires both locks')
+      }
+    } catch (error) {
+      console.error('[update] Desktop admission denied', error)
+      app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+      return false
+    }
+  }
   if (bypass) {
     // Allow diagnosis of false macOS lock loss before ordinary logs exist.
     logSingleInstanceLockBypass()
@@ -278,7 +307,19 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   if (!skip && !bypass && !acquireDesktopProfileLockOrExplain(getCanonicalUserDataPath())) {
     return false
   }
+  if (trial && !ownsOrcadProfileDirectory(trial.plan.profile)) {
+    app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+    return false
+  }
   state.profileStateAdmission = acquireProfileStateRuntimeAdmission(getCanonicalUserDataPath())
+  if (trial) {
+    app.commandLine.removeSwitch('nipcat-update')
+    const claim = process.argv.indexOf(`--nipcat-update=${trial.plan.txid}:${trial.plan.nonce}`)
+    if (claim !== -1) {
+      process.argv.splice(claim, 1)
+    }
+    armMacTrial(trial, app)
+  }
   // Renderer and worker defaults must be fixed before any session exists.
   initializeBrowserProcessUserAgent(
     initializeBrowserIdentityModeStore(getCanonicalUserDataPath()).appliedMode

@@ -1,11 +1,21 @@
 import { execFileSync } from 'node:child_process'
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { createServer } from 'node:net'
 import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, type Zippable, type ZippableFile } from 'fflate'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { macCoordinationRoot } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
+import {
+  admitDesktop,
+  blocksDesktop,
+  directoryIdentity,
+  readMacTicket,
+  type MacTicket
+} from '#shared/updater/mac-update-ticket'
+import { probeTrialRuntime } from '../../../startup/mac-update-trial-rpc'
+import { createRuntimeTransportMetadata } from '../../../runtime/rpc/server/runtime-rpc-socket-metadata'
 import { extractBundle } from './extract-zip'
 import { assertShipItIdle, MacCommitUncertainError, recoveryRequired } from './install-handoff'
 import { command, probeMac } from './install-capability'
@@ -443,6 +453,116 @@ it.runIf(process.platform === 'darwin')(
       ).rejects.toMatchObject({ probeDetail: 'sh:keychain-locked' })
     } finally {
       spy.mockRestore()
+    }
+  }
+)
+
+it.runIf(process.platform === 'darwin')(
+  'only admits the original trial claim for the swapped bundle, profile and process',
+  async () => {
+    const target = join(root, 'Orca.app')
+    const profile = join(root, 'profile')
+    await mkdir(target)
+    await mkdir(profile)
+    const parentID = directoryIdentity(root)
+    const path = join(dir, `nipcat-v2-${parentID}-Orca.app.json`)
+    const plan: MacTicket['plan'] = {
+      schema: 2,
+      txid: randomUUID(),
+      nonce: randomUUID(),
+      version,
+      target,
+      profile,
+      parentID,
+      oldID: '1:1',
+      newID: directoryIdentity(target),
+      candidate: join(root, '.nipcat-update-test/payload/Orca.app'),
+      rootID: '1:2'
+    }
+    const ticket: MacTicket = {
+      plan,
+      state: 'trial',
+      writerPID: process.pid,
+      writerStart: 1,
+      cleanupPending: false,
+      instance: { pid: process.pid, start: 1, executable: process.execPath }
+    }
+    const claim = `--nipcat-update=${plan.txid}:${plan.nonce}`
+    await writeFile(path, JSON.stringify(ticket), { mode: 0o600 })
+    const loaded = readMacTicket(target, root)
+    expect(blocksDesktop(loaded)).toBe(true)
+    expect(admitDesktop(loaded, profile, version, [claim])).toEqual(ticket)
+    for (const args of [[], [claim, claim], [`${claim}x`]]) {
+      expect(() => admitDesktop(loaded, profile, version, args)).toThrow()
+    }
+    expect(() => admitDesktop(loaded, root, version, [claim])).toThrow()
+    expect(() => admitDesktop(loaded, profile, current, [claim])).toThrow()
+    expect(() =>
+      admitDesktop(
+        { ...ticket, instance: { pid: process.pid + 1, start: 1, executable: process.execPath } },
+        profile,
+        version,
+        [claim]
+      )
+    ).toThrow()
+    expect(() =>
+      admitDesktop({ ...ticket, plan: { ...plan, newID: parentID } }, profile, version, [claim])
+    ).toThrow()
+    expect(() => admitDesktop({ ...ticket, state: 'done' }, profile, version, [claim])).toThrow()
+    expect(blocksDesktop({ ...ticket, state: 'done', cleanupPending: true })).toBe(false)
+    await writeFile(path, JSON.stringify({ ...ticket, state: 'done', cleanupPending: true }))
+    expect(await recoveryRequired(target, version, root)).toBe(true)
+    await writeFile(path, JSON.stringify({ ...ticket, plan: { ...plan, parentID: 'other' } }))
+    expect(() => readMacTicket(target, root)).toThrow()
+  }
+)
+
+it.runIf(process.platform === 'darwin')(
+  'requires a successful RPC reply bound to this runtime and request',
+  async (context) => {
+    const runtimeId = randomUUID()
+    const transport = createRuntimeTransportMetadata(root, process.pid, 'darwin', runtimeId)
+    if (!transport.endpoint.startsWith(`${root}/`)) {
+      context.skip('Long temporary path would put the test socket outside its isolated directory')
+    }
+    await writeFile(
+      join(root, 'orca-runtime.json'),
+      JSON.stringify({
+        pid: process.pid,
+        runtimeId,
+        authToken: 'fixture',
+        transports: [transport]
+      }),
+      { mode: 0o600 }
+    )
+    const replies = [{ ok: false }, { id: 'stale' }, { _meta: { runtimeId: 'stale' } }, {}]
+    const server = createServer((socket) =>
+      socket.once('data', (data) => {
+        const request = JSON.parse(data.toString())
+        socket.end(
+          `${JSON.stringify({
+            id: request.id,
+            ok:
+              request.authToken === 'fixture' &&
+              request.method === 'status.get' &&
+              request.params.probe === true,
+            result: { runtimeId },
+            _meta: { runtimeId },
+            ...replies.shift()
+          })}\n`
+        )
+      })
+    )
+    await new Promise<void>((resolve, reject) =>
+      server.once('error', reject).listen(transport.endpoint, resolve)
+    )
+    try {
+      for (let index = 0; index < 3; index++) {
+        await expect(probeTrialRuntime(root, runtimeId)).rejects.toThrow(/unavailable/)
+      }
+      await expect(probeTrialRuntime(root, runtimeId)).resolves.toBeUndefined()
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   }
 )

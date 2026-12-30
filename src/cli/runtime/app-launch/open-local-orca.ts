@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises'
+import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
+import { blocksDesktop, readMacTicket } from '#shared/updater/mac-update-ticket'
 import { hasErrorCode } from '#shared/errors/errno-code'
 import { getQuitInstallMarkerPath } from '#shared/remote-runtime/bootstrap/quit-install-marker'
 import type { CliStatusResult } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -25,9 +27,18 @@ export async function openLocalOrca(
 ): Promise<RuntimeRpcSuccess<CliStatusResult>> {
   const startedAt = Date.now()
   const userDataPath = resolveLaunchUserDataPath()
+  const bundle =
+    process.platform === 'darwin'
+      ? macAppBundleOf(process.env.ORCA_APP_EXECUTABLE || process.execPath)
+      : null
+  const installing = (): boolean => !!bundle && blocksDesktop(readMacTicket(bundle))
   let requested = false
   let quittingPid: number | null = null
   do {
+    if (installing()) {
+      await sleep(250)
+      continue
+    }
     const status = await getStatusForOpen(readStatus)
     if (status !== undefined) {
       const windowStatus = status?.result.app.desktopWindowStatus
@@ -42,6 +53,9 @@ export async function openLocalOrca(
         const asked = reachable && (await askToOpenWindow(openWindowInBackground))
         if (!asked && windowStatus !== 'available') {
           quittingPid = down ? readProvenProfileLockHolder(userDataPath) : null
+          if (installing()) {
+            continue
+          }
           launchOrcaApp()
         }
         requested = true
@@ -52,6 +66,9 @@ export async function openLocalOrca(
           readProvenProfileLockHolder(userDataPath) === null &&
           !(await installsUpdateOnExit(userDataPath, quittingPid))
         ) {
+          if (installing()) {
+            continue
+          }
           launchOrcaApp()
         }
         quittingPid = null

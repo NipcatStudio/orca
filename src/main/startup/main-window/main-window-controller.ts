@@ -1,5 +1,7 @@
 import { app, type BrowserWindow } from 'electron'
 import { createMainWindow, loadMainWindow } from '../../window/createMainWindow'
+import { activeMacTrial } from '../mac-update-trial'
+import { desktopRendererHtmlPath } from '../../window/desktop-bundle-paths'
 import {
   recordCrashBreadcrumb,
   recordCoalescedCrashBreadcrumb
@@ -313,6 +315,11 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
       })
   })
   logStartupMilestone('load-start')
+  activeMacTrial()?.watch(
+    window,
+    desktopRendererHtmlPath('index.html'),
+    () => mainWindow() === window && isFullTrustWindowSender(window.webContents)
+  )
   loadMainWindow(window, options.loadObserver)
   hostInitialization.resolve()
   return window

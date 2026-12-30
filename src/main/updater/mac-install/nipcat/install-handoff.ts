@@ -49,7 +49,7 @@ export async function recoveryRequired(
     return true
   }
   const ticket = readMacTicket(target, home)
-  if (!ticket || ticket.state === 'done') {
+  if (!ticket || (ticket.state === 'done' && !ticket.cleanupPending)) {
     return false
   }
   let state = ticket.state as string
@@ -65,7 +65,10 @@ export async function recoveryRequired(
       120000
     )
   }
-  return state !== 'done' && (state !== 'rolled_back' || ticket.plan.version === version)
+  if (state === 'done') {
+    return readMacTicket(target, home)?.cleanupPending !== false
+  }
+  return state !== 'rolled_back' || ticket.plan.version === version
 }
 
 export async function handoff(
