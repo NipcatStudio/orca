@@ -2,6 +2,7 @@ import { privateData } from './nipcat-privacy-gate.mjs'
 import { customCommits, git, upstreamBaseline } from './nipcat-sync-replay.mjs'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { macManifestAsset, macPolicy } from './nipcat-mac-policy.mjs'
 
 const start = '<!-- nipcat-downloads:start -->'
 const end = '<!-- nipcat-downloads:end -->'
@@ -76,9 +77,9 @@ const windowsAssets = [
   'stable.yml'
 ]
 
-export const macManifestAsset = 'nipcat-mac-update-manifest.json'
+export { macManifestAsset }
 
-function macAssets(tag, { requireManifest = false } = {}) {
+export function macAssets(tag, { requireManifest = false } = {}) {
   if (!/^v\d+\.\d+\.\d+-nipcat\.\d+$/.test(tag)) {
     throw new Error('Expected a versioned Nipcat release tag.')
   }
@@ -97,15 +98,15 @@ function macAssets(tag, { requireManifest = false } = {}) {
 }
 
 export function macReady(files, tag, options = {}) {
-  return macAssets(tag, options).every((name) => files.includes(name))
+  return (
+    macAssets(tag, options).every((name) => files.includes(name)) &&
+    (!options.requireManifest || options.verified === true)
+  )
 }
 
 export function validateUpload(files, tag, platform, options = {}) {
   const expected =
     platform === 'macos' ? macAssets(tag, options) : platform === 'windows' ? windowsAssets : []
-  if (platform === 'macos' && !options.requireManifest && files.includes(macManifestAsset)) {
-    expected.push(macManifestAsset)
-  }
   if (
     !expected.length ||
     files.length !== expected.length ||
@@ -138,9 +139,10 @@ export function buildNotes({
   repo = 'NipcatStudio/orca',
   previous,
   subjects,
-  requireManifest = false
+  requireManifest = false,
+  verified = false
 }) {
-  const block = downloadBlock(files, tag, { requireManifest })
+  const block = downloadBlock(files, tag, { requireManifest, verified })
   let body = input.trim() || (hasChanges(existing) ? existing : '')
   if (body.includes(start) || body.includes(end)) {
     const rest = body.replace(downloads, '')
@@ -201,23 +203,14 @@ export function history(prev, tag, commit = 'HEAD') {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, file, ...names] = process.argv.slice(2)
-  const requireManifest =
-    Boolean(process.env.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY) ||
-    process.env.NIPCAT_MAC_REQUIRE_MANIFEST === 'true'
   if (mode === '--validate') {
     if (!file) {
       throw new Error('Expected --validate <notes-file>.')
     }
     validate(readFileSync(file, 'utf8'))
   } else if (mode === '--validate-assets') {
-    validateUpload(names, process.env.TAG, file, { requireManifest })
+    validateUpload(names, process.env.TAG, file, macPolicy(process.env.TAG))
     process.stdout.write(`${names.join('\n')}\n`)
-  } else if (mode === '--mac-ready') {
-    process.stdout.write(
-      String(
-        macReady(readFileSync(file, 'utf8').split(/\r?\n/), process.env.TAG, { requireManifest })
-      )
-    )
   } else {
     const {
       TAG: tag,
@@ -225,15 +218,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       GH_REPO: repo,
       COMMIT_SHA: commit = 'HEAD'
     } = process.env
+    if (mode) {
+      throw new Error('Unknown release notes command')
+    }
     const body = buildNotes({
       tag,
       repo,
-      input: mode === '--refresh' ? '' : input,
+      input,
       existing: readFileSync(0, 'utf8'),
-      files: file ? readFileSync(file, 'utf8').trim().split(/\r?\n/) : [],
       previous: () => previousRelease(git('show-ref', '--tags', '--dereference'), tag),
-      subjects: (prev) => history(prev, tag, commit),
-      requireManifest
+      subjects: (prev) => history(prev, tag, commit)
     })
     process.stdout.write(body)
   }

@@ -2,11 +2,13 @@
 // src/main/updater/mac-install/nipcat/release-key.json first, then configure
 // the matching NIPCAT_UPDATE_SIGNING_PRIVATE_KEY secret in GitHub Actions.
 import { execFileSync } from 'node:child_process'
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
-import { createReadStream, lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
+import { digest, macPolicy } from './nipcat-mac-policy.mjs'
+import { macAssets } from './nipcat-release-notes.mjs'
 
 export async function signRelease({ directory, version, privateKey, publicKey, minSystemVersion }) {
   if (!/^\d+\.\d+\.\d+-nipcat\.\d+$/.test(version)) {
@@ -18,11 +20,11 @@ export async function signRelease({ directory, version, privateKey, publicKey, m
   if (!stat.isFile() || !stat.size || stat.size > 2 ** 31) {
     throw new Error('Invalid macOS ZIP')
   }
-  const hash = createHash('sha512')
-  for await (const chunk of createReadStream(zip)) {
-    hash.update(chunk)
+  const assetDigests = {}
+  for (const name of macAssets(`v${version}`)) {
+    assetDigests[name] = await digest(join(directory, name))
   }
-  const sha512 = hash.digest('base64')
+  const sha512 = await digest(zip, 'sha512')
   const latest = parse(readFileSync(join(directory, 'latest-mac.yml'), 'utf8'))
   const archives = latest.files.filter((asset) => asset.url.endsWith('.zip'))
   const daemonProtocolVersion = latest.vendor?.daemonProtocolVersion
@@ -53,7 +55,8 @@ export async function signRelease({ directory, version, privateKey, publicKey, m
       size: stat.size,
       sha512,
       minSystemVersion,
-      daemonProtocolVersion
+      daemonProtocolVersion,
+      assetDigests
     })
   )
   const signature = sign(null, payload, key)
@@ -72,19 +75,16 @@ export async function signRelease({ directory, version, privateKey, publicKey, m
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const privateKey = process.env.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY
-  if (!privateKey) {
-    console.warn(
-      '::warning::NIPCAT_UPDATE_SIGNING_PRIVATE_KEY is not configured; self-signed Macs require manual installation.'
-    )
-  } else {
+  const { publicKey } = macPolicy(process.env.TAG, 'HEAD')
+  if (publicKey) {
+    if (!privateKey) {
+      throw new Error('Tagged release requires NIPCAT_UPDATE_SIGNING_PRIVATE_KEY before upload')
+    }
     const directory = resolve('dist')
     const version = process.env.ORCA_NIPCAT_BUILD_VERSION
     if (process.env.TAG !== `v${version}`) {
       throw new Error('Nipcat release tag mismatch')
     }
-    const { publicKey } = JSON.parse(
-      readFileSync('src/main/updater/mac-install/nipcat/release-key.json', 'utf8')
-    )
     const minSystemVersion = execFileSync(
       '/usr/bin/plutil',
       [

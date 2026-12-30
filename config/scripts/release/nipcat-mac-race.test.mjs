@@ -1,10 +1,17 @@
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { cancelPeer, lostQueue, publish, readRelease, reconcile } from './nipcat-mac-race.mjs'
+import { signRelease } from './nipcat-mac-update-sign.mjs'
+import { macManifestAsset } from './nipcat-mac-policy.mjs'
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519', {
+  privateKeyEncoding: { format: 'pem', type: 'pkcs8' },
+  publicKeyEncoding: { format: 'pem', type: 'spki' }
+})
 
 const tag = 'v1.2.3-nipcat.1'
 const zip = 'Orca-1.2.3-nipcat.1-arm64-mac.zip'
@@ -40,6 +47,12 @@ function runCheck(mode, status, ghToken = '', assets = [], extraEnv = {}) {
   writeFileSync(output, '')
   writeFileSync(summary, '')
   const mock = `
+    import childProcess from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    childProcess.execFileSync = (_, args) => args[0] === 'ls-tree'
+      ? (process.env.TAGGED_PUBLIC_KEY ? 'release-key.json' : '')
+      : JSON.stringify({publicKey: process.env.TAGGED_PUBLIC_KEY})
+    syncBuiltinESMExports()
     globalThis.fetch = async (_, { headers }) => {
       const expected = process.env.GH_TOKEN ? 'Bearer ' + process.env.GH_TOKEN : undefined
       if (headers.Authorization !== expected) throw new Error('Unexpected authorization')
@@ -92,28 +105,15 @@ it('skips only complete releases and keeps unrelated check failures fatal', () =
     output: 'already_ready=true\n',
     summary: 'All required macOS assets are already available.\n'
   })
-  const manifestAsset = {
-    id: 99,
-    name: 'nipcat-mac-update-manifest.json',
-    state: 'uploaded',
-    size: 42,
-    digest: `sha256:${createHash('sha256').update('nipcat-mac-update-manifest.json').digest('hex')}`
-  }
-  expect(
-    runCheck('--check', 200, '', complete, { NIPCAT_MAC_REQUIRE_MANIFEST: 'true' })
-  ).toMatchObject({
+  const env = { TAGGED_PUBLIC_KEY: publicKey }
+  expect(runCheck('--check', 200, '', complete, env)).toMatchObject({
     code: 0,
-    output: 'already_ready=false\n',
-    summary: ''
+    output: 'already_ready=false\n'
   })
-  expect(
-    runCheck('--check', 200, '', [...complete, manifestAsset], {
-      NIPCAT_MAC_REQUIRE_MANIFEST: 'true'
-    })
-  ).toMatchObject({
-    code: 0,
-    output: 'already_ready=true\n',
-    summary: 'All required macOS assets are already available.\n'
+  const fake = { ...complete[0], name: macManifestAsset }
+  expect(runCheck('--preflight', 200, token, [...complete, fake], env)).toMatchObject({
+    code: 1,
+    output: ''
   })
   for (const result of [
     runCheck('--check', 200, '', complete.slice(1)),
@@ -124,46 +124,86 @@ it('skips only complete releases and keeps unrelated check failures fatal', () =
   expect(runCheck('--check', 500)).toMatchObject({ code: 1, output: '', summary: '' })
 })
 
-it('uploads the 6th manifest asset when present locally even if the first 5 assets already exist remotely', async () => {
-  const options = fixture()
-  const manifestName = 'nipcat-mac-update-manifest.json'
-  writeFileSync(join(options.directory, manifestName), manifestName)
-  const manifestAsset = {
-    id: 5,
-    name: manifestName,
-    state: 'uploaded',
-    size: manifestName.length,
-    digest: `sha256:${createHash('sha256').update(manifestName).digest('hex')}`
-  }
-  const assets = [...complete]
+it('binds release readiness to the signed ZIP metadata and all five actual build digests', async () => {
+  const options = { ...fixture(), policy: { requireManifest: true, publicKey } }
+  const assets = []
   const writes = []
-  const request = async (url, { method, body }) => {
+  const bytes = (name) => readFileSync(join(options.directory, name))
+  const request = async (url, { method, body, headers }) => {
+    const location = new URL(url)
+    if (location.hostname === 'release-assets.githubusercontent.com') {
+      expect(headers?.Authorization).toBeUndefined()
+      return new Response(bytes(assets[Number(location.pathname.slice(1))].name))
+    }
     if (method === 'GET') {
+      if (location.pathname.includes('/releases/assets/')) {
+        return Response.redirect(
+          `https://release-assets.githubusercontent.com/${location.pathname.split('/').at(-1)}`,
+          302
+        )
+      }
       return Response.json(release(assets))
     }
     if (method === 'POST') {
-      const name = new URL(url).searchParams.get('name')
-      expect(await body.text()).toBe(name)
-      assets.push(manifestAsset)
+      const name = location.searchParams.get('name')
+      const data = Buffer.from(await body.arrayBuffer())
+      assets.push({
+        id: assets.length,
+        name,
+        state: 'uploaded',
+        size: data.length,
+        digest: `sha256:${createHash('sha256').update(data).digest('hex')}`
+      })
       writes.push(name)
     } else if (method === 'PATCH') {
       writes.push('notes')
     }
     return Response.json({})
   }
+  await expect(publish({ ...options, request })).rejects.toThrow(/Invalid/)
+  const version = tag.slice(1)
+  const latest = {
+    version,
+    files: [
+      { url: zip, size: zip.length, sha512: createHash('sha512').update(zip).digest('base64') }
+    ],
+    vendor: { daemonProtocolVersion: 1 }
+  }
+  writeFileSync(join(options.directory, 'latest-mac.yml'), JSON.stringify(latest))
+  await signRelease({ ...options, version, privateKey, publicKey, minSystemVersion: '13.0' })
+  writeFileSync(join(options.directory, zip), 'different build')
+  await expect(publish({ ...options, request })).rejects.toThrow()
+  expect(writes).toEqual([])
+  writeFileSync(join(options.directory, zip), zip)
   expect(await publish({ ...options, request })).toBe(true)
-  expect(writes).toEqual([manifestName, 'notes'])
-  // Rejects 5-asset local directory when requireManifest is explicitly enabled.
-  await expect(publish({ ...fixture(), requireManifest: true, request })).rejects.toThrow(/Invalid/)
+  expect(writes).toHaveLength(7)
+  expect(writes.slice(-2)).toEqual(['latest-mac.yml', 'notes'])
+  const client = async (path) =>
+    path.startsWith('releases/assets/')
+      ? bytes(assets[Number(path.split('/').at(-1))].name)
+      : release(assets)
+  expect((await readRelease(client, tag, options.policy)).ready).toBe(true)
+  const disk = assets.find((asset) => asset.name.endsWith('.dmg'))
+  const original = disk.digest
+  disk.digest = 'sha256:other'
+  await expect(readRelease(client, tag, options.policy)).rejects.toThrow(/Mismatched/)
+  disk.digest = original
+  const metadata = join(options.directory, 'latest-mac.yml')
+  writeFileSync(metadata, JSON.stringify({ ...latest, version: '1.2.3-nipcat.2' }))
+  await expect(readRelease(client, tag, options.policy)).rejects.toThrow(/disagree/)
+  writeFileSync(metadata, JSON.stringify(latest))
+  const envelope = JSON.parse(bytes(macManifestAsset))
+  envelope.signature = Buffer.alloc(64).toString('base64')
+  writeFileSync(join(options.directory, macManifestAsset), JSON.stringify(envelope))
+  await expect(readRelease(client, tag, options.policy)).rejects.toThrow(/signature/)
 })
-
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'assets-'))
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
   for (const name of names) {
     writeFileSync(join(directory, name), name)
   }
-  return { directory, token, tag, pause: async () => {} }
+  return { directory, token, tag, policy: { requireManifest: false }, pause: async () => {} }
 }
 
 it.each([403, 429])('rejects HTTP %i when checking the release for upload', async (status) => {
@@ -413,6 +453,7 @@ async function retry({
     throw new Error('Unexpected request')
   }
   const summary = await reconcile({
+    policy: { requireManifest: false },
     token,
     builderToken: token,
     builderRepo,

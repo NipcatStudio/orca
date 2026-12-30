@@ -107,7 +107,7 @@ describe('exact remote update target', () => {
 
   it('fails closed for a target it cannot validate on the unmanaged pass-through paths', async () => {
     const unpinnable = hostStatus({ capabilities: [REMOTE_SERVER_UPDATE_CAPABILITY] })
-    for (const status of [null, unpinnable]) {
+    for (const status of [null, unpinnable, hostStatus({ capabilities: undefined })]) {
       await expect(
         check({ params: { targetTag: 'v2.1.0' }, status }).decision
       ).resolves.toMatchObject(refusal('remote_update_requested_version_unavailable'))

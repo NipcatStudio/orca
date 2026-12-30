@@ -356,7 +356,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           path: .pipeline
-          sparse-checkout: .github/actions/nipcat-build-macos
+          sparse-checkout: |
+            .github/actions/nipcat-build-macos
+            config/scripts/release
           persist-credentials: false
       - uses: ./.pipeline/.github/actions/nipcat-build-macos
         with:
@@ -406,6 +408,10 @@ jobs:
           merge-multiple: true
           path: release-assets/macos
 
+      - name: Prepare tagged macOS verification
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash config/scripts/release/nipcat-mac-policy.sh
       - name: Publish available assets and report release readiness
         shell: bash
         env:
@@ -415,12 +421,12 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
-          NIPCAT_MAC_REQUIRE_MANIFEST: ${{ secrets.NIPCAT_UPDATE_SIGNING_PRIVATE_KEY != '' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "### $TAG · $GITHUB_JOB · Windows: $WINDOWS_RESULT · macOS: $MACOS_RESULT" >>"$GITHUB_STEP_SUMMARY"
           shopt -s nullglob dotglob
           notes=config/scripts/release/nipcat-release-notes.mjs
+          race=config/scripts/release/nipcat-mac-race.mjs
           assets=()
           for platform in windows macos; do
             if [[ "$platform" == windows && "$WINDOWS_RESULT" != success ]] ||
@@ -433,11 +439,12 @@ jobs:
             done
             node "$notes" --validate-assets "$platform" "${files[@]##*/}" >local-assets.txt
             if [[ "$platform" == macos ]]; then
-              [[ "$(node "$notes" --mac-ready local-assets.txt)" == true ]]
+              node "$race" --validate-local
+              continue
             fi
             assets+=("${files[@]}")
           done
-          [[ ${#assets[@]} -gt 0 ]]
+          [[ ${#assets[@]} -gt 0 || "$MACOS_RESULT" == success ]]
           [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$COMMIT_SHA" ]]
           baseline="${TAG%%-*}"
           git fetch --no-tags https://github.com/stablyai/orca.git "+refs/tags/$baseline:refs/tags/$baseline"
@@ -445,16 +452,19 @@ jobs:
           publish_flags=()
           if gh release view "$TAG" --json body --template '{{.body}}' >existing.md; then
             node "$notes" <existing.md >pending.md
-            gh release upload "$TAG" --clobber -- "${assets[@]}"
           else
             node "$notes" </dev/null >pending.md
-            gh release create "$TAG" --draft --title "Orca $VERSION" --notes-file pending.md -- "${assets[@]}"
+            gh release create "$TAG" --verify-tag --draft --title "Orca $VERSION" --notes-file pending.md
           fi
+          export RELEASE_ID
+          RELEASE_ID="$(gh release view "$TAG" --json databaseId --jq .databaseId)"
+          if [[ "$MACOS_RESULT" == success ]]; then node "$race" --publish-direct; fi
+          if [[ ${#assets[@]} -gt 0 ]]; then gh release upload "$TAG" --clobber -- "${assets[@]}"; fi
           if [[ "$WINDOWS_RESULT" == success ]]; then publish_flags+=(--latest); fi
 
           gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' >release-files.txt
           for file in "${assets[@]}"; do grep -Fxq "${file##*/}" release-files.txt; done
-          node "$notes" --refresh release-files.txt <pending.md >release-notes.md
+          node "$race" --refresh <pending.md >release-notes.md
           node "$notes" --validate release-notes.md
           gh release edit "$TAG" --title "Orca $VERSION" --notes-file release-notes.md --draft=false --prerelease=false "${publish_flags[@]}"
           cat release-notes.md >>"$GITHUB_STEP_SUMMARY"
