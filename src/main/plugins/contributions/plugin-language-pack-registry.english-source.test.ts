@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { mergeLocaleCatalog } from '#shared/i18n/merge-locale-catalog'
-import overlay from '../../../renderer/src/i18n/nipcat-overlays/en.json'
+import overlay from '../../../shared/i18n/nipcat-overlays/en.json'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

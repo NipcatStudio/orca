@@ -359,21 +359,12 @@ type ChatQuestion = {
   state: 'ask' | 'already_there' | 'elsewhere'
 }
 
-/** Before a card is looked for: a question that isn't this item's chat's (null), was asked in a turn from
- *  elsewhere, already stands there, or is the assistant's to ask unless its card comes. */
-async function questionInItsChat(
+/** After `maybeSuppressSlackOriginCard` already checked suppression: whether a prompt stands in chat. */
+function questionInItsChat(
   { runtime }: RpcContext,
-  { actor, sessionId }: ReturnType<typeof writerOf>,
-  item: Awaited<ReturnType<typeof resolveItem>>
-): Promise<ChatQuestion | null> {
-  const origin = await runtime.parts.bots.botItems.store().itemSlackOrigin(item.uid)
-  if (!origin || actor.chatId !== item.chatId) {
-    return null
-  }
-  const db = runtime.parts.orchestration.getOrchestrationDb()
-  if (await shouldSuppressSlackOriginAsk(runtime, db, sessionId, actor.chatId, origin)) {
-    return { origin, state: 'elsewhere' }
-  }
+  { sessionId }: ReturnType<typeof writerOf>,
+  origin: BotItemSlackOrigin
+): ChatQuestion {
   const standing = pendingAsyncQuestionPrompt(currentChat(runtimeChatHost(runtime)), sessionId)
   return { origin, state: standing ? 'already_there' : 'ask' }
 }

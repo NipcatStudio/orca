@@ -17,6 +17,19 @@ type KeyEvidence = { literals: Set<string>; dynamicPrefixes: Set<string> }
 type Catalog = { [key: string]: string | Catalog }
 
 function overlayPath(file: string): string {
+  const normalized = file.replaceAll('\\', '/')
+  const marker = '/src/renderer/src/i18n/locales/'
+  const index = normalized.lastIndexOf(marker)
+  if (index !== -1) {
+    return join(
+      normalized.slice(0, index),
+      'src',
+      'shared',
+      'i18n',
+      'nipcat-overlays',
+      basename(file)
+    )
+  }
   return join(dirname(file), '..', 'nipcat-overlays', basename(file))
 }
 

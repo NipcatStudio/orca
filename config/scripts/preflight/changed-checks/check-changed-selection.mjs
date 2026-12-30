@@ -382,7 +382,7 @@ function translationEvidence(readVersions) {
   const catalogKeysNamed = (text) => {
     if (catalogKeys === undefined) {
       const english = readVersions(`${LOCALES}locales/en.json`)[0]
-      const additions = readVersions(`${LOCALES}nipcat-overlays/en.json`)[0]
+      const additions = readVersions('src/shared/i18n/nipcat-overlays/en.json')[0]
       try {
         catalogKeys = english === null ? null : flattenCatalogKeys(JSON.parse(english))
         if (catalogKeys && additions) {

@@ -253,7 +253,7 @@ export function classifyMainBuildModule(
   }
   if (sets.unpackedWorkerIds.has(id)) {
     if (isMainStatic) {
-      return `${UNPACKED_CHUNK_PREFIX}worker-shared`
+      return `${UNPACKED_CHUNK_PREFIX}daemon-startup`
     }
     return isDesktopStatic
       ? `${UNPACKED_CHUNK_PREFIX}workers-desktop`
@@ -263,6 +263,10 @@ export function classifyMainBuildModule(
     // Keep the extension JSON parser out of unrelated workers' startup paths.
     if (normalizedId.includes('/src/main/browser/extensions/')) {
       return 'packed-worker-extensions'
+    }
+    // Keep port-scan helpers out of packed-worker-light so port-scan doesn't pull in login-shell hydration.
+    if (normalizedId.includes('/src/main/ports/')) {
+      return 'packed-worker-ports'
     }
     return 'packed-worker-light'
   }

@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 
 const LOCALE_SOURCE_PATH_RE =
-  /(?:^|[\\/])src[\\/]i18n[\\/](?:locales|nipcat-overlays)[\\/][^\\/]+\.json$/
+  /(?:^|[\\/])src[\\/]i18n[\\/](?:locales|nipcat-overlays)[\\/][^\\/]+\.json$|(?:^|[\\/])shared[\\/]i18n[\\/]nipcat-overlays[\\/][^\\/]+\.json$/
 
 /** Minifies emitted ?url locale JSON catalogs without altering source formatting. */
 export function createMinifyLocaleJsonPlugin(): Plugin {

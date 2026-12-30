@@ -2,7 +2,7 @@ import type { TOptions } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
 import enRuntimeRequired from './en-runtime-required.json'
-import enOverlay from './nipcat-overlays/en-runtime-required.json'
+import enOverlay from '../../../shared/i18n/nipcat-overlays/en-runtime-required.json'
 import { mergeLocaleCatalog } from '#shared/i18n/merge-locale-catalog'
 import deCatalogUrl from './locales/de.json?url'
 import esCatalogUrl from './locales/es.json?url'
@@ -43,7 +43,7 @@ const NON_DEFAULT_LOCALE_URLS: Record<Exclude<SupportedUiLocale, 'en'>, string> 
 
 const LOCALE_CATALOG_URLS = new Map<string, string>(Object.entries(NON_DEFAULT_LOCALE_URLS))
 const overlayUrls = import.meta.glob<string>(
-  ['./nipcat-overlays/*.json', '!./nipcat-overlays/en*.json'],
+  ['../../../shared/i18n/nipcat-overlays/*.json', '!../../../shared/i18n/nipcat-overlays/en*.json'],
   {
     eager: true,
     query: '?url&no-inline',
@@ -70,7 +70,7 @@ function loadLocaleCatalog(language: string): Promise<Record<string, unknown>> |
   if (pending || !url) {
     return pending
   }
-  const overlayUrl = overlayUrls[`./nipcat-overlays/${language}.json`]
+  const overlayUrl = overlayUrls[`../../../shared/i18n/nipcat-overlays/${language}.json`]
   const request = Promise.all([
     fetchLocaleCatalog(url),
     overlayUrl ? fetchLocaleCatalog(overlayUrl) : {}
