@@ -1,11 +1,10 @@
 import { spawnProcess } from '@orca/process-host'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, statfs, realpath } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, statfs, realpath, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import { coordinationDir, readMacTicket } from '#shared/updater/mac-update-ticket'
 import { command, cleanEnv, directoryID, probeMac } from './install-capability'
 import { assertShipItIdle } from './shipit-idle'
@@ -53,12 +52,7 @@ export async function recoveryRequired(
     return false
   }
   let state = ticket.state as string
-  if (
-    state !== 'rolled_back' &&
-    state !== 'manual' &&
-    !isProcessAlive(ticket.writerPID) &&
-    home === homedir()
-  ) {
+  if (state !== 'rolled_back' && state !== 'manual' && home === homedir()) {
     state = await command(
       join(target, 'Contents/MacOS/orca-mac-update'),
       ['recover', target, ticket.plan.txid],
@@ -103,7 +97,7 @@ export async function handoff(
   const dir = coordinationDir(home)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   await directoryID(dir)
-  await assertShipItIdle(home)
+  await assertShipItIdle()
   const fs = await statfs(root)
   if (
     fs.bavail * fs.bsize < 256 * 1024 ** 2 ||
@@ -114,81 +108,98 @@ export async function handoff(
     throw new Error('Invalid staging directory or low disk space')
   }
   const txid = randomUUID()
-  const helper = join(root, `installer-${txid}`)
   const canonicalProfile = await realpath(profile)
   const payloadID = await directoryID(dirname(candidate))
-  await copyFile(destination.helper, helper, constants.COPYFILE_EXCL)
-  const child = spawnProcess({
-    program: helper,
-    args: ['install'],
-    env: cleanEnv,
-    detached: true,
-    cwd: '/',
-    stdio: 'pipe'
-  })
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const failed = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('macOS installer timed out')), 120000)
-    child.once('error', reject)
-    child.stdin.on('error', reject)
-    child.stderr.resume()
-  })
-  const expectLine = async (expected: string): Promise<void> => {
-    const result = await Promise.race([lines.next(), failed])
-    if (result.value !== expected) {
-      throw new Error(
-        'macOS updater rejected install; check signing identity and other installations'
-      )
+  await withInstallerCopy(staged, txid, async (helper, markCommitted) => {
+    const child = spawnProcess({
+      program: helper,
+      args: ['install'],
+      env: cleanEnv,
+      detached: true,
+      cwd: '/',
+      stdio: 'pipe'
+    })
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const failed = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('macOS installer timed out')), 120000)
+      child.once('error', reject)
+      child.stdin.on('error', reject)
+      child.stderr.resume()
+    })
+    const expectLine = async (expected: string): Promise<void> => {
+      const result = await Promise.race([lines.next(), failed])
+      if (result.value !== expected) {
+        throw new Error(
+          'macOS updater rejected install; check signing identity and other installations'
+        )
+      }
     }
-  }
+    try {
+      child.stdin.write(
+        `${JSON.stringify({
+          schema: 2,
+          txid,
+          rootID: staged.rootID,
+          payloadID,
+          target,
+          candidate,
+          profile: canonicalProfile,
+          version: manifest.version,
+          nonce: randomUUID(),
+          pid: process.pid,
+          parentID,
+          oldID,
+          newID,
+          oldHash: signature.cdhash,
+          newHash,
+          fingerprint: signature.fingerprint
+        })}\n`
+      )
+      await expectLine(`READY ${txid}`)
+      if (!canCommit()) {
+        throw new Error('Update is no longer admitted')
+      }
+      if (child.stdin.destroyed || !child.stdin.writable) {
+        throw new Error('macOS installer disconnected before commit')
+      }
+      markCommitted()
+      try {
+        child.stdin.end(`COMMIT ${txid}\n`)
+        options.onCommitSent?.()
+        await expectLine(`ACCEPTED ${txid}`)
+      } catch {
+        const state = await command(helper, ['query', target, txid], 5000).catch(() => null)
+        if (state === 'swap_intent' && child.exitCode === null && child.signalCode === null) {
+          return
+        }
+        throw new MacCommitUncertainError()
+      }
+    } finally {
+      clearTimeout(timer)
+      child.stdin.destroy()
+      child.stdout.destroy()
+      child.stderr.destroy()
+      child.unref()
+    }
+  })
+}
+
+export async function withInstallerCopy(
+  staged: Pick<Staged, 'root' | 'rootID' | 'destination'>,
+  txid: string,
+  install: (helper: string, markCommitted: () => void) => Promise<void>
+): Promise<void> {
+  const helper = join(staged.root, `installer-${txid}`)
+  await copyFile(staged.destination.helper, helper, constants.COPYFILE_EXCL)
   let commitSent = false
   try {
-    child.stdin.write(
-      `${JSON.stringify({
-        schema: 2,
-        txid,
-        rootID: staged.rootID,
-        payloadID,
-        target,
-        candidate,
-        profile: canonicalProfile,
-        version: manifest.version,
-        nonce: randomUUID(),
-        pid: process.pid,
-        parentID,
-        oldID,
-        newID,
-        oldHash: signature.cdhash,
-        newHash,
-        fingerprint: signature.fingerprint
-      })}\n`
-    )
-    await expectLine(`READY ${txid}`)
-    if (!canCommit()) {
-      throw new Error('Update is no longer admitted')
-    }
-    if (child.stdin.destroyed || !child.stdin.writable) {
-      throw new Error('macOS installer disconnected before commit')
-    }
-    commitSent = true
-    options.onCommitSent?.()
-    child.stdin.end(`COMMIT ${txid}\n`)
-    await expectLine(`ACCEPTED ${txid}`)
-  } catch (error) {
-    if (commitSent) {
-      const state = await command(helper, ['query', target, txid], 5000).catch(() => null)
-      if (state === 'swap_intent' && child.exitCode === null && child.signalCode === null) {
-        return
-      }
-      throw new MacCommitUncertainError()
-    }
-    throw error
+    await install(helper, () => {
+      commitSent = true
+    })
   } finally {
-    clearTimeout(timer)
-    child.stdin.destroy()
-    child.stdout.destroy()
-    child.stderr.destroy()
-    child.unref()
+    if (!commitSent && (await directoryID(staged.root).catch(() => null)) === staged.rootID) {
+      await unlink(helper).catch(() => undefined)
+    }
   }
 }

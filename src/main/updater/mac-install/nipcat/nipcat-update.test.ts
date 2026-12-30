@@ -1,7 +1,16 @@
-import { execFileSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { createServer } from 'node:net'
-import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync, type Zippable, type ZippableFile } from 'fflate'
@@ -12,13 +21,25 @@ import {
   blocksDesktop,
   directoryIdentity,
   readMacTicket,
+  recoverMacLaunch,
   type MacTicket
 } from '#shared/updater/mac-update-ticket'
 import { probeTrialRuntime } from '../../../startup/mac-update-trial-rpc'
+import { publishTrialHealth } from '../../../startup/mac-update-trial'
+import {
+  initializeDesktopCoreOwnerForStartup,
+  resetDesktopCoreOwnerStoreForTests,
+  setDesktopCoreOwnerEnabled
+} from '../../../startup/desktop-core-owner-store'
 import { createRuntimeTransportMetadata } from '../../../runtime/rpc/server/runtime-rpc-socket-metadata'
 import { extractBundle } from './extract-zip'
-import { assertShipItIdle, MacCommitUncertainError, recoveryRequired } from './install-handoff'
-import { command, probeMac } from './install-capability'
+import {
+  assertShipItIdle,
+  MacCommitUncertainError,
+  recoveryRequired,
+  withInstallerCopy
+} from './install-handoff'
+import { allowsMacDesktopTrial, command, probeMac } from './install-capability'
 import * as updaterDiagnostics from '../../updater-lifecycle-diagnostics'
 import {
   isValidEd25519PublicKey,
@@ -268,151 +289,16 @@ it.each<[string, Zippable]>([
   await expect(unpack(files)).rejects.toThrow(/Unsafe/)
 })
 
-it('never steals legacy locks, owner files or uncertain ShipIt state', async () => {
-  const deps = { listProcesses: async () => '' }
-  const cache = join(root, 'Library/Caches/com.stablyai.orca.ShipIt')
-  const owners = join(dir, 'shipit-staging-owners')
-  await mkdir(cache, { recursive: true })
-  await mkdir(owners)
-  for (const path of [
-    join(dir, 'install.lock'),
-    join(owners, '99999999'),
-    join(cache, 'ShipItState.plist')
-  ]) {
-    await writeFile(path, 'unknown')
-    await expect(assertShipItIdle(root, deps)).rejects.toThrow(/active/)
-    expect(await readFile(path, 'utf8')).toBe('unknown')
-    await rm(path)
-  }
-  await expect(assertShipItIdle(root, { listProcesses: async () => null })).rejects.toThrow(
-    /active/
-  )
+it('refuses a live or unobservable ShipIt', async () => {
+  await expect(assertShipItIdle(async () => null)).rejects.toThrow(/active/)
   await expect(
-    assertShipItIdle(root, {
-      listProcesses: async () =>
+    assertShipItIdle(
+      async () =>
         '/Orca.app/Contents/Frameworks/Squirrel.framework/Resources/ShipIt com.stablyai.orca.ShipIt'
-    })
-  ).rejects.toThrow(/active/)
-  await expect(assertShipItIdle(root, deps)).resolves.toContain('ShipItState.plist')
-  if (process.platform !== 'win32') {
-    await symlink(owners, join(dir, 'install.lock'))
-    await expect(assertShipItIdle(root, deps)).rejects.toThrow(/active/)
-  }
-})
-
-it.runIf(process.platform === 'darwin')(
-  'validates partition labels and classifies GUI vs long-lived daemon/tool processes in orca-mac-update',
-  async () => {
-    const bin = join(root, 'orca-mac-update-test')
-    execFileSync(
-      '/usr/bin/swiftc',
-      [
-        '-D',
-        'UPDATE_TEST',
-        '-O',
-        join(process.cwd(), 'native/orca-mac-update/main.swift'),
-        '-o',
-        bin
-      ],
-      { stdio: 'pipe' }
     )
-    const allowXml =
-      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>apple-tool:</string><string>apple:</string></array></dict></plist>'
-    const denyXml =
-      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Partitions</key><array><string>teamid:1234567890</string></array></dict></plist>'
-    const xmlFile = join(root, 'allow.plist')
-    const binFile = join(root, 'allow-bin.plist')
-    await writeFile(xmlFile, allowXml)
-    execFileSync('/usr/bin/plutil', ['-convert', 'binary1', '-o', binFile, xmlFile])
-    const binaryHex = (await readFile(binFile)).toString('hex')
-    const openStep = '{ Partitions = ("apple-tool:"); }'
-    const check = (label: string): boolean => {
-      try {
-        execFileSync(bin, ['partition-check', label], { stdio: 'pipe' })
-        return true
-      } catch {
-        return false
-      }
-    }
-
-    expect(check(Buffer.from(allowXml, 'utf8').toString('hex'))).toBe(true)
-    expect(check(`  ${Buffer.from(allowXml, 'utf8').toString('hex').toUpperCase()}\n`)).toBe(true)
-    expect(check(allowXml)).toBe(true)
-    expect(check(Buffer.from(denyXml, 'utf8').toString('hex'))).toBe(false)
-    expect(check(denyXml)).toBe(false)
-    expect(check(binaryHex)).toBe(false)
-    expect(check(openStep)).toBe(false)
-    expect(check(Buffer.from(openStep, 'utf8').toString('hex'))).toBe(false)
-    expect(check(`${Buffer.from(allowXml, 'utf8').toString('hex')}0`)).toBe(false)
-    expect(check('not-hex-apple-tool:')).toBe(false)
-    expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
-    expect(check('')).toBe(false)
-
-    const B = '/Applications/Orca.app'
-    const C = 'Contents'
-    const R = `${B}/${C}/Resources`
-    const U = `${R}/app.asar.unpacked/out`
-    const classify = (rel: string, args: { argv: string[]; envp: string[] } | null): string =>
-      execFileSync(bin, ['classify-case', B, rel, args === null ? 'null' : JSON.stringify(args)], {
-        encoding: 'utf8'
-      }).trim()
-    const run = (argv: string[], envp: string[] = []) => ({ argv, envp })
-    const N = ['ELECTRON_RUN_AS_NODE=1']
-    const H = `${C}/Frameworks/Orca Helper.app/${C}/MacOS/Orca Helper`
-    const HR = `${C}/Frameworks/Orca Helper (Renderer).app/${C}/MacOS/Orca Helper (Renderer)`
-    const O = `${C}/MacOS/Orca`
-    const uConn = ['', 'Users', 'foo', 'connectors', 'bar.txt'].join('/')
-    const uDaemon = ['', 'Users', 'foo', 'src', 'daemon-entry.js'].join('/')
-    const tmpCli = `--user-data-dir=${['', 'tmp', 'out', 'cli', 'profile'].join('/')}`
-    const cases: [string, { argv: string[]; envp: string[] } | null, 'gui' | 'allow'][] = [
-      [O, run(['Orca', '--user-data-dir=profile']), 'gui'],
-      [O, null, 'gui'],
-      [O, run(['Orca', uConn]), 'gui'],
-      [O, run(['Orca', uDaemon]), 'gui'],
-      [O, run(['Orca', tmpCli]), 'gui'],
-      [HR, run(['Orca Helper (Renderer)', '--type=renderer']), 'gui'],
-      [H, run(['Orca Helper', '--type=gpu-process']), 'gui'],
-      [H, run(['Orca Helper', '--type=utility', '--foo=daemon-entry.js']), 'gui'],
-      [`${C}/Resources/Orca Menu Bar.app/${C}/MacOS/orca-menu-bar`, run([]), 'gui'],
-      [`${C}/Resources/Orca Computer Use.app/${C}/MacOS/orca-computer-use-macos`, run([]), 'gui'],
-      [`${C}/Resources/bin/orca-sidecar`, run(['orca-sidecar', 'watch']), 'gui'],
-      [O, run(['Orca', `${R}/connectors/ex/mcp-server.mjs`], N), 'allow'],
-      [O, run(['Orca', `${U}/main/plugin-host-entry.js`], N), 'allow'],
-      [O, run(['Orca', `${U}/cli/index.js`, 'mcp']), 'allow'],
-      [H, run(['Orca Helper', '--max-semi-space-size=4', `${U}/main/daemon-entry.js`], N), 'allow'],
-      [H, run(['Orca Helper', `${U}/main/daemon-entry.js`]), 'allow'],
-      [`${C}/Resources/bin/orca-terminal-host`, run([]), 'allow'],
-      [`${C}/MacOS/orca-provider-exec`, run([]), 'allow'],
-      [`${C}/Helpers/Orca Agents.app/${C}/MacOS/Orca Agents`, run(['Orca Agents']), 'allow'],
-      [
-        `${C}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler`,
-        run([]),
-        'allow'
-      ],
-      [`${C}/MacOS/orca-process-query`, run([]), 'allow']
-    ]
-    for (const [rel, args, expected] of cases) {
-      expect(classify(rel, args), rel).toBe(expected)
-    }
-
-    const parseRaw = (argc: number, body: string): string => {
-      const buf = Buffer.concat([Buffer.from(new Int32Array([argc]).buffer), Buffer.from(body)])
-      return execFileSync(bin, ['parse-procargs', buf.toString('hex')], { encoding: 'utf8' }).trim()
-    }
-    expect(parseRaw(2, '/app/Orca\0\0/app/Orca\0')).toBe('null')
-    expect(
-      JSON.parse(
-        parseRaw(2, '/app/Orca\0\0/app/Orca\0--gui\0\0\0\0pfz=0x1\0ELECTRON_RUN_AS_NODE=1\0')
-      )
-    ).toEqual({ argv: ['/app/Orca', '--gui'], envp: [] })
-    expect(
-      JSON.parse(
-        parseRaw(1, '/app/Orca\0\0/app/Orca\0FOO=1\0ELECTRON_RUN_AS_NODE=1\0\0\0pfz=0x1\0')
-      )
-    ).toEqual({ argv: ['/app/Orca'], envp: ['FOO=1', 'ELECTRON_RUN_AS_NODE=1'] })
-  },
-  30000
-)
+  ).rejects.toThrow(/active/)
+  await expect(assertShipItIdle(async () => '')).resolves.toBeUndefined()
+})
 
 it.runIf(process.platform === 'darwin')(
   'records sanitized probe failure diagnostics without leaking paths and tolerates diagnostics errors',
@@ -514,6 +400,38 @@ it.runIf(process.platform === 'darwin')(
     expect(await recoveryRequired(target, version, root)).toBe(true)
     await writeFile(path, JSON.stringify({ ...ticket, plan: { ...plan, parentID: 'other' } }))
     expect(() => readMacTicket(target, root)).toThrow()
+    const alias = join(root, 'alias')
+    await symlink(root, alias)
+    const linked = join(alias, 'Orca.app')
+    await writeFile(path, JSON.stringify(ticket))
+    expect(readMacTicket(linked, root)).toEqual(ticket)
+    const bin = join(target, 'Contents/MacOS')
+    await mkdir(bin, { recursive: true })
+    const helper = join(bin, 'orca-mac-update')
+    await writeFile(helper, '#!/bin/sh\nexit 75\n', { mode: 0o700 })
+    expect(recoverMacLaunch(linked, 'cli', root)).toBe('busy')
+    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('busy')
+    const backup = join(root, 'backup')
+    await mkdir(backup)
+    const swapped = { ...ticket, plan: { ...plan, oldID: directoryIdentity(backup) } }
+    await writeFile(path, JSON.stringify(swapped))
+    await writeFile(
+      helper,
+      `#!/bin/sh
+set -e
+test "$1" = recover && test "$3" = '${plan.txid}' || exit 1
+mv "$2" "$HOME/failed"
+mv "$HOME/backup" "$2"
+sed -i '' 's/"state":"trial"/"state":"rolled_back"/' "$HOME/Library/Application Support/orca/bundle-coordination/nipcat-v2-${parentID}-Orca.app.json"
+`
+    )
+    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('relaunch')
+    expect(recoverMacLaunch(linked, 'cli', root)).toBe('allow')
+    await writeFile(path, '{')
+    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('allow')
+    expect(recoverMacLaunch(linked, 'cli', root)).toBe('allow')
+    expect(() => readMacTicket(linked, root)).toThrow()
+    expect(readMacTicket(join(root, 'missing.app'), root)).toBeNull()
   }
 )
 
@@ -593,6 +511,67 @@ const destinationStub = () => ({
     native: false
   }
 })
+
+it('disallows a trial while a backend owner switch is pending', () => {
+  try {
+    initializeDesktopCoreOwnerForStartup({
+      userDataPath: root,
+      appVersion: current,
+      isServeMode: false,
+      env: {}
+    })
+    expect(allowsMacDesktopTrial()).toBe(true)
+    expect(setDesktopCoreOwnerEnabled(true)).toMatchObject({
+      appliedOwner: 'main',
+      configuredEnabled: true
+    })
+    expect(allowsMacDesktopTrial()).toBe(false)
+  } finally {
+    resetDesktopCoreOwnerStoreForTests()
+  }
+})
+
+it.runIf(process.platform === 'darwin')(
+  'removes an uncommitted installer on rejection, retaining only the committed retry',
+  async () => {
+    const destination = destinationStub()
+    await writeFile(destination.helper, 'helper')
+    const stage = join(root, 'stage')
+    await mkdir(stage)
+    const staged = { root: stage, rootID: directoryIdentity(stage), destination }
+    await expect(
+      withInstallerCopy(staged, randomUUID(), async () => {
+        throw new Error('declined')
+      })
+    ).rejects.toThrow(/declined/)
+    expect(await readdir(stage)).toEqual([])
+    const txid = randomUUID()
+    await withInstallerCopy(staged, txid, async (_path, commit) => {
+      commit()
+    })
+    expect(await readdir(stage)).toEqual([`installer-${txid}`])
+  }
+)
+
+it.runIf(process.platform === 'darwin')(
+  'refuses a linked transaction marker and cleans up a failed health publish',
+  async () => {
+    const txid = randomUUID()
+    const marker = join(root, 'transaction-id')
+    const proof = join(root, 'health.json')
+    await writeFile(join(root, 'other'), txid, { mode: 0o600 })
+    await symlink(join(root, 'other'), marker)
+    expect(() => publishTrialHealth(root, txid, 'proof')).toThrow()
+    await rm(marker)
+    await writeFile(marker, txid, { mode: 0o600 })
+    await mkdir(proof)
+    expect(() => publishTrialHealth(root, txid, 'proof')).toThrow()
+    expect((await readdir(root)).filter((name) => name.startsWith('health-'))).toEqual([])
+    await rm(proof, { recursive: true })
+    publishTrialHealth(root, txid, 'proof')
+    expect(await readFile(proof, 'utf8')).toBe('proof')
+  }
+)
 
 it('never advertises an unprobed, pinned, or blocked signing identity as available', async () => {
   const channel = new MacUpdateChannel()

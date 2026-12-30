@@ -415,7 +415,7 @@ export class UpdateDownloads {
         reason === 'mac-keychain'
           ? 'Unlock your login keychain and allow codesign (including apple-tool: partition access via security set-key-partition-list) to use the current signing key, or download manually.'
           : reason === 'mac-recovery'
-            ? 'A previous macOS update needs recovery before automatic updates can resume. Download manually or check nipcat-transaction.json.'
+            ? 'A previous macOS update needs recovery before automatic updates can resume. Download manually or check bundle-coordination/nipcat-v2-*.json.'
             : 'Automatic installation is unavailable for this build. Download manually.'
       if (feed.isPinnedBuild) {
         available.clear()

@@ -1,4 +1,13 @@
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { runProcessSync } from '@orca/process-host'
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -46,35 +55,50 @@ export type MacTicket = {
   }
 }
 
-export function readMacTicket(target: string, home = homedir()): MacTicket | null {
-  const parentID = directoryIdentity(dirname(target))
-  const path = join(coordinationDir(home), `nipcat-v2-${parentID}-${basename(target)}.json`)
-  let info
+export function readMacTicket(bundle: string, home = homedir()): MacTicket | null {
+  let target, parentID, descriptor
   try {
-    info = lstatSync(path)
+    target = realpathSync(bundle)
+    parentID = directoryIdentity(dirname(target))
+    const path = join(coordinationDir(home), `nipcat-v2-${parentID}-${basename(target)}.json`)
+    if (realpathSync(path) !== path) {
+      throw new Error('Unsafe update ticket path')
+    }
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return null
     }
     throw error
   }
-  if (
-    !info.isFile() ||
-    info.size > 65536 ||
-    info.uid !== process.getuid?.() ||
-    info.mode & 0o077 ||
-    realpathSync(path) !== path
-  ) {
-    throw new Error('Unsafe update ticket')
+  let ticket: MacTicket
+  try {
+    const info = fstatSync(descriptor)
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      info.size > 65536 ||
+      info.uid !== process.getuid?.() ||
+      info.mode & 0o077
+    ) {
+      throw new Error('Unsafe update ticket')
+    }
+    ticket = JSON.parse(readFileSync(descriptor, 'utf8'))
+  } finally {
+    closeSync(descriptor)
   }
-  const ticket: MacTicket = JSON.parse(readFileSync(path, 'utf8'))
   const { plan } = ticket
   if (
     plan.schema !== 2 ||
     plan.target !== target ||
     plan.parentID !== parentID ||
-    !plan.txid ||
-    !plan.nonce ||
+    ![plan.txid, plan.nonce].every(
+      (value) =>
+        typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value)
+    ) ||
+    ![plan.version, plan.oldID, plan.newID, plan.profile, plan.candidate, plan.rootID].every(
+      (value) => typeof value === 'string' && value.length > 0
+    ) ||
     !Number.isSafeInteger(ticket.writerPID) ||
     ticket.writerPID <= 0 ||
     !Number.isSafeInteger(ticket.writerStart) ||
@@ -98,13 +122,62 @@ export function readMacTicket(target: string, home = homedir()): MacTicket | nul
 export const trialArg = '--nipcat-update='
 
 export function blocksDesktop(ticket: MacTicket | null): boolean {
-  if (!ticket || ['done', 'rolled_back', 'manual'].includes(ticket.state)) {
-    return false
+  return !!ticket && !['done', 'rolled_back', 'manual'].includes(ticket.state)
+}
+
+export function recoverMacLaunch(
+  bundle: string,
+  caller: 'desktop' | 'cli',
+  home = homedir()
+): 'allow' | 'busy' | 'relaunch' {
+  let ticket: MacTicket | null
+  try {
+    ticket = readMacTicket(bundle, home)
+  } catch {
+    console.error('[update] Cannot read macOS update ticket; continuing ordinary launch')
+    return 'allow'
   }
-  if (isProcessAlive(ticket.writerPID)) {
-    return true
+  if (!ticket || !blocksDesktop(ticket)) {
+    return 'allow'
   }
-  return ticket.state !== 'accepted' && directoryIdentity(ticket.plan.target) !== ticket.plan.oldID
+  const { target, txid, oldID } = ticket.plan
+  try {
+    const before = directoryIdentity(target)
+    const result = runProcessSync({
+      program: join(target, 'Contents/MacOS/orca-mac-update'),
+      args: ['recover', target, txid],
+      env: {
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        HOME: home,
+        ...(caller === 'desktop' ? { ORCA_UPDATE_PREFLIGHT: '1' } : {}),
+        ...(process.env.ORCA_BACKGROUND_LAUNCH === '1'
+          ? { ORCA_BACKGROUND_LAUNCH: '1', ORCA_UPDATE_TEST_HOME: home }
+          : {})
+      },
+      timeoutMs: 120000
+    })
+    if (result.code === 75 || result.stderr.trim() === 'Installer busy') {
+      return 'busy'
+    }
+    const after = directoryIdentity(target)
+    if (before !== after && after === oldID) {
+      return 'relaunch'
+    }
+    const current = readMacTicket(target, home)
+    if (current && blocksDesktop(current) && current.plan.txid !== txid) {
+      return 'busy'
+    }
+    if (result.code !== 0 || !current || blocksDesktop(current) || current.state === 'manual') {
+      console.error(
+        '[update] macOS update needs manual recovery; check bundle-coordination/nipcat-v2-*.json'
+      )
+    }
+  } catch {
+    console.error(
+      '[update] Cannot recover macOS update; check bundle-coordination/nipcat-v2-*.json'
+    )
+  }
+  return 'allow'
 }
 
 export function admitDesktop(
