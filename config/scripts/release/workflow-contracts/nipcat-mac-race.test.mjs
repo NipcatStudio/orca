@@ -110,9 +110,11 @@ it('gates expensive build steps, upload and cancellation on both paths', () => {
     [builder, '']
   ]) {
     const build = flow.jobs[`build${suffix}`]
-    expect(build.steps[1].run).toContain('--check')
-    expect(build.steps[1].env).toBe(undefined)
-    for (const step of build.steps.slice(2)) {
+    expect(build.steps[1].run).toContain('nipcat-mac-policy.sh')
+    expect(build.steps[2].run).toContain('--check')
+    expect(build.steps[2].env).toBe(undefined)
+    expect(JSON.stringify(flow)).not.toContain('NIPCAT_MAC_REQUIRE_MANIFEST')
+    for (const step of build.steps.slice(3)) {
       expect(step.if).toContain("steps.ready.outputs.already_ready != 'true'")
     }
     const upload = flow.jobs[`upload${suffix}`]

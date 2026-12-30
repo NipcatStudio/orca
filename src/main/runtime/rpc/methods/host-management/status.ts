@@ -1,4 +1,5 @@
 import { isConsentDesktop } from './agent-cli-consent-desktop'
+import { REMOTE_SERVER_UPDATE_PINNED_CAPABILITY } from '#shared/remote-runtime/host-catalog/remote-server-update'
 import { SHARE_SCOPED } from '../../../../../shared/bots/sharing/bot-share-rpc-methods'
 import { defineMethod, type RpcContext } from '../../core'
 import { agentCliAutoUpdate } from '../../../construction/runtime-agent-cli-auto-update'
@@ -29,6 +30,18 @@ export function receiptStatus(context: RpcContext) {
     : {}
 }
 
+function updaterStatus(runtime: RpcContext['runtime'], pinned: boolean | undefined) {
+  const status = runtime.parts.host.getStatus()
+  return pinned || !status.capabilities
+    ? status
+    : {
+        ...status,
+        capabilities: status.capabilities.filter(
+          (capability) => capability !== REMOTE_SERVER_UPDATE_PINNED_CAPABILITY
+        )
+      }
+}
+
 export const STATUS_METHODS = [
   defineMethod({
     name: 'status.get',
@@ -52,14 +65,14 @@ export const STATUS_METHODS = [
       const share = teammate ? undefined : botShareScopedView(context)?.['status.get']
       warmBundledMobileWebBundle()
       if (share) {
-        const { appVersion } = await getRemoteServerUpdaterSnapshot(
+        const { appVersion, pinnedVersionSupported } = await getRemoteServerUpdaterSnapshot(
           runtime.parts.host.getRuntimeId()
         )
         await ensureBundledMobileWebBundleCheckedAsync()
-        return share({ ...runtime.parts.host.getStatus(), appVersion } satisfies AddedReplyField<
-          HostStatusReply,
-          'appVersion'
-        >)
+        return share({
+          ...updaterStatus(runtime, pinnedVersionSupported),
+          appVersion
+        } satisfies AddedReplyField<HostStatusReply, 'appVersion'>)
       }
       // Bound friendly-name waiting below the CLI status timeout; slow lookup falls back to hostname, never host-down.
       // Hardware shares that bound; a slow first probe omits hostMachine until a later read.
@@ -73,7 +86,7 @@ export const STATUS_METHODS = [
       await ensureBundledMobileWebBundleCheckedAsync()
       const hostDescriptor = getPublishedHostDescriptor(runtime.parts.host.getRuntimeId())
       return {
-        ...runtime.parts.host.getStatus(),
+        ...updaterStatus(runtime, snapshot.pinnedVersionSupported),
         ...receiptStatus(context),
         ...(hostDescriptor
           ? ({ hostDescriptor } satisfies AddedReplyField<HostStatusReply, 'hostDescriptor'>)

@@ -606,6 +606,26 @@ it.runIf(process.platform === 'darwin')(
       reason: 'mac-keychain'
     })
     expect(() => remote.download('host')).toThrow('remote_update_manual_required')
+    updater.macChannel.capability = { kind: 'native', reason: 'available' }
+    expect(remote.snapshot('host').pinnedVersionSupported).toBe(true)
+    updater.macChannel.capability = {
+      kind: 'local-resign',
+      reason: 'available',
+      destination: destinationStub()
+    }
+    expect(remote.snapshot('host')).not.toHaveProperty('pinnedVersionSupported')
+    expect(remote.snapshot('host').support.automatic).toBe(true)
+    const rejected = remote.check('host', { targetTag: `v${version}` })
+    expect(rejected.support).toMatchObject({
+      automatic: false,
+      reason: 'pinned-update-unsupported'
+    })
+    expect(rejected).not.toHaveProperty('pinnedVersion')
+    expect(updater.feed.isPinnedBuild).toBe(false)
+    expect(updater.status.current.state).toBe('available')
+    updater.settings.connect({ installMode: 'supervised-headless-serve' })
+    expect(remote.snapshot('host').support.automatic).toBe(false)
+    expect(remote.snapshot('host')).not.toHaveProperty('pinnedVersionSupported')
   }
 )
 

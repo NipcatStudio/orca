@@ -7,7 +7,10 @@ import { normalizeUpdateDelayDays, updateDelayDaysToMs } from '../../../shared/u
 import type { DelayedUpdate, UpdateCheckOptions } from '../../../shared/updater/update-status-types'
 import type { UpdaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import type { RemoteServerUpdateInstallMode } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
-import { REMOTE_SERVER_UPDATE_PINNED_CAPABILITY } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
+import {
+  PINNED_UPDATE_UNSUPPORTED,
+  REMOTE_SERVER_UPDATE_PINNED_CAPABILITY
+} from '../../../shared/remote-runtime/host-catalog/remote-server-update'
 import type { RuntimeRpcResponse } from '../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RuntimeStatus } from '../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { getActiveTeamCapabilities } from '../../orca-profiles/cloud-auth/active-team-capabilities'
@@ -121,7 +124,7 @@ function manualReasonForClientPolicy(
     ? 'updates-disabled-by-policy'
     : supportsPinned
       ? null
-      : 'pinned-update-unsupported'
+      : PINNED_UPDATE_UNSUPPORTED
 }
 
 /** Downgrades automatic support to manual when team policy is active on an unpinnable or disabled host. */

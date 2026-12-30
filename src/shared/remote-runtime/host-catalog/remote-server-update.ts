@@ -5,6 +5,7 @@ export const REMOTE_SERVER_UPDATE_CAPABILITY = 'updater.remote-control.v1' as co
 export const REMOTE_SERVER_UPDATE_MOBILE_CAPABILITY = 'updater.mobile.v1' as const
 // The host accepts targetTag on updater.check and verifies expectedVersion atomically on updater.install.
 export const REMOTE_SERVER_UPDATE_PINNED_CAPABILITY = 'updater.pinned-version.v1' as const
+export const PINNED_UPDATE_UNSUPPORTED = 'pinned-update-unsupported' as const
 
 export type RemoteServerUpdateInstallMode =
   | 'interactive'
@@ -26,7 +27,7 @@ export type RemoteServerUpdateSupport = {
     | 'manual-service-update-required'
     | 'unpackaged-build'
     | 'updater-unavailable'
-    | 'pinned-update-unsupported'
+    | typeof PINNED_UPDATE_UNSUPPORTED
     | 'updates-disabled-by-policy'
     | 'disabled-by-host-policy'
   /** Set by current orcad builds that cannot update remotely (arm64, Bun, AppImage, unwritable store). */
