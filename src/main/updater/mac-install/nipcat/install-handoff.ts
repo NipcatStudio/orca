@@ -1,13 +1,14 @@
 import { spawnProcess } from '@orca/process-host'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, statfs, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, statfs, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { appBundle, cleanEnv, directoryID, probeMac } from './install-capability'
-import { assertShipItIdle, coordinationDir } from './shipit-idle'
+import { coordinationDir, readMacTicket } from '#shared/updater/mac-update-ticket'
+import { command, cleanEnv, directoryID, probeMac } from './install-capability'
+import { assertShipItIdle } from './shipit-idle'
 import type { Staged } from './stage-bundle'
 
 export { assertShipItIdle }
@@ -40,69 +41,31 @@ export async function recoveryRequired(
   home = homedir()
 ): Promise<boolean> {
   const record = await readJournal(home)
-  if (!record || record.state === 'verified' || record.state === 'failed_before_swap') {
+  if (
+    record &&
+    !['verified', 'failed_before_swap'].includes(String(record.state)) &&
+    (record.state !== 'rolled_back' || (record.target === target && record.version === version))
+  ) {
+    return true
+  }
+  const ticket = readMacTicket(target, home)
+  if (!ticket || ticket.state === 'done') {
     return false
   }
-  if (record.state === 'rolled_back') {
-    return record.target === target && record.version === version
-  }
-  return true
-}
-
-export async function acknowledgeDesktop(app: Electron.App, sidecar: boolean): Promise<void> {
-  if (!sidecar) {
-    await acknowledgeStartup(app.getVersion(), app.getPath('userData'))
-  }
-}
-
-export async function acknowledgeStartup(
-  version: string,
-  profile: string,
-  home = homedir(),
-  executable = process.execPath,
-  argv = process.argv
-): Promise<void> {
-  const record = await readJournal(home)
+  let state = ticket.state as string
   if (
-    !record ||
-    record.state === 'verified' ||
-    record.state === 'rolled_back' ||
-    record.state === 'failed_before_swap'
+    state !== 'rolled_back' &&
+    state !== 'manual' &&
+    !isProcessAlive(ticket.writerPID) &&
+    home === homedir()
   ) {
-    return
-  }
-  const target = appBundle(executable)
-  if (
-    record.target !== target ||
-    record.profile !== profile ||
-    record.version !== version ||
-    typeof record.candidate !== 'string' ||
-    !['launched', 'swapped'].includes(String(record.state)) ||
-    typeof record.nonce !== 'string' ||
-    !argv.includes(`--nipcat-update=${record.nonce}`) ||
-    record.newID !== (await directoryID(target)) ||
-    typeof record.pid !== 'number' ||
-    !isProcessAlive(record.pid)
-  ) {
-    console.warn(
-      '[updater] Incomplete macOS install; retained both bundles for manual recovery. See nipcat-transaction.json.'
+    state = await command(
+      join(target, 'Contents/MacOS/orca-mac-update'),
+      ['recover', target, ticket.plan.txid],
+      120000
     )
-    return
   }
-  const root = dirname(dirname(record.candidate))
-  if (
-    !root.startsWith(join(dirname(target), '.nipcat-update-')) ||
-    dirname(root) !== dirname(target) ||
-    record.candidate !== join(root, 'payload/Orca.app') ||
-    (await directoryID(record.candidate)) !== record.oldID
-  ) {
-    return
-  }
-  await writeFile(
-    join(root, 'health.json'),
-    JSON.stringify({ nonce: record.nonce, version, bundlePath: target }),
-    { flag: 'wx', mode: 0o600 }
-  )
+  return state !== 'done' && (state !== 'rolled_back' || ticket.plan.version === version)
 }
 
 export async function handoff(
@@ -137,16 +100,20 @@ export async function handoff(
   const dir = coordinationDir(home)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   await directoryID(dir)
-  const shipIt = await assertShipItIdle(home)
+  await assertShipItIdle(home)
   const fs = await statfs(root)
   if (
     fs.bavail * fs.bsize < 256 * 1024 ** 2 ||
     (await lstat(root)).mode & 0o077 ||
+    (await directoryID(root)) !== staged.rootID ||
     (await directoryID(candidate)) !== newID
   ) {
     throw new Error('Invalid staging directory or low disk space')
   }
-  const helper = join(root, `installer-${randomUUID()}`)
+  const txid = randomUUID()
+  const helper = join(root, `installer-${txid}`)
+  const canonicalProfile = await realpath(profile)
+  const payloadID = await directoryID(dirname(candidate))
   await copyFile(destination.helper, helper, constants.COPYFILE_EXCL)
   const child = spawnProcess({
     program: helper,
@@ -176,14 +143,16 @@ export async function handoff(
   try {
     child.stdin.write(
       `${JSON.stringify({
+        schema: 2,
+        txid,
+        rootID: staged.rootID,
+        payloadID,
         target,
         candidate,
-        profile,
+        profile: canonicalProfile,
         version: manifest.version,
         nonce: randomUUID(),
         pid: process.pid,
-        lock: join(dir, 'install.lock'),
-        shipIt,
         parentID,
         oldID,
         newID,
@@ -192,7 +161,7 @@ export async function handoff(
         fingerprint: signature.fingerprint
       })}\n`
     )
-    await expectLine('READY')
+    await expectLine(`READY ${txid}`)
     if (!canCommit()) {
       throw new Error('Update is no longer admitted')
     }
@@ -201,10 +170,14 @@ export async function handoff(
     }
     commitSent = true
     options.onCommitSent?.()
-    child.stdin.end('COMMIT\n')
-    await expectLine('COMMITTED')
+    child.stdin.end(`COMMIT ${txid}\n`)
+    await expectLine(`ACCEPTED ${txid}`)
   } catch (error) {
     if (commitSent) {
+      const state = await command(helper, ['query', target, txid], 5000).catch(() => null)
+      if (state === 'swap_intent' && child.exitCode === null && child.signalCode === null) {
+        return
+      }
       throw new MacCommitUncertainError()
     }
     throw error

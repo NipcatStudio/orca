@@ -276,7 +276,7 @@ func hasNonGuiScriptArg(_ argv: [String], bundlePath: String) -> Bool {
     return false
 }
 
-// Only interactive GUI processes must drain before APFS RENAME_SWAP or be terminated on rollback;
+// Only interactive GUI processes must drain before APFS RENAME_SWAP;
 // long-lived daemons, terminal PTY hosts, agent wrappers, MCP servers, and crashpad handlers must survive untouched.
 func isInteractiveGuiProcess(relativePath rel: String, bundlePath: String, args: ProcessArgs?) -> Bool {
     if rel == "Contents/MacOS/Orca" {
@@ -351,230 +351,260 @@ func running(_ path: String) -> Bool {
     return false
 }
 
-func isLockHolderAlive(_ lockPath: String) -> Bool {
-    guard let data = try? Data(contentsOf: URL(fileURLWithPath: lockPath)),
-          let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let pidNum = value["pid"] as? NSNumber else {
-        return false
+let home: String = {
+    #if UPDATE_TEST
+    if let testHome = ProcessInfo.processInfo.environment["ORCA_UPDATE_TEST_HOME"] { return testHome }
+    #endif
+    return files.homeDirectoryForCurrentUser.path
+}()
+let coordination = home + "/Library/Application Support/orca/bundle-coordination"
+let shipIt = home + "/Library/Caches/com.stablyai.orca.ShipIt"
+
+func exists(_ path: String) throws -> Bool {
+    var info = stat()
+    if lstat(path, &info) == 0 { return true }
+    guard errno == ENOENT else { throw Failure("Cannot check transaction path") }
+    return false
+}
+
+func checkOwner(_ path: String, privateDir: Bool = false) throws {
+    var info = stat()
+    guard lstat(path, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFDIR,
+          info.st_mode & (privateDir ? 0o077 : 0o022) == 0 else { throw Failure("Unsafe transaction directory") }
+}
+
+func withWriter(_ body: () throws -> Void) throws {
+    _ = try identity(coordination)
+    try checkOwner(coordination)
+    let path = coordination + "/nipcat-v2.lock"
+    let descriptor = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+    guard descriptor >= 0 else { throw Failure("Cannot open writer lock") }
+    defer { close(descriptor) }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+          info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+          flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Installer busy") }
+    try body()
+}
+
+func syncDirectory(_ path: String) throws {
+    let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard descriptor >= 0 else { throw Failure("Cannot open directory") }
+    defer { close(descriptor) }
+    guard fsync(descriptor) == 0 else { throw Failure("Cannot sync directory") }
+}
+
+func publish(_ data: Data, to path: String) throws {
+    let temp = path + "." + UUID().uuidString
+    let descriptor = open(temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard descriptor >= 0 else { throw Failure("Cannot create transaction file") }
+    defer { close(descriptor); unlink(temp) }
+    try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).write(contentsOf: data)
+    guard fsync(descriptor) == 0, rename(temp, path) == 0 else { throw Failure("Cannot publish transaction") }
+    try syncDirectory(URL(fileURLWithPath: path).deletingLastPathComponent().path)
+}
+
+func readPrivate(_ path: String) throws -> Data {
+    let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard descriptor >= 0 else { throw Failure("Cannot read transaction") }
+    defer { close(descriptor) }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+          info.st_uid == getuid(), info.st_mode & 0o077 == 0, info.st_size <= 65536 else { throw Failure("Unsafe transaction file") }
+    return FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readData(ofLength: 65537)
+}
+
+func checkLegacy() throws {
+    let owners = coordination + "/shipit-staging-owners"
+    guard try !exists(coordination + "/install.lock") else { throw Failure("Legacy installer active") }
+    if try exists(owners) {
+        _ = try identity(owners)
+        guard try files.contentsOfDirectory(atPath: owners).isEmpty else { throw Failure("ShipIt owner present") }
     }
-    let holderPid = pidNum.int32Value
-    guard holderPid > 0 else { return false }
-    if let startedNum = value["startedAt"] as? NSNumber {
-        let expectedStart = startedNum.uint64Value
-        if let current = started(holderPid) {
-            return current == expectedStart
+    if try exists(shipIt) {
+        _ = try identity(shipIt)
+        guard try !exists(shipIt + "/ShipItState.plist") else { throw Failure("ShipIt state present") }
+    }
+    let capacity = proc_listallpids(nil, 0) + 1024
+    var pids = [Int32](repeating: 0, count: Int(capacity))
+    let count = proc_listallpids(&pids, capacity * 4)
+    guard count > 0, count < capacity else { throw Failure("Cannot check ShipIt") }
+    var name = [CChar](repeating: 0, count: 256)
+    for pid in pids.prefix(Int(count)) where pid > 0 {
+        if proc_name(pid, &name, 256) > 0 && String(cString: name) == "ShipIt" {
+            guard let args = readProcessArgs(pid), !args.argv.contains(identifier + ".ShipIt") else { throw Failure("ShipIt active") }
         }
-        return kill(holderPid, 0) == 0
     }
-    return kill(holderPid, 0) == 0 || errno == EPERM
+}
+
+func journalPath(_ target: String) throws -> String {
+    let url = URL(fileURLWithPath: target)
+    let parentID = try identity(url.deletingLastPathComponent().path)
+    return coordination + "/nipcat-v2-" + parentID + "-" + url.lastPathComponent + ".json"
+}
+
+enum Phase: String, Codable {
+    case prepared, swap_intent, trial, accepted, rollback_intent, done, rolled_back, manual
 }
 
 struct Plan: Codable {
-    let target, candidate, profile, version, nonce, lock, shipIt, parentID, oldID, newID, oldHash, newHash, fingerprint: String
+    let schema: Int
+    let txid, target, candidate, profile, version, nonce, parentID, rootID, payloadID, oldID, newID, oldHash, newHash, fingerprint: String
     let pid: Int32
-    var root: URL { URL(fileURLWithPath: candidate).deletingLastPathComponent().deletingLastPathComponent() }
-    var lockURL: URL { URL(fileURLWithPath: lock) }
-    var journal: URL { lockURL.deletingLastPathComponent().appendingPathComponent("nipcat-transaction.json") }
-    var ack: URL { root.appendingPathComponent("health.json") }
+    var parent: String { URL(fileURLWithPath: target).deletingLastPathComponent().path }
+    var payload: String { URL(fileURLWithPath: candidate).deletingLastPathComponent().path }
+    var root: String { URL(fileURLWithPath: payload).deletingLastPathComponent().path }
+    var marker: String { root + "/transaction-id" }
+    var ack: String { root + "/health.json" }
 
-    func record(_ state: String, reason: String = "") throws {
-        let data = try JSONSerialization.data(withJSONObject: ["state": state, "target": target, "candidate": candidate,
-            "nonce": nonce, "version": version, "pid": getpid(), "oldID": oldID, "newID": newID, "profile": profile, "reason": reason])
-        try data.write(to: journal, options: .atomic)
-        let handle = try FileHandle(forWritingTo: journal)
-        try handle.synchronize()
-        try handle.close()
+    func validateRoot() throws {
+        let url = URL(fileURLWithPath: root)
+        guard schema == 2, UUID(uuidString: txid) != nil, UUID(uuidString: nonce) != nil,
+              url.lastPathComponent.hasPrefix(".nipcat-update-"), url.deletingLastPathComponent().path == parent,
+              candidate == root + "/payload/Orca.app", target.hasSuffix(".app"), profile.hasPrefix("/"),
+              try identity(parent) == parentID, try identity(root) == rootID,
+              oldID != newID, oldID.split(separator: ":").first == newID.split(separator: ":").first else { throw Failure("Invalid transaction root") }
+        try checkOwner(root, privateDir: true)
     }
 
-    func valid(_ swapped: Bool) throws {
-        let old = swapped ? candidate : target
-        let new = swapped ? target : candidate
-        let owners = lockURL.deletingLastPathComponent().appendingPathComponent("shipit-staging-owners")
-        if files.fileExists(atPath: owners.path) {
-            for owner in try files.contentsOfDirectory(atPath: owners.path) {
-                if let process = Int32(owner), process > 0, kill(process, 0) == 0 || errno == EPERM { throw Failure("ShipIt staging active") }
-            }
-        }
-        guard ownsLock(), !files.fileExists(atPath: shipIt),
-              try identity(URL(fileURLWithPath: target).deletingLastPathComponent().path) == parentID,
-              try identity(old) == oldID, try identity(new) == newID,
-              oldID.split(separator: ":").first == newID.split(separator: ":").first,
-              oldID != newID else { throw Failure("Transaction changed") }
-        let original = try inspect(old, deep: true)
-        let replacement = try inspect(new, deep: true)
-        guard !original.native, original.cdhash == oldHash, replacement.cdhash == newHash,
-              original.fingerprint == fingerprint, replacement.fingerprint == fingerprint else { throw Failure("Signature changed") }
-    }
-
-    func ownsLock() -> Bool {
-        guard let data = try? Data(contentsOf: lockURL),
-              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let pidNum = value["pid"] as? NSNumber else { return false }
-        return value["nonce"] as? String == nonce && pidNum.int32Value == getpid()
-    }
-
-    func acquireLock() throws {
-        let lockDir = lockURL.deletingLastPathComponent()
-        let ticket = lockDir.appendingPathComponent(".install-ticket-\(UUID().uuidString)")
-        var payload: [String: Any] = ["nonce": nonce, "pid": getpid()]
-        if let selfStart = started(getpid()) {
-            payload["startedAt"] = selfStart
-        }
-        let encoded = try JSONSerialization.data(withJSONObject: payload)
-        let fd = open(ticket.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw Failure("Could not create lock ticket") }
-        defer { try? files.removeItem(at: ticket) }
-        do {
-            defer { close(fd) }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-            try handle.write(contentsOf: encoded)
-            try handle.synchronize()
-        }
-        for _ in 0..<2 {
-            if link(ticket.path, lock) == 0 { return }
-            guard errno == EEXIST else { throw Failure("Install lock failed: \(errno)") }
-            var st = stat()
-            guard lstat(lock, &st) == 0 else { continue }
-            if !isLockHolderAlive(lock) {
-                usleep(50000)
-                var st2 = stat()
-                if lstat(lock, &st2) == 0 && st.st_dev == st2.st_dev && st.st_ino == st2.st_ino && !isLockHolderAlive(lock) {
-                    _ = unlink(lock)
-                    continue
-                }
-            }
-            throw Failure("Install locked")
-        }
-        throw Failure("Install locked")
-    }
-
-    func swap(_ swapped: Bool) throws {
-        try valid(swapped)
-        guard !running(target), !running(candidate) else { throw Failure("Bundle still in use") }
-        guard ownsLock(), !files.fileExists(atPath: shipIt),
+    func validateLayout(swapped: Bool, claimed: Bool = true) throws {
+        try validateRoot()
+        if claimed, try readPrivate(marker) != Data(txid.utf8) { throw Failure("Transaction owner changed") }
+        guard try identity(payload) == payloadID,
               try identity(target) == (swapped ? newID : oldID),
-              try identity(candidate) == (swapped ? oldID : newID) else { throw Failure("Swap target changed") }
-        guard renameatx_np(AT_FDCWD, target, AT_FDCWD, candidate, UInt32(RENAME_SWAP)) == 0 else { throw Failure("Swap failed: \(errno)") }
+              try identity(candidate) == (swapped ? oldID : newID) else { throw Failure("Bundle identity changed") }
     }
 
-    func launch(_ update: Bool) throws -> Bool {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        var args = ["-n", "-g", target, "--env", "ORCA_USER_DATA_PATH=\(profile)"]
-        if ProcessInfo.processInfo.environment["ORCA_BACKGROUND_LAUNCH"] == "1" { args += ["--env", "ORCA_BACKGROUND_LAUNCH=1"] }
-        args += ["--args", "--user-data-dir=\(profile)"]
-        if update { args.append("--nipcat-update=\(nonce)") }
-        task.arguments = args
-        task.standardInput = FileHandle.nullDevice
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        try task.run()
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
-        while task.isRunning && ProcessInfo.processInfo.systemUptime < deadline { usleep(100000) }
-        if task.isRunning {
-            task.terminate()
-            throw Failure("Launch unresolved")
+    func verify(swapped: Bool, reverse: Bool, claimed: Bool = true) throws {
+        try validateLayout(swapped: swapped, claimed: claimed)
+        let original = try inspect(swapped ? candidate : target, deep: true)
+        guard !original.native, original.cdhash == oldHash, original.fingerprint == fingerprint else { throw Failure("Original changed") }
+        if !reverse {
+            let replacement = try inspect(swapped ? target : candidate, deep: true)
+            guard !replacement.native, replacement.cdhash == newHash, replacement.fingerprint == fingerprint else { throw Failure("Replacement changed") }
         }
-        return task.terminationStatus == 0
     }
 
-    func healthy() -> Bool {
-        guard let data = try? Data(contentsOf: ack), let value = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return false }
-        return value["nonce"] == nonce && value["version"] == version && value["bundlePath"] == target
+    func swap(reverse: Bool) throws {
+        try verify(swapped: reverse, reverse: reverse)
+        try checkLegacy()
+        guard !running(target), !running(candidate) else { throw Failure("Bundle still in use") }
+        try validateLayout(swapped: reverse)
+        guard renameatx_np(AT_FDCWD, target, AT_FDCWD, candidate, UInt32(RENAME_SWAP)) == 0 else { throw Failure("Swap failed: \(errno)") }
+        try syncDirectory(parent)
+        try syncDirectory(payload)
+    }
+}
+
+struct Journal: Codable {
+    let plan: Plan
+    var state: Phase
+    var writerPID = getpid()
+    var writerStart = started(getpid())
+    var cleanupPending = false
+    var reason = ""
+
+    static func load(_ target: String, txid: String? = nil) throws -> Journal {
+        let record = try JSONDecoder().decode(Journal.self, from: readPrivate(journalPath(target)))
+        guard record.plan.schema == 2, record.plan.target == target,
+              record.plan.parentID == (try identity(record.plan.parent)),
+              txid == nil || record.plan.txid == txid else { throw Failure("Wrong transaction") }
+        return record
     }
 
-    func install() throws {
-        guard getuid() != 0, getppid() == pid, let start = started(pid), root.lastPathComponent.hasPrefix(".nipcat-update-"),
-              root.deletingLastPathComponent().path == URL(fileURLWithPath: target).deletingLastPathComponent().path,
-              candidate == root.path + "/payload/Orca.app", target.hasSuffix(".app"), profile.hasPrefix("/") else { throw Failure("Invalid plan") }
-        try acquireLock()
-        defer { if ownsLock() { try? files.removeItem(at: lockURL) } }
-        try valid(false)
-        print("READY"); fflush(stdout)
-        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
-        var message = [UInt8](repeating: 0, count: 7)
-        guard poll(&input, 1, 30000) == 1, read(STDIN_FILENO, &message, 7) == 7,
-              message == Array("COMMIT\n".utf8) else { return }
-        try record("committed")
-        print("COMMITTED"); fflush(stdout)
+    mutating func record(_ phase: Phase, _ detail: String = "") throws {
+        guard try identity(plan.parent) == plan.parentID else { throw Failure("Parent changed") }
+        state = phase
+        reason = detail
+        writerPID = getpid()
+        writerStart = started(writerPID)
+        try publish(JSONEncoder().encode(self), to: journalPath(plan.target))
+    }
 
-        #if UPDATE_TEST
-        let waitTimeout = 8.0
-        let postExitDrain = 3.0
-        let healthTimeout = 3.0
-        #else
-        let waitTimeout = 55.0
-        let postExitDrain = 10.0
-        let healthTimeout = 90.0
-        #endif
-
-        var parentExited = false
-        var swapped = false
+    mutating func replay() throws {
+        switch state {
+        case .done, .rolled_back, .manual: return
+        case .accepted: return
+        case .prepared, .swap_intent, .trial, .rollback_intent: break
+        }
         do {
-            let deadline = ProcessInfo.processInfo.systemUptime + waitTimeout
-            while true {
-                if let current = started(pid) {
-                    if current != start { parentExited = true; break }
-                } else if kill(pid, 0) != 0 && (errno == ESRCH || errno == EPERM) {
-                    parentExited = true
-                    break
-                }
-                guard ProcessInfo.processInfo.systemUptime < deadline else { throw Failure("Quit timeout") }
-                usleep(150000)
+            let current = try identity(plan.target)
+            if current == plan.oldID {
+                try plan.verify(swapped: false, reverse: true, claimed: state != .prepared)
+                guard state != .trial else { throw Failure("Unexpected layout") }
+                if state == .rollback_intent { try record(.rolled_back) }
+                else { try record(.done, "aborted_before_swap") }
+                return
             }
-            let drainDeadline = max(deadline, ProcessInfo.processInfo.systemUptime + postExitDrain)
-            while running(target) || running(candidate) {
-                guard ProcessInfo.processInfo.systemUptime < drainDeadline else { throw Failure("Bundle still in use") }
-                usleep(150000)
-            }
-            try swap(false)
-            swapped = true
+            guard state != .prepared, current == plan.newID else { throw Failure("Unknown layout") }
+            try plan.validateLayout(swapped: true)
+            try record(.rollback_intent)
+            let deadline = ProcessInfo.processInfo.systemUptime + 10
+            while (running(plan.target) || running(plan.candidate)) && ProcessInfo.processInfo.systemUptime < deadline { usleep(100000) }
+            try plan.swap(reverse: true)
+            try record(.rolled_back)
         } catch {
-            let reason = (error as? Failure)?.description ?? "Pre-swap failure"
-            if !swapped && (try? identity(target)) == oldID {
-                try? record("failed_before_swap", reason: reason)
-                if parentExited {
-                    _ = try? launch(false)
-                }
-            } else {
-                try? record("ambiguous", reason: reason)
-            }
+            try record(.manual, (error as? Failure)?.description ?? "Replay failed")
             throw error
         }
+    }
 
-        var verified = false
-        do {
-            try record("swapped")
-            let launched = try launch(true)
-            if launched { try record("launched") }
-            let finish = ProcessInfo.processInfo.systemUptime + healthTimeout
-            while launched && !healthy() && ProcessInfo.processInfo.systemUptime < finish { usleep(200000) }
-            if launched && healthy() {
-                try valid(true)
-                try record("verified")
-                verified = true
-            }
-        } catch {
-            // Any post-swap launch/journal/verification failure falls through to rollback below.
+    mutating func install() throws {
+        guard getppid() == plan.pid, let start = started(plan.pid), realpathString(plan.profile) == plan.profile else { throw Failure("Invalid parent") }
+        try checkLegacy()
+        try plan.validateRoot()
+        if try exists(journalPath(plan.target)) {
+            let previous = try Journal.load(plan.target)
+            guard previous.state == .done || (previous.state == .rolled_back && previous.plan.version != plan.version),
+                  previous.plan.txid != plan.txid else { throw Failure("Previous update needs recovery") }
         }
+        guard try !exists(plan.marker), try !exists(plan.ack) else { throw Failure("Staging already claimed") }
+        try plan.verify(swapped: false, reverse: false, claimed: false)
+        try record(.prepared)
+        print("READY \(plan.txid)"); fflush(stdout)
+        var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        let commit = Array("COMMIT \(plan.txid)\n".utf8)
+        var message = [UInt8](repeating: 0, count: commit.count)
+        guard poll(&input, 1, 30000) == 1, read(STDIN_FILENO, &message, commit.count) == commit.count, message == commit else {
+            try record(.done, "cancelled")
+            return
+        }
+        try checkLegacy()
+        try plan.validateLayout(swapped: false, claimed: false)
+        try publish(Data(plan.txid.utf8), to: plan.marker)
+        try record(.swap_intent)
+        print("ACCEPTED \(plan.txid)"); fflush(stdout)
+        #if UPDATE_TEST
+        let waitTimeout = 8.0
+        #else
+        let waitTimeout = 55.0
+        #endif
+        let deadline = ProcessInfo.processInfo.systemUptime + waitTimeout
+        while true {
+            if let current = started(plan.pid) {
+                if current != start { break }
+            } else if kill(plan.pid, 0) != 0 && errno == ESRCH { break }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { throw Failure("Quit timeout") }
+            usleep(100000)
+        }
+        let drain = ProcessInfo.processInfo.systemUptime + 10
+        while running(plan.target) || running(plan.candidate) {
+            guard ProcessInfo.processInfo.systemUptime < drain else { throw Failure("Drain timeout") }
+            usleep(100000)
+        }
+        try plan.swap(reverse: false)
+        try record(.trial)
+        throw Failure("Trial not admitted")
+    }
+}
 
-        if !verified {
-            var rolledBack = false
-            do {
-                let drainDeadline = ProcessInfo.processInfo.systemUptime + 10
-                while (running(target) || running(candidate)) && ProcessInfo.processInfo.systemUptime < drainDeadline {
-                    usleep(100000)
-                }
-                try swap(true)
-                rolledBack = true
-                try record("rolled_back")
-                guard try launch(false) else { throw Failure("Could not restart original") }
-            } catch {
-                if !rolledBack {
-                    try? record("ambiguous", reason: (error as? Failure)?.description ?? "Transaction I/O failure")
-                }
-                throw error
-            }
+func runInstall(_ plan: Plan) throws {
+    try withWriter {
+        var record = Journal(plan: plan, state: .prepared)
+        do { try record.install() }
+        catch {
+            if var persisted = try? Journal.load(plan.target, txid: plan.txid) { try persisted.replay() }
+            throw error
         }
     }
 }
@@ -589,8 +619,17 @@ do {
         print(String(decoding: try JSONEncoder().encode(signature), as: UTF8.self))
     } else if args.count == 4 && args[1] == "key" {
         try checkKey(args[2], args[3])
-    } else if args.count == 2 && args[1] == "install", let line = readLine() {
-        try JSONDecoder().decode(Plan.self, from: Data(line.utf8)).install()
+    } else if args.count == 2 && args[1] == "install", getuid() != 0, let line = readLine() {
+        signal(SIGPIPE, SIG_IGN)
+        try runInstall(JSONDecoder().decode(Plan.self, from: Data(line.utf8)))
+    } else if args.count == 4 && ["query", "recover"].contains(args[1]), getuid() != 0 {
+        if args[1] == "recover" {
+            try withWriter {
+                var record = try Journal.load(args[2], txid: args[3])
+                try record.replay()
+            }
+        }
+        print(try Journal.load(args[2], txid: args[3]).state.rawValue)
     } else {
         #if UPDATE_TEST
         if args.count == 3 && args[1] == "partition-check" {
