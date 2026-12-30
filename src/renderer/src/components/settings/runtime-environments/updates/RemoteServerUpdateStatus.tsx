@@ -189,7 +189,7 @@ export function getRemoteServerManualUpdateHelp(
   if (support?.reason === 'mac-recovery') {
     return t(
       'auto.components.settings.RemoteServerUpdateStatus.macRecoveryHelp',
-      'A previous macOS update on this Mac did not finish cleanly. Recover or reinstall Orca on the Mac (see nipcat-transaction.json) before resuming automatic updates.'
+      'A previous macOS update on this Mac did not finish cleanly. Recover or reinstall Orca on the Mac (see bundle-coordination/nipcat-v2-*.json) before resuming automatic updates.'
     )
   }
   if (support?.reason === 'mac-unsafe-path') {

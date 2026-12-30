@@ -88,7 +88,13 @@ import {
 import { mainProcessState as state } from './main-process-state'
 import { isOrcadSidecarLaunch } from '../window/activation/foreground-activation-policy'
 import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { admitDesktop, readMacTicket, type MacTicket } from '#shared/updater/mac-update-ticket'
+import {
+  admitDesktop,
+  readMacTicket,
+  recoverMacLaunch,
+  trialArg,
+  type MacTicket
+} from '#shared/updater/mac-update-ticket'
 import { armMacTrial } from './mac-update-trial'
 import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
 import { initializeBrowserProcessUserAgent } from '../browser/identity/browser-process-user-agent'
@@ -260,12 +266,23 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   ) {
     try {
       const bundle = macAppBundleOf(process.execPath)
-      trial = admitDesktop(
-        bundle ? readMacTicket(bundle) : null,
-        getCanonicalUserDataPath(),
-        app.getVersion(),
-        process.argv
-      )
+      if (process.argv.some((arg) => arg.startsWith(trialArg))) {
+        trial = admitDesktop(
+          bundle ? readMacTicket(bundle) : null,
+          getCanonicalUserDataPath(),
+          app.getVersion(),
+          process.argv
+        )
+      } else if (bundle) {
+        const outcome = recoverMacLaunch(bundle, 'desktop')
+        if (outcome !== 'allow') {
+          if (outcome === 'relaunch') {
+            app.relaunch({ execPath: join(bundle, 'Contents/MacOS/Orca') })
+          }
+          app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+          return false
+        }
+      }
       if (trial && (skip || bypass)) {
         throw new Error('Trial requires both locks')
       }

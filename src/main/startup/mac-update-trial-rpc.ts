@@ -1,20 +1,36 @@
 import { randomUUID } from 'node:crypto'
 import { createConnection } from 'node:net'
+import { basename, dirname, join } from 'node:path'
 import { readRuntimeMetadata } from '../runtime/rpc/server/runtime-metadata'
 import { createRuntimeTransportMetadata } from '../runtime/rpc/server/runtime-rpc-socket-metadata'
-import { daemonSocketDirIsTrusted } from '../daemon/endpoint/publication/daemon-socket-endpoint-path'
+import {
+  daemonSocketDirIsTrusted,
+  SHORT_DAEMON_SOCKET_DIR_PREFIX,
+  shortDaemonSocketDir
+} from '../daemon/endpoint/publication/daemon-socket-endpoint-path'
 
 export async function probeTrialRuntime(profile: string, runtimeId: string): Promise<void> {
   const metadata = readRuntimeMetadata(profile)
-  const { endpoint } = createRuntimeTransportMetadata(profile, process.pid, 'darwin', runtimeId)
+  const { endpoint: preferred } = createRuntimeTransportMetadata(
+    profile,
+    process.pid,
+    'darwin',
+    runtimeId
+  )
+  const uid = process.getuid?.()
+  const allowed = [preferred]
+  if (uid !== undefined && !preferred.startsWith(`${SHORT_DAEMON_SOCKET_DIR_PREFIX}${uid}/`)) {
+    allowed.push(join(shortDaemonSocketDir(dirname(preferred), uid), basename(preferred)))
+  }
+  const endpoint = metadata?.transports.find(
+    (transport) => transport.kind === 'unix' && allowed.includes(transport.endpoint)
+  )?.endpoint
   if (
     metadata?.pid !== process.pid ||
     metadata.runtimeId !== runtimeId ||
     !metadata.authToken ||
-    !daemonSocketDirIsTrusted(endpoint) ||
-    !metadata.transports.some(
-      (transport) => transport.kind === 'unix' && transport.endpoint === endpoint
-    )
+    !endpoint ||
+    !daemonSocketDirIsTrusted(endpoint)
   ) {
     throw new Error('Runtime identity mismatch')
   }
