@@ -24,6 +24,21 @@ export type OrcadInstanceLock = {
 
 const ownedProfileLocks = new Map<string, OrcadLockRecord>()
 
+export async function ownsExactOrcadProfileAsync(directory: string): Promise<boolean> {
+  for (const [path, record] of ownedProfileLocks) {
+    if (relative(dirname(path), directory) !== '') {
+      continue
+    }
+    const current = parseOrcadInstanceLockRecord((await readBoundedLockFileAsync(path)) ?? '')
+    return (
+      ownedProfileLocks.get(path) === record &&
+      current?.nonce === record.nonce &&
+      current.pid === process.pid
+    )
+  }
+  return false
+}
+
 export function ownsOrcadProfileDirectory(
   directory: string,
   required?: OrcadInstanceLock

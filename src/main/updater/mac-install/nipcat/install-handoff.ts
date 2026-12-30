@@ -5,7 +5,10 @@ import { copyFile, lstat, mkdir, readFile, statfs, realpath, unlink } from 'node
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { coordinationDir, readMacTicket } from '#shared/updater/mac-update-ticket'
+import {
+  coordinationDir,
+  loadMacTicket
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
 import { command, cleanEnv, directoryID, probeMac } from './install-capability'
 import { assertShipItIdle } from './shipit-idle'
 import type { Staged } from './stage-bundle'
@@ -47,11 +50,11 @@ export async function recoveryRequired(
   ) {
     return true
   }
-  const ticket = readMacTicket(target, home)
+  const ticket = await loadMacTicket(target, home)
   if (!ticket || (ticket.state === 'done' && !ticket.cleanupPending)) {
     return false
   }
-  let state = ticket.state as string
+  let state: string = ticket.state
   if (state !== 'rolled_back' && state !== 'manual' && home === homedir()) {
     state = await command(
       join(target, 'Contents/MacOS/orca-mac-update'),
@@ -60,7 +63,7 @@ export async function recoveryRequired(
     )
   }
   if (state === 'done') {
-    return readMacTicket(target, home)?.cleanupPending !== false
+    return (await loadMacTicket(target, home))?.cleanupPending !== false
   }
   return state !== 'rolled_back' || ticket.plan.version === version
 }

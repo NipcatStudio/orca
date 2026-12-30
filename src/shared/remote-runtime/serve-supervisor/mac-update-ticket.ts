@@ -1,26 +1,17 @@
-import { runProcessSync } from '@orca/process-host'
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync
-} from 'node:fs'
+import { runProcess } from '@orca/process-host'
+import { constants, type Stats } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import {
-  isProcessAlive,
-  macCoordinationRoot
-} from '../remote-runtime/serve-supervisor/serve-bundle-coordination'
+import { isFileMissing } from '../../errors/errno-code'
+import { macCoordinationRoot } from './serve-bundle-coordination'
 
 export const coordinationDir = (home: string): string =>
   join(macCoordinationRoot(home), 'bundle-coordination')
 
-export function directoryIdentity(path: string): string {
-  const info = lstatSync(path, { bigint: true })
-  if (!info.isDirectory() || realpathSync(path) !== path) {
+export async function loadDirectoryIdentity(path: string): Promise<string> {
+  const info = await lstat(path, { bigint: true })
+  if (!info.isDirectory() || (await realpath(path)) !== path) {
     throw new Error('Unsafe transaction path')
   }
   return `${info.dev}:${info.ino}`
@@ -55,38 +46,58 @@ export type MacTicket = {
   }
 }
 
-export function readMacTicket(bundle: string, home = homedir()): MacTicket | null {
-  let target, parentID, descriptor
+export const recordFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+
+export function recordBuffer(info: Stats, legacy: boolean): Buffer {
+  if (
+    !info.isFile() ||
+    info.nlink !== 1 ||
+    info.size > 65536 ||
+    info.uid !== process.getuid?.() ||
+    info.mode & (legacy ? 0o022 : 0o077)
+  ) {
+    throw new Error('Unsafe update record')
+  }
+  return Buffer.alloc(info.size + 1)
+}
+
+export function ticketPath(home: string, target: string, parentID: string): string {
+  return join(coordinationDir(home), `nipcat-v2-${parentID}-${basename(target)}.json`)
+}
+
+export async function loadRecord(path: string, legacy: boolean): Promise<string> {
+  if ((await realpath(path)) !== path) {
+    throw new Error('Unsafe update record path')
+  }
+  const descriptor = await open(path, recordFlags)
   try {
-    target = realpathSync(bundle)
-    parentID = directoryIdentity(dirname(target))
-    const path = join(coordinationDir(home), `nipcat-v2-${parentID}-${basename(target)}.json`)
-    if (realpathSync(path) !== path) {
-      throw new Error('Unsafe update ticket path')
+    const buffer = recordBuffer(await descriptor.stat(), legacy)
+    const { bytesRead } = await descriptor.read(buffer, 0, buffer.length, 0)
+    if (bytesRead !== buffer.length - 1) {
+      throw new Error('Changed update record')
     }
-    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await descriptor.close()
+  }
+}
+
+export async function loadMacTicket(bundle: string, home = homedir()): Promise<MacTicket | null> {
+  try {
+    const target = await realpath(bundle)
+    const parentID = await loadDirectoryIdentity(dirname(target))
+    const data = await loadRecord(ticketPath(home, target, parentID), false)
+    return parseMacTicket(data, target, parentID)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (isFileMissing(error)) {
       return null
     }
     throw error
   }
-  let ticket: MacTicket
-  try {
-    const info = fstatSync(descriptor)
-    if (
-      !info.isFile() ||
-      info.nlink !== 1 ||
-      info.size > 65536 ||
-      info.uid !== process.getuid?.() ||
-      info.mode & 0o077
-    ) {
-      throw new Error('Unsafe update ticket')
-    }
-    ticket = JSON.parse(readFileSync(descriptor, 'utf8'))
-  } finally {
-    closeSync(descriptor)
-  }
+}
+
+export function parseMacTicket(data: string, target: string, parentID: string): MacTicket {
+  const ticket: MacTicket = JSON.parse(data)
   const { plan } = ticket
   if (
     plan.schema !== 2 ||
@@ -125,14 +136,14 @@ export function blocksDesktop(ticket: MacTicket | null): boolean {
   return !!ticket && !['done', 'rolled_back', 'manual'].includes(ticket.state)
 }
 
-export function recoverMacLaunch(
+export async function recoverMacLaunch(
   bundle: string,
   caller: 'desktop' | 'cli',
   home = homedir()
-): 'allow' | 'busy' | 'relaunch' {
+): Promise<'allow' | 'busy' | 'relaunch' | 'unresolved'> {
   let ticket: MacTicket | null
   try {
-    ticket = readMacTicket(bundle, home)
+    ticket = await loadMacTicket(bundle, home)
   } catch {
     console.error('[update] Cannot read macOS update ticket; continuing ordinary launch')
     return 'allow'
@@ -142,8 +153,8 @@ export function recoverMacLaunch(
   }
   const { target, txid, oldID } = ticket.plan
   try {
-    const before = directoryIdentity(target)
-    const result = runProcessSync({
+    const before = await loadDirectoryIdentity(target)
+    const result = await runProcess({
       program: join(target, 'Contents/MacOS/orca-mac-update'),
       args: ['recover', target, txid],
       env: {
@@ -159,11 +170,11 @@ export function recoverMacLaunch(
     if (result.code === 75 || result.stderr.trim() === 'Installer busy') {
       return 'busy'
     }
-    const after = directoryIdentity(target)
+    const after = await loadDirectoryIdentity(target)
     if (before !== after && after === oldID) {
       return 'relaunch'
     }
-    const current = readMacTicket(target, home)
+    const current = await loadMacTicket(target, home)
     if (current && blocksDesktop(current) && current.plan.txid !== txid) {
       return 'busy'
     }
@@ -171,38 +182,15 @@ export function recoverMacLaunch(
       console.error(
         '[update] macOS update needs manual recovery; check bundle-coordination/nipcat-v2-*.json'
       )
+      if (blocksDesktop(current)) {
+        return 'unresolved'
+      }
     }
   } catch {
     console.error(
       '[update] Cannot recover macOS update; check bundle-coordination/nipcat-v2-*.json'
     )
+    return 'unresolved'
   }
   return 'allow'
-}
-
-export function admitDesktop(
-  ticket: MacTicket | null,
-  profile: string,
-  version: string,
-  argv: readonly string[]
-): MacTicket | null {
-  const claims = argv.filter((arg) => arg.startsWith(trialArg))
-  if (!claims.length && !blocksDesktop(ticket)) {
-    return null
-  }
-  if (!ticket || ticket.state !== 'trial' || !isProcessAlive(ticket.writerPID)) {
-    throw new Error('Installation in progress or needs recovery')
-  }
-  const { plan, instance } = ticket
-  if (
-    claims.length !== 1 ||
-    claims[0] !== `${trialArg}${plan.txid}:${plan.nonce}` ||
-    realpathSync(profile) !== plan.profile ||
-    version !== plan.version ||
-    directoryIdentity(plan.target) !== plan.newID ||
-    (instance && instance.pid !== process.pid)
-  ) {
-    throw new Error('Unauthorized update trial')
-  }
-  return ticket
 }

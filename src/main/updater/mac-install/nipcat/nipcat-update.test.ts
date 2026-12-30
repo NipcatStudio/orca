@@ -17,13 +17,11 @@ import { zipSync, type Zippable, type ZippableFile } from 'fflate'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { macCoordinationRoot } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
 import {
-  admitDesktop,
   blocksDesktop,
-  directoryIdentity,
-  readMacTicket,
   recoverMacLaunch,
   type MacTicket
-} from '#shared/updater/mac-update-ticket'
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
+import { admitDesktop, directoryIdentity, readMacTicket } from '../../../startup/mac-update-prelock'
 import { probeTrialRuntime } from '../../../startup/mac-update-trial-rpc'
 import { publishTrialHealth } from '../../../startup/mac-update-trial'
 import {
@@ -423,8 +421,8 @@ it.runIf(process.platform === 'darwin')(
     await mkdir(bin, { recursive: true })
     const helper = join(bin, 'orca-mac-update')
     await writeFile(helper, '#!/bin/sh\nexit 75\n', { mode: 0o700 })
-    expect(recoverMacLaunch(linked, 'cli', root)).toBe('busy')
-    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('busy')
+    expect(await recoverMacLaunch(linked, 'cli', root)).toBe('busy')
+    expect(await recoverMacLaunch(linked, 'desktop', root)).toBe('busy')
     const backup = join(root, 'backup')
     await mkdir(backup)
     const swapped = { ...ticket, plan: { ...plan, oldID: directoryIdentity(backup) } }
@@ -439,11 +437,11 @@ mv "$HOME/backup" "$2"
 sed -i '' 's/"state":"trial"/"state":"rolled_back"/' "$HOME/Library/Application Support/orca/bundle-coordination/nipcat-v2-${parentID}-Orca.app.json"
 `
     )
-    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('relaunch')
-    expect(recoverMacLaunch(linked, 'cli', root)).toBe('allow')
+    expect(await recoverMacLaunch(linked, 'desktop', root)).toBe('relaunch')
+    expect(await recoverMacLaunch(linked, 'cli', root)).toBe('allow')
     await writeFile(path, '{')
-    expect(recoverMacLaunch(linked, 'desktop', root)).toBe('allow')
-    expect(recoverMacLaunch(linked, 'cli', root)).toBe('allow')
+    expect(await recoverMacLaunch(linked, 'desktop', root)).toBe('allow')
+    expect(await recoverMacLaunch(linked, 'cli', root)).toBe('allow')
     expect(() => readMacTicket(linked, root)).toThrow()
     expect(readMacTicket(join(root, 'missing.app'), root)).toBeNull()
   }
@@ -575,14 +573,15 @@ it.runIf(process.platform === 'darwin')(
     const proof = join(root, 'health.json')
     await writeFile(join(root, 'other'), txid, { mode: 0o600 })
     await symlink(join(root, 'other'), marker)
-    expect(() => publishTrialHealth(root, txid, 'proof')).toThrow()
+    const publish = () => publishTrialHealth(root, txid, 'proof', async () => {})
+    await expect(publish()).rejects.toThrow()
     await rm(marker)
     await writeFile(marker, txid, { mode: 0o600 })
     await mkdir(proof)
-    expect(() => publishTrialHealth(root, txid, 'proof')).toThrow()
+    await expect(publish()).rejects.toThrow()
     expect((await readdir(root)).filter((name) => name.startsWith('health-'))).toEqual([])
     await rm(proof, { recursive: true })
-    publishTrialHealth(root, txid, 'proof')
+    await publish()
     expect(await readFile(proof, 'utf8')).toBe('proof')
   }
 )

@@ -35,7 +35,7 @@ import { ensureWindowsRendererRuntimeFiles } from './startup/windows-startup/win
 import { registerMainProcessIpcHandlers } from './startup/main-process-ipc-bootstrap'
 import { initializeMainProcessReady } from './startup/main-process-ready'
 import { activeMacTrial } from './startup/mac-update-trial'
-import { trialArg } from '#shared/updater/mac-update-ticket'
+import { trialArg } from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
 import { installMainProcessQuitHandlers } from './startup/quit/main-process-quit'
 import {
   shouldActivateDesktopForSecondInstance,
