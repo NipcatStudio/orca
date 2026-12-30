@@ -412,7 +412,7 @@ it('reclaims stale ShipItState.plist and dead staging owners while blocking live
 })
 
 it.runIf(process.platform === 'darwin')(
-  'validates hex-encoded and raw XML ACLAuthorizationPartitionID labels strictly in orca-mac-update',
+  'validates partition labels and classifies GUI vs long-lived daemon/tool processes in orca-mac-update',
   async () => {
     const bin = join(root, 'orca-mac-update-test')
     execFileSync(
@@ -458,6 +458,59 @@ it.runIf(process.platform === 'darwin')(
     expect(check('not-hex-apple-tool:')).toBe(false)
     expect(check(Buffer.from('not-a-plist apple-tool:', 'utf8').toString('hex'))).toBe(false)
     expect(check('')).toBe(false)
+
+    const classify = (rel: string, args: { argv: string[]; envp: string[] } | null): string =>
+      execFileSync(bin, ['classify-case', rel, args === null ? 'null' : JSON.stringify(args)], {
+        encoding: 'utf8'
+      }).trim()
+    const run = (argv: string[], envp: string[] = []) => ({ argv, envp })
+    const nodeEnv = ['ELECTRON_RUN_AS_NODE=1']
+    const helperRel = 'Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper'
+    const rendRel =
+      'Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)'
+    const cases: [string, { argv: string[]; envp: string[] } | null, 'gui' | 'allow'][] = [
+      ['Contents/MacOS/Orca', run(['Orca', '--user-data-dir=profile']), 'gui'],
+      ['Contents/MacOS/Orca', null, 'gui'],
+      [rendRel, run(['Orca Helper (Renderer)', '--type=renderer']), 'gui'],
+      [helperRel, run(['Orca Helper', '--type=gpu-process']), 'gui'],
+      [helperRel, run(['Orca Helper', '--type=utility']), 'gui'],
+      ['Contents/Resources/Orca Menu Bar.app/Contents/MacOS/orca-menu-bar', run([]), 'gui'],
+      [
+        'Contents/Resources/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos',
+        run([]),
+        'gui'
+      ],
+      ['Contents/Resources/bin/orca-sidecar', run(['orca-sidecar', 'watch']), 'gui'],
+      ['Contents/MacOS/Orca', run(['Orca', '/app/connectors/ex/mcp-server.mjs'], nodeEnv), 'allow'],
+      [
+        'Contents/MacOS/Orca',
+        run(['Orca', '/app/plugin-host-entry.js', '--orca-plugin-mcp'], nodeEnv),
+        'allow'
+      ],
+      ['Contents/MacOS/Orca', run(['Orca', '/app/out/cli/index.js', 'mcp']), 'allow'],
+      [
+        helperRel,
+        run(['Orca Helper', '--max-semi-space-size=4', '/app/daemon-entry.js'], nodeEnv),
+        'allow'
+      ],
+      [helperRel, run(['Orca Helper', '/app/session-scanner-service-entry.js'], nodeEnv), 'allow'],
+      ['Contents/Resources/bin/orca-terminal-host', run([]), 'allow'],
+      ['Contents/MacOS/orca-provider-exec', run([]), 'allow'],
+      [
+        'Contents/Helpers/Orca Agents.app/Contents/MacOS/Orca Agents',
+        run(['Orca Agents', 'out/cli/index.js']),
+        'allow'
+      ],
+      [
+        'Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler',
+        run([]),
+        'allow'
+      ],
+      ['Contents/MacOS/orca-process-query', run([]), 'allow']
+    ]
+    for (const [rel, args, expected] of cases) {
+      expect(classify(rel, args), rel).toBe(expected)
+    }
   },
   30000
 )
@@ -548,6 +601,21 @@ it('acknowledges only the expected replacement, version and launch nonce', async
   })
 })
 
+const destinationStub = () => ({
+  target: join(root, 'Orca.app'),
+  parentID: '1:1',
+  oldID: '1:2',
+  helper: join(root, 'helper'),
+  keychain: join(root, 'kc'),
+  signature: {
+    fingerprint: 'a'.repeat(64),
+    signer: 'b'.repeat(40),
+    requirement: 'identifier "com.stablyai.orca"',
+    cdhash: 'c'.repeat(40),
+    native: false
+  }
+})
+
 it('never advertises an unprobed, pinned, or blocked signing identity as available', async () => {
   const channel = new MacUpdateChannel()
   expect(channel.reason('release', 'interactive', current, version)).toBe('mac-probing')
@@ -558,20 +626,7 @@ it('never advertises an unprobed, pinned, or blocked signing identity as availab
   channel.capability = {
     kind: 'local-resign',
     reason: 'available',
-    destination: {
-      target: join(root, 'Orca.app'),
-      parentID: '1:1',
-      oldID: '1:2',
-      helper: join(root, 'helper'),
-      keychain: join(root, 'kc'),
-      signature: {
-        fingerprint: 'a'.repeat(64),
-        signer: 'b'.repeat(40),
-        requirement: 'identifier "com.stablyai.orca"',
-        cdhash: 'c'.repeat(40),
-        native: false
-      }
-    }
+    destination: destinationStub()
   }
   expect(channel.reason('release', 'interactive', current, version, false)).toBe('available')
   expect(channel.reason('release', 'interactive', current, version, true)).toBe('mac-source')
@@ -621,20 +676,7 @@ it.runIf(process.platform === 'darwin')(
             ? {
                 kind: 'local-resign',
                 reason: 'available',
-                destination: {
-                  target: join(root, 'Orca.app'),
-                  parentID: '1:1',
-                  oldID: '1:2',
-                  helper: join(root, 'helper'),
-                  keychain: join(root, 'kc'),
-                  signature: {
-                    fingerprint: 'a'.repeat(64),
-                    signer: 'b'.repeat(40),
-                    requirement: 'identifier "com.stablyai.orca"',
-                    cdhash: 'c'.repeat(40),
-                    native: false
-                  }
-                }
+                destination: destinationStub()
               }
             : { kind: 'manual', reason: 'mac-signature' }
       vi.spyOn(updater.downloads, 'refreshMacCapability').mockResolvedValue(undefined)
@@ -691,20 +733,7 @@ it.runIf(process.platform === 'darwin')(
       newID: '1:3',
       newHash: 'd'.repeat(40),
       manifest,
-      destination: {
-        target: join(root, 'Orca.app'),
-        parentID: '1:1',
-        oldID: '1:2',
-        helper: join(root, 'helper'),
-        keychain: join(root, 'kc'),
-        signature: {
-          fingerprint: 'a'.repeat(64),
-          signer: 'b'.repeat(40),
-          requirement: 'identifier "com.stablyai.orca"',
-          cdhash: 'c'.repeat(40),
-          native: false
-        }
-      }
+      destination: destinationStub()
     }
     const updater = createUpdaterCollaborators()
     const emitted: unknown[] = []
@@ -780,6 +809,7 @@ it.runIf(process.platform === 'darwin')(
   async () => {
     const { createUpdaterCollaborators } = await import('../../updater-collaborators')
     const updater = createUpdaterCollaborators()
+    updater.feed.autoUpdater = () => ({ allowPrerelease: false, setFeedURL: vi.fn() }) as never
     let refreshCalls = 0
     const channelDownload = vi.fn(async () => false)
     updater.settings.connect({
@@ -794,20 +824,7 @@ it.runIf(process.platform === 'darwin')(
     updater.macChannel.capability = {
       kind: 'local-resign',
       reason: 'available',
-      destination: {
-        target: join(root, 'Orca.app'),
-        parentID: '1:1',
-        oldID: '1:2',
-        helper: join(root, 'helper'),
-        keychain: join(root, 'kc'),
-        signature: {
-          fingerprint: 'a'.repeat(64),
-          signer: 'b'.repeat(40),
-          requirement: 'identifier "com.stablyai.orca"',
-          cdhash: 'c'.repeat(40),
-          native: false
-        }
-      }
+      destination: destinationStub()
     }
     vi.spyOn(updater.macChannel, 'download').mockImplementation(channelDownload)
     vi.spyOn(updater.downloads, 'refreshMacCapability').mockImplementation(async () => {
