@@ -85,9 +85,10 @@ it.runIf(process.platform === 'darwin')(
   'rejects legacy, future and ambiguous installer protocols before swap',
   async () => {
     const helper = join(root, 'installer')
+    const probeDetail = 'incompatible-installer-protocol'
     for (const reply of ['exit 1', 'echo 1', 'echo 3', 'echo 2; echo 3']) {
       await writeFile(helper, `#!/bin/sh\n${reply}\n`, { mode: 0o700 })
-      await expect(requireInstallerV2(helper)).rejects.toThrow('Incompatible macOS installer')
+      await expect(requireInstallerV2(helper)).rejects.toMatchObject({ probeDetail })
     }
     await writeFile(helper, '#!/bin/sh\n[ "$1" = protocol ] && echo 2\n')
     await expect(requireInstallerV2(helper)).resolves.toBeUndefined()
