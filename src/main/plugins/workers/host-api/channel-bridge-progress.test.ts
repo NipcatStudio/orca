@@ -13,10 +13,10 @@ function contextWith(watch: (input: unknown) => Promise<void>): PluginHostMethod
   } as unknown as PluginHostMethodContext
 }
 
-it('gates progress to host API 1.13 and keeps old plugins without it working', async () => {
+it('gates progress to host API 1.14 and keeps old plugins without it working', async () => {
   const spec = PLUGIN_HOST_API['channel.seam.watch']
-  expect(spec.paramsSince).toEqual({ progress: 13 })
-  expect(PLUGIN_HOST_API_MINOR).toBe(13)
+  expect(spec.paramsSince).toEqual({ progress: 14 })
+  expect(PLUGIN_HOST_API_MINOR).toBe(14)
   expect(spec.params.safeParse({ source: 'testchan' }).success).toBe(true)
   expect(spec.params.parse({ source: 'testchan' }).progress).toBeUndefined()
   expect(spec.params.parse({ source: 'testchan', progress: 'status' }).progress).toBe('status')

@@ -10,16 +10,16 @@ import { spec, WORKER_ONLY } from './plugin-host-method-spec'
 import { PLUGIN_CHANNEL_BRIDGE_API } from './plugin-host-api-channel-bridge'
 
 /**
- * Host API 1.11 `channel.*`: what a trusted-worker plugin calls to serve a Bot's locally hosted
+ * Host API 1.12 `channel.*`: what a trusted-worker plugin calls to serve a Bot's locally hosted
  * channel — the same seam the channels Orca ships use, reached from a worker. Nothing here names a
  * channel: each call carries the `source` the plugin contributed.
  *
  * The other direction (the host asking the worker for status, replies and actions) is
  * `PLUGIN_CHANNEL_WORKER_METHODS` in plugin-channel-worker-protocol.ts. Prompt answers, the seam
- * watch, Bot Items and attachments arrived in 1.12, in plugin-host-api-channel-bridge.ts.
+ * watch, Bot Items and attachments arrived in 1.13, in plugin-host-api-channel-bridge.ts.
  */
 
-export const PLUGIN_CHANNEL_SINCE = 11
+export const PLUGIN_CHANNEL_SINCE = 12
 export const PLUGIN_CHANNEL_ACCOUNT_LIMIT = 16
 const PLUGIN_CHANNEL_ACCOUNTS = lazyZodSchema(() =>
   z
@@ -184,7 +184,7 @@ export const PLUGIN_CHANNEL_HOST_API = {
     mutation: true,
     surfaces: WORKER_ONLY,
     params: channelSeamStartParams,
-    paramsSince: { agentOverride: 13, model: 13, effort: 13 },
+    paramsSince: { agentOverride: 14, model: 14, effort: 14 },
     result: deliveryOutcome
   }),
   'channel.seam.send': spec({

@@ -70,7 +70,8 @@ export async function loadJobSelector(root, routingRoot = root) {
       return { file, workflow, trigger: pullRequestTrigger(workflow) }
     })
     .filter(({ trigger }) => trigger)
-  const read = readOutputs(workflows.find(({ file }) => file === PR_WORKFLOW).workflow)
+  const prWorkflow = workflows.find(({ file }) => file === PR_WORKFLOW)?.workflow
+  const read = prWorkflow ? readOutputs(prWorkflow) : new Set()
   const prJobs = PR_CHECK_JOBS.filter((job) => read.has(job))
   return (file) => {
     const started = new Map()
@@ -168,7 +169,7 @@ export async function main(
   const renames = listTrackedChanges(root, comparisonBase).filter(
     ({ file, basePath }) => file && basePath && file !== basePath
   )
-  if (renames.length === 0) {
+  if (renames.length === 0 || !existsSync(path.join(root, PR_WORKFLOW))) {
     return 0
   }
   let serverInputs

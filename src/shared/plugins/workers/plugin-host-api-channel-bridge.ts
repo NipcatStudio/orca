@@ -11,13 +11,13 @@ export type {
 } from './plugin-host-api-channel-items'
 
 /**
- * Host API 1.12 `channel.*` for the rest of a conversation: answering a prompt, watching the seam,
+ * Host API 1.13 `channel.*` for the rest of a conversation: answering a prompt, watching the seam,
  * settling a "left this thread" line, and the Bot Items a topics bridge reads and writes. Together
  * with `channel.seam.start`/`send` these are the whole surface an Item-topic bridge needs, so a
  * channel's Bot Items syncing lives in its worker instead of in core.
  */
 
-export const PLUGIN_CHANNEL_BRIDGE_SINCE = 12
+export const PLUGIN_CHANNEL_BRIDGE_SINCE = 13
 
 const channelSource = lazyZodSchema(() => z.string().regex(LOCAL_CHANNEL_SOURCE_PATTERN))
 const conversationKey = {
@@ -95,7 +95,7 @@ export const PLUGIN_CHANNEL_BRIDGE_API = {
     mutation: false,
     surfaces: WORKER_ONLY,
     params: seamWatchParams,
-    paramsSince: { progress: 13 },
+    paramsSince: { progress: 14 },
     result: channelOk
   }),
   'channel.seam.unwatch': spec({

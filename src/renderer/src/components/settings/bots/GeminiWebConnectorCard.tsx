@@ -65,7 +65,7 @@ function CopyableRow({
         variant="ghost"
         aria-label={copyLabel}
         onClick={onCopy}
-        className="shrink-0 gap-1"
+        className="shrink-0"
       >
         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         <span>{copyLabel}</span>
@@ -176,7 +176,6 @@ export function GeminiWebConnectorCard({
               variant="outline"
               disabled={rotating}
               onClick={() => void handleRotateKey()}
-              className="gap-1.5"
             >
               <RefreshCw className={rotating ? 'size-3.5 animate-spin' : 'size-3.5'} />
               <span>

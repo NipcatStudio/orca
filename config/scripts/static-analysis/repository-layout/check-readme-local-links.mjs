@@ -144,6 +144,20 @@ function codePaths(markdown) {
     .map((name) => name.replace(/[./]+$/, ''))
 }
 
+// Nipcat keeps only the 3 allowlisted workflows in .github/workflows/; upstream docs may still link pruned ones.
+const PRUNED_WORKFLOW_TARGET = /^\.github\/workflows\/[^/]+\.ya?ml$/
+const ALLOWED_WORKFLOW_FILES = new Set([
+  '.github/workflows/nipcat-release.yml',
+  '.github/workflows/nipcat-macos-backfill.yml',
+  '.github/workflows/sync-upstream.yml'
+])
+
+function isPrunedWorkflow(target) {
+  return Boolean(
+    target && PRUNED_WORKFLOW_TARGET.test(target) && !ALLOWED_WORKFLOW_FILES.has(target)
+  )
+}
+
 function findBrokenPaths(root, tracked) {
   const broken = []
   for (const document of documentFiles(root)) {
@@ -153,14 +167,14 @@ function findBrokenPaths(root, tracked) {
         continue
       }
       const resolved = resolveTarget(document, target)
-      if (resolved === null || !tracked.has(resolved)) {
+      if (resolved === null || (!tracked.has(resolved) && !isPrunedWorkflow(resolved))) {
         broken.push({ document, target, resolved })
       }
     }
     for (const target of new Set(CODE_GUIDES.includes(document) ? codePaths(markdown) : [])) {
       // Nested guides name paths from their own folder as well as from the root.
       const nested = path.posix.join(path.posix.dirname(document), target)
-      if (!tracked.has(target) && !tracked.has(nested)) {
+      if (!tracked.has(target) && !tracked.has(nested) && !isPrunedWorkflow(target)) {
         broken.push({ document, target, resolved: target })
       }
     }

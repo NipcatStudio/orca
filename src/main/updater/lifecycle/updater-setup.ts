@@ -47,6 +47,7 @@ import type {
   UpdateInstallTrigger
 } from './updater-state'
 import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
+import { settleMacProbeOutcome } from './update-download-mac-admission'
 
 export type UpdaterSetupOptions = UpdateNudgeStore &
   UpdaterSettingsSource & {
@@ -239,9 +240,13 @@ export class UpdaterSetup {
     }
 
     if (process.platform === 'darwin') {
-      void this.updater.downloads
-        .refreshMacCapability()
-        .then(() => this.updater.downloads.downloadOfferAutomatically())
+      void this.updater.downloads.refreshMacCapability().then(() =>
+        settleMacProbeOutcome(
+          this.updater.downloads.macUpdateReason(),
+          () => this.updater.downloads.downloadOfferAutomatically(),
+          () => this.updater.downloads.revealSuppressedOffer()
+        )
+      )
       app.once('will-quit', () => this.updater.macChannel.invalidate())
     }
     const autoUpdater = feed.autoUpdater()

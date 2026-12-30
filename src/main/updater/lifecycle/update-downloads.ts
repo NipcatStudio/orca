@@ -22,6 +22,8 @@ import {
   acceptDownloadingUpdateProgress,
   admitMacUpdateDownload,
   applyDownloadAttemptFailure,
+  buildUpdateOfferDeps,
+  isEligibleAutomaticDownload,
   launchLinuxExternallyManagedCheck,
   macUpdateReasonFor,
   publishUpdateOffer,
@@ -82,14 +84,16 @@ export class UpdateDownloads {
     options: { eligible: boolean; backgroundCheck: boolean }
   ): void {
     const next = publishUpdateOffer(
-      {
-        ...this.updater,
+      buildUpdateOfferDeps(this.updater, {
         failedAutomaticAttempt: this.failedAutomaticAttempt,
         offeredChangelog: this.offeredChangelog,
-        canDownloadAutomatically: (version) => this.canDownloadAutomatically(version),
+        canDownloadAutomatically: (v) => this.canDownloadAutomatically(v),
+        exhaustedAutomatic: (v) => this.hasExhaustedAutomaticDownloads(v),
+        refreshMacCapability: () => this.refreshMacCapability(),
         startRequiredDownload: () => this.startDownloadAttempt(false, true, false),
-        startAutomaticDownload: () => this.downloadOfferAutomatically()
-      },
+        startAutomaticDownload: () => this.downloadOfferAutomatically(),
+        revealSuppressedOffer: () => this.revealSuppressedOffer()
+      }),
       offer,
       options
     )
@@ -233,16 +237,14 @@ export class UpdateDownloads {
   }
 
   private canDownloadAutomatically(version: string): boolean {
-    const { settings, feed, available, quitTimeInstall } = this.updater
     const signed = process.platform !== 'darwin' || this.macUpdateReason() === 'available'
     return (
       signed &&
-      app.isPackaged &&
-      settings.isAutomaticDownloadAndInstallEnabled() &&
-      quitTimeInstall.isSupported &&
-      available.isAutomaticOffer(version) &&
-      !this.hasExhaustedAutomaticDownloads(version) &&
-      feed.isRoutine
+      isEligibleAutomaticDownload(
+        this.updater,
+        version,
+        this.hasExhaustedAutomaticDownloads(version)
+      )
     )
   }
 

@@ -5,7 +5,7 @@ import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalo
 
 function overlayPath(file) {
   const normalized = file.replaceAll('\\', '/')
-  const marker = '/src/renderer/src/i18n/locales/'
+  const marker = '/src/renderer/src/i18n/'
   const index = normalized.lastIndexOf(marker)
   if (index !== -1) {
     return path.join(

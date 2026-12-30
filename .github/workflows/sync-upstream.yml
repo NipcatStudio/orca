@@ -179,12 +179,15 @@ jobs:
             src/main/bots/nipcat-bot-work-note.ts \
             src/main/bots/nipcat-bot-focus-session.ts \
             src/main/bots/nipcat-bot-focus.test.ts \
-            src/main/bots/nipcat-bot-focus-integration.test.ts
+            src/main/bots/nipcat-bot-focus-integration.test.ts \
+            src/main/plugins/local-channels
           node config/scripts/release/nipcat-upstream-preflight.mjs --base "refs/tags/${{ steps.discover.outputs.target_tag }}"
+          node config/scripts/localization/catalog-validation/generate-runtime-required-english-catalog.mjs
           pnpm run check:max-lines-ratchet
           pnpm run check:process-host-imports
           pnpm exec vitest run --config config/vitest.config.ts --maxWorkers=2 \
             config/scripts/release/nipcat-*.test.mjs \
+            config/scripts/locale-catalog/overlay-consumers.test.mjs \
             src/shared/nipcat-bot-focus.test.ts \
             src/main/bots/nipcat-bot-focus.test.ts \
             src/main/bots/nipcat-bot-focus-integration.test.ts \

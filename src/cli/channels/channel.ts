@@ -4,6 +4,7 @@
 import { readInjectedAgentSessionId } from '#shared/agent-session/lifecycle/launch/agent-session-caller-env'
 import type { ConnectorActionArgs, ConnectorActionVerb } from '#shared/connector-action-contract'
 import { ConnectorActionArgs as ConnectorActionArgsSchema } from '#shared/connector-action-contract'
+import { errorMessage } from '#shared/errors/error-message'
 import { LOCAL_CHANNEL_SOURCE_PATTERN } from '#shared/connectors/local-channel-contract'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import { readTextOrFileFlag } from '../arguments/command-body-input'
@@ -77,10 +78,7 @@ async function readCardFile(
   try {
     parsed = JSON.parse(raw)
   } catch (error) {
-    throw new RuntimeClientError(
-      'invalid_card',
-      `Invalid card JSON: ${error instanceof Error ? error.message : String(error)}`
-    )
+    throw new RuntimeClientError('invalid_card', `Invalid card JSON: ${errorMessage(error)}`)
   }
   if (!isRecord(parsed)) {
     throw new RuntimeClientError('invalid_card', 'A channel card must be an object.')

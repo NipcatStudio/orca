@@ -1,10 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChangelogData, UpdateStatus } from '#shared/updater/update-status-types'
 import type { AppUpdateOutcome as O } from '#shared/telemetry/schemas/telemetry-app-event-schemas'
-const { dl, bus, m, N } = await vi.hoisted(async () => {
+const { dl, bus, m, N, probeMacMock } = await vi.hoisted(async () => {
   const { EventEmitter: E } = await import('node:events')
   const [fn, F, N, P] = [vi.fn, () => false, () => null, () => Promise.resolve()]
   const dl = fn<(t?: { cancelled?: boolean }) => Promise<string[]>>()
+  const probeMacMock = fn<() => Promise<{ kind: 'native' | 'manual'; reason: string }>>(
+    async () => ({ kind: 'native', reason: 'available' })
+  )
   const bus = Object.assign(new E(), { autoInstallOnAppQuit: false, downloadUpdate: dl })
   const app = { isPackaged: true, getVersion: () => '1.5.0', on: fn(), prependListener: fn() }
   const m1 = { beginMacUpdateDownload: fn(), isMacInstallerReady: F, isMacInstallRequested: F }
@@ -15,12 +18,15 @@ const { dl, bus, m, N } = await vi.hoisted(async () => {
     { isExternallyManagedLinuxInstall: async () => false },
     { ...m1, ...m2, resetMacInstallState: fn() }
   ]
-  return { dl, bus, m, N }
+  return { dl, bus, m, N, probeMacMock }
 })
 vi.mock('electron', () => m[0])
 vi.mock('../../bun-runtime/bun-aot-runtime-lifecycle', () => m[1])
 vi.mock('../linux-package/linux-update-package-type', () => m[2])
 vi.mock('../mac-install/shipit-leftover-recovery', () => ({ prepareThisProcessShipItStaging: N }))
+vi.mock('../mac-install/nipcat/install-capability', () => ({
+  probeMac: () => probeMacMock()
+}))
 vi.mock('../mac-install/updater-mac-install', () => m[3])
 vi.mock('./electron-updater-proxy-session', () => ({ prepareElectronUpdaterProxySession: vi.fn() }))
 vi.mock('../electron-updater-loader', () => ({ loadElectronAutoUpdater: () => bus }))
@@ -67,6 +73,7 @@ function make(impl: Impl, opts?: Opts) {
   dl.mockReset().mockImplementation((t) => (tokens.push(t), impl(t)))
   setUpdaterOutcomeSink((o) => outcomes.push(o))
   u = createUpdaterCollaborators()
+  u.macChannel.capability = { kind: 'native', reason: 'available' }
   u.settings.connect({ getAutomaticUpdateMode: () => 'auto', ...opts })
   u.quitTimeInstall.setSupported(true)
   registerAutoUpdaterHandlers(createUpdaterHandlerContext(u.feed.autoUpdater(), u))
@@ -184,4 +191,35 @@ it('keeps zero waiters across 10 expired retries, policy withdrawal, and Linux m
   run(pub(mSt), eq([sendSpy.mock.calls[0]?.[0], st()], [mSt, mSt]))
   eq([during, active(), tokens[0]?.cancelled, tc()], [false, false, false, 0])
   run(adv(STALL + 60_000), eq([st(), n(errSpy), outcomes.length], [mSt, 0, 0]))
+})
+
+it('suppresses macOS background offers while mac-probing and settles cleanly once probe completes', async () => {
+  let resolveProbe!: (cap: { kind: 'native' | 'manual'; reason: string }) => void
+  probeMacMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveProbe = resolve
+      })
+  )
+  make(ok)
+  u!.macChannel.capability = { kind: 'unknown', reason: 'mac-probing' }
+  offer('1.6.0')
+  eq([n(dl), st()], [0, autoAvail('1.6.0')])
+  resolveProbe({ kind: 'native', reason: 'available' })
+  await vi.advanceTimersByTimeAsync(0)
+  eq([n(dl), st().state], [1, 'downloading'])
+
+  probeMacMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveProbe = resolve
+      })
+  )
+  make(ok)
+  u!.macChannel.capability = { kind: 'unknown', reason: 'mac-probing' }
+  offer('1.6.0')
+  eq([n(dl), st()], [0, autoAvail('1.6.0')])
+  resolveProbe({ kind: 'manual', reason: 'mac-unsigned' })
+  await vi.advanceTimersByTimeAsync(0)
+  eq([n(dl), st()], [0, avail('1.6.0')])
 })

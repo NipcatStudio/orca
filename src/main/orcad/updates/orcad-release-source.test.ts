@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync, zstdCompressSync } from 'node:zlib'
 import { create as createTar, Header, Pax } from 'tar'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
 import { downloadAndExtractOrcadRelease } from './orcad-release-archive'
 import {
   fetchWithVerifiedRedirects,
@@ -28,7 +29,7 @@ import { streamAndHashDownload } from './orcad-release-stream'
 
 const digest = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
 const asset = 'orca-server-linux-x64.tar.gz'
-const publishedReleaseUrl = 'https://github.com/stablyai/orca/releases'
+const publishedReleaseUrl = `${MAIN_RELEASE_REPO_URL}/releases`
 const servers: Server[] = []
 const tempDirs: string[] = []
 

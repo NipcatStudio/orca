@@ -12,6 +12,7 @@ import {
   recordDownloadOutcome,
   type ActiveDownload
 } from './update-download-attempt'
+import { MAX_AUTO_DOWNLOAD_ATTEMPTS } from './updater-state'
 
 export function macUpdateReasonFor(updater: {
   feed: UpdateFeed
@@ -133,7 +134,9 @@ export function applyDownloadAttemptFailure(
         : 0
     const nextFailed = { version: attempt.version, count: prior + 1 }
     recordDownloadOutcome(true, false, 'failed', reason)
-    const suppressOffer = deps.canDownloadAutomatically(attempt.version)
+    const suppressOffer =
+      nextFailed.count < MAX_AUTO_DOWNLOAD_ATTEMPTS &&
+      deps.canDownloadAutomatically(attempt.version)
     available.clearAutomaticDownload()
     available.endDownload()
     const changelog =
@@ -259,6 +262,98 @@ export function launchLinuxExternallyManagedCheck(
   return offerGeneration
 }
 
+export function settleMacProbeOutcome(
+  reason: string,
+  startAutomaticDownload: () => void,
+  revealSuppressedOffer: () => void
+): void {
+  if (reason === 'available') {
+    startAutomaticDownload()
+  } else {
+    revealSuppressedOffer()
+  }
+}
+
+export function macProbeWaitCallback(
+  refreshMacCapability: () => Promise<void>,
+  getReason: () => string,
+  startAutomaticDownload: () => void,
+  revealSuppressedOffer: () => void
+): () => void {
+  return () => {
+    void refreshMacCapability().then(() =>
+      settleMacProbeOutcome(getReason(), startAutomaticDownload, revealSuppressedOffer)
+    )
+  }
+}
+
+export function buildUpdateOfferDeps(
+  updater: {
+    settings: Pick<UpdaterSettings, 'isAutomaticDownloadAndInstallEnabled' | 'installMode'>
+    feed: UpdateFeed
+    available: AvailableUpdate
+    check: { queuedUserCheck: unknown }
+    status: UpdateStatusPublisher
+    teamRules: {
+      hold: (version: string) => boolean
+      requires: (version: string) => boolean
+      requiredStatusFields: () => Record<string, unknown>
+    }
+    quitTimeInstall: { applyToOffer: (required: boolean) => void; isSupported: boolean }
+    macChannel: MacUpdateChannel
+  },
+  state: {
+    failedAutomaticAttempt: { version: string; count: number } | null
+    offeredChangelog: { version: string; changelog: ChangelogData | null } | null
+    canDownloadAutomatically: (version: string) => boolean
+    exhaustedAutomatic: (version: string) => boolean
+    refreshMacCapability: () => Promise<void>
+    startRequiredDownload: () => void
+    startAutomaticDownload: () => void
+    revealSuppressedOffer: () => void
+  }
+) {
+  return {
+    ...updater,
+    failedAutomaticAttempt: state.failedAutomaticAttempt,
+    offeredChangelog: state.offeredChangelog,
+    canDownloadAutomatically: state.canDownloadAutomatically,
+    canWaitForMacProbe: (version: string) =>
+      process.platform === 'darwin' &&
+      macUpdateReasonFor(updater) === 'mac-probing' &&
+      isEligibleAutomaticDownload(updater, version, state.exhaustedAutomatic(version)),
+    startRequiredDownload: state.startRequiredDownload,
+    startAutomaticDownload: state.startAutomaticDownload,
+    waitForMacProbe: macProbeWaitCallback(
+      state.refreshMacCapability,
+      () => macUpdateReasonFor(updater),
+      state.startAutomaticDownload,
+      state.revealSuppressedOffer
+    )
+  }
+}
+
+export function isEligibleAutomaticDownload(
+  updater: {
+    settings: Pick<UpdaterSettings, 'isAutomaticDownloadAndInstallEnabled'>
+    feed: UpdateFeed
+    available: AvailableUpdate
+    quitTimeInstall: { isSupported: boolean }
+  },
+  version: string,
+  exhausted: boolean
+): boolean {
+  const { settings, feed, available, quitTimeInstall } = updater
+  return (
+    app.isPackaged &&
+    settings.isAutomaticDownloadAndInstallEnabled() &&
+    quitTimeInstall.isSupported &&
+    available.isAutomaticOffer(version) &&
+    !exhausted &&
+    feed.isRoutine
+  )
+}
+
 export function publishUpdateOffer(
   deps: {
     available: AvailableUpdate
@@ -273,8 +368,10 @@ export function publishUpdateOffer(
     failedAutomaticAttempt: { version: string; count: number } | null
     offeredChangelog: { version: string; changelog: ChangelogData | null } | null
     canDownloadAutomatically: (version: string) => boolean
+    canWaitForMacProbe: (version: string) => boolean
     startRequiredDownload: () => void
     startAutomaticDownload: () => void
+    waitForMacProbe: () => void
   },
   offer: UpdateStatus,
   { eligible, backgroundCheck }: { eligible: boolean; backgroundCheck: boolean }
@@ -302,16 +399,17 @@ export function publishUpdateOffer(
       ? offer.version
       : null
   )
-  const autoDownload =
+  const eligibleAutoOffer =
     backgroundCheck &&
     check.queuedUserCheck === null &&
     offer.state === 'available' &&
-    !offer.externallyManaged &&
-    deps.canDownloadAutomatically(offer.version)
+    !offer.externallyManaged
+  const autoDownload = eligibleAutoOffer && deps.canDownloadAutomatically(offer.version)
+  const awaitMacProbe = eligibleAutoOffer && !autoDownload && deps.canWaitForMacProbe(offer.version)
   status.send(
     required
       ? { ...offer, ...teamRules.requiredStatusFields() }
-      : autoDownload
+      : autoDownload || awaitMacProbe
         ? { ...offer, automaticDownload: true }
         : offer
   )
@@ -319,6 +417,8 @@ export function publishUpdateOffer(
     deps.startRequiredDownload()
   } else if (autoDownload) {
     deps.startAutomaticDownload()
+  } else if (awaitMacProbe) {
+    deps.waitForMacProbe()
   }
   return { failedAutomaticAttempt, offeredChangelog }
 }

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { app, autoUpdater, powerMonitor } from 'electron'
 import type * as PrereleaseFeed from '../releases/updater-prerelease-feed'
 import type * as LinuxUpdatePackageType from '../linux-package/linux-update-package-type'
+import type * as PrivateFeedServer from '../releases/updater-github-private-feed-server'
+import { MAIN_RELEASE_REPO_URL } from '#shared/updater/release-channel'
 import { UpdaterSetup } from './updater-setup'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
 
@@ -36,6 +38,17 @@ vi.mock('../mac-install/shipit-leftover-recovery', () => ({
 }))
 vi.mock('../mac-install/macos-shipit-scheduling', () => ({
   configureMacShipItScheduling: () => {}
+}))
+vi.mock('../mac-install/nipcat/install-capability', () => ({
+  probeMac: async () => ({ kind: 'native', reason: 'available' })
+}))
+vi.mock('../releases/updater-latest-stable-release', () => ({
+  fetchLatestStableReleaseTag: async () => ({ tag: null })
+}))
+vi.mock('../releases/updater-github-private-feed-server', async (importOriginal) => ({
+  ...(await importOriginal<typeof PrivateFeedServer>()),
+  resolveReleaseFeedUrlForRepo: async (_repo: string, tag: string) =>
+    `${MAIN_RELEASE_REPO_URL}/releases/download/${tag}`
 }))
 vi.mock('./electron-updater-proxy-session')
 vi.mock('../electron-updater-loader', () => ({ loadElectronAutoUpdater: () => jsUpdater }))
@@ -87,7 +100,7 @@ const originalPlatform = process.platform
 let updater: UpdaterSetup
 
 const releaseUrl = (version: string): string =>
-  `https://github.com/stablyai/orca/releases/download/v${version}`
+  `${MAIN_RELEASE_REPO_URL}/releases/download/v${version}`
 
 // electron-updater's own text for a missing file; it carries no error code.
 const missingFile = (version: string): string =>

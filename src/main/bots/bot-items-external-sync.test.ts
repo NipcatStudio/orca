@@ -130,11 +130,11 @@ it('limits worker policy edits to open items of its bot and projects the result'
   const params = { pluginKey, itemUid: owned, externalSync: 'on' } as const
   const change = vi.spyOn(runtime.parts.bots.botItems, 'changed')
   const addSpec = api['channel.botItems.add']
-  expect(addSpec.paramsSince).toEqual({ externalSync: 13 })
+  expect(addSpec.paramsSince).toEqual({ externalSync: 14 })
   expect(
     addSpec.params.parse({ botId, title: 'Task', text: 'Start', externalSync: 'off' }).externalSync
   ).toBe('off')
-  expect(api['channel.botItems.setExternalSync'].since).toBe(13)
+  expect(api['channel.botItems.setExternalSync'].since).toBe(14)
   expect((await svc.setItemExternalSync(params)).item.externalSync).toBe('on')
   expect(change).toHaveBeenCalledWith([expect.objectContaining({ uid: owned })])
   const got = await svc.getItem(params)
