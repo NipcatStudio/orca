@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { macAppBundleOf } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { recoverMacLaunch } from '#shared/updater/mac-update-ticket'
+import { recoverMacLaunch } from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
 import { hasErrorCode } from '#shared/errors/errno-code'
 import { getQuitInstallMarkerPath } from '#shared/remote-runtime/bootstrap/quit-install-marker'
 import type { CliStatusResult } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -31,11 +31,20 @@ export async function openLocalOrca(
     process.platform === 'darwin'
       ? macAppBundleOf(process.env.ORCA_APP_EXECUTABLE || process.execPath)
       : null
-  const installing = (): boolean => !!bundle && recoverMacLaunch(bundle, 'cli') === 'busy'
+  const installing = async (): Promise<boolean> => {
+    if (!bundle) {
+      return false
+    }
+    const outcome = await recoverMacLaunch(bundle, 'cli')
+    if (outcome === 'unresolved') {
+      throw new RuntimeClientError('runtime_open_timeout', 'macOS update needs manual recovery')
+    }
+    return outcome === 'busy'
+  }
   let requested = false
   let quittingPid: number | null = null
   do {
-    if (installing()) {
+    if (await installing()) {
       await sleep(250)
       continue
     }
@@ -53,7 +62,7 @@ export async function openLocalOrca(
         const asked = reachable && (await askToOpenWindow(openWindowInBackground))
         if (!asked && windowStatus !== 'available') {
           quittingPid = down ? readProvenProfileLockHolder(userDataPath) : null
-          if (installing()) {
+          if (await installing()) {
             continue
           }
           launchOrcaApp()
@@ -66,7 +75,7 @@ export async function openLocalOrca(
           readProvenProfileLockHolder(userDataPath) === null &&
           !(await installsUpdateOnExit(userDataPath, quittingPid))
         ) {
-          if (installing()) {
+          if (await installing()) {
             continue
           }
           launchOrcaApp()

@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { createConnection } from 'node:net'
 import { basename, dirname, join } from 'node:path'
-import { readRuntimeMetadata } from '../runtime/rpc/server/runtime-metadata'
+import { readRuntimeMetadataAsync } from '../runtime/rpc/server/runtime-metadata'
 import { createRuntimeTransportMetadata } from '../runtime/rpc/server/runtime-rpc-socket-metadata'
 import {
-  daemonSocketDirIsTrusted,
+  daemonSocketDirIsTrustedAsync,
   SHORT_DAEMON_SOCKET_DIR_PREFIX,
   shortDaemonSocketDir
 } from '../daemon/endpoint/publication/daemon-socket-endpoint-path'
 
 export async function probeTrialRuntime(profile: string, runtimeId: string): Promise<void> {
-  const metadata = readRuntimeMetadata(profile)
+  const metadata = await readRuntimeMetadataAsync(profile)
   const { endpoint: preferred } = createRuntimeTransportMetadata(
     profile,
     process.pid,
@@ -30,7 +30,7 @@ export async function probeTrialRuntime(profile: string, runtimeId: string): Pro
     metadata.runtimeId !== runtimeId ||
     !metadata.authToken ||
     !endpoint ||
-    !daemonSocketDirIsTrusted(endpoint)
+    !(await daemonSocketDirIsTrustedAsync(endpoint))
   ) {
     throw new Error('Runtime identity mismatch')
   }

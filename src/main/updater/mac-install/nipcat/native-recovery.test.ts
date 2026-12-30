@@ -17,10 +17,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   coordinationDir,
-  directoryIdentity,
-  recoverMacLaunch,
-  readMacTicket
-} from '#shared/updater/mac-update-ticket'
+  recoverMacLaunch
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
+import { directoryIdentity, readMacTicket } from '../../../startup/mac-update-prelock'
 
 let root: string
 let dir: string
@@ -149,12 +148,12 @@ it.runIf(process.platform === 'darwin' && keychain && signer)(
         { mode: 0o600 }
       )
       const stopped = once(trial, 'exit')
-      expect(recoverMacLaunch(target, 'cli', root)).toBe('relaunch')
+      expect(await recoverMacLaunch(target, 'cli', root)).toBe('relaunch')
       expect(await stopped).toEqual([null, 'SIGKILL'])
       expect(readMacTicket(target, root)?.state).toBe('rolled_back')
       expect(directoryIdentity(target)).toBe(plan.oldID)
       expect(directoryIdentity(candidate)).toBe(plan.newID)
-      expect(recoverMacLaunch(target, 'cli', root)).toBe('allow')
+      expect(await recoverMacLaunch(target, 'cli', root)).toBe('allow')
       expect(other.exitCode).toBeNull()
       expect(other.signalCode).toBeNull()
       if (!other.pid) {

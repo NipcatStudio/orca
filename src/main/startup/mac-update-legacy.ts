@@ -1,23 +1,22 @@
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync
-} from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import {
-  admitDesktop,
   coordinationDir,
-  directoryIdentity,
-  readMacTicket,
+  loadDirectoryIdentity,
+  loadMacTicket,
+  loadRecord,
   trialArg,
   type MacTicket
-} from '#shared/updater/mac-update-ticket'
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
+import {
+  admitDesktop,
+  directoryIdentity,
+  readLaunchRecord,
+  readMacTicket
+} from './mac-update-prelock'
 
+// COMPAT(nipcat-mac-v1): v1 installers require a single nonce; remove once v1 installers are retired.
 type LegacyTrial = {
   home: string
   writerPID: number
@@ -29,40 +28,17 @@ type LegacyTrial = {
 
 export type DesktopTrial = MacTicket | LegacyTrial
 
-function readRecord(home: string, name: string): Record<string, unknown> {
-  const path = join(coordinationDir(home), name)
-  if (realpathSync(path) !== path) {
-    throw new Error('Unsafe legacy update path')
-  }
-  const descriptor = openSync(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-  )
-  try {
-    const info = fstatSync(descriptor)
-    if (
-      !info.isFile() ||
-      info.nlink !== 1 ||
-      info.uid !== process.getuid?.() ||
-      info.mode & 0o022 ||
-      info.size > 65536
-    ) {
-      throw new Error('Unsafe legacy update record')
-    }
-    return JSON.parse(readFileSync(descriptor, 'utf8'))
-  } finally {
-    closeSync(descriptor)
-  }
+async function loadLegacyRecord(home: string, name: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await loadRecord(join(coordinationDir(home), name), true))
 }
 
-export function legacyTrialState(
-  { home, writerPID, plan }: LegacyTrial,
-  sent: boolean
+function checkLegacyRecord(
+  { writerPID, plan }: LegacyTrial,
+  record: Record<string, unknown>,
+  lock: Record<string, unknown> | null
 ): 'trial' | 'done' {
-  const record = readRecord(home, 'nipcat-transaction.json')
-  const { target, candidate, nonce, profile, version, oldID, newID, rootID } = plan
+  const { target, candidate, nonce, profile, version, oldID, newID } = plan
   if (
-    readMacTicket(target, home) !== null ||
     record.pid !== writerPID ||
     record.nonce !== nonce ||
     record.target !== target ||
@@ -70,30 +46,43 @@ export function legacyTrialState(
     record.version !== version ||
     record.candidate !== candidate ||
     record.oldID !== oldID ||
-    record.newID !== newID ||
-    directoryIdentity(target) !== newID
+    record.newID !== newID
   ) {
     throw new Error('Lost legacy trial')
   }
-  if (sent && record.state === 'verified') {
+  if (!lock && record.state === 'verified') {
     return 'done'
   }
   if (record.state !== 'swapped' && record.state !== 'launched') {
     throw new Error('Inactive legacy trial')
   }
-  if (!sent) {
-    const lock = readRecord(home, 'install.lock')
-    if (
-      lock.pid !== writerPID ||
-      lock.nonce !== nonce ||
-      directoryIdentity(dirname(dirname(candidate))) !== rootID ||
-      directoryIdentity(candidate) !== oldID
-    ) {
+  if (lock) {
+    if (lock.pid !== writerPID || lock.nonce !== nonce) {
       throw new Error('Lost legacy installer')
     }
     process.kill(writerPID, 0)
   }
   return 'trial'
+}
+
+export async function legacyTrialState(
+  ticket: LegacyTrial,
+  sent: boolean
+): Promise<'trial' | 'done'> {
+  const { home, plan } = ticket
+  const record = await loadLegacyRecord(home, 'nipcat-transaction.json')
+  const lock = sent ? null : await loadLegacyRecord(home, 'install.lock')
+  if (
+    (await loadMacTicket(plan.target, home)) !== null ||
+    (await loadDirectoryIdentity(plan.target)) !== plan.newID ||
+    (!sent &&
+      (!lock ||
+        (await loadDirectoryIdentity(dirname(dirname(plan.candidate)))) !== plan.rootID ||
+        (await loadDirectoryIdentity(plan.candidate)) !== plan.oldID))
+  ) {
+    throw new Error('Lost legacy installer')
+  }
+  return checkLegacyRecord(ticket, record, lock)
 }
 
 export function admitMacTrial(
@@ -114,7 +103,9 @@ export function admitMacTrial(
   ) {
     return admitDesktop(ticket, profile, version, argv)
   }
-  const { candidate, pid } = readRecord(home, 'nipcat-transaction.json')
+  const dir = coordinationDir(home)
+  const journal = join(dir, 'nipcat-transaction.json')
+  const { candidate, pid }: Record<string, unknown> = JSON.parse(readLaunchRecord(journal, true))
   if (
     typeof candidate !== 'string' ||
     typeof pid !== 'number' ||
@@ -158,6 +149,12 @@ export function admitMacTrial(
       rootID: directoryIdentity(root)
     }
   }
-  legacyTrialState(legacy, false)
+  const lock: Record<string, unknown> = JSON.parse(
+    readLaunchRecord(join(dir, 'install.lock'), true)
+  )
+  if (!lock || readMacTicket(target, home) !== null) {
+    throw new Error('Lost legacy installer')
+  }
+  checkLegacyRecord(legacy, JSON.parse(readLaunchRecord(journal, true)), lock)
   return legacy
 }

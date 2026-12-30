@@ -1,77 +1,92 @@
 import type { App, BrowserWindow, IpcMainEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  fsyncSync,
-  linkSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync
-} from 'node:fs'
+import { constants } from 'node:fs'
+import { link, open, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { directoryIdentity, readMacTicket, type MacTicket } from '#shared/updater/mac-update-ticket'
+import {
+  loadDirectoryIdentity,
+  loadMacTicket,
+  type MacTicket
+} from '#shared/remote-runtime/serve-supervisor/mac-update-ticket'
 import { isProcessAlive } from '#shared/remote-runtime/serve-supervisor/serve-bundle-coordination'
-import { ownsOrcadProfileDirectory } from '../orcad/instance-lock/orcad-instance-lock-hold'
+import { ownsExactOrcadProfileAsync } from '../orcad/instance-lock/orcad-instance-lock-hold'
 import { legacyTrialState, type DesktopTrial } from './mac-update-legacy'
 
 let trial: MacTrial | undefined
 
-export function publishTrialHealth(root: string, txid: string, proof: string): void {
-  const marker = openSync(
+type TrialWindow = Pick<NodeJS.EventEmitter, 'once' | 'off'> & {
+  webContents: Pick<NodeJS.EventEmitter, 'on' | 'once' | 'off'> & {
+    ipc: Pick<NodeJS.EventEmitter, 'on' | 'removeListener'>
+    mainFrame: object
+    getURL(): string
+  }
+}
+type TrialApp = Pick<App, 'hasSingleInstanceLock' | 'exit'> &
+  Pick<NodeJS.EventEmitter, 'on' | 'once' | 'off'>
+
+export async function publishTrialHealth(
+  root: string,
+  txid: string,
+  proof: string,
+  confirm: () => Promise<void>
+): Promise<void> {
+  const marker = await open(
     join(root, 'transaction-id'),
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
   )
   try {
-    const info = fstatSync(marker)
+    const info = await marker.stat()
+    const buffer = Buffer.alloc(37)
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
       info.uid !== process.getuid?.() ||
       info.mode & 0o077 ||
       info.size !== 36 ||
-      readFileSync(marker, 'utf8') !== txid
+      (await marker.read(buffer)).bytesRead !== 36 ||
+      buffer.toString('utf8', 0, 36) !== txid
     ) {
       throw new Error('Invalid trial marker')
     }
   } finally {
-    closeSync(marker)
+    await marker.close()
   }
-  writeHealth(root, proof, false)
+  await writeHealth(root, proof, false, confirm)
 }
 
-function writeHealth(root: string, proof: string, exclusive: boolean): void {
+async function writeHealth(
+  root: string,
+  proof: string,
+  exclusive: boolean,
+  confirm: () => Promise<void>
+): Promise<void> {
   const temp = join(root, `health-${randomUUID()}`)
-  const descriptor = openSync(
+  const descriptor = await open(
     temp,
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
     0o600
   )
   try {
     try {
-      writeFileSync(descriptor, proof)
-      fsyncSync(descriptor)
+      await descriptor.writeFile(proof)
+      await descriptor.sync()
     } finally {
-      closeSync(descriptor)
+      await descriptor.close()
     }
+    await confirm()
     const health = join(root, 'health.json')
     if (exclusive) {
-      linkSync(temp, health)
+      await link(temp, health)
     } else {
-      renameSync(temp, health)
+      await rename(temp, health)
       return
     }
   } catch (error) {
-    unlinkSync(temp)
+    await unlink(temp).catch(() => {})
     throw error
   }
-  try {
-    unlinkSync(temp)
-  } catch {}
+  await unlink(temp).catch(() => {})
 }
 
 export function activeMacTrial(): MacTrial | undefined {
@@ -85,31 +100,41 @@ export function armMacTrial(ticket: DesktopTrial, app: App): void {
 }
 
 export class MacTrial {
-  private window?: BrowserWindow
+  private window?: TrialWindow
   private navigation = 0
   private loaded = false
   private mounted = false
   private painted = false
-  private probing = false
   private sent = false
   private stopped = false
   private ready?: { runtimeId: string; healthy: () => boolean }
   private currentDocument?: () => boolean
   private detach?: () => void
-  private readonly timer: NodeJS.Timeout
+  private timer?: NodeJS.Timeout
+  private readonly expiry: NodeJS.Timeout
   private readonly windows = new Set<BrowserWindow>()
   private readonly deadline = performance.now() + 110000
 
   constructor(
     private readonly ticket: DesktopTrial,
-    private readonly app: App,
+    private readonly app: TrialApp,
     private readonly release: () => void
   ) {
     app.on('browser-window-created', this.disable)
     app.once('before-quit', this.fail)
-    this.timer = setInterval(() => {
-      void this.poll().catch(this.fail)
-    }, 150)
+    this.expiry = setTimeout(this.fail, 110000).unref()
+    this.schedule(75)
+  }
+
+  private schedule(delay: number): void {
+    if (this.stopped) {
+      return
+    }
+    this.timer = setTimeout(() => {
+      void this.poll()
+        .then(() => this.schedule(Math.min(delay * 2, 500)))
+        .catch(this.fail)
+    }, delay)
     this.timer.unref()
   }
 
@@ -125,11 +150,12 @@ export class MacTrial {
       return
     }
     this.stopped = true
-    clearInterval(this.timer)
+    clearTimeout(this.timer)
+    clearTimeout(this.expiry)
     this.app.exit(1)
   }
 
-  watch(window: BrowserWindow, html: string, trusted: () => boolean): void {
+  watch(window: TrialWindow, html: string, trusted: () => boolean): void {
     if (this.window) {
       return
     }
@@ -200,12 +226,12 @@ export class MacTrial {
     this.ready = { runtimeId, healthy }
   }
 
-  private read(): Pick<MacTicket, 'state' | 'instance'> {
+  private async read(): Promise<Pick<MacTicket, 'state' | 'instance'>> {
     if (!('writerStart' in this.ticket)) {
-      return { state: legacyTrialState(this.ticket, this.sent) }
+      return { state: await legacyTrialState(this.ticket, this.sent) }
     }
     const { plan, writerPID, writerStart } = this.ticket
-    const current = readMacTicket(plan.target)
+    const current = await loadMacTicket(plan.target)
     if (
       !current ||
       current.plan.txid !== plan.txid ||
@@ -234,12 +260,16 @@ export class MacTrial {
     if (this.stopped) {
       return
     }
-    const current = this.read()
+    const current = await this.read()
+    if (this.stopped) {
+      return
+    }
     const ticket = this.ticket
     const legacy = !('writerStart' in ticket)
     if (this.sent && current.state === 'done' && (legacy || current.instance)) {
       this.stopped = true
-      clearInterval(this.timer)
+      clearTimeout(this.timer)
+      clearTimeout(this.expiry)
       this.app.off('browser-window-created', this.disable)
       this.app.off('before-quit', this.fail)
       this.detach?.()
@@ -255,7 +285,8 @@ export class MacTrial {
     if (
       performance.now() > this.deadline ||
       !this.app.hasSingleInstanceLock() ||
-      !ownsOrcadProfileDirectory(this.ticket.plan.profile) ||
+      !(await ownsExactOrcadProfileAsync(this.ticket.plan.profile)) ||
+      this.stopped ||
       (this.ready && !this.ready.healthy())
     ) {
       return this.fail()
@@ -267,7 +298,6 @@ export class MacTrial {
       return this.fail()
     }
     if (
-      this.probing ||
       this.sent ||
       (!legacy && !current.instance) ||
       !this.ready ||
@@ -277,42 +307,40 @@ export class MacTrial {
     ) {
       return
     }
-    this.probing = true
     const { plan } = this.ticket
     const { probeTrialRuntime } = await import('./mac-update-trial-rpc')
     await probeTrialRuntime(plan.profile, this.ready.runtimeId)
-    if (
-      this.stopped ||
-      performance.now() > this.deadline ||
-      !this.currentDocument?.() ||
-      !this.ready.healthy() ||
-      !this.app.hasSingleInstanceLock() ||
-      !ownsOrcadProfileDirectory(plan.profile)
-    ) {
-      return this.fail()
-    }
-    const confirmed = this.read()
     const root = dirname(dirname(plan.candidate))
-    if (
-      confirmed.state !== 'trial' ||
-      directoryIdentity(plan.target) !== plan.newID ||
-      directoryIdentity(root) !== plan.rootID
-    ) {
-      return this.fail()
+    const confirm = async (): Promise<void> => {
+      const confirmed = await this.read()
+      if (
+        confirmed.state !== 'trial' ||
+        (!legacy &&
+          (!confirmed.instance || confirmed.instance.start !== current.instance?.start)) ||
+        (await loadDirectoryIdentity(plan.target)) !== plan.newID ||
+        (await loadDirectoryIdentity(root)) !== plan.rootID ||
+        !(await ownsExactOrcadProfileAsync(plan.profile)) ||
+        this.stopped ||
+        performance.now() > this.deadline ||
+        !this.currentDocument?.() ||
+        !this.ready?.healthy() ||
+        !this.app.hasSingleInstanceLock()
+      ) {
+        throw new Error('Lost update trial before ACK')
+      }
     }
     const { nonce, profile, target, newID, version } = plan
+    await confirm()
     if (legacy) {
-      writeHealth(root, JSON.stringify({ nonce, version, bundlePath: target }), true)
+      await writeHealth(root, JSON.stringify({ nonce, version, bundlePath: target }), true, confirm)
     } else {
-      const { instance } = confirmed
-      if (!instance || instance.start !== current.instance?.start) {
-        return this.fail()
-      }
+      const { instance } = current
       const { schema, txid } = ticket.plan
-      publishTrialHealth(
+      await publishTrialHealth(
         root,
         txid,
-        JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance })
+        JSON.stringify({ schema, txid, nonce, profile, target, newID, version, instance }),
+        confirm
       )
     }
     this.sent = true

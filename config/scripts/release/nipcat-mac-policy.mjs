@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { git } from './nipcat-sync-replay.mjs'
 
 export const macManifestAsset = 'nipcat-mac-update-manifest.json'
@@ -38,12 +39,7 @@ function decode(value, length) {
   return bytes
 }
 
-export async function verifyMacAssets(
-  files,
-  tag,
-  publicKey,
-  read = (file) => readFileSync(file.path)
-) {
+export async function verifyMacAssets(files, tag, publicKey, read = (file) => readFile(file.path)) {
   const get = (name) => files.find((file) => file.name === name)
   async function metadata(name, limit) {
     const file = get(name)
