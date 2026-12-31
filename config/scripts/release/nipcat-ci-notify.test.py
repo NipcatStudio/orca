@@ -122,6 +122,26 @@ class NotifierTests(unittest.TestCase):
         for url in ("http://llm.invalid", "https://llm.invalid/v1/responses", "https://llm.invalid/v1?key=x", "https://user:pass@llm.invalid/v1", "https://127.0.0.1/v1"):
             self.assertEqual(normalize(url), "")
 
+    def test_responses_api_contract(self):
+        import json
+        normalize = m["normalize_llm_endpoint"]
+        self.assertEqual(normalize("https://llm.invalid/v1", "responses"), "https://llm.invalid/v1/responses")
+        self.assertEqual(normalize("https://llm.invalid/v1/responses", "responses"), "https://llm.invalid/v1/responses")
+        self.assertEqual(normalize("https://llm.invalid/v1/chat/completions", "responses"), "https://llm.invalid/v1/responses")
+        payload = {"status":"completed", "output":[{"type":"reasoning"}, {"type":"message", "content":[{"type":"output_text", "text":'{"summary":"原因","next_check":"检查","uncertainty":"待确认"}'}]}]}
+        env = {"CI_NOTIFY_LLM_ENABLED":"true", "CI_NOTIFY_LLM_API_STYLE":"responses", "CI_NOTIFY_LLM_ENDPOINT":"https://llm.invalid/v1", "CI_NOTIFY_LLM_MODEL":"test", "CI_NOTIFY_LLM_API_KEY":"dummy"}
+        with mock.patch.dict("os.environ",env), mock.patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+            result, _ = m["llm_triage"]({"cause":"synthetic"}, [], "")
+            request = opener.return_value.open.call_args.args[0]
+        body = json.loads(request.data)
+        self.assertEqual(request.full_url,"https://llm.invalid/v1/responses")
+        self.assertFalse(body["store"])
+        self.assertIn("input",body)
+        self.assertNotIn("messages",body)
+        self.assertNotIn("temperature",body)
+        self.assertEqual(result["summary"],"原因")
+
     def test_llm_http_forbidden_falls_back(self):
         import urllib.error
         env = {"CI_NOTIFY_LLM_ENABLED": "true", "CI_NOTIFY_LLM_ENDPOINT": "https://llm.invalid/v1", "CI_NOTIFY_LLM_MODEL": "test", "CI_NOTIFY_LLM_API_KEY": "dummy"}
