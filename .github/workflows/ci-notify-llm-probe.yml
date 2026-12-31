@@ -1,0 +1,45 @@
+name: CI LLM synthetic probe (no email)
+on:
+  push:
+    branches: [dot/ci-llm-probe-20261231]
+    paths: ['.github/workflows/ci-notify-llm-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: ${{ github.repository == 'NipcatStudio/orca' && github.ref == 'refs/heads/dot/ci-llm-probe-20261231' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: config/scripts/release
+      - name: Verify configured endpoint with synthetic facts only
+        env:
+          CI_NOTIFY_LLM_ENABLED: 'true'
+          CI_NOTIFY_LLM_ENDPOINT: ${{ secrets.CI_NOTIFY_LLM_ENDPOINT }}
+          CI_NOTIFY_LLM_MODEL: ${{ secrets.CI_NOTIFY_LLM_MODEL }}
+          CI_NOTIFY_LLM_API_KEY: ${{ secrets.CI_NOTIFY_LLM_API_KEY }}
+        shell: python
+        run: |
+          import os
+          import runpy
+          status = "unavailable"
+          try:
+              mod = runpy.run_path("config/scripts/release/nipcat-ci-notify.py")
+              if not all(os.environ.get(k) for k in ("CI_NOTIFY_LLM_ENDPOINT", "CI_NOTIFY_LLM_MODEL", "CI_NOTIFY_LLM_API_KEY")):
+                  status = "missing_config"
+              else:
+                  diagnosis = mod["classify"]("Artifact storage quota has been hit", ["Upload artifact"])
+                  answer, _ = mod["llm_triage"](diagnosis, [("Synthetic test", ["Upload artifact"])], "合成测试，不是真实故障")
+                  if answer and set(answer) == {"summary", "next_check", "uncertainty"}:
+                      status = "pass"
+                  else:
+                      status = "fallback"
+          except Exception:
+              status = "exception"
+          # Do not print the provider response, secrets, or any real logs.
+          print("CI_LLM_PROBE=" + status)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("Synthetic LLM probe: " + status + " (no email, no real CI data).\n")
