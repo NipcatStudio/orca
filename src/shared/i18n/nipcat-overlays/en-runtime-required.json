@@ -1,5 +1,21 @@
 {
   "bots": {
+    "items": {
+      "sync": {
+        "defaultOff": "{{name}} · Off by default",
+        "defaultOn": "{{name}} · On by default",
+        "disable": "Turn off sync",
+        "enable": "Turn on sync",
+        "follow": "Use lane default",
+        "laneOff": "Lane off",
+        "laneOn": "Lane on",
+        "noLane": "No lane",
+        "off": "Off",
+        "on": "On",
+        "send": "Sync to {{channels}}",
+        "stop": "Stop syncing and remove any linked external topic."
+      }
+    },
     "lanes": {
       "clearTempHint_one": "Delete {{count}} idle temp chat",
       "clearTempHint_other": "Delete {{count}} idle temp chats",

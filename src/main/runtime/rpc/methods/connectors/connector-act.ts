@@ -215,7 +215,7 @@ export async function actAsBot(params: ActRequest, context: RpcContext, turn?: B
     ? { turnFor: await botTurnFor(runtime, sessionId, { verifiedSessionId }, turn) }
     : await whomReadIsFor(runtime, bot.id, sessionId, verifiedSessionId, turn)
   const turnPerson = readsPlace(verb, args) ? turnPersonOf(person) : undefined
-  requireStillPostable(request, cloud.cloudFeatures())
+  requireStillPostable(params, cloud.cloudFeatures())
   const toSlack =
     proactiveCard ||
     (source !== undefined

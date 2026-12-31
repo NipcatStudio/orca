@@ -13,7 +13,7 @@ import { ownerTypedWords, TIDY_UP_OPS_PILOT_FILE } from './bot-memory-ops-pilot'
 import { ownerChatLines, TIDY_UP_ARCHIVE } from './bot-memory-tidy-up'
 import { tidyUpFileText } from './bot-memory-tidy-up-draft'
 
-const READD_GUARD_MS = 14 * 24 * 60 * 60 * 1000
+export const READD_GUARD_MS = 14 * 24 * 60 * 60 * 1000
 const SAME_LINE = 0.8
 /** Share of the line's key words the owner's own words must hold for the owner to have asked. */
 const OWNER_ASKED = 0.5

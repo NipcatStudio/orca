@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync, zstdCompressSync } from 'node:zlib'
 import { create as createTar, Header, Pax } from 'tar'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAIN_RELEASE_REPO_URL } from '../../../shared/updater/release-channel'
+import { MAIN_RELEASE_REPO_URL } from '#shared/updater/release-channel'
 import { downloadAndExtractOrcadRelease } from './orcad-release-archive'
 import {
   fetchWithVerifiedRedirects,

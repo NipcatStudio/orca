@@ -154,7 +154,6 @@ export function MobileBotItemPage({
   )
   const item = afterClose && drawMove(afterClose)
   const now = useNow(60_000)
-  const lastEventId = view.events.at(-1)?.id ?? ''
   const takesSync = useRouteCapability(BOTS_ITEM_EXTERNAL_SYNC_CAPABILITY)
   const takesImages = useRouteCapability(BOTS_ITEM_COMMENT_ATTACHMENTS_RUNTIME_CAPABILITY)
   const stagesImages = useRouteCapability(BOTS_ITEM_ATTACHMENT_STAGING_RUNTIME_CAPABILITY)

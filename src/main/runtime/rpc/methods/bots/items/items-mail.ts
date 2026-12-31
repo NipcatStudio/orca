@@ -3,25 +3,16 @@
 // note; the owner's answer mails the chat that asked instead, while it takes mail; same-bot sibling-chat
 // changes only show the passive chat note without waking the bot.
 import { botWorkChoiceTexts } from '#shared/bots/settings/bot-work-choice-texts'
-<<<<<<< HEAD
 import type { Bot } from '#shared/bot-types'
 import { botItemEventId, type BotItemActor } from '#shared/bots/items/bot-items'
-import type { BotItemDelivery, BotItemMailResult } from '../../../../../bots/bot-item-owed-mail'
-import { nativeChatBotNoteAskedItems } from '#shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
-import type { AgentJournalMessageItem } from '#shared/agent-session/journal/agent-session-journal-types'
-import { BOT_ITEM_MAIL_SENDER } from '#shared/bots/items/bot-item-mail-sender'
-import { isAnother, whomByAccess } from '../../../../../bots/turns/bot-read-for'
-=======
-import type { Bot } from '../../../../../../shared/bot-types'
-import { botItemEventId, type BotItemActor } from '../../../../../../shared/bots/items/bot-items'
 import type {
   BotItemDelivery,
   BotItemMailResult
 } from '../../../../../bots/items/bot-item-owed-mail'
-import { nativeChatBotNoteAskedItems } from '../../../../../../shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
-import type { AgentJournalMessageItem } from '../../../../../../shared/agent-session/journal/agent-session-journal-types'
-import { BOT_ITEM_MAIL_SENDER } from '../../../../../../shared/bots/items/bot-item-mail-sender'
->>>>>>> ce7dbe1302c (feat(automations): archive Codex threads and guard 120K context rollover)
+import { nativeChatBotNoteAskedItems } from '#shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
+import type { AgentJournalMessageItem } from '#shared/agent-session/journal/agent-session-journal-types'
+import { BOT_ITEM_MAIL_SENDER } from '#shared/bots/items/bot-item-mail-sender'
+import { isAnother, whomByAccess } from '../../../../../bots/turns/bot-read-for'
 import { botMailSession, botMailSessionStillCurrent } from '../../../../../bots/chats/bot-mail-chat'
 import { laneMailTarget, laneMailStillCurrent } from '../../../../../bots/bot-lane-mail'
 import {
@@ -46,12 +37,7 @@ import {
   getAgentSessionAttachmentStore
 } from '../../../../../native-chat/agent-session-attachments/agent-session-attachment-store-registry'
 import { agentSessionAttachmentReferences } from '../../../../../native-chat/agent-session-attachments/agent-session-attachment-references'
-<<<<<<< HEAD
-import type { BotItemNoteBy } from '#shared/bots/items/bot-item-note'
 import { normalizeBotItemOwner } from '#shared/bots/items/bot-item-owner'
-=======
-import { normalizeBotItemOwner } from '../../../../../../shared/bots/items/bot-item-owner'
->>>>>>> ce7dbe1302c (feat(automations): archive Codex threads and guard 120K context rollover)
 import { appendBotItemNote, botItemNote } from '../../../../../bots/items/bot-item-chat-notes'
 import { isLaneMailReplacementPending } from '../../../../../bots/bot-lane-mail'
 import {

@@ -7,10 +7,7 @@ import {
   isQuietBotResult,
   type QuietBotResultMatchKind
 } from '../../../bot-quiet-result'
-import {
-  isAgentSessionReplyBoundary,
-  isAgentSessionWakeupBoundary
-} from '../../../agent-session/journal/agent-session-reply-boundary'
+import { isAgentSessionWakeupBoundary } from '../../../agent-session/journal/agent-session-reply-boundary'
 import { deriveNativeChatRowContent } from '../row-content/native-chat-row-content'
 import type { TaskTeardownSuffix } from '../../../agent-session/requests/turn-reply-task-teardown'
 import { nativeChatBeforeMarker } from './native-chat-quiet-turns'

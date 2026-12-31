@@ -26,10 +26,6 @@ import {
   assertBotItemLinkRoom,
   uniqueBotItemLinks
 } from '../../../../../bots/items/bot-items-input'
-import type { OrchestrationDb } from '../../../../orchestration/db/orchestration-db'
-import type { Bot } from '#shared/bot-types'
-import type { RuntimeAutomationCommands } from '../../../../integrations/automations/runtime-automation-commands'
-import { itemWaitFacts, type ItemWaitFacts } from '#shared/automations/item-wait-events'
 import { commentAsMaker, requireMakerCommentChat } from './maker-comment'
 import {
   currentChat,
@@ -138,10 +134,9 @@ const SET = defineMethod({
       ask !== undefined || Boolean(comment?.trim()),
       shouldSuppressSlackOriginAsk
     )
-    const question =
-      !slackCard.suppressSlackOriginCard && asks
-        ? await questionInItsChat(context, writer, item)
-        : null
+    const question = slackCard.slackOrigin
+      ? questionInItsChat(context, writer, slackCard.slackOrigin)
+      : null
     const targetChatId = itemRecipientChatId(context.runtime, item)
     const changes = {
       ...(closing ? { closedFor: await closingChatActsFor(context, writer, item.uid) } : {}),

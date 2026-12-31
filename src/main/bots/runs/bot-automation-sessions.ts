@@ -27,7 +27,6 @@ import { chatIsIdle, stopChat } from '../../external-conversations/external-conv
 import { botChatTakingMail } from '../../runtime/rpc/methods/bots/chats/chat-reach'
 import { botChatGone } from '../../runtime/integrations/automations/runtime-automation-target'
 import { isBotGroupMemberSession } from '#shared/bots/groups/bot-group'
-import { botHomes } from '#shared/bots/chats/bot-home-of'
 import { sendBotGroupAutomationRun } from '../groups/bot-group-automation-run'
 import { runtimeBotGroups } from '../groups/bot-group-runtime'
 import { automationHome } from '../access/bot-conversation-acts-for'

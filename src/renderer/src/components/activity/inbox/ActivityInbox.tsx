@@ -130,7 +130,6 @@ export default function ActivityInbox({
   )
   const {
     agentEntries,
-    hiddenUnread,
     countedBotsByKey,
     entries: listedEntries
   } = useHostFilteredActivityInboxEntries({

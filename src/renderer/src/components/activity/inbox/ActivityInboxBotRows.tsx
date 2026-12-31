@@ -39,7 +39,7 @@ function readBotsNeedingYouKey(): string {
     .join('\u0001')
 }
 
-type ActivityInboxBotSources = {
+export type ActivityInboxBotSources = {
   /** Bots with items in Needs you; their items are read, since read items stay listed until cleared. */
   bots: ActivityInboxBot[]
   requests: readonly HostAccessRequest[]

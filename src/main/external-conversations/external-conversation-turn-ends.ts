@@ -1,3 +1,4 @@
+import type { EndedTurnReplies } from './external-conversation-reply-fill'
 import type { SlackNotice } from './external-conversation-reply-recovery'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { answersThroughOutbox } from '../../shared/agent-session/journal/journal-connector-reply'

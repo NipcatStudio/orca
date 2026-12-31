@@ -236,7 +236,7 @@ export class ConnectorReplyRecovery {
     this.watch(chat, sessionId)
     const rejectionOf = (submission: AgentJournalSubmission) =>
       this.rejectionOf(sessionId, submission)
-    const view = await readReplyEvidence(chat, sessionId, unfilled, rejectionOf)
+    const view = await readReplyEvidence(journal, chat, sessionId, unfilled, rejectionOf)
     const { snapshot } = view
     const turns = view.turns()
     // Requests a turn with no verdict yet claims: owed and watched until it has one. Requests

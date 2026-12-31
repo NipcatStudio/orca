@@ -10,8 +10,6 @@ import {
   type BotItemShowRead,
   type BotItemsListRead
 } from '#shared/bots/items/bot-item-schema'
-import type { BotItem, BotItemCommentSkill, BotItemStatus } from '#shared/bots/items/bot-items'
-import { botItemStatusFields } from '#shared/bots/items/bot-item-status-fields'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'

@@ -9,17 +9,7 @@ import { botTarget } from '@/lib/bot-hosts'
 import { routeBotOpen, type RoutableBotHome } from '@/lib/workspace/ownership/route-bot-open'
 import { isCurrentTabWindowWorkspace } from '@/lib/workspace/ownership/window-ownership-client'
 import { useAppStore } from '@/store'
-<<<<<<< HEAD
-import { worktreeHostFoldsUnicodeSpellings } from '@/runtime/hosts/platform/worktree-host-folds-unicode-spellings'
-import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
-import {
-  getRuntimeTargetHostId,
-  runtimeTargetEnvironmentId
-} from '@/runtime/rpc/targets/runtime-client-target'
-=======
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
->>>>>>> 161a6f36156 (feat(ui): navigate bot items and history, filter Activity and preview mobile HTML)
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
 import {
   buildFileLinkActions,
@@ -35,7 +25,6 @@ import {
   isTerminalLinkDirectActivation
 } from '@/components/terminal-pane/links/gestures/terminal-link-activation'
 import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
-import { isPathInsideWorktree } from '#shared/terminal/links/terminal-links'
 import type { BotItemLinkView } from '#shared/bots/items/bot-items'
 import { createNativeChatFileHref } from '#shared/native-chat/file-access/native-chat-href-routing'
 import { resolveNativeChatFileLink } from '../../../native-chat/links/actions/native-chat-file-link'

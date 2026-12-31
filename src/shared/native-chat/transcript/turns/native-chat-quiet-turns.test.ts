@@ -5,10 +5,7 @@ import { nativeChatAutomationTurnKeys } from './native-chat-automation-turns'
 import { nativeChatDirectUserTurnKeys } from '../../../bot-quiet-dirty-tail'
 import { nativeChatQuietTurns, nativeChatUndrawnQuietAnswers } from './native-chat-quiet-turns'
 import { foldToolMessages } from '../../tools/native-chat-tool-fold'
-import {
-  AGENT_SESSION_REPLY_BOUNDARY_FRAME,
-  AGENT_SESSION_REPLY_BOUNDARY_TEXT
-} from '../../../agent-session/journal/agent-session-reply-boundary'
+import { AGENT_SESSION_REPLY_BOUNDARY_FRAME } from '../../../agent-session/journal/agent-session-reply-boundary'
 import { nativeChatTurnAnswerRows, nativeChatTurnFoldRow } from '../folding/native-chat-turn-fold'
 
 let clock = 0
@@ -183,7 +180,7 @@ it('preserves an earlier reply across a reply boundary or durable task card when
     blocks: [
       {
         type: 'text',
-        text: AGENT_SESSION_REPLY_BOUNDARY_TEXT,
+        text: '',
         providerFrame: {
           ...AGENT_SESSION_REPLY_BOUNDARY_FRAME,
           payload: { head: '', byteLength: 0, digest: '', truncated: false }

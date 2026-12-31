@@ -11,6 +11,7 @@ import {
 } from '#shared/bots/access/bot-acts-for'
 import { inlineUntrusted } from '#shared/quoted-text-fence'
 import type { Bot } from '#shared/bot-types'
+import { isBuiltInConnectorSource } from '#shared/connectors/external-conversation-link'
 import type { ConnectorTurnPerson } from '../../connector-cloud/connector-actions'
 import {
   formatOrcaSessionAddress,
@@ -138,6 +139,9 @@ export function turnPersonOf(whom?: BotRequestPerson): ConnectorTurnPerson | und
     return undefined
   }
   const { source, userId } = whom
+  if (source !== 'orca' && !isBuiltInConnectorSource(source)) {
+    return undefined
+  }
   const workspaceId = source === 'orca' ? source : whom.workspaceId
   return workspaceId ? { source, workspaceId, userId } : undefined
 }

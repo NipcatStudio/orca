@@ -224,7 +224,6 @@ it('keeps zero waiters across 10 expired retries, policy withdrawal, and Linux m
   eq([during, active(), tokens[0]?.cancelled, tc()], [false, false, false, 0])
   run(adv(STALL + 60_000), eq([st(), n(errSpy), outcomes.length], [mSt, 0, 0]))
 })
-<<<<<<< HEAD
 it('probes metered networks at most once per release without burning retries, while manual and team updates bypass', async () => {
   make(fail)
   metered.mockResolvedValue(true)

@@ -338,17 +338,6 @@ export function BotItemBody(
                                 item={item}
                                 disabled={deleted}
                               />
-                              <dt className="leading-6 text-muted-foreground">
-                                {t('bots.items.field.chat', 'Chat')}
-                              </dt>
-                              <dd className="flex h-6 items-center">
-                                <BotItemChatLink
-                                  bot={bot}
-                                  item={item}
-                                  chat={chat}
-                                  title={chatTitle}
-                                />
-                              </dd>
                               {item.doneMeans ? (
                                 <>
                                   <dt className="leading-[18px] text-muted-foreground">

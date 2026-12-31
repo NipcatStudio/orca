@@ -300,6 +300,7 @@ export function collectLiveSwitchViolations(filePath, sourceText, passes) {
 }
 
 export async function unregisteredWebOverlays(root) {
+  const ts = getTypeScript()
   const dir = path.join(root, I18N_RUNTIME_DIR)
   const source = await fs.readFile(path.join(dir, 'bundled-locale-catalogs.web.ts'), 'utf8')
   const imports = new Set(

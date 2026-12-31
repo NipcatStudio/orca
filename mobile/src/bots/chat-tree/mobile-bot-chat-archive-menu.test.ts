@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
-import type { BotChatTreeChat } from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
+import type { BotChatTreeChat } from '#shared/bots/chat-tree/bot-chat-tree'
 import {
   createFakeRpcClient,
   rpcSuccess,

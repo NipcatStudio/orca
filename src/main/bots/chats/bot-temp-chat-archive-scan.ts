@@ -34,7 +34,7 @@ import { hasQueuedRecoverableSubmission } from './bot-finished-chat-eligibility'
 import { hostChatIsIdle } from '../bot-lane-idle-guard'
 import type { BotItemsRemote } from '../items/bot-items-ops'
 import { sideChatBoundAutomations } from '../runs/bot-side-chat-active-runs'
-import { isThreadLinkedChat, taskChatInUse } from './bot-finished-chat-close'
+import { botChatInUseSince, isThreadLinkedChat } from './bot-finished-chat-close'
 import { chatPersonOf } from '../team-share/chat-tab-person'
 
 export type TempChatCandidate = {
@@ -213,7 +213,7 @@ export async function tempChatArchiveBlocked(input: ArchiveBlockInput): Promise<
   if (tabPeople?.some((person) => person !== 'owner')) {
     return true
   }
-  if (await taskChatInUse(host, store, sessionId, closedAt)) {
+  if (await botChatInUseSince(host, store, sessionId, closedAt)) {
     return true
   }
   if (await hasQueuedRecoverableSubmission(host, sessionId)) {

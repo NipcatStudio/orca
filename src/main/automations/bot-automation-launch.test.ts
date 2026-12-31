@@ -1,6 +1,5 @@
 import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createAutomationLaunchGate } from './launch/automation-launch-gate'
 import { runAutomationLaunch } from './dispatch/automation-launch-runner'
 import { updateAutomationRun } from '../persistence/scheduling-automations/automation-run-operations'
 import { getDefaultPersistedState } from '#shared/orca-profiles/constants'
@@ -20,13 +19,7 @@ import type { BotRunFields } from '../bots/runs/bot-run-message-body'
 import { readBotActingTurn } from '../bots/access/bot-request-asker'
 import { makeTestBot } from '../bots/core/bot.test-fixture'
 import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
-import {
-  createBotAutomationDispatcher,
-  type BotAutomationSessions,
-  type BotRunThreads
-} from './bot-automation-launch'
-import type { LinkableChat } from '../external-conversations/external-conversation-chat-delivery'
-import type { ConversationKey } from '../external-conversations/external-conversation-types'
+import { createBotAutomationDispatcher, type BotAutomationSessions } from './bot-automation-launch'
 
 const ALICE_ID = 'acct-alice'
 const alice: BotRequestAsker = {

@@ -6,7 +6,10 @@ import {
   makeSentPostNote
 } from '#shared/bots/automations/bot-automation-result-note'
 import { redactPostText } from '#shared/connectors/connector-post-redaction'
-import type { ConnectorSource } from '#shared/connectors/external-conversation-link'
+import {
+  isBuiltInConnectorSource,
+  type ConversationSource
+} from '#shared/connectors/external-conversation-link'
 import { slackPlaceOfConversation } from '#shared/connectors/slack-place'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { writeStructuredAgentSessionOrcaNote } from '../native-chat/agent-session-wire/structured-agent-session-orca-note'
@@ -27,10 +30,13 @@ export const installConnectorPostNotes = (from: PostNoteStore): void => void (st
 /** Writes the posts into the bot's own chat, each once and never into the chat that sent it. It
  *  never throws: the posts are out, and the person's answer must arrive either way. */
 export async function notePostsInChat(
-  source: ConnectorSource,
+  source: ConversationSource,
   chat: { sessionId: string; bot?: { kind: string; botId: string } },
   posts: readonly SentPost[]
 ): Promise<void> {
+  if (!isBuiltInConnectorSource(source)) {
+    return
+  }
   const host = getStructuredAgentSessionHost()
   const bot = store?.getBots().find(({ id }) => id === chat.bot?.botId)
   const owed = posts.filter((post) => post.botId === bot?.id && post.from !== chat.sessionId)

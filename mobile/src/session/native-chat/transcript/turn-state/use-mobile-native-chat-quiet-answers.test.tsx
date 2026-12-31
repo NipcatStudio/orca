@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
+import type { NativeChatMessage } from '#shared/native-chat/native-chat-types'
 import { phoneBotSchema } from '../../../../bots/core/host-bots-operations'
 import type { RouteBot } from '../../../../bots/panel/use-route-bot'
 import { MobileNativeChatBotIdentityContext } from '../../mobile-native-chat-bot-identity'

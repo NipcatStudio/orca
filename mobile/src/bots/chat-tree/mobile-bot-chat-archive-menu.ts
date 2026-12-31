@@ -1,8 +1,5 @@
 // Pure menu and restore-request logic for archived mobile bot chats.
-import {
-  botChatOffersDelete,
-  type BotChatTreeChat
-} from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
+import { botChatOffersDelete, type BotChatTreeChat } from '#shared/bots/chat-tree/bot-chat-tree'
 
 export type MobileBotChatMenuAction = {
   kind: 'open' | 'restore' | 'delete'

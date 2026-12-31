@@ -133,7 +133,7 @@ export function isLaterSubmission(
 }
 
 /** Whether a submission is terminal/dead and will not run a later turn. */
-function isNonLiveSubmission(sub: AgentJournalSubmission): boolean {
+export function isNonLiveSubmission(sub: AgentJournalSubmission): boolean {
   return (
     sub.dispatchState === 'rejected' ||
     sub.notAnswered !== undefined ||

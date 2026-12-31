@@ -17,11 +17,8 @@ import {
 import type { BotMemoryHistoryRow } from '#shared/bots/soul-memory/bot-memory-history'
 import { tidyUpSupported, type Bot } from '#shared/bot-types'
 import { lookAroundSupported } from '#shared/bots/look-around/bot-look-around'
-import { chatsText, type TidyUpChat } from '../bot-memory-tidy-up-chats'
+import { TIDY_UP_CHATS, type TidyUpChat } from '../bot-memory-tidy-up-chats'
 import { memoryFilesText, type TidyUpMemoryFile } from '../bot-memory-tidy-up-files'
-import { journalRowReplyText } from '#shared/agent-session/view/messages/antigravity-invented-user-turn'
-import { nativeChatProseToMarkdown } from '#shared/native-chat/transcript/row-content/native-chat-prose'
-import type { NativeChatTurnJournal } from '#shared/native-chat/transcript/turns/native-chat-turn-membership'
 import { fenceQuotedText } from '#shared/quoted-text-fence'
 import { sliceTailAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
 import { BOT_MEMORY_ARCHIVE_TOPIC } from '#shared/bots/soul-memory/bot-memory-archive'
@@ -47,10 +44,6 @@ export const TIDY_UP_TARGET_FACTS = 60
 export const TIDY_UP_MAX_NEW_FACTS = 6
 /** Lines a tidy-up may file into topic files in one run. */
 export const TIDY_UP_MAX_FILED = 20
-/** Maximum chats, initial share per chat and shared budget in UTF-16 code units. */
-export const TIDY_UP_CHATS = { max: 20, chars: 4_000, total: 40_000 } as const
-/** How much of the topic files and the archive the run reads. */
-export const TIDY_UP_MEMORY_FILES = { topic: 3_000, topics: 12_000, archive: 6_000 } as const
 /** Its chats are read back this far the first time. */
 export const TIDY_UP_FIRST_LOOKBACK_MS = 24 * 60 * 60 * 1000
 export const TIDY_UP_ARCHIVE = BOT_MEMORY_ARCHIVE_TOPIC
@@ -274,35 +267,6 @@ export function chatsSpokenInSince<T extends Pick<AgentSessionRecord, 'lastTurn'
   return records
     .filter((record) => spokenAt(record) >= since)
     .toSorted((a, b) => spokenAt(b) - spokenAt(a))
-}
-
-/**
- * The owner's own messages since `since`, and the bot's replies in turns only the owner asked: a
- * turn that also took mail, a connector or automation delivery, or one Orca can't place, gives
- * nothing of the bot's, so what an outside sender said never comes back as the bot's own words.
- */
-export function ownerChatLines(
-  journal: Pick<NativeChatTurnJournal, 'items' | 'submissions'>,
-  since: number
-): TidyUpChat['lines'] {
-  const ownerTurns = ownerOnlyTurns(journal)
-  return journal.items.flatMap(({ itemId, body, observedAt, turnScope }) => {
-    if (body.kind !== 'message' || observedAt < since) {
-      return []
-    }
-    const owner = isUntaggedUserMessage(body)
-    const turn = turnScope?.kind === 'turn' ? turnScope.turnItemId : null
-    const reply = body.role === 'assistant' && turn !== null && ownerTurns.has(turn)
-    const text = journalRowReplyText(
-      itemId,
-      body.role,
-      nativeChatProseToMarkdown(body.blocks)
-    ).trim()
-    if (!text || !(owner || reply)) {
-      return []
-    }
-    return [owner ? { by: 'owner', text: botGroupTurnWords(text) } : { by: 'bot', text }]
-  })
 }
 
 /** Reserve each chat's usual share, then give the spare room to the newest chats first. */

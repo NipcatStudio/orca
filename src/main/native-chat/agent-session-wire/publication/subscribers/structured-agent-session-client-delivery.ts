@@ -8,7 +8,6 @@ import { StructuredAgentSessionSavedStatus } from '../../observations/structured
 import { createStructuredAgentSessionHostRequestFailures } from '../../observations/structured-agent-session-host-request-failures'
 import { createStructuredAgentSessionCommandReads } from '../../options/structured-agent-session-command-reads'
 import type { AgentJournalRenderItem } from '#shared/agent-session/journal/agent-session-journal-types'
-import { AgentSessionRefusalError } from '#shared/agent-session/failures/agent-session-wire-refusals'
 import type { AgentChildWorkView } from '#shared/agent-status/child-work/agent-status-child-work-view'
 import type { SqlAgentSessionJournal as AgentSessionJournal } from '../../../agent-session-journal/store/journal-sql-store'
 import { structuredSessionBackgroundTasksView } from '#shared/agent-session/view/structured-session-background-tasks-view'

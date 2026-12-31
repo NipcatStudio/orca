@@ -1,5 +1,4 @@
 import { app, nativeTheme, powerMonitor, shell } from 'electron'
-import { performance } from 'node:perf_hooks'
 import { join } from 'node:path'
 import { startDesktopCrashObservers } from './desktop-start-shared'
 import { initializeSharedCodexServerRollout } from '../codex/app-server/shared-servers/codex-shared-server-rollout'

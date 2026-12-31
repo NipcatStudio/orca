@@ -13,6 +13,7 @@ import { conversationReplyFill, journalAskedByOwner } from './external-conversat
 import { usageLimitReplyPause } from './external-conversation-reply-pause'
 import { liveEmptyTurnRetry } from './external-conversation-reply-empty-retry'
 import { ConnectorReplyRecovery } from './external-conversation-reply-recovery'
+import { restoreSlackPause } from './external-conversation-restart-cuts'
 import { replyHandoff } from './external-conversation-reply-handoff'
 import { wakeReplyDrainers, type ReplyDrainers } from './connector-replies-filled'
 import { LocalTurnReplyQueue } from './local-turn-reply-queue'
@@ -31,7 +32,8 @@ export function connectorReplyOutbox(
       chats: { structuredAgentSessionLaunchContinuation: { continued: Promise<unknown> } }
     }
   },
-  signal: AbortSignal
+  signal: AbortSignal,
+  tell: Parameters<typeof restoreSlackPause>[1]
 ) {
   const journal = () => getStructuredAgentSessionHost()?.deps.store.connectorReplies() ?? null
   const filled = () => wakeReplyDrainers(runtime)
@@ -42,6 +44,8 @@ export function connectorReplyOutbox(
   })
   const usageLimitDisposition = async (sessionId: string, turnItemId: string) =>
     getStructuredAgentSessionHost()?.usageLimitContinue.disposition(sessionId, turnItemId)
+  const pendingReplyTurn = async (id: string, turn: string) =>
+    getStructuredAgentSessionHost()?.usageLimitContinue.pendingReplyTurn(id, turn)
   const { retry, settleWith } = liveEmptyTurnRetry(journal, getStructuredAgentSessionHost, signal)
   const handoff = replyHandoff(
     getStructuredAgentSessionHost,
@@ -52,7 +56,7 @@ export function connectorReplyOutbox(
   const fill = conversationReplyFill(
     journal,
     filled,
-    usageLimitReplyPause(journal, usageLimitDisposition, async (sessionId) => {
+    usageLimitReplyPause(journal, pendingReplyTurn, async (sessionId) => {
       const shown = await getStructuredAgentSessionHost()?.readUsageLimitContinue(sessionId)
       return shown?.state === 'scheduled' ? (shown.continueAt ?? shown.resetsAt) : undefined
     }),
@@ -74,6 +78,7 @@ export function connectorReplyOutbox(
     handoff,
     filled,
     usageLimitDisposition,
+    restorePause: restoreSlackPause(store, tell, signal),
     retrySending: retry.sending,
     // This start's own continuations of restart cuts claim first; whatever they left closes then.
     continuationsSettled: runtime.parts.chats.structuredAgentSessionLaunchContinuation.continued
@@ -111,6 +116,7 @@ export function connectorReplyOutbox(
   })
   boot()
   return {
+    slackNotice: recovery.slackNotice,
     fill: async (turn: Parameters<typeof fill>[0]) => {
       const filledTurn = await fill(turn)
       recovery.turnEnded(turn.sessionId)

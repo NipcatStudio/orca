@@ -92,7 +92,7 @@ export async function botChatFor(
   store: ExternalConversationLinkStore,
   bots: ConversationBots | undefined,
   key: ConversationKey,
-  bot: ExternalConversationBot,
+  target: ExternalConversationBot,
   message: Pick<ConversationOpener, 'asker' | 'memorySource' | 'overrides'> &
     Partial<ConnectorMessage> & { deliveryId?: string },
   signal?: AbortSignal

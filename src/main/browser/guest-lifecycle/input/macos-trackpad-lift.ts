@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
-type MacTrackpadPhase = 'begin' | 'lift' | 'cancel'
+export type MacTrackpadPhase = 'begin' | 'lift' | 'cancel'
 
 const requireNative = createRequire(import.meta.url)
 const listeners = new Set<(phase: MacTrackpadPhase) => void>()

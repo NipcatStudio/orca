@@ -6,11 +6,9 @@ import { chatsText } from '../bot-memory-tidy-up-chats'
 import {
   memoryFilesText,
   TIDY_UP_PROMPT_OPENING,
-  tidyUpChatsText,
   type TidyUpChat,
   type TidyUpMemoryFile
 } from './bot-memory-tidy-up'
-
 
 // Workflow only, never how the bot sounds.
 export function tidyUpOpsPrompt(input: {

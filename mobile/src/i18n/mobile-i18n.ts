@@ -8,7 +8,7 @@ import { pseudoLocalizeString } from '../../../src/shared/i18n/pseudo-localizati
 import { DEFAULT_UI_LOCALE, type SupportedUiLocale } from '../../../src/shared/i18n/ui-locale'
 import enRuntimeRequired from './en-runtime-required.json'
 import enOverlay from './nipcat-overlays/en-runtime-required.json'
-import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalog'
+import { mergeLocaleCatalog } from '#shared/i18n/merge-locale-catalog'
 import { importLocaleCatalog, onLocaleCatalogArrival } from './locale-catalog-imports'
 import { createListenerSet } from '../../../src/shared/collections/listener-set'
 

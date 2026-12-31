@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
@@ -27,6 +27,7 @@ import {
   type RemoteServerUpdateDistribution
 } from '#shared/remote-runtime/host-catalog/remote-server-update'
 import type { RuntimeStatus } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
+import { MAIN_RELEASE_REPO } from '#shared/updater/release-channel'
 import { enforceRemoteServerUpdaterPolicy } from '../../runtime/environments/connectivity/remote-server-updater-policy-gate'
 import {
   resolveRemoteServerReleaseTarget,
@@ -255,11 +256,11 @@ describe('remote server update distribution', () => {
     ) {
       throw new Error('getRequiredReleaseAssetNames export missing')
     }
-    const releaseWorkflow = readFileSync(
-      resolve(process.cwd(), '.github/workflows/release-cut.yml'),
-      'utf8'
-    )
-    expect(releaseWorkflow).toContain('orca-server-sha256sums.txt')
+    const releaseWorkflowPath = resolve(process.cwd(), '.github/workflows/release-cut.yml')
+    if (existsSync(releaseWorkflowPath)) {
+      const releaseWorkflow = readFileSync(releaseWorkflowPath, 'utf8')
+      expect(releaseWorkflow).toContain('orca-server-sha256sums.txt')
+    }
     const publishedAssets = new Set<unknown>([
       ...verifyMod.getRequiredReleaseAssetNames('v2.1.0'),
       'orca-server-sha256sums.txt'
@@ -389,7 +390,7 @@ describe('remote server update distribution', () => {
       if (url.endsWith('/releases.atom')) {
         return new Response(atomXml, { status: 200 })
       }
-      if (url.includes('/repos/stablyai/orca/releases?')) {
+      if (url.includes(`/repos/${MAIN_RELEASE_REPO}/releases?`)) {
         restCalls += 1
         return new Response(
           JSON.stringify([

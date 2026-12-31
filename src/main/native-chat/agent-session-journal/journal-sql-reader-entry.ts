@@ -12,7 +12,7 @@ import type {
   JournalSqlReaderRequest,
   JournalSqlReaderReply
 } from './journal-sql-reader-protocol'
-import { prepareJournalDomainImport, type JournalDomainImport } from './journal-domain-import'
+import type { JournalDomainImport } from './journal-domain-import'
 import { readJournalSqlDatabase } from './chat-reads/journal-sql-database-read'
 import { readJournalSqlFindTexts, readJournalSqlPoint } from './journal-sql-point-read'
 import { readJournalDomainHistoryFrame } from './history/journal-domain-history-page'

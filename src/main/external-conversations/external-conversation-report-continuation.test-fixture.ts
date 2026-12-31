@@ -125,7 +125,6 @@ export function turnRecordItem(input: {
     }
   }
 }
-export { usageLimitStatusItem } from './external-conversation-report-item-fixtures.test-fixture'
 
 export function openReportContinuationStore() {
   const dir = mkdtempSync(join(tmpdir(), 'orca-report-continue-'))

@@ -5,8 +5,8 @@ import type {
   BotItemCommentSkill,
   BotItemExternalSync,
   BotItemStatus
-} from '../../../../src/shared/bots/items/bot-items'
-import { botItemStatusFields } from '../../../../src/shared/bots/items/bot-item-status-fields'
+} from '#shared/bots/items/bot-items'
+import { botItemStatusFields } from '#shared/bots/items/bot-item-status-fields'
 import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
 import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'

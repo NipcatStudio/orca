@@ -14,7 +14,7 @@ import {
   formatMessagePointer
 } from '../formatting/message-formatting'
 import { structuredAgentSessionBlocksTooLarge } from '#shared/rpc-contract/structured-agent-session/structured-agent-session-message-params'
-import { botItemMailImageBlocks, hasMailImages } from './bot-item-mail-images'
+import { hasMailImages } from './bot-item-mail-images'
 import {
   structuredMailBatchSource,
   structuredMailMessage,

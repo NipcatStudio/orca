@@ -1,3 +1,4 @@
+import { net } from 'electron'
 import { MAIN_RELEASE_REPO } from '#shared/updater/release-channel'
 import { fetchWithElectronClientRequest } from '../../../host/electron-client-request-fetch'
 import { prepareElectronUpdaterProxySession } from '../../lifecycle/electron-updater-proxy-session'
@@ -43,7 +44,11 @@ export async function downloadAsset(
           ? { Authorization: `Bearer ${token}`, Accept: 'application/octet-stream' }
           : undefined
     })
-    const response = await fetchWithElectronClientRequest(request, session, 'omit')
+    const response = await fetchWithElectronClientRequest(request, {
+      request: (options) => net.request(options),
+      proxySession: session,
+      credentialsMode: 'omit'
+    })
     if (response.status === 200 && response.body) {
       return stream(response.body)
     }

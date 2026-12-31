@@ -1,10 +1,10 @@
 // Keeps shown and refreshed first-screen finished workers across refreshes, dropping any running again.
-import type { BotChatTreeWorker } from '../../../../src/shared/bots/chat-tree/bot-chat-tree'
+import type { BotChatTreeWorker } from '#shared/bots/chat-tree/bot-chat-tree'
 import {
   botChatTreeCursor,
   finishedRefOrder,
   mergeShownFinished
-} from '../../../../src/shared/bots/workspaces/bot-workspace-chats'
+} from '#shared/bots/workspaces/bot-workspace-chats'
 
 export type PhoneBotChatPage = {
   workers: BotChatTreeWorker[]

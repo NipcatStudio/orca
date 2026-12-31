@@ -21,7 +21,7 @@ import { botItemCountsForClient, botItemsForClient } from './waiting-compat'
 import { parseCursor } from './write-support'
 
 /** Each row as the panel shows it: a teammates' item names them. */
-async function ownerViews(
+export async function ownerViews(
   context: RpcContext,
   botId: string,
   records: readonly BotItemRecord[],

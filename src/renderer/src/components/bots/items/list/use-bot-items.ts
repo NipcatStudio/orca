@@ -1,27 +1,17 @@
 // A bot's items as its Items tab shows them (every open one, closed ones by page), read from the bot's
 // host and re-read when its items or workers change; and the owner's writes to them.
 import { botRefKey, callBotRpc, type BotRef } from '@/lib/bot-hosts'
-import { onBotsChanged } from '@/lib/bots-changed-window-event'
 import type { Bot } from '#shared/bot-types'
-import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import {
   BOT_ITEM_LIMITS,
   type BotItem,
   type BotItemCommentSkill
 } from '#shared/bots/items/bot-items'
-import { botItemsWhoseParams, type BotItemsWhose } from '#shared/bots/chats/bot-chat-people'
 import type { BotItemsListRead } from '#shared/bots/items/bot-item-schema'
-import { loadBotItemsList, type BotItemsListCall } from '#shared/bots/items/bot-items-list-load'
-import type { BotChangeKind, BotChangeScope } from '#shared/bots/core/bot-change-scope'
+import { loadBotItemsList } from '#shared/bots/items/bot-items-list-load'
+import type { BotChangeKind } from '#shared/bots/core/bot-change-scope'
 import { botItemsNoticeParts } from '#shared/bots/items/bot-items-notice-parts'
-import { BotReadMoreFailed } from '#shared/bots/core/bot-read-more-failed'
-import { addBotReadAsk, botReadLoadAsk, type BotReadAsk } from '../../hosts/bot-host-read-asks'
-import {
-  documentHidden,
-  onBotDocumentVisibilityChange,
-  onBotSystemResumed,
-  onBotWindowFocus
-} from '@/lib/bot-visibility-listener'
+import { documentHidden } from '@/lib/bot-visibility-listener'
 import {
   createBotHostRead,
   useBotHostRead,

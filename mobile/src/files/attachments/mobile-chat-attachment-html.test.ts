@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   AttachmentTextSource,
   type AttachmentTextRequest
-} from '../../../../src/shared/attachment-text/attachment-text-source'
-import { MAX_FILE_RANGE_READ_BYTES } from '../../../../src/shared/file-content/file-range-read'
+} from '#shared/attachment-text/attachment-text-source'
+import { MAX_FILE_RANGE_READ_BYTES } from '#shared/file-content/file-range-read'
 import {
   loadMobileChatAttachmentHtml,
   MOBILE_CHAT_ATTACHMENT_HTML_MAX_BYTES

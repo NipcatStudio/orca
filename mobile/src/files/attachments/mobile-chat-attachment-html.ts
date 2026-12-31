@@ -1,5 +1,5 @@
-import type { AttachmentTextSource } from '../../../../src/shared/attachment-text/attachment-text-source'
-import { MAX_FILE_RANGE_READ_BYTES } from '../../../../src/shared/file-content/file-range-read'
+import type { AttachmentTextSource } from '#shared/attachment-text/attachment-text-source'
+import { MAX_FILE_RANGE_READ_BYTES } from '#shared/file-content/file-range-read'
 
 export const MOBILE_CHAT_ATTACHMENT_HTML_MAX_BYTES = 512 * 1024
 

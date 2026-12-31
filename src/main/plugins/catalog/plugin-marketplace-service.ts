@@ -24,8 +24,7 @@ import {
   readMarketplaceSnapshots,
   saveMarketplaceSnapshot
 } from './plugin-marketplace-provenance'
-import { CommunityMarketplaceSeed, removableCatalogSeeds } from './plugin-community-marketplace-seed'
-import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from '#shared/plugins/catalog/plugin-install-link'
+import { removableCatalogSeeds } from './plugin-community-marketplace-seed'
 import type { OrcaCloudCapabilities } from '#shared/orca-profiles/orca-cloud-capabilities'
 import { errorMessage } from '#shared/errors/error-message'
 import { PluginMarketplaceTeamPolicy } from './plugin-marketplace-team-policy'

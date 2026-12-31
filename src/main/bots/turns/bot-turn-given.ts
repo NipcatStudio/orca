@@ -163,7 +163,11 @@ export function launchedBotTurnGiven(launch: {
     : memoryDelivered || emptyInitialMemory
       ? launchedHomeKeys.memory
       : resumedKey('memory')
-  const rendered = launchMemory(files.memory, launch.orcaRules.agent, memoryDelivered || emptyInitialMemory)
+  const rendered = launchMemory(
+    files.memory,
+    launch.orcaRules.agent,
+    memoryDelivered || emptyInitialMemory
+  )
   const memoryText = restored
     ? (restored.memoryText ??
       (restored.memoryHash === fingerprint(files.memory)

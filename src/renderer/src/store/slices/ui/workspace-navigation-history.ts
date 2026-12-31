@@ -41,12 +41,6 @@ export const MAX_WORKSPACE_HISTORY = 50
 
 // Why: entries may be page sentinels, not just worktree IDs; names keep the "worktree" prefix for call-site stability.
 export type WorktreeNavHistorySimpleViewEntry = 'tasks' | 'automations' | 'artifacts' | 'skills'
-const SIMPLE_VIEW_ENTRIES: readonly WorktreeNavHistorySimpleViewEntry[] = [
-  'tasks',
-  'automations',
-  'artifacts',
-  'skills'
-]
 /** One Automations sub-page, so titlebar Back steps through them like any other page. */
 type WorktreeNavHistoryAutomationsPageEntry = {
   kind: 'automations-page'
@@ -358,7 +352,9 @@ export const createWorktreeNavHistorySlice: StateCreator<
   isNavigatingHistory: false,
 
   recordWorktreeVisit: (id, executionHostId) =>
-    set((s) => (isWorktreeVisitSuppressed(id) ? s : (appendWorkspaceVisit(s, id, executionHostId) ?? s))),
+    set((s) =>
+      isWorktreeVisitSuppressed(id) ? s : (appendWorkspaceVisit(s, id, executionHostId) ?? s)
+    ),
   recordViewVisit: (entry) => set((s) => appendHistoryEntry(s, entry)),
   goBackWorktree: () => navigateToIndex(get, set, 'back'),
   goForwardWorktree: () => navigateToIndex(get, set, 'forward')

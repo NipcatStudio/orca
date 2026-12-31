@@ -106,7 +106,7 @@ export class BotConversationActsForStore {
     }
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the schema above pins every column as TEXT.
     return this.db
-      .prepare(`SELECT session_id, acts_for, triggered_by, list_holder, automation_id FROM bot_conversation_acts_for
+      .prepare(`SELECT session_id, acts_for, triggered_by, list_holder, automation_id, new_chat_id FROM bot_conversation_acts_for
        WHERE ${column} IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR acts_for <> ?2)`)
       .all(JSON.stringify(ids), omit) as ActsForRow[]
   }

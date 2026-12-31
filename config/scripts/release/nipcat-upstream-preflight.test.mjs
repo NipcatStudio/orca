@@ -137,7 +137,7 @@ const markdown = 'NativeChatMarkdown.tsx'
 const notes = 'bot-turn-notes.ts'
 const snapshot = 'external-conversation-events-snapshot.ts'
 const connector = 'connector-act.ts'
-const enforce = 'enforceScopedSource(source, ref, args.workspace)'
+const enforce = 'enforceScopedSource(source, ref, args.workspace, verb)'
 
 it.each([
   [
@@ -214,7 +214,7 @@ it.each([
   [
     'D10',
     connector,
-    /if \(localChannel\)([\s\S]+?)enforceScopedSource\(source, ref, args.workspace\)/u,
+    /if \(localChannel\)([\s\S]+?)enforceScopedSource\(source, ref, args.workspace, verb\)/u,
     `${enforce}\n  if (localChannel)$1`
   ],
   ['D11', notes, '&& !skipSiblingChats', ''],

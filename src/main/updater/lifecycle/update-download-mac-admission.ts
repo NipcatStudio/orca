@@ -1,6 +1,6 @@
 import { app, shell } from 'electron'
-import type { ChangelogData, UpdateStatus } from '../../../shared/updater/update-status-types'
-import type { UpdaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
+import type { ChangelogData, UpdateStatus } from '#shared/updater/update-status-types'
+import type { UpdaterCodedMessage } from '#shared/updater/updater-failure-copy'
 import { resolveUnsignedMacReleaseDownloadUrl } from '../mac-install/macos-squirrel-signature'
 import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 import type { UpdateFeed } from '../releases/update-feed'

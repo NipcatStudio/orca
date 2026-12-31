@@ -23,7 +23,7 @@ import {
   SAVE_WORK_CHOICE_RULE
 } from '#shared/bots/settings/bot-work-choice-texts'
 import { botNameLine } from '../../../shared/bots/turns/bot-rules-update-text'
-import { CHAT_APP_IDENTITY, renderBotBlockWithChatApps } from '../connectors/bot-preamble-chat-apps'
+import { renderBotBlockWithChatApps } from '../connectors/bot-preamble-chat-apps'
 
 import {
   BOT_MEMORY_INDEX_LINE_CAP,

@@ -3,10 +3,9 @@ import * as z from 'zod'
 import {
   orderBotChats,
   type BotChatTreeChat,
-  type BotChatTreeRead,
-  type BotChatTreeWorker
+  type BotChatTreeRead
 } from '#shared/bots/chat-tree/bot-chat-tree'
-import { botChatTreeCursor, mergeShownFinished } from '#shared/bots/chat-tree/bot-chat-tree-model'
+import { botChatTreeCursor } from '#shared/bots/chat-tree/bot-chat-tree-model'
 import {
   BotChatSearchResultSchema,
   BotChatTreeReadSchema

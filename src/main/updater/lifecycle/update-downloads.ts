@@ -1,11 +1,9 @@
-import { app, shell } from 'electron'
-import { prestageBunAotRuntimeForUpdate } from '../../bun-runtime/bun-aot-runtime-lifecycle'
+import { app } from 'electron'
 import type {
   ChangelogData,
   UpdateCheckOptions,
   UpdateStatus
 } from '#shared/updater/update-status-types'
-import { updaterCodedMessage } from '#shared/updater/updater-failure-copy'
 import type { UpdateCheckRun } from '../checks/update-check-run'
 import type { UpdateCheckSchedule } from '../checks/update-check-schedule'
 import type { InstallHandoff } from '../install/install-handoff'
@@ -14,21 +12,31 @@ import type { InstallRequests } from '../install/install-requests'
 import type { MacStagingWatch } from '../install/mac-staging-watch'
 import type { QuitTimeInstall } from '../install/quit-time-install'
 import type { RequiredTeamRestart } from '../install/required-team-restart'
-import { isExternallyManagedLinuxInstall } from '../linux-package/linux-update-package-type'
 import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-recovery'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
 import { resolveUnsignedMacReleaseDownloadUrl } from '../mac-install/macos-squirrel-signature'
 import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 import {
+  acceptDownloadingUpdateProgress,
+  admitMacUpdateDownload,
+  applyDownloadAttemptFailure,
   buildUpdateOfferDeps,
   isEligibleAutomaticDownload,
-  publishUpdateOffer
+  macUpdateReasonFor,
+  publishUpdateOffer,
+  revealSuppressedUpdateOffer,
+  runMacLocalResignDownload
 } from './update-download-mac-admission'
+import {
+  beginUpdateDownloadAttempt,
+  buildMeteredGateCallbacks,
+  resolveStartableDownload,
+  runNativeUpdaterTransfer,
+  startLinuxDownloadCheck
+} from './update-download-start'
 import type { UpdateFeed } from '../releases/update-feed'
 import { isPerfPrereleaseTag } from '../releases/updater-prerelease-feed'
-import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 import type { AvailableUpdate } from './available-update'
-import { prepareElectronUpdaterProxySession } from './electron-updater-proxy-session'
 import { isMeteredNetwork, MeteredDownloadGate } from './metered-network'
 import type { TeamUpdateRules } from './team-update-rules'
 import type { UpdateStatusPublisher } from './update-status-publisher'
@@ -36,7 +44,6 @@ import type { UpdaterSettings } from './updater-settings'
 import {
   classifyDownloadError,
   createActiveDownload,
-  evaluateDownloadingProgress,
   recordDownloadOutcome,
   type ActiveDownload
 } from './update-download-attempt'
@@ -206,14 +213,8 @@ export class UpdateDownloads {
 
   /** Surfaces an offer that stayed suppressed while automatic download retries remained. */
   revealSuppressedOffer(): void {
-    const { available, status } = this.updater
     this.metered.cancelProbe()
-    if (status.current.state !== 'available' || !status.current.automaticDownload) {
-      return
-    }
-    const { automaticDownload: _, ...manualOffer } = status.current
-    available.clearAutomaticDownload()
-    status.send(manualOffer)
+    revealSuppressedUpdateOffer(this.updater)
   }
 
   async refreshMacCapability(): Promise<void> {
@@ -227,36 +228,21 @@ export class UpdateDownloads {
   }
 
   macUpdateReason() {
-    const { feed, settings, available, macChannel } = this.updater
-    return macChannel.reason(
-      feed.source,
-      settings.installMode,
-      app.getVersion(),
-      available.version,
-      feed.isPinnedBuild
-    )
+    return macUpdateReasonFor(this.updater)
   }
 
   private acceptDownloadingUpdate(
     download: Extract<UpdateStatus, { state: 'downloading' }>,
     transferred?: number
   ): boolean {
-    const attempt = this.activeDownload
-    const action = evaluateDownloadingProgress(
-      attempt,
+    return acceptDownloadingUpdateProgress(
+      this.activeDownload,
       download,
       this.updater.macStaging.version !== null,
-      transferred
+      transferred,
+      (attempt) => this.clearStallTimer(attempt),
+      (attempt) => this.armStallTimer(attempt)
     )
-    if (action === 'reject') {
-      return false
-    }
-    if (action === 'clear-timer' && attempt) {
-      this.clearStallTimer(attempt)
-    } else if (action === 'arm-timer' && attempt) {
-      this.armStallTimer(attempt)
-    }
-    return true
   }
 
   private hasExhaustedAutomaticDownloads(version: string): boolean {
@@ -321,44 +307,23 @@ export class UpdateDownloads {
     }
     const { available, feed, schedule, status, teamRules } = this.updater
     this.clearActiveDownload(attempt)
-    if (available.version !== attempt.version || !teamRules.allows(attempt.version)) {
-      available.endDownload()
-      return
-    }
-    if (attempt.automatic && !attempt.required) {
-      const prev = this.failedAutomaticAttempt
-      const count = (prev?.version === attempt.version ? prev.count : 0) + 1
-      this.failedAutomaticAttempt = { version: attempt.version, count }
-      recordDownloadOutcome(true, false, 'failed', reason)
-      // Keep the offer suppressed only while another automatic download attempt remains eligible.
-      available.clearAutomaticDownload()
-      available.endDownload()
-      const changelog =
-        this.offeredChangelog?.version === attempt.version ? this.offeredChangelog.changelog : null
-      const extra = this.canDownloadAutomatically(attempt.version)
-        ? { automaticDownload: true }
-        : {}
-      status.send({ state: 'available', version: attempt.version, changelog, ...extra })
-      return
-    }
-    available.endDownload()
-    const resolvedMessage =
-      message ??
-      (reason === 'download_stalled'
-        ? 'Update download timed out. Try again in a few minutes.'
-        : 'Unknown error')
-    if (attempt.localBuild) {
-      status.sendLocalBuildError(resolvedMessage)
-      return
-    }
-    recordDownloadOutcome(false, attempt.required, 'failed', reason)
-    status.sendError(resolvedMessage, undefined, sourceError)
-    if (attempt.pinnedBuild) {
-      feed.restoreRelease()
-    }
-    if (teamRules.requires(attempt.version)) {
-      schedule.scheduleIn(AUTO_UPDATE_RETRY_INTERVAL_MS)
-    }
+    this.failedAutomaticAttempt = applyDownloadAttemptFailure(
+      {
+        available,
+        feed,
+        schedule,
+        status,
+        teamRules,
+        failedAutomaticAttempt: this.failedAutomaticAttempt,
+        offeredChangelog: this.offeredChangelog,
+        canDownloadAutomatically: (v) => this.canDownloadAutomatically(v),
+        retryIntervalMs: AUTO_UPDATE_RETRY_INTERVAL_MS
+      },
+      attempt,
+      reason,
+      message,
+      sourceError
+    )
   }
 
   private admitMacDownload(
@@ -370,62 +335,18 @@ export class UpdateDownloads {
     if (process.platform !== 'darwin') {
       return true
     }
-    const { feed, available, status, macChannel } = this.updater
-    if (!probed && macChannel.capability.kind !== 'native') {
-      available.beginDownload(version, false)
-      const offer = status.current
-      void this.refreshMacCapability().then(() => {
-        available.endDownload()
-        if (status.current === offer && available.version === version) {
-          retry()
-        }
-      })
-      return false
-    }
-    const reason = this.macUpdateReason()
-    if (reason === 'available') {
-      return true
-    }
-    if (silent) {
-      return false
-    }
-    if (feed.source === 'local') {
-      status.sendLocalBuildError(
-        'Automatic installation of local builds is unavailable for this macOS build.',
-        true
-      )
-      return false
-    }
-    if (
-      reason === 'mac-keychain' ||
-      reason === 'mac-recovery' ||
-      feed.source !== 'release' ||
-      feed.isPinnedBuild
-    ) {
-      const message =
-        reason === 'mac-keychain'
-          ? 'Unlock your login keychain and allow codesign (including apple-tool: partition access via security set-key-partition-list) to use the current signing key, or download manually.'
-          : reason === 'mac-recovery'
-            ? 'A previous macOS update needs recovery before automatic updates can resume. Download manually or check bundle-coordination/nipcat-v2-*.json.'
-            : 'Automatic installation is unavailable for this build. Download manually.'
-      if (feed.isPinnedBuild) {
-        available.clear()
-        feed.restoreRelease()
-      }
-      status.sendError(message, true)
-      return false
-    }
-    available.beginDownload(version, false)
-    void resolveUnsignedMacReleaseDownloadUrl(version)
-      .then((url) => shell.openExternal(url))
-      .catch(() => status.sendError('Could not open the manual download.', true))
-      .finally(() => {
-        available.endDownload()
-        if (status.current.state === 'available') {
-          status.send({ ...status.current }, { force: true })
-        }
-      })
-    return false
+    return admitMacUpdateDownload(
+      {
+        ...this.updater,
+        refreshMacCapability: () => this.refreshMacCapability(),
+        macUpdateReason: () => this.macUpdateReason(),
+        openManualDownload: (v) => resolveUnsignedMacReleaseDownloadUrl(v)
+      },
+      version,
+      silent,
+      probed,
+      retry
+    )
   }
 
   private isDownloadBusy(automatic: boolean): boolean {
@@ -439,15 +360,6 @@ export class UpdateDownloads {
     )
   }
 
-  private getDownloadableVersion(): string | null {
-    const { available, status } = this.updater
-    const cur = status.current
-    if (cur.state === 'available') {
-      return cur.version
-    }
-    return cur.state === 'error' && available.isInstallable() ? available.version : null
-  }
-
   download(automatic = false, remote = false): void {
     this.startDownloadAttempt(automatic, automatic || remote, false)
   }
@@ -458,54 +370,38 @@ export class UpdateDownloads {
     probed: boolean,
     skipMeteredCheck = false
   ): void {
-    const { feed, available, check, status, teamRules } = this.updater
-    if (
-      this.isDownloadBusy(automatic) ||
-      this.checkingLinuxInstallabilityGeneration === available.offerGeneration
-    ) {
-      return
-    }
-    // Retain the available version after errors so Retry Download still works.
-    const version = this.getDownloadableVersion()
-    const exhausted = automatic && Boolean(version && this.hasExhaustedAutomaticDownloads(version))
-    if (!version || teamRules.hold(version) || exhausted) {
+    const { available, status, teamRules } = this.updater
+    const version = resolveStartableDownload(
+      status.current,
+      available,
+      this.checkingLinuxInstallabilityGeneration,
+      (v) => teamRules.hold(v),
+      this.isDownloadBusy(automatic),
+      automatic,
+      (v) => this.hasExhaustedAutomaticDownloads(v)
+    )
+    if (!version) {
       return
     }
     if (process.platform !== 'linux') {
-      this.continueDownload(version, automatic, silent, probed)
-      return
+      return this.continueDownload(version, automatic, silent, probed, skipMeteredCheck)
     }
-    // Enforce host installability in main for older renderers and direct IPC callers.
-    const { offerGeneration, isRoutineOffer: isRoutineRelease } = available
-    this.checkingLinuxInstallabilityGeneration = offerGeneration
-    void isExternallyManagedLinuxInstall({ version, isRoutineRelease })
-      .catch(() => false)
-      .then((externallyManaged) => {
-        if (this.checkingLinuxInstallabilityGeneration === offerGeneration) {
-          this.checkingLinuxInstallabilityGeneration = null
+    this.checkingLinuxInstallabilityGeneration = startLinuxDownloadCheck(
+      this.updater,
+      {
+        isDownloadBusy: (a) => this.isDownloadBusy(a),
+        canDownloadAutomatically: (v) => this.canDownloadAutomatically(v),
+        onAllowed: () =>
+          this.continueDownload(version, automatic, silent, probed, skipMeteredCheck),
+        onSettled: (gen) => {
+          if (this.checkingLinuxInstallabilityGeneration === gen) {
+            this.checkingLinuxInstallabilityGeneration = null
+          }
         }
-        if (
-          this.isDownloadBusy(automatic) ||
-          (automatic && check.launchPending) ||
-          available.offerGeneration !== offerGeneration ||
-          this.getDownloadableVersion() !== version ||
-          teamRules.hold(version) ||
-          (automatic && !this.canDownloadAutomatically(version))
-        ) {
-          return
-        }
-        if (externallyManaged) {
-          recordUpdaterLifecycle('linux_package_externally_managed_download_blocked', { version })
-          recordDownloadOutcome(automatic, false, 'deferred', 'externally_managed')
-          // A refused Linux pin still owns the release feed; unwind it or background checks remain disabled.
-          available.clear()
-          feed.restoreRelease()
-          const coded = updaterCodedMessage('linuxPackageExternallyManaged')
-          status.send({ state: 'error', ...coded, version, retryable: false })
-          return
-        }
-        this.continueDownload(version, automatic, silent, probed, skipMeteredCheck)
-      })
+      },
+      version,
+      automatic
+    )
   }
 
   private continueDownload(
@@ -515,7 +411,7 @@ export class UpdateDownloads {
     probed = false,
     skipMeteredCheck = false
   ): void {
-    const { feed, available, status, teamRules, macChannel } = this.updater
+    const { feed, available, status, teamRules } = this.updater
     const required = teamRules.requires(version)
     if (this.updater.preparation.deferUnsupervisedServe('download', version)) {
       recordDownloadOutcome(automatic, required, 'deferred', 'serve_unsupervised')
@@ -529,23 +425,16 @@ export class UpdateDownloads {
       return
     }
     if (automatic && !required && !skipMeteredCheck) {
-      const offerGeneration = available.offerGeneration
-      this.metered.gateAutomaticDownload(version, {
-        isBlocked: () =>
-          this.isDownloadBusy(true) ||
-          this.checkingLinuxInstallabilityGeneration !== null ||
-          this.updater.check.launchPending ||
-          available.offerGeneration !== offerGeneration ||
-          available.version !== version ||
-          status.current.state !== 'available' ||
-          status.current.version !== version ||
-          teamRules.hold(version),
-        canDownloadAutomatically: () => this.canDownloadAutomatically(version),
-        isRequired: () => teamRules.requires(version),
-        revealOffer: () => this.revealSuppressedOffer(),
-        onDeferred: () => recordDownloadOutcome(true, false, 'deferred', 'metered_network'),
-        proceed: () => this.continueDownload(version, true, true)
-      })
+      this.metered.gateAutomaticDownload(
+        version,
+        buildMeteredGateCallbacks(this.updater, version, {
+          isDownloadBusy: () => this.isDownloadBusy(true),
+          hasLinuxCheckPending: () => this.checkingLinuxInstallabilityGeneration !== null,
+          canDownloadAutomatically: () => this.canDownloadAutomatically(version),
+          revealOffer: () => this.revealSuppressedOffer(),
+          proceed: () => this.continueDownload(version, true, true, false, true)
+        })
+      )
       return
     }
     this.metered.clear()
@@ -557,9 +446,8 @@ export class UpdateDownloads {
     if (!this.admitMacDownload(version, silent, probed, retry)) {
       return
     }
-    this.nextAttemptId += 1
     const attempt = createActiveDownload({
-      id: this.nextAttemptId,
+      id: (this.nextAttemptId += 1),
       version,
       automatic,
       required,
@@ -568,42 +456,25 @@ export class UpdateDownloads {
       waitingForPriorTransfer: this.activeNativeDownload !== null
     })
     this.activeDownload = attempt
-    available.beginDownload(version, automatic)
-    const localResign =
-      process.platform === 'darwin' &&
-      macChannel.capability.kind === 'local-resign' &&
-      feed.source === 'release' &&
-      !feed.isPinnedBuild
-    if (localResign) {
-      feed.autoUpdater().autoInstallOnAppQuit = false
+    const deps = {
+      updater: this.updater,
+      prepareShipItStaging: prepareThisProcessShipItStaging,
+      beginMacDownload: beginMacUpdateDownload,
+      armStallTimer: (a: ActiveDownload) => this.armStallTimer(a),
+      runAttempt: (a: ActiveDownload, r: boolean) => this.startOrQueueAttempt(a, r)
     }
-    beginMacUpdateDownload()
-    // Acknowledge acceptance before setup delays progress events so the card responds immediately.
-    const requiredFields = required ? teamRules.requiredStatusFields() : {}
-    status.send({ state: 'downloading', percent: 0, version, ...requiredFields })
-    this.armStallTimer(attempt)
-    const runAttempt = () => this.startOrQueueAttempt(attempt, localResign)
-    // Prepare before download because Squirrel stages on completion unless staging is deferred to install.
-    const staging =
-      localResign || this.updater.quitTimeInstall.isMacStagingDeferred()
-        ? null
-        : prepareThisProcessShipItStaging()
-    void (staging ? staging.then(runAttempt) : runAttempt())
+    beginUpdateDownloadAttempt(deps, attempt, version, automatic, required)
   }
-
   private startOrQueueAttempt(attempt: ActiveDownload, localResign = false): void {
     if (!this.isAttemptActive(attempt)) {
       return
     }
     if (this.activeNativeDownload !== null && !localResign) {
-      attempt.waitingForPriorTransfer = true
-      this.pendingRetry = attempt
-      return
+      return void ((attempt.waitingForPriorTransfer = true), (this.pendingRetry = attempt))
     }
     attempt.waitingForPriorTransfer = false
     void this.launchNativeTransfer(attempt, localResign)
   }
-
   private drainPendingRetry(): void {
     const next = this.pendingRetry
     this.pendingRetry = null
@@ -626,44 +497,32 @@ export class UpdateDownloads {
       return
     }
     if (localResign) {
-      try {
-        const ready = await macChannel.download(app.getVersion(), attempt.version, (percent) =>
-          this.publishProgress({ state: 'downloading', version: attempt.version, percent })
-        )
-        if (
-          ready &&
-          this.isAttemptActive(attempt) &&
-          available.version === attempt.version &&
-          feed.source === 'release'
-        ) {
-          this.publishProgress({
-            state: 'downloaded',
-            version: attempt.version,
-            ...(available.releaseUrl ? { releaseUrl: available.releaseUrl } : {})
-          })
-        }
-      } catch (err) {
-        if (this.isAttemptActive(attempt)) {
-          this.settleDownloadError(attempt, err)
-        }
-      }
-      return
+      return runMacLocalResignDownload(
+        {
+          macChannel,
+          feed,
+          available,
+          isActive: () => this.isAttemptActive(attempt),
+          publishProgress: (s) => this.publishProgress(s),
+          onError: (err) => this.settleDownloadError(attempt, err)
+        },
+        attempt.version
+      )
     }
-    void prestageBunAotRuntimeForUpdate(attempt.version)
-    try {
-      prepareElectronUpdaterProxySession()
-      const updater = feed.autoUpdater()
-      this.activeNativeDownload = attempt
-      await (attempt.token ? updater.downloadUpdate(attempt.token) : updater.downloadUpdate())
-    } catch (err) {
-      if (this.isAttemptActive(attempt)) {
-        this.settleDownloadError(attempt, err)
-      }
-    } finally {
-      if (this.activeNativeDownload === attempt) {
-        this.activeNativeDownload = null
-        this.drainPendingRetry()
-      }
-    }
+    return runNativeUpdaterTransfer(
+      {
+        getUpdater: () => feed.autoUpdater(),
+        isActive: () => this.isAttemptActive(attempt),
+        onActive: (a) => (this.activeNativeDownload = a),
+        onError: (err) => this.settleDownloadError(attempt, err),
+        onFinally: () => {
+          if (this.activeNativeDownload === attempt) {
+            this.activeNativeDownload = null
+            this.drainPendingRetry()
+          }
+        }
+      },
+      attempt
+    )
   }
 }

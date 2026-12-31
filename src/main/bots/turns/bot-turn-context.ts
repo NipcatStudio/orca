@@ -1,6 +1,6 @@
 // A running bot chat hears of outside memory changes and receipts its own committed writes.
 import type { AgentJournalMessageItem } from '#shared/agent-session/journal/agent-session-journal-types'
-import { type BotMemoryTopics, readBotMemoryTopics } from '../soul-memory/bot-turn-memory-update'
+import { readBotMemoryTopics } from '../soul-memory/bot-turn-memory-update'
 import { botListKey, botTurnListsUpdate, unknownBotLists } from './bot-turn-lists'
 import { carriedBotTurn, carryBotTurn, unrunBotTurn } from './bot-turn-carried'
 import type { BotTurnNotes } from './bot-turn-notes'

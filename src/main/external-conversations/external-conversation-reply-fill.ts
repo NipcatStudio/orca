@@ -6,7 +6,6 @@ import {
   type JournalConnectorReplyReader,
   type JournalConnectorReplyRow
 } from '#shared/agent-session/journal/journal-connector-reply'
-import { threadAnsweredDmHomeMatcher } from '#shared/agent-session/journal/journal-connector-reply-dm-home'
 import {
   connectorReplyConversationKey,
   connectorReplyTurnOutcome,

@@ -1,5 +1,5 @@
 import type { SupportedUiLocale } from '../../../src/shared/i18n/ui-locale'
-import { mergeLocaleCatalog } from '../../../src/shared/i18n/merge-locale-catalog'
+import { mergeLocaleCatalog } from '#shared/i18n/merge-locale-catalog'
 import type { LocaleCatalog } from './bundled-locale-catalogs'
 
 export type { LocaleCatalog }

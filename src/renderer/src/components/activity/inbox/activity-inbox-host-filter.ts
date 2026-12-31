@@ -244,7 +244,7 @@ export function useHostFilteredActivityInboxEntries({
   const { entries: agentEntries, hiddenUnread } = useMemo(
     () =>
       filterActivityInboxAgentResultByHost(
-        agentEntriesOf(allThreads, bots, agentEntryCache),
+        { entries: agentEntriesOf(allThreads, bots, agentEntryCache), hiddenUnread: [] },
         bots,
         hostScope
       ),

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useAppStore } from '@/store/index'
 import { useAppStoreEntry, useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { isPluginPanelTabKey } from '#shared/plugins/frames/plugin-tab-key'
 import { physicalWorkspaceOf } from '#shared/workspace/identity/person-workspace-key'
