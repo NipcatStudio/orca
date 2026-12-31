@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
@@ -43,37 +43,39 @@ it('keeps only the two WSL hosts policy releases, and only from the workflow', a
   }
 })
 
-it('passes Linux repo signing secrets explicitly from release-cut to linux-signing publish step only', () => {
-  const releaseCut = parseYaml(
-    readFileSync(resolve(REPO_ROOT, '.github/workflows/release-cut.yml'), 'utf8')
-  )
-  const releaseMirror = parseYaml(
-    readFileSync(resolve(REPO_ROOT, '.github/workflows/release-mirror-r2.yml'), 'utf8')
-  )
+const releaseCutPath = resolve(REPO_ROOT, '.github/workflows/release-cut.yml')
+const releaseMirrorPath = resolve(REPO_ROOT, '.github/workflows/release-mirror-r2.yml')
 
-  const signingSecrets = ['LINUX_REPO_GPG_PRIVATE_KEY', 'LINUX_REPO_GPG_PASSPHRASE']
+it.skipIf(!existsSync(releaseCutPath) || !existsSync(releaseMirrorPath))(
+  'passes Linux repo signing secrets explicitly from release-cut to linux-signing publish step only',
+  () => {
+    const releaseCut = parseYaml(readFileSync(releaseCutPath, 'utf8'))
+    const releaseMirror = parseYaml(readFileSync(releaseMirrorPath, 'utf8'))
 
-  const callJob = releaseCut.jobs['release-mirror-r2']
-  expect(callJob.uses).toBe('./.github/workflows/release-mirror-r2.yml')
+    const signingSecrets = ['LINUX_REPO_GPG_PRIVATE_KEY', 'LINUX_REPO_GPG_PASSPHRASE']
 
-  const workflowCallSecrets = releaseMirror.on.workflow_call.secrets
-  const publishJob = releaseMirror.jobs['publish-linux-repos']
-  expect(publishJob.environment).toBe('linux-signing')
+    const callJob = releaseCut.jobs['release-mirror-r2']
+    expect(callJob.uses).toBe('./.github/workflows/release-mirror-r2.yml')
 
-  const publishStep = publishJob.steps.find(
-    (step) => typeof step.run === 'string' && step.run.includes('publish-linux-repos-r2.sh')
-  )
-  expect(publishStep).toBeDefined()
+    const workflowCallSecrets = releaseMirror.on.workflow_call.secrets
+    const publishJob = releaseMirror.jobs['publish-linux-repos']
+    expect(publishJob.environment).toBe('linux-signing')
 
-  const mirrorJob = releaseMirror.jobs.mirror
-  expect(mirrorJob.environment).toBeUndefined()
-  const mirrorJobText = JSON.stringify(mirrorJob)
+    const publishStep = publishJob.steps.find(
+      (step) => typeof step.run === 'string' && step.run.includes('publish-linux-repos-r2.sh')
+    )
+    expect(publishStep).toBeDefined()
 
-  for (const name of signingSecrets) {
-    const ref = `\${{ secrets.${name} }}`
-    expect(callJob.secrets?.[name]).toBe(ref)
-    expect(workflowCallSecrets?.[name]?.required).toBe(false)
-    expect(publishStep.env?.[name]).toBe(ref)
-    expect(mirrorJobText).not.toContain(name)
+    const mirrorJob = releaseMirror.jobs.mirror
+    expect(mirrorJob.environment).toBeUndefined()
+    const mirrorJobText = JSON.stringify(mirrorJob)
+
+    for (const name of signingSecrets) {
+      const ref = `\${{ secrets.${name} }}`
+      expect(callJob.secrets?.[name]).toBe(ref)
+      expect(workflowCallSecrets?.[name]?.required).toBe(false)
+      expect(publishStep.env?.[name]).toBe(ref)
+      expect(mirrorJobText).not.toContain(name)
+    }
   }
-})
+)

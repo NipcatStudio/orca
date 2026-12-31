@@ -1,4 +1,8 @@
-import { compareAppVersions, isValidAppVersion } from '../app-lifecycle/identity/app-version'
+import {
+  compareAppVersions,
+  isPrereleaseAppVersion,
+  isValidAppVersion
+} from '../app-lifecycle/identity/app-version'
 
 export type ReleaseChannel = 'stable' | 'rc' | 'hourly' | 'adhoc'
 
@@ -139,6 +143,11 @@ export function isAdhocVersion(version: string): boolean {
 
 export function isNipcatStableVersion(version: string): boolean {
   return NIPCAT_STABLE_VERSION.test(normalizeTagToVersion(version))
+}
+
+/** True for prerelease tags excluding Nipcat stable releases (`vX.Y.Z-nipcat.N`). */
+export function isChannelPrereleaseVersion(version: string): boolean {
+  return isPrereleaseAppVersion(version) && !isNipcatStableVersion(version)
 }
 
 export function parseHourlyVersionStamp(version: string): Date | null {

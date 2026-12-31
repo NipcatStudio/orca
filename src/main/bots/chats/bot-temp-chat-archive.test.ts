@@ -539,10 +539,14 @@ describe('reconcileBotTempChatArchives', () => {
           getExistingOrchestrationDb: () => {
             throw new Error('no orchestration db')
           }
+        },
+        commands: {
+          automations: {
+            list: () => [],
+            listRunsByAutomation: () => new Map()
+          }
         }
-      },
-      listAutomations: () => [],
-      listAutomationRunsByAutomation: () => new Map()
+      }
     })
     const fakeStore = {
       readOnly: false,

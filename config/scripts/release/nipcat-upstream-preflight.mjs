@@ -510,7 +510,7 @@ function preflight(base) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { values } = parseArgs({ options: { base: { type: 'string' }, json: { type: 'boolean' } } })
-  const report = preflight(values.base)
+  const report = preflight(values.base?.trim() || process.env.NIPCAT_UPSTREAM_BASE?.trim())
   if (values.json) {
     console.log(JSON.stringify(report))
   } else {

@@ -2,10 +2,8 @@ import { readFileSync } from 'node:fs'
 import { access, open } from 'node:fs/promises'
 import path from 'node:path'
 import { getAppEnvironment, hasAppEnvironment } from '#shared/app-lifecycle/app-environment'
-import {
-  isPrereleaseAppVersion,
-  isValidAppVersion
-} from '#shared/app-lifecycle/identity/app-version'
+import { isValidAppVersion } from '#shared/app-lifecycle/identity/app-version'
+import { isChannelPrereleaseVersion } from '#shared/updater/release-channel'
 import { hasTrustedPackageManagerFor } from './linux-package-install-command'
 import { isLinuxRepoConfigured } from './linux-repo-detection'
 import type { LinuxRootPackageType } from '#shared/updater/update-status-types'
@@ -198,7 +196,7 @@ export async function isExternallyManagedLinuxInstall(
   const { version, isRoutineRelease = true } = options
   if (
     !isRoutineRelease ||
-    (version !== undefined && (!isValidAppVersion(version) || isPrereleaseAppVersion(version)))
+    (version !== undefined && (!isValidAppVersion(version) || isChannelPrereleaseVersion(version)))
   ) {
     return false
   }

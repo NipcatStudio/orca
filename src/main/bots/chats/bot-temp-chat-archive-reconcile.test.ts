@@ -183,11 +183,15 @@ describe('reconcileBotTempChatArchives', () => {
         orchestration: {
           getExistingOrchestrationDb: () => d,
           getOrchestrationDb: () => d
+        },
+        commands: {
+          automations: {
+            list: () => automations,
+            listRunsByAutomation: (ids: readonly string[]) =>
+              new Map(ids.map((id) => [id, automationRuns.get(id) ?? []]))
+          }
         }
-      },
-      listAutomations: () => automations,
-      listAutomationRunsByAutomation: (ids: readonly string[]) =>
-        new Map(ids.map((id) => [id, automationRuns.get(id) ?? []]))
+      }
     })
     await r.host.tabs.setSessionTabVisibility(sessionId, false, undefined, { background: true })
     return {
@@ -558,10 +562,14 @@ describe('reconcileBotTempChatArchives', () => {
           getExistingOrchestrationDb: () => {
             throw new Error('no orchestration db')
           }
+        },
+        commands: {
+          automations: {
+            list: () => [],
+            listRunsByAutomation: () => new Map()
+          }
         }
-      },
-      listAutomations: () => [],
-      listAutomationRunsByAutomation: () => new Map()
+      }
     })
     const fakeStore = {
       readOnly: false,
@@ -699,10 +707,14 @@ describe('reconcileBotTempChatArchives', () => {
           getExistingOrchestrationDb: () => {
             throw new Error('no orchestration db')
           }
+        },
+        commands: {
+          automations: {
+            list: () => [],
+            listRunsByAutomation: () => new Map()
+          }
         }
-      },
-      listAutomations: () => [],
-      listAutomationRunsByAutomation: () => new Map()
+      }
     })
     const fakeStore = {
       readOnly: false,

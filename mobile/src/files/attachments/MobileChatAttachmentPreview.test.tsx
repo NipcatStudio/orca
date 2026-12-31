@@ -4,7 +4,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { RpcResponse } from '../../transport/rpc/rpc-wire-types'
-import { MOBILE_HTML_PREVIEW_SANDBOX } from '../preview/documents/MobileHtmlPreview'
 import { MOBILE_CHAT_ATTACHMENT_HTML_MAX_BYTES } from './mobile-chat-attachment-html'
 import { MobileChatAttachmentPreview } from './MobileChatAttachmentPreview'
 
@@ -223,7 +222,7 @@ describe('MobileChatAttachmentPreview', () => {
 
     const iframe = tree!.root.find((node) => node.type === 'iframe')
     expect(iframe.props.srcDoc).toBe(html)
-    expect(iframe.props.sandbox).toBe(MOBILE_HTML_PREVIEW_SANDBOX)
+    expect(iframe.props.sandbox).toBe('')
     expect(iframe.props.referrerPolicy).toBe('no-referrer')
 
     const tabs = findTabs(tree!.root)

@@ -17,7 +17,7 @@ function initRepo() {
     GIT_AUTHOR_EMAIL: '93478503+WAIXv@users.noreply.github.com',
     GIT_COMMITTER_EMAIL: '93478503+WAIXv@users.noreply.github.com'
   }
-  for (const key of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
+  for (const key of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'NIPCAT_UPSTREAM_BASE']) {
     delete env[key]
   }
   const options = { cwd, env, encoding: 'utf8', windowsHide: true }

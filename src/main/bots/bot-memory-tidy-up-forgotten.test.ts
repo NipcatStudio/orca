@@ -106,7 +106,7 @@ it('requires fresh owner words, not a question, a quoted copy, a bot reply or di
         title: null,
         lines: [
           { by: 'owner', at: NOW + 1, text },
-          { by: 'owner', at: NOW + 1, text: 'x'.repeat(4100) }
+          { by: 'owner', at: NOW + 1, text: 'x'.repeat(40_100) }
         ]
       }
     ],

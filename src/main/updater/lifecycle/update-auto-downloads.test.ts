@@ -8,9 +8,13 @@ const { dl, chkFn, bus, metered, m, N, probeMacMock } = await vi.hoisted(async (
   const dl = fn<(t?: { cancelled?: boolean }) => Promise<string[]>>()
   const chkFn = fn<() => Promise<unknown>>(() => Promise.resolve())
   const metered = fn<() => Promise<boolean>>(() => Promise.resolve(false))
-  const probeMacMock = fn<() => Promise<{ kind: 'native' | 'manual'; reason: string }>>(
-    async () => ({ kind: 'native', reason: 'available' })
-  )
+  const probeMacMock = fn<
+    () => Promise<{
+      kind: 'native' | 'manual' | 'local-resign'
+      reason: string
+      destination?: unknown
+    }>
+  >(async () => ({ kind: 'native', reason: 'available' }))
   const bus = Object.assign(new E(), {
     autoInstallOnAppQuit: false,
     checkForUpdates: chkFn,
@@ -462,4 +466,38 @@ it('suppresses macOS background offers while mac-probing and settles cleanly onc
   resolveProbe({ kind: 'manual', reason: 'mac-unsigned' })
   await vi.advanceTimersByTimeAsync(0)
   eq([n(dl), st()], [0, avail('1.6.0')])
+})
+
+it('starts a macOS local-resign background download after one probe and one metered check', async () => {
+  const destination = {
+    target: '/Applications/Orca.app',
+    parentID: 'parent',
+    oldID: 'old',
+    helper: 'helper-bin',
+    keychain: 'login',
+    signature: {
+      fingerprint: 'fp',
+      signer: 'signer',
+      requirement: 'req',
+      cdhash: 'cd',
+      native: false
+    }
+  }
+  probeMacMock.mockClear()
+  probeMacMock.mockResolvedValueOnce({ kind: 'local-resign', reason: 'available', destination })
+  make(ok)
+  const localDownload = vi.fn(async () => true)
+  u!.macChannel.capability = { kind: 'local-resign', reason: 'available', destination }
+  u!.macChannel.refresh = async () => {
+    await probeMacMock()
+    u!.macChannel.capability = { kind: 'local-resign', reason: 'available', destination }
+  }
+  u!.macChannel.download = localDownload
+  offer('1.6.0-nipcat.1')
+  await flush()
+  await vi.advanceTimersByTimeAsync(0)
+  await flush()
+  eq([n(probeMacMock), n(metered)], [1, 1])
+  expect(localDownload).toHaveBeenCalledTimes(1)
+  eq(st().state, 'downloaded')
 })

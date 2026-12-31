@@ -1,9 +1,9 @@
 import {
   hasReachedAppVersion,
   isPerfPrereleaseAppVersion,
-  isPrereleaseAppVersion,
   isValidAppVersion
 } from '../../app-lifecycle/identity/app-version'
+import { isChannelPrereleaseVersion } from '../../updater/release-channel'
 import type {
   RemoteServerUpdateInstallResult,
   RemoteServerUpdaterSnapshot
@@ -115,7 +115,7 @@ export async function downloadRemoteServerUpdate(
           : undefined
       const inferredCheckOptions = {
         includePrerelease:
-          entry.targetVersion !== null && isPrereleaseAppVersion(entry.targetVersion),
+          entry.targetVersion !== null && isChannelPrereleaseVersion(entry.targetVersion),
         includePerfPrerelease:
           entry.targetVersion !== null && isPerfPrereleaseAppVersion(entry.targetVersion),
         ...(targetTag ? { targetTag } : {})

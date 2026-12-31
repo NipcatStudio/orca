@@ -12,9 +12,15 @@ const options = { encoding: 'utf8', windowsHide: true }
 const TOTAL_CHECKS = 3 + Object.keys(manifest.anchors).length
 
 function run(cwd, ...args) {
+  let env = process.env
+  if (cwd !== process.cwd()) {
+    env = { ...process.env }
+    delete env.NIPCAT_UPSTREAM_BASE
+  }
   const { status, stdout, stderr } = spawnSync(process.execPath, [cli, '--json', ...args], {
     ...options,
-    cwd
+    cwd,
+    env
   })
   expect(stdout, stderr).not.toBe('')
   return { status, ...JSON.parse(stdout) }

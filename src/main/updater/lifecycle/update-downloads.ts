@@ -427,7 +427,7 @@ export class UpdateDownloads {
           hasLinuxCheckPending: () => this.checkingLinuxInstallabilityGeneration !== null,
           canDownloadAutomatically: () => this.canDownloadAutomatically(version),
           revealOffer: () => this.revealSuppressedOffer(),
-          proceed: () => this.continueDownload(version, true, true, false, true)
+          proceed: () => this.continueDownload(version, true, true, probed, true)
         })
       )
       return
@@ -437,7 +437,7 @@ export class UpdateDownloads {
     if (this.activeDownload) {
       this.invalidateActiveAttempt()
     }
-    const retry = (): void => this.startDownloadAttempt(automatic, silent, true)
+    const retry = (): void => this.startDownloadAttempt(automatic, silent, true, skipMeteredCheck)
     if (!this.admitMacDownload(version, silent, probed, retry)) {
       return
     }

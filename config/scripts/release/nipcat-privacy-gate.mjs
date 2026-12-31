@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { git, upstreamBaseline } from './nipcat-sync-replay.mjs'
@@ -79,10 +80,11 @@ export function privateData(text, path = '') {
 
 export function scan({ ref = 'HEAD', base, paths = [] } = {}) {
   const head = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`)
-  const baseline = base
-    ? git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`)
+  const requestedBase = base?.trim() || process.env.NIPCAT_UPSTREAM_BASE?.trim()
+  const baseline = requestedBase
+    ? git('rev-parse', '--verify', '--end-of-options', `${requestedBase}^{commit}`)
     : upstreamBaseline(head).sha
-  if (base && git('merge-base', baseline, head) !== baseline) {
+  if (requestedBase && git('merge-base', baseline, head) !== baseline) {
     throw new Error('The selected privacy baseline is not an ancestor of the target.')
   }
   const hits = new Set()
@@ -93,15 +95,12 @@ export function scan({ ref = 'HEAD', base, paths = [] } = {}) {
   }
   let path
   let n
-  for (const line of git(
-    'diff',
-    '--no-ext-diff',
-    '--no-color',
-    '--no-renames',
-    '-U0',
-    `${baseline}..${head}`,
-    '--'
-  ).split('\n')) {
+  const diffOutput = execFileSync(
+    'git',
+    ['diff', '--no-ext-diff', '--no-color', '--no-renames', '-U0', `${baseline}..${head}`, '--'],
+    { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 }
+  )
+  for (const line of diffOutput.split('\n')) {
     if (line.startsWith('diff --git ')) {
       path = undefined
     } else if (!path && line.startsWith('+++ b/')) {

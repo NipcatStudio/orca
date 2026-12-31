@@ -3,10 +3,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { isPerfPrereleaseAppVersion } from '#shared/app-lifecycle/identity/app-version'
 import type { OrcaCloudTeamPolicy } from '#shared/orca-profiles/orca-cloud-team-policy'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
-import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
+import { compareVersions, isValidVersion } from './updater-fallback'
 import {
   getVersionChannel,
   hasDedicatedReleaseRepo,
+  isChannelPrereleaseVersion,
   normalizeTagToVersion,
   type ReleaseChannel
 } from '#shared/updater/release-channel'
@@ -182,7 +183,7 @@ export function releaseSelectionPolicy({
         ? team.updateChannel === 'rc'
         : isPerfCheck ||
           includePrerelease ||
-          isPrereleaseVersion(version) ||
+          isChannelPrereleaseVersion(version) ||
           ((forced || minimumVersion !== undefined) && memberChannel === 'rc'),
     delayDays,
     ...(minimumVersion ? { minimumVersion } : {})

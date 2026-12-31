@@ -135,4 +135,46 @@ describe('bot turn rules update across preamble layouts', () => {
     update?.given(TAKEN)
     expect(await turnContext.plan(sessionId, msg, update?.instructionsKey)).toBeNull()
   })
+
+  it('keeps the Lane charter on plan.standing.rest during compaction/recovery', async () => {
+    const { withBotRulesUpdate, botRulesKey } = await import('./turns/bot-turn-rules-update')
+    const rules = {
+      name: 'Scout',
+      block: '## Rules\nBe concise.',
+      lane: {
+        id: 'lane-1',
+        botId: 'b1',
+        homeOf: 'owner' as const,
+        slug: 'release',
+        name: 'Release',
+        purpose: 'Release checks',
+        charter: 'Focus strictly on release checks.',
+        charterRevision: 2,
+        currentChatId: 'chat-1',
+        state: 'active' as const,
+        sortOrder: 0,
+        version: 1,
+        createdAt: 0,
+        updatedAt: 0
+      },
+      held: null,
+      recorded: null,
+      rebuilt: false
+    }
+    const kept: { held: string | null; recorded: string | null }[] = []
+    const plan = {
+      text: 'pending message',
+      standing: { text: 'first block', rest: 'standing context' },
+      given: () => {}
+    }
+    const next = withBotRulesUpdate(rules, undefined, plan, (updated) => kept.push(updated))
+    expect(next?.text).toContain('## Lane Charter (Release / release)')
+    expect(next?.text).toContain('Focus strictly on release checks.')
+    expect(next?.standing?.rest).toContain('## Lane Charter (Release / release)')
+    expect(next?.standing?.rest).toContain('Focus strictly on release checks.')
+    expect(next?.standing?.rest).toContain('standing context')
+    expect(next?.instructionsKey).toBe(botRulesKey(rules))
+    next?.given(TAKEN)
+    expect(kept.at(-1)?.recorded).toBe(botRulesKey(rules))
+  })
 })

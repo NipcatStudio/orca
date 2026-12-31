@@ -1,15 +1,13 @@
 import * as z from 'zod'
-import {
-  isPrereleaseAppVersion,
-  isValidAppVersion
-} from '#shared/app-lifecycle/identity/app-version'
+import { isValidAppVersion } from '#shared/app-lifecycle/identity/app-version'
+import { isChannelPrereleaseVersion, MAIN_RELEASE_REPO } from '#shared/updater/release-channel'
 import { errorMessage } from '#shared/errors/error-message'
 import type { RemoteServerUpdaterSnapshot } from '#shared/remote-runtime/host-catalog/remote-server-update'
 import type { UpdateCheckOptions } from '#shared/updater/update-status-types'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import { updaterCheck } from './host-orca-update-operations'
 
-const LATEST_RELEASE_URL = 'https://api.github.com/repos/stablyai/orca/releases/latest'
+const LATEST_RELEASE_URL = `https://api.github.com/repos/${MAIN_RELEASE_REPO}/releases/latest`
 const LATEST_RELEASE_TIMEOUT_MS = 10_000
 
 const latestReleaseSchema = z.looseObject({ tag_name: z.string() })
@@ -21,7 +19,7 @@ async function newestOrcaReleaseTag(): Promise<string | null> {
     const reply = await fetch(LATEST_RELEASE_URL, { signal: abort.signal })
     const release = latestReleaseSchema.safeParse(reply.ok ? await reply.json() : null)
     const tag = release.success ? release.data.tag_name : ''
-    return isValidAppVersion(tag) && !isPrereleaseAppVersion(tag) ? tag : null
+    return isValidAppVersion(tag) && !isChannelPrereleaseVersion(tag) ? tag : null
   } catch {
     return null
   } finally {

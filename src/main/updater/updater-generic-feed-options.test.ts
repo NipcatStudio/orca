@@ -12,6 +12,17 @@ const { netRequestMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({ net: { fetch: vi.fn(), request: netRequestMock } }))
+vi.mock('../network/http-client', () => ({
+  getMainHttpClient: () => ({
+    request: netRequestMock,
+    fetch: vi.fn(),
+    proxySession: () => null
+  })
+}))
+vi.mock('./releases/updater-release-api-token', () => ({
+  resolveReleaseApiToken: async () => null,
+  rejectReleaseApiToken: () => {}
+}))
 
 const FEED_URL = `${MAIN_RELEASE_REPO_URL}/releases/download/v1.4.306`
 

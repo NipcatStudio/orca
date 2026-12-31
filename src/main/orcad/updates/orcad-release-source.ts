@@ -1,12 +1,13 @@
-import {
-  isPrereleaseAppVersion,
-  isValidAppVersion
-} from '#shared/app-lifecycle/identity/app-version'
+import { isValidAppVersion } from '#shared/app-lifecycle/identity/app-version'
 import {
   FetchResponseBodyTooLargeError,
   readFetchResponseBytesWithinLimit
 } from '#shared/network/fetch-response-body'
-import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '#shared/updater/release-channel'
+import {
+  isChannelPrereleaseVersion,
+  MAIN_RELEASE_REPO,
+  normalizeTagToVersion
+} from '#shared/updater/release-channel'
 import { updaterFailureText } from '#shared/updater/updater-failure-copy'
 import { GITHUB_RELEASE_STORAGE_HOSTS } from '../../updater/releases/github-release-storage-hosts'
 
@@ -270,7 +271,7 @@ export async function resolveOrcadReleaseTarget(options: {
     if (!latest) {
       return { available: false, reason: 'not-published' }
     }
-    if (isPrereleaseAppVersion(latest.version)) {
+    if (isChannelPrereleaseVersion(latest.version)) {
       return { available: false, reason: 'non-stable-latest' }
     }
     tag = latest.tag

@@ -288,7 +288,12 @@ export function botRulesBlock(
     localQuestionCards,
     focusEnabled
   )
-  return renderBotBlockWithChatApps(sections, apps, cliCommand)
+  return renderBotBlockWithChatApps(
+    sections,
+    apps,
+    cliCommand,
+    Boolean(owner && 'teamsBotsHear' in owner && owner.teamsBotsHear)
+  )
 }
 
 export type BotHomeFiles = { soul: string | null; memory: string | null }

@@ -106,44 +106,76 @@ export function budgetChats(
   pilot: boolean,
   hideOverflow?: (text: string) => string
 ): TidyUpChat[] {
-  let left: number = TIDY_UP_CHATS.total
-  const kept: TidyUpChat[] = []
+  const candidates: {
+    title: string | null
+    lines: ChatLine[]
+    reserved: number
+  }[] = []
+  let spare: number = TIDY_UP_CHATS.total
   for (const chat of chats.slice(0, TIDY_UP_CHATS.max)) {
-    if (left <= 0) {
+    if (spare <= 0) {
       break
     }
-    const lines: ChatLine[] = []
-    const limit = Math.min(TIDY_UP_CHATS.chars, left)
-    let room = limit - heading(chat.title).length - (kept.length ? 2 : 0)
-    for (let index = chat.lines.length - 1; index >= 0 && room > 0; index--) {
+    // Even with all the spare room this chat can only show its tail.
+    const tail: ChatLine[] = []
+    let length = 0
+    for (let index = chat.lines.length - 1; index >= 0 && length < spare; index--) {
       const line = chat.lines[index]
       const row = rowText(line, pilot)
       if (!row) {
         continue
       }
+      length += row.length + (tail.length ? 1 : 0)
+      tail.push(line)
+    }
+    tail.reverse()
+    if (tail[0]?.by === 'owner' && !tail[0].question && CONFIRMATION.test(tail[0].text)) {
+      tail.shift()
+    }
+    if (!tail.length) {
+      continue
+    }
+    const text = tail.map((line) => rowText(line, pilot)).join('\n')
+    const reserved = sliceTailAtCodeUnitLimit(text, Math.min(TIDY_UP_CHATS.chars, spare)).length
+    spare -= reserved
+    candidates.push({ title: chat.title, lines: tail, reserved })
+  }
+  const kept: TidyUpChat[] = []
+  for (const { title, lines: candidateLines, reserved } of candidates) {
+    const allowed = reserved + spare
+    const lines: ChatLine[] = []
+    let used = 0
+    for (let index = candidateLines.length - 1; index >= 0 && used < allowed; index--) {
+      const line = candidateLines[index]
+      const row = rowText(line, pilot)
       const size = row.length + (lines.length ? 1 : 0)
-      if (size > room) {
-        if (!line.question && !lines.length && room > 7) {
+      if (used + size > allowed) {
+        if (!line.question && !lines.length && allowed > 0) {
           const safe = hideOverflow?.(line.text) ?? line.text
-          const text = sliceTailAtCodeUnitLimit(
-            safe === line.text ? row : compact(safe),
-            room - (line.by === 'owner' ? 7 : 5)
+          const sliced = sliceTailAtCodeUnitLimit(
+            safe === line.text ? line.text : compact(safe),
+            allowed
           )
-          lines.push({ by: line.by, text })
-          room = 0
+          if (sliced) {
+            lines.push({ by: line.by, text: sliced })
+            used = Math.min(allowed, sliced.length)
+          }
         }
         break
       }
-      room -= size
+      used += size
       lines.push(line)
     }
     lines.reverse()
     if (lines[0]?.by === 'owner' && !lines[0].question && CONFIRMATION.test(lines[0].text)) {
-      lines.shift()
+      const removed = lines.shift()
+      if (removed) {
+        used = Math.max(0, used - rowText(removed, pilot).length - (lines.length ? 1 : 0))
+      }
     }
+    spare += reserved - used
     if (lines.length) {
-      kept.push({ title: chat.title, lines })
-      left -= limit - room
+      kept.push({ title, lines })
     }
   }
   return kept

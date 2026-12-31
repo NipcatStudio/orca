@@ -1,10 +1,10 @@
 import { isPerfPrereleaseAppVersion } from '#shared/app-lifecycle/identity/app-version'
-import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '#shared/updater/release-channel'
 import {
-  compareVersions,
-  isPrereleaseVersion,
-  isValidVersion
-} from '../../updater/releases/updater-fallback'
+  isChannelPrereleaseVersion,
+  MAIN_RELEASE_REPO,
+  normalizeTagToVersion
+} from '#shared/updater/release-channel'
+import { compareVersions, isValidVersion } from '../../updater/releases/updater-fallback'
 import { resolveOrcadReleaseBaseUrl } from './orcad-release-source'
 
 const RELEASE_AGE_FETCH_TIMEOUT_MS = 8_000
@@ -91,7 +91,7 @@ export async function fetchQualifyingOrcadReleases(
     if (
       !isValidVersion(version) ||
       isPerfPrereleaseAppVersion(version) ||
-      (!includePrerelease && isPrereleaseVersion(version))
+      (!includePrerelease && isChannelPrereleaseVersion(version))
     ) {
       continue
     }
