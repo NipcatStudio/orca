@@ -190,3 +190,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUEST_ID: ${{ inputs.request_id || github.run_id }}
+
+  notify-preview:
+    needs: [verify-and-route, build-macos, upload-macos, reconcile-cloud]
+    if: always() && !cancelled() && github.repository == 'NipcatStudio/orca' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: 验证通知预览规则
+        run: python3 -B config/scripts/release/nipcat-ci-notify.test.py
+      - name: 中文发版通知预览（不发送）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_NOTIFY_GH_TOKEN: ${{ github.token }}
+          CI_NOTIFY_PRODUCT: Orca
+          CI_NOTIFY_KIND: release
+          CI_NOTIFY_SOURCE_RUN_ID: ${{ github.run_id }}
+          CI_NOTIFY_EXPECTED_REPOSITORY: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          CI_NOTIFY_FLOW: backfill
+          CI_NOTIFY_PLATFORM: macOS
+          BACKFILL_SKIP: ${{ needs.verify-and-route.outputs.skip }}
+          CLOUD_ATTEMPT: ${{ inputs.cloud_attempt }}
+          ROUTE_RESULT: ${{ needs.verify-and-route.result }}
+          BUILD_RESULT: ${{ needs.build-macos.result }}
+          UPLOAD_RESULT: ${{ needs.upload-macos.result }}
+          RECONCILE_RESULT: ${{ needs.reconcile-cloud.result }}
+        run: bash config/scripts/release/nipcat-ci-notify.sh

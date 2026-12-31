@@ -382,6 +382,8 @@ jobs:
     permissions:
       contents: write
       actions: write
+    outputs:
+      mac_queue: ${{ steps.queue.outputs.queued }}
     env:
       WINDOWS_RESULT: ${{ needs.build-windows.result }}
       MACOS_RESULT: ${{ needs.build-macos.result }}
@@ -470,6 +472,7 @@ jobs:
           cat release-notes.md >>"$GITHUB_STEP_SUMMARY"
 
       - name: Queue independent macOS backfill
+        id: queue
         # A direct tag push has no inputs and Actions compares a missing boolean equal to false.
         if: >-
           (inputs.platforms || 'windows') == 'windows' && env.WINDOWS_RESULT == 'success' &&
@@ -482,10 +485,50 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             if gh workflow run nipcat-macos-backfill.yml --ref main -f tag="$TAG" -f force_cloud="$FORCE_CLOUD" -f request_id="$REQUEST_ID"; then
+              echo 'queued=true' >>"$GITHUB_OUTPUT"
               exit 0
             fi
             if [[ "$attempt" != 3 ]]; then sleep 5; fi
           done
+          echo 'queued=false' >>"$GITHUB_OUTPUT"
           echo "::warning::Failed to queue macOS backfill for $TAG after three attempts."
           printf 'macOS 补传派发失败，请手动运行 `gh workflow run nipcat-macos-backfill.yml --ref main -f tag=%s -f force_cloud=%s`\n' "$TAG" "$FORCE_CLOUD" >>"$GITHUB_STEP_SUMMARY"
           exit 0
+
+  notify-preview:
+    needs: [prepare, build-windows, build-macos, publish-release]
+    if: always() && !cancelled() && github.repository == 'NipcatStudio/orca'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 1
+          sparse-checkout: config/scripts/release
+          persist-credentials: false
+      - name: 验证通知预览规则
+        run: python3 -B config/scripts/release/nipcat-ci-notify.test.py
+      - name: 中文发版通知预览（不发送）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_NOTIFY_GH_TOKEN: ${{ github.token }}
+          CI_NOTIFY_PRODUCT: Orca
+          CI_NOTIFY_KIND: release
+          CI_NOTIFY_SOURCE_RUN_ID: ${{ github.run_id }}
+          CI_NOTIFY_EXPECTED_REPOSITORY: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag || inputs.tag || github.ref_name }}
+          CI_NOTIFY_FLOW: release
+          TARGET_PLATFORMS: ${{ inputs.platforms || 'windows' }}
+          WINDOWS_ONLY: ${{ (inputs.platforms || 'windows') == 'windows' && inputs.tag && inputs.dispatch_macos_backfill == false }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          WINDOWS_RESULT: ${{ needs.build-windows.result }}
+          MACOS_RESULT: ${{ needs.build-macos.result }}
+          PUBLISH_RESULT: ${{ needs.publish-release.result }}
+          MAC_QUEUE: ${{ needs.publish-release.outputs.mac_queue }}
+        run: bash config/scripts/release/nipcat-ci-notify.sh
