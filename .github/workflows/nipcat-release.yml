@@ -520,6 +520,7 @@ jobs:
           CI_NOTIFY_GH_TOKEN: ${{ github.token }}
           # Keep live inference disabled until the private sender is verified.
           CI_NOTIFY_LLM_ENABLED: ${{ vars.CI_NOTIFY_LLM_ENABLED == 'true' && 'true' || 'false' }}
+          CI_NOTIFY_LLM_API_STYLE: responses
           CI_NOTIFY_LLM_ENDPOINT: ${{ vars.CI_NOTIFY_LLM_ENABLED == 'true' && secrets.CI_NOTIFY_LLM_ENDPOINT || '' }}
           CI_NOTIFY_LLM_MODEL: ${{ vars.CI_NOTIFY_LLM_ENABLED == 'true' && secrets.CI_NOTIFY_LLM_MODEL || '' }}
           CI_NOTIFY_LLM_API_KEY: ${{ vars.CI_NOTIFY_LLM_ENABLED == 'true' && secrets.CI_NOTIFY_LLM_API_KEY || '' }}
