@@ -1,22 +1,13 @@
 import * as z from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import type { BotAgent } from '../bot-types'
-import { LOCAL_CHANNEL_SOURCE_PATTERN } from './local-channel-contract'
+import {
+  CONNECTOR_SOURCES,
+  isAvailableChannelSource,
+  LOCAL_CHANNEL_SOURCE_PATTERN
+} from '../local-channels/local-channel-source'
 
-/** Where a connector conversation comes from. */
-export const CONNECTOR_SOURCES = [
-  'slack',
-  'github',
-  'linear',
-  'discord',
-  'teams',
-  'telegram',
-  'lark',
-  'imessage',
-  // Every chat app that a plugin connects; which one, says `appName` or the id.
-  'plugin',
-  'bridge'
-] as const
+export { CONNECTOR_SOURCES, isAvailableChannelSource }
 export type ConnectorSource = (typeof CONNECTOR_SOURCES)[number]
 /** Where a conversation comes from: one of the connectors above, or a locally hosted channel a
  *  plugin registers on this computer. Links, askers and activity carry these. */
@@ -24,17 +15,6 @@ export type ConversationSource = string
 
 export function isBuiltInConnectorSource(source: string): source is ConnectorSource {
   return Object.hasOwn(CONNECTOR_SOURCE_NAMES, source)
-}
-
-export function isAvailableChannelSource(source: string): boolean {
-  return (
-    LOCAL_CHANNEL_SOURCE_PATTERN.test(source) &&
-    !isBuiltInConnectorSource(source) &&
-    source !== 'orca' &&
-    source !== 'app' &&
-    source !== 'chat' &&
-    !Object.hasOwn(Object.prototype, source)
-  )
 }
 
 /** A persisted conversation's source: a built-in connector, or a locally hosted channel. */

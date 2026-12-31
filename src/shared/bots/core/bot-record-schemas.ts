@@ -29,7 +29,7 @@ import { LarkRegionSchema } from '../../connector-bot-lark-contract'
 import { BOT_TEAMS_STATES, TeamsCompanyDomain, TeamsId } from '../../connector-bot-teams-contract'
 import { salvagingArray } from '../../validation/zod-salvage'
 import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../connectors/local-channel-contract'
-import { localChannelConfig } from '../../connectors/local-channel-config'
+import { localChannelConfig } from '../../local-channels/local-channel-config'
 
 export {
   BOT_AGENTS,

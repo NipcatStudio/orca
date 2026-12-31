@@ -1,4 +1,4 @@
-import { net } from 'electron'
+import { getMainHttpClient } from '../../network/http-client'
 import {
   MAIN_RELEASE_REPO,
   isNipcatStableVersion,
@@ -132,10 +132,11 @@ async function fetchGitHubApiJson(
   token: string,
   signal?: AbortSignal
 ): Promise<{ status: number; payload: unknown }> {
-  if (typeof net.fetch !== 'function') {
+  const http = getMainHttpClient()
+  if (typeof http.fetch !== 'function') {
     return { status: 0, payload: null }
   }
-  const res = await net.fetch(url, {
+  const res = await http.fetch(url, {
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,

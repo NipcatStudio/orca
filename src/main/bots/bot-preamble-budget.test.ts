@@ -22,7 +22,7 @@ const ALL_CONNECTORS = { slack: true, linear: true, github: true } as const
 
 const WAKE_ONLY_LINE_PREFIXES = [
   '- Where you were woken (',
-  '- Slack is always you, the bot:',
+  '- Slack: `orca slack`,',
   '- Where woken: `orca bot reply',
   '- Leave a Slack thread (`orca bot reply --leave-thread`)'
 ] as const

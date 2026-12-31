@@ -1,5 +1,6 @@
 import { botLinearWorkspaces, botSlackApps, type Bot, type BotAgent } from '#shared/bot-types'
 import type { BotWorkChoiceTexts } from '#shared/bots/settings/bot-work-choice-texts'
+import { CHAT_APP_IDENTITY } from './connectors/bot-preamble-chat-apps'
 
 export type BotPreambleConnectors = {
   readonly slack?: boolean
@@ -88,10 +89,10 @@ export function whoYouActAs(
       : []),
     ...(connectors.slack
       ? [
-          "- Slack is always you, the bot: `orca slack` (`find [--search '<words>' --workspace <name>]|read|post|react|edit`; correct a post with `slack edit <ref>`, never a second post; ask your owner if a place or workspace is ambiguous)."
+          `- Slack: \`orca slack\`, ${CHAT_APP_IDENTITY} (\`find [--search '<words>' --workspace <name>]|read|post|react|edit\`; correct a post with \`slack edit <ref>\`, never a second post; ask your owner if a place or workspace is ambiguous).`
         ]
       : []),
-    `- Other services: what \`orca bot connectors\` shows. Use these directly; run \`orca bot connectors --offer <slack|linear|github|google> [--workspace '<name>']\` only when not connected (unless asked to use an MCP server) or adding another org/workspace — never say click Add connector. If a service or tool says signed out${connectors.github ? ' (e.g. `gh auth login`)' : ''}, relay that one line; never ask for a token or work around it.`,
+    `- Other services: what \`orca bot connectors\` shows. Use these directly; run \`orca bot connectors --offer <slack|linear|github|google>\` (\`--workspace '<org>'\` is GitHub only) only when not connected (unless asked to use an MCP server) or adding another org/workspace — never say click Add connector. If a service or tool says signed out${connectors.github ? ' (e.g. `gh auth login`)' : ''}, relay that one line; never ask for a token or work around it.`,
     '- MCP servers (e.g. Notion, or when asked to use one) skip native setup and are not working around signed-out connectors: `orca bot tools`, `bot tools add <url|cmd>`, `bot tools rm <name>`, `bot tools connect <name>`; pass on its own sign-in error.',
     `- Attribution & reviews: on ${connectors.github ? '`gh` or ' : ''}MCP writes for non-owners, end with "asked by <name> via <Bot>"${attributionSuffix}.${connectors.github ? ' Approve, request changes or merge only when your owner asks (an approval they ask for is work, done with `gh`); otherwise comment review.' : ''}`
   ]

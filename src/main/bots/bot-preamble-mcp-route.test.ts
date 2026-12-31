@@ -39,7 +39,7 @@ function expectMcpRoute(): void {
     expect(work).toContain('GitHub with `gh` (`issue|pr view|checks|diff|edit|comment|review`')
     expect(work).toContain('Linear with `orca linear` (`issue|search|list-issues|comment add')
 
-    const slack = bullet(identity, 'Slack is always you, the bot')
+    const slack = bullet(identity, '- Slack: `orca slack`')
     expect(slack).toContain('`orca slack`')
     expect(slack).toContain('slack edit <ref>')
 

@@ -6,6 +6,9 @@ import type {
 } from '../connector-action-contract'
 import type { ConnectorTurnFor } from './connector-cloud-contract'
 import type { SlackCard } from '../connector-slack-card'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../local-channels/local-channel-source'
+
+export { LOCAL_CHANNEL_SOURCE_PATTERN }
 
 /**
  * Channels hosted on this machine instead of Orca Cloud: the ones Orca ships, and the ones a
@@ -13,8 +16,6 @@ import type { SlackCard } from '../connector-slack-card'
  * closed union: registering a provider is what makes a channel local, so a new channel needs no
  * Orca release. The pattern bounds what a persisted source may ever be.
  */
-export const LOCAL_CHANNEL_SOURCE_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/
-
 export type LocalChannelSource = string
 
 /** Syntactically a local channel source. Whether one is registered is the registry's answer. */

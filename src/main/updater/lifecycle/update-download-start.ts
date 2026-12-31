@@ -21,7 +21,7 @@ export function beginUpdateDownloadAttempt(
       macChannel: MacUpdateChannel
       quitTimeInstall: { isMacStagingDeferred: () => boolean }
     }
-    prepareShipItStaging: () => Promise<void> | null
+    prepareShipItStaging: () => Promise<unknown> | null
     beginMacDownload: () => void
     armStallTimer: (attempt: ActiveDownload) => void
     runAttempt: (attempt: ActiveDownload, localResign: boolean) => void

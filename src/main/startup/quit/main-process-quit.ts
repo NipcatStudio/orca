@@ -47,7 +47,7 @@ import { drainBackendShutdownCheckpoint } from '../../ipc/runtime-client/backend
 import { stopQuitService } from './quit-service-stop'
 import { stopSpeechBeforeExit } from './speech-quit-shutdown'
 import { cleanUpGrokHooksOnWindows } from './grok-hook-cleanup'
-import { closePairedPortForwardsOnQuit, restoreDictationKeyOnQuit } from './quit-service-stop'
+import { closePairedPortForwardsOnQuit, restoreDictationKeyOnQuit } from './quit-desktop-cleanup'
 import { installedBundleRestart } from './installed-bundle-restart'
 
 // First will-quit pass awaits teardown; the re-fired pass must exit without starting writes again.

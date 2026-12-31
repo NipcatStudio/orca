@@ -14,7 +14,6 @@ import type { QuitTimeInstall } from '../install/quit-time-install'
 import type { RequiredTeamRestart } from '../install/required-team-restart'
 import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-recovery'
 import { beginMacUpdateDownload } from '../mac-install/updater-mac-install'
-import { resolveUnsignedMacReleaseDownloadUrl } from '../mac-install/macos-squirrel-signature'
 import type { MacUpdateChannel } from '../mac-install/nipcat/channel'
 import {
   acceptDownloadingUpdateProgress,
@@ -336,12 +335,8 @@ export class UpdateDownloads {
       return true
     }
     return admitMacUpdateDownload(
-      {
-        ...this.updater,
-        refreshMacCapability: () => this.refreshMacCapability(),
-        macUpdateReason: () => this.macUpdateReason(),
-        openManualDownload: (v) => resolveUnsignedMacReleaseDownloadUrl(v)
-      },
+      this.updater,
+      () => this.refreshMacCapability(),
       version,
       silent,
       probed,

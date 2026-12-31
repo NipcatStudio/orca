@@ -17,7 +17,11 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../network/http-client', () => ({
-  getMainHttpClient: () => ({ fetch: netFetchMock, proxySession: () => null })
+  getMainHttpClient: () => ({
+    fetch: netFetchMock,
+    request: netRequestMock,
+    proxySession: () => null
+  })
 }))
 
 vi.mock('./updater-release-api-token', () => ({

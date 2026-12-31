@@ -1,4 +1,4 @@
-import { isAvailableChannelSource } from '../../connectors/external-conversation-link'
+import { isAvailableChannelSource } from '../../local-channels/local-channel-source'
 import type { RefinementCtx } from 'zod'
 
 type LocalChannelSubject = {

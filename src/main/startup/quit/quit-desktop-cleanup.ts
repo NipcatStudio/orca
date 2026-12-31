@@ -1,0 +1,14 @@
+/** Loaded only where it was installed (macOS); resolves once Orca's mapping is out. */
+export function restoreDictationKeyOnQuit(): Promise<void> {
+  return process.platform === 'darwin'
+    ? import('../../ipc/keyboard/macos-dictation-key-remap')
+        .then(({ restoreMacDictationKeyRemap }) => restoreMacDictationKeyRemap())
+        .catch(() => {})
+    : Promise.resolve()
+}
+
+export function closePairedPortForwardsOnQuit(): Promise<void> {
+  return import('../../ports/paired-forwards/paired-port-forwards').then(
+    ({ closeAllPairedPortForwards }) => closeAllPairedPortForwards()
+  )
+}

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../connectors/local-channel-contract'
+import { LOCAL_CHANNEL_SOURCE_PATTERN } from '../../local-channels/local-channel-source'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { spec, WORKER_ONLY } from './plugin-host-method-spec'
 import { PLUGIN_CHANNEL_ITEM_API } from './plugin-host-api-channel-items'

@@ -12,7 +12,7 @@ import { botSessionInstructions } from '../chats/bot-session-instructions'
 import { TAKEN } from '../turns/bot-turn-rules.test-fixture'
 
 const SLACK_IDENTITY_LINE =
-  "- Slack is always you, the bot: `orca slack` (`find [--search '<words>' --workspace <name>]|read|post|react|edit`; correct a post with `slack edit <ref>`, never a second post; ask your owner if a place or workspace is ambiguous)."
+  "- Slack: `orca slack`, as yourself; a request for your owner's own tool covers that request only (`find [--search '<words>' --workspace <name>]|read|post|react|edit`; correct a post with `slack edit <ref>`, never a second post; ask your owner if a place or workspace is ambiguous)."
 const LARK_APP_LINE =
   "- Feishu / Lark: `orca lark find`, `read`, `post`, `react`, as yourself; a request for your owner's own tool covers that request only (`orca lark --help`; never use it in the waking thread — use `orca bot reply`)."
 const TELEGRAM_APP_LINE =
@@ -30,7 +30,7 @@ describe('per-bot chat app rules outside the shared preamble cache', () => {
       chatApps: []
     })
     expect(noApps).toContain('orca bot connectors')
-    expect(noApps).not.toContain('Slack is always you, the bot:')
+    expect(noApps).not.toContain('- Slack: `orca slack`')
     expect(noApps).not.toContain('--leave-thread')
     expect(noApps).not.toContain('- `slack` —')
 
@@ -68,7 +68,7 @@ describe('per-bot chat app rules outside the shared preamble cache', () => {
     expect(withLocalApps).toContain(
       'Leave a Lark, Telegram or Discord thread (`orca bot reply --leave-thread`)'
     )
-    expect(withLocalApps).not.toContain('Slack is always you, the bot:')
+    expect(withLocalApps).not.toContain('- Slack: `orca slack`')
     // Unavailable CLI entry points are omitted until registered.
     expect(withLocalApps).not.toContain('discord find')
 
@@ -163,7 +163,7 @@ describe('per-bot chat app rules outside the shared preamble cache', () => {
     expect(botRulesBlock('claude', null, ['slack'])).toBe(
       botRulesSections('claude', { slack: true }).block
     )
-    expect(botRulesBlock('claude', null, [])).not.toContain('Slack is always you, the bot:')
+    expect(botRulesBlock('claude', null, [])).not.toContain('- Slack: `orca slack`')
   })
 
   it('tells an assistant how questions reach Slack and its other chats, when it has both', () => {

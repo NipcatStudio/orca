@@ -1,5 +1,5 @@
-import { net } from 'electron'
 import { parse } from 'yaml'
+import { getMainHttpClient } from '../../network/http-client'
 import { readManifestDaemonProtocolVersion } from '#shared/updater/daemon-protocol-downgrade'
 import {
   readLinuxPackageType,
@@ -51,12 +51,13 @@ export function requestAssetDownloadLocation(
   token: string,
   signal?: AbortSignal
 ): Promise<AssetDownloadLocation> {
-  if (signal?.aborted || typeof net.request !== 'function') {
+  const httpRequest = getMainHttpClient().request
+  if (signal?.aborted || typeof httpRequest !== 'function') {
     return Promise.resolve({ kind: 'unavailable' })
   }
   return new Promise((resolve) => {
     // Manual redirect prevents forwarding GitHub's Authorization header to presigned Azure/S3 asset URLs.
-    const request = net.request({ method: 'GET', url: apiUrl, redirect: 'manual' })
+    const request = httpRequest({ method: 'GET', url: apiUrl, redirect: 'manual' })
     request.setHeader('Authorization', `Bearer ${token}`)
     request.setHeader('Accept', 'application/octet-stream')
     request.setHeader('X-GitHub-Api-Version', GITHUB_API_VERSION)
@@ -194,7 +195,9 @@ export async function fetchAuthenticatedReleaseManifestAndAssets(
   if (location.kind !== 'redirect') {
     return { kind: 'unavailable' }
   }
-  const res = await net.fetch(location.url, { signal: buildGitHubApiSignal(signal) })
+  const res = await getMainHttpClient().fetch(location.url, {
+    signal: buildGitHubApiSignal(signal)
+  })
   if (res.status === 404) {
     await res.body?.cancel().catch(() => undefined)
     return { kind: 'not-ready' }
