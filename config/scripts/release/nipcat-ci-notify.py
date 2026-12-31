@@ -263,6 +263,31 @@ def _is_non_global_ip(hostname):
     return not addr.is_global
 
 
+def normalize_llm_endpoint(raw):
+    """Accept an HTTPS OpenAI-compatible base URL or chat-completions URL."""
+    try:
+        parsed = urllib.parse.urlsplit(raw.strip())
+        host = parsed.hostname
+        if (parsed.scheme != "https" or not host or parsed.username or parsed.password
+                or parsed.query or parsed.fragment):
+            return ""
+        # Do not accept malformed explicit ports or local IP literals.
+        _ = parsed.port
+        try:
+            if not ipaddress.ip_address(host).is_global:
+                return ""
+        except ValueError:
+            pass
+        path = parsed.path.rstrip("/")
+        if not path.endswith("/chat/completions"):
+            if path.endswith(("/responses", "/messages", "/embeddings", "/completions")):
+                return ""
+            path = (path or "/v1") + "/chat/completions"
+        return parsed._replace(path=path).geturl()
+    except (ValueError, AttributeError):
+        return ""
+
+
 def llm_triage(diagnosis, failed, detail):
     """Optional OpenAI-compatible inference. Never sends raw logs.
     Enable only after owner approves endpoint/model and data audience.
@@ -270,7 +295,7 @@ def llm_triage(diagnosis, failed, detail):
     """
     if os.getenv("CI_NOTIFY_LLM_ENABLED") != "true":
         return None, "未启用；当前为规则初筛"
-    endpoint = os.getenv("CI_NOTIFY_LLM_ENDPOINT", "")
+    endpoint = normalize_llm_endpoint(os.getenv("CI_NOTIFY_LLM_ENDPOINT", ""))
     model = os.getenv("CI_NOTIFY_LLM_MODEL", "")
     key = os.getenv("CI_NOTIFY_LLM_API_KEY", "")
     parsed = urllib.parse.urlparse(endpoint)
@@ -306,6 +331,8 @@ def llm_triage(diagnosis, failed, detail):
         if not all(isinstance(result.get(k), str) and result[k].strip() for k in ("summary", "next_check", "uncertainty")):
             raise ValueError("invalid LLM output")
         return {k: clean(result[k], 220) for k in ("summary", "next_check", "uncertainty")}, "已生成建议，需结合日志复核"
+    except urllib.error.HTTPError as exc:
+        return None, f"模型接口 HTTP {exc.code}；保留规则初筛"
     except (ValueError, KeyError, IndexError, TypeError, urllib.error.URLError, OSError):
         return None, "调用失败；保留规则初筛"
 
@@ -392,8 +419,8 @@ def main():
     llm_status = "成功发版不调用模型"
     if p.candidate and state == "failed":
         ai, llm_status = llm_triage(p.diagnosis or {}, failed, detail)
-        if ai:
-            p.body += "\n\n**LLM 辅助初筛（推断）**\n\n" + "\n\n".join(md(ai[k], 220) for k in ("summary", "next_check", "uncertainty"))
+        # In preview mode never expose provider-generated prose in a workflow summary.
+        # The eventual private email transport will consume the structured result directly.
     # Phase 1 is always no-send: retain the public status and preview only.
     # The provider, delivery transport and durable receipt ledger are separate
     # activation steps and must not be enabled by repository log content.
