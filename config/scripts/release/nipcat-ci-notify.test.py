@@ -113,6 +113,24 @@ class NotifierTests(unittest.TestCase):
         self.assertNotIn("429", diagnosis.get("evidence", ""))
         self.assertNotIn("ECONNRESET", diagnosis.get("evidence", ""))
 
+    def test_llm_base_url_normalization(self):
+        normalize = m["normalize_llm_endpoint"]
+        self.assertEqual(normalize("https://llm.invalid/v1"), "https://llm.invalid/v1/chat/completions")
+        self.assertEqual(normalize("https://llm.invalid/custom/v1/"), "https://llm.invalid/custom/v1/chat/completions")
+        self.assertEqual(normalize("https://llm.invalid"), "https://llm.invalid/v1/chat/completions")
+        self.assertEqual(normalize("https://llm.invalid/v1/chat/completions"), "https://llm.invalid/v1/chat/completions")
+        for url in ("http://llm.invalid", "https://llm.invalid/v1/responses", "https://llm.invalid/v1?key=x", "https://user:pass@llm.invalid/v1", "https://127.0.0.1/v1"):
+            self.assertEqual(normalize(url), "")
+
+    def test_llm_http_forbidden_falls_back(self):
+        import urllib.error
+        env = {"CI_NOTIFY_LLM_ENABLED": "true", "CI_NOTIFY_LLM_ENDPOINT": "https://llm.invalid/v1", "CI_NOTIFY_LLM_MODEL": "test", "CI_NOTIFY_LLM_API_KEY": "dummy"}
+        with mock.patch.dict("os.environ", env), mock.patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect = urllib.error.HTTPError("https://llm.invalid", 403, "Forbidden", None, None)
+            answer, status = m["llm_triage"]({}, [], "")
+        self.assertIsNone(answer)
+        self.assertIn("HTTP 403", status)
+
     def test_llm_disabled(self):
         with mock.patch.dict("os.environ", {"CI_NOTIFY_LLM_ENABLED": "false"}):
             self.assertIsNone(m["llm_triage"]({}, [], "")[0])
